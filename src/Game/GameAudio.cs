@@ -218,8 +218,8 @@ public partial class GameAudio : Node
             }
             low = high * 0.72f;
         }
-        // The loop is a real F1 engine near the top of its rev range (fundamental ~440 Hz): played at about
-        // half pitch on the grid, back to ~1.1 at top speed; each upshift drops it back a little.
-        return 0.55f + 0.35f * frac + 0.2f * Mathf.Clamp(kmh / 340f, 0f, 1f);
+        // The loop is a real F1 engine holding ~350 Hz: from ~0.75 (low revs, off the line) up to ~1.35 at
+        // the top of each gear at speed; each upshift drops it back.
+        return 0.75f + 0.4f * frac + 0.2f * Mathf.Clamp(kmh / 340f, 0f, 1f);
     }
 }
