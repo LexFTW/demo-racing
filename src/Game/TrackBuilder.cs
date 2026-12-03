@@ -26,6 +26,11 @@ public static class TrackBuilder
     private const float Thickness = 5f;
     /// <summary>Where the asphalt starts/ends across a straight road piece (its X goes 0..1).</summary>
     private const float RoadFrom = 0.155f, RoadTo = 0.845f;
+    /// <summary>
+    /// Width (kit units) of the green verge between the road's white edge line and the piece edge. The kerbs and
+    /// run-off sand are pulled in by this much so they start right at the white line, with no grass strip between.
+    /// </summary>
+    private const float Verge = 0.082f;
     /// <summary>Corners tighter than this radius (world metres) get kerbs.</summary>
     private const float KerbRadius = 14f;
 
@@ -36,7 +41,7 @@ public static class TrackBuilder
     public static float PitPieceWidth(TrackLayout l) => TrackLayout.PitLaneWidth / (RoadTo - RoadFrom);
 
     /// <summary>Outer edge (m from the centre line) of the run-off sand.</summary>
-    public static float SandOuter(TrackLayout l) => (2.53f - 1.5f) * RoadUnit(l);
+    public static float SandOuter(TrackLayout l) => (2.53f - 1.5f - Verge) * RoadUnit(l);
 
     public static Node3D Build(TrackLayout layout)
     {
@@ -225,8 +230,8 @@ public static class TrackBuilder
             for (int p = 0; p < pieces; p++)
             {
                 float a = s0 + p * step, b = a + step;
-                batch.Add(outer, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f, unit, lift: 0.02f));
-                batch.Add(inner, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f, unit, lift: 0.02f));
+                batch.Add(outer, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f + Verge, unit, lift: 0.02f));
+                batch.Add(inner, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f - Verge, unit, lift: 0.02f));
             }
         }
 
@@ -247,7 +252,7 @@ public static class TrackBuilder
             int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc));
             float step = (s1 - s0) / pieces;
             for (int p = 0; p < pieces; p++)
-                batch.Add(sand, CornerByArc(l, s0 + p * step, s0 + (p + 1) * step, outside, new Vector2(2, 0), 1.5f, unit, lift: -0.04f));
+                batch.Add(sand, CornerByArc(l, s0 + p * step, s0 + (p + 1) * step, outside, new Vector2(2, 0), 1.5f + Verge, unit, lift: -0.04f));
         }
 
         // Pit lane: kit pit pieces along the (tapered) pit path, garage boxes on the pit straight.
