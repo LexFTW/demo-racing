@@ -45,6 +45,7 @@ public partial class RaceController : Node3D
     private double _accumulator;
     private string _followedCarId = "";
     private GameAudio _audio = null!;
+    private FlagPanels? _flagPanels;
     private int _lightsShown;
 
     // ---- Race weekend: free practice -> qualifying -> race ----
@@ -248,6 +249,7 @@ public partial class RaceController : Node3D
         _world = TrackBuilder.Build(layout);
         _startLights = _world.FindChild("StartLights", true, false) as StartLightsGantry;
         _marshalFlags = _world.FindChild("MarshalFlags", true, false) as MarshalFlags;
+        _flagPanels = _world.FindChild("FlagPanels", true, false) as FlagPanels;
         AddChild(_world);
         ApplyLighting(track.TimeOfDay, track.Biome);
         return layout;
@@ -490,11 +492,11 @@ public partial class RaceController : Node3D
     /// <summary>Marshals' flags: yellow at the incident (everywhere under SC/VSC), red flag, blue for lapped cars.</summary>
     private void UpdateFlags(RaceSnapshot snapshot)
     {
-        if (_marshalFlags == null) return;
         var cars = new List<(Vector3, bool)>();
         foreach (var car in snapshot.Cars)
             if (car.BlueFlag && !car.PitLane && _views.TryGetValue(car.CarId, out var view)) cars.Add((view.Position, true));
-        _marshalFlags.Update(snapshot.Status, cars, _lastIncident);
+        _marshalFlags?.Update(snapshot.Status, cars, _lastIncident);
+        _flagPanels?.Update(snapshot.Status, cars, _lastIncident);
     }
 
     private void Follow(string carId)

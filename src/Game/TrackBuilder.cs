@@ -62,6 +62,8 @@ public static class TrackBuilder
         if (layout.Def.TimeOfDay == TimeOfDay.Night) AddFloodlights(root, layout, structures);
         // Tyre barriers made in Blender line the whole circuit (the kit's barrier blocks are the fallback).
         if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout);
+        // Braking boards, LED flag panels and Overtake Mode boards.
+        TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
         AddScenery(root, layout, structures);
         AddMarshals(layout, structures, crowd);
         crowd.Build(root);
