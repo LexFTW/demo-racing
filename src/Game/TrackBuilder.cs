@@ -74,9 +74,10 @@ public static class TrackBuilder
 
     private static readonly Dictionary<string, List<Surface>> PieceCache = new();
 
-    private static List<Surface> Piece(string file)
+    private static List<Surface> Piece(string file) => PieceAt(ModelLibrary.RacingKit + file);
+
+    private static List<Surface> PieceAt(string path)
     {
-        string path = ModelLibrary.RacingKit + file;
         if (PieceCache.TryGetValue(path, out var cached)) return cached;
         var list = new List<Surface>();
         foreach (var (arrays, material) in ModelLibrary.RawSurfaces(path))
@@ -176,6 +177,66 @@ public static class TrackBuilder
             return l.PointAt(Mathf.Lerp(s0, s1, f), outsideSign * (r - midRadius) * unit) + Vector3.Up * (v.Y * Thickness + lift);
         };
 
+    // ---------- Kerbs ----------
+
+    private static void AddKitKerbs(MeshBatch batch, TrackLayout l, float unit)
+    {
+        var outer = Piece("roadCornerLargeBorder.glb");
+        var inner = Piece("roadCornerLargeBorderInner.glb");
+        float pieceArc = Mathf.Pi / 2 * 2.1f * unit;
+        foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
+        {
+            float s0 = l.ArcAt(from), s1 = l.ArcAt(to);
+            if (s1 < s0) s1 += l.LapLength;
+            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc));
+            float step = (s1 - s0) / pieces;
+            for (int p = 0; p < pieces; p++)
+            {
+                float a = s0 + p * step, b = a + step;
+                batch.Add(outer, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f + Verge, unit, lift: 0.02f));
+                batch.Add(inner, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f - Verge, unit, lift: 0.02f));
+            }
+        }
+    }
+
+    /// <summary>F1 kerb segment (one red + one white stripe), made by tools/blender/make_kerb.py.</summary>
+    private const string F1Kerb = PropsDir + "kerb_f1.glb";
+    /// <summary>Kerb width and stripe-pair length in game units (the GLB is 0.9 wide and 1 long).</summary>
+    private const float F1KerbWidth = 0.8f, F1KerbSegment = 1.0f, F1KerbModelWidth = 0.9f;
+    /// <summary>Top of the road's white edge line: the kerb starts flush with it.</summary>
+    private const float KerbBase = 0.10f;
+
+    /// <summary>
+    /// Short red/white stripes on the inside and outside of each bend, starting at the white edge line.
+    /// They taper in width and height at both ends of a run so they blend into the verge.
+    /// </summary>
+    private static void AddF1Kerbs(MeshBatch batch, TrackLayout l, float unit)
+    {
+        var piece = PieceAt(F1Kerb);
+        float edge = (0.5f - Verge) * unit;
+        const float taper = 1.2f;
+        foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
+        {
+            float s0 = l.ArcAt(from), s1 = l.ArcAt(to);
+            if (s1 < s0) s1 += l.LapLength;
+            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / F1KerbSegment));
+            float step = (s1 - s0) / pieces;
+            foreach (float side in new[] { -sign, sign })
+                for (int p = 0; p < pieces; p++)
+                {
+                    float a = s0 + p * step;
+                    batch.Add(piece, v =>
+                    {
+                        float along = a + v.Z * step;
+                        float t = Mathf.Clamp(Mathf.Min(along - s0, s1 - along) / taper, 0.3f, 1f);
+                        float lateral = side * (edge + v.X / F1KerbModelWidth * F1KerbWidth * t);
+                        float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t : v.Y;
+                        return l.PointAt(along, lateral) + Vector3.Up * y;
+                    });
+                }
+        }
+    }
+
     // ---------- The circuit ----------
 
     private static MeshInstance3D BuildCircuit(TrackLayout l)
@@ -217,23 +278,10 @@ public static class TrackBuilder
             });
         }
 
-        // Kerbs: kit corner borders on both sides of every real bend.
-        var outer = Piece("roadCornerLargeBorder.glb");
-        var inner = Piece("roadCornerLargeBorderInner.glb");
+        // Kerbs on both sides of every real bend: F1-style kerbs made in Blender (kit corner borders as fallback).
+        if (ResourceLoader.Exists(F1Kerb)) AddF1Kerbs(batch, l, unit);
+        else AddKitKerbs(batch, l, unit);
         float pieceArc = Mathf.Pi / 2 * 2.1f * unit;
-        foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
-        {
-            float s0 = l.ArcAt(from), s1 = l.ArcAt(to);
-            if (s1 < s0) s1 += lap;
-            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc));
-            float step = (s1 - s0) / pieces;
-            for (int p = 0; p < pieces; p++)
-            {
-                float a = s0 + p * step, b = a + step;
-                batch.Add(outer, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f + Verge, unit, lift: 0.02f));
-                batch.Add(inner, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f - Verge, unit, lift: 0.02f));
-            }
-        }
 
         // Run-off sand behind the kerbs at the gravel-trap corners.
         var sand = Piece("roadCornerLargeSand.glb");
