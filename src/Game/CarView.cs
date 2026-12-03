@@ -369,7 +369,8 @@ void fragment() {
         // Point the car where it is actually going (track direction + sideways drift), eased so it never snaps.
         float drift = Mathf.Clamp(Mathf.Atan2(-lateralVelocity, Mathf.Max(forwardVelocity, 2f)), -0.35f, 0.35f);
         _yawOffset = Mathf.Lerp(_yawOffset, drift, 1f - Mathf.Exp(-delta * 12f));
-        _pitch = Mathf.Lerp(_pitch, pitch, 1f - Mathf.Exp(-delta * 10f));
+        // Eased: the elevation samples are coarse, a quick follow made the car (and the onboard view) bob.
+        _pitch = Mathf.Lerp(_pitch, pitch, 1f - Mathf.Exp(-delta * 3f));
         // Spin the wheels by the distance actually covered this frame.
         float travelled = _placed && delta > 0 ? new Vector2(pos.X - _lastPosition.X, pos.Z - _lastPosition.Z).Length() : 0;
         if (travelled < 5f)
