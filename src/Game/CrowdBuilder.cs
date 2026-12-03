@@ -59,7 +59,7 @@ public sealed class CrowdBuilder
     public void Build(Node3D root)
     {
         var fanModels = new[] { "fan_standing", "fan_cheering", "fan_standing_wide" };
-        if (!FileAccess.FileExists(PeopleDir + "fan_standing.glb")) return; // people not installed
+        if (!ResourceLoader.Exists(PeopleDir + "fan_standing.glb")) return; // people not installed
 
         // Fans: one MultiMesh per pose for every few neighbouring stands / modules (culled together).
         var batches = new Dictionary<string, Batch>();
