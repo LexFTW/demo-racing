@@ -1,0 +1,117 @@
+[
+  {
+    "id": "836c8ed9-f587-57e6-b832-51e254a3e3c5",
+    "identity": { "firstName": "Max", "lastName": "Verstappen", "dateOfBirth": "1997-09-30T00:00:00.000Z", "country": { "name": "Netherlands", "code": "NL" } },
+    "overall": 93,
+    "potentialBaseStats": { "pace": 97, "starts": 92, "braking": 97, "feedback": 91, "composure": 96, "defending": 95, "racecraft": 96, "experience": 95, "overtaking": 96, "consistency": 96, "adaptability": 95, "tyreManagement": 95 },
+    "baseStats": { "pace": 94, "starts": 91, "braking": 95, "feedback": 88, "composure": 95, "defending": 91, "racecraft": 96, "experience": 91, "overtaking": 93, "consistency": 94, "adaptability": 95, "tyreManagement": 92 }
+  },
+  {
+    "id": "28eb9b92-dd0b-4a14-b846-7007a190e873",
+    "identity": { "firstName": "Alex", "lastName": "Palou", "dateOfBirth": "1997-04-01T00:00:00.000Z", "dorsalNumber": 21, "country": { "name": "Spain", "code": "ES" } },
+    "potentialBaseStats": { "pace": 92, "starts": 90, "braking": 93, "feedback": 91, "composure": 94, "defending": 91, "racecraft": 94, "experience": 87, "overtaking": 90, "consistency": 95, "adaptability": 93, "tyreManagement": 95 },
+    "baseStats": { "pace": 86, "overtaking": 84, "defending": 83, "braking": 87, "consistency": 92, "experience": 79, "feedback": 85, "adaptability": 88, "racecraft": 90, "composure": 91, "starts": 85, "tyreManagement": 88 }
+  },
+  {
+    "id": "b970e4f1-f4f0-5995-a0a4-9e2938f1347e",
+    "identity": { "firstName": "George", "lastName": "Russell", "dateOfBirth": "1998-02-15T00:00:00.000Z", "dorsalNumber": 63, "country": { "name": "United Kingdom", "code": "GB" } },
+    "potentialBaseStats": { "pace": 93, "starts": 92, "braking": 94, "feedback": 89, "composure": 90, "defending": 93, "racecraft": 90, "experience": 92, "overtaking": 90, "consistency": 94, "adaptability": 93, "tyreManagement": 89 },
+    "baseStats": { "pace": 89, "overtaking": 86, "defending": 87, "braking": 85, "consistency": 88, "experience": 82, "feedback": 86, "adaptability": 86, "racecraft": 87, "composure": 88, "starts": 85, "tyreManagement": 86 }
+  },
+  {
+    "id": "f8c217e4-64bc-5b84-8ad3-4f872f6a103a",
+    "identity": { "firstName": "Isack", "lastName": "Hadjar", "dateOfBirth": "2004-09-28T00:00:00.000Z", "dorsalNumber": 6, "country": { "name": "France", "code": "FR" } },
+    "potentialBaseStats": { "pace": 89, "starts": 90, "braking": 89, "feedback": 87, "composure": 89, "defending": 88, "racecraft": 91, "experience": 88, "overtaking": 94, "consistency": 92, "adaptability": 91, "tyreManagement": 87 },
+    "baseStats": { "pace": 83, "overtaking": 79, "defending": 78, "braking": 82, "consistency": 75, "experience": 56, "feedback": 72, "adaptability": 83, "racecraft": 85, "composure": 78, "starts": 81, "tyreManagement": 75 }
+  },
+  {
+    "id": "7b5cf097-7cf1-5ab9-b0ef-31a99c47805e",
+    "identity": { "firstName": "Lewis", "lastName": "Hamilton", "dateOfBirth": "1985-01-07T00:00:00.000Z", "dorsalNumber": 44, "country": { "name": "United Kingdom", "code": "GB" } },
+    "potentialBaseStats": { "pace": 97, "starts": 93, "braking": 95, "feedback": 95, "composure": 96, "defending": 92, "racecraft": 98, "experience": 98, "overtaking": 96, "consistency": 98, "adaptability": 96, "tyreManagement": 94 },
+    "baseStats": { "pace": 86, "overtaking": 86, "defending": 85, "braking": 90, "consistency": 87, "experience": 98, "feedback": 88, "adaptability": 89, "racecraft": 90, "composure": 90, "starts": 86, "tyreManagement": 86 }
+  },
+  {
+    "id": "f7f905bc-d98c-5a68-97cf-144f4c9e1923",
+    "identity": { "firstName": "Charles", "lastName": "Leclerc", "dateOfBirth": "1997-10-16T00:00:00.000Z", "dorsalNumber": 16, "country": { "name": "Monaco", "code": "MC" } },
+    "potentialBaseStats": { "pace": 96, "starts": 90, "braking": 95, "feedback": 93, "composure": 91, "defending": 93, "racecraft": 93, "experience": 91, "overtaking": 92, "consistency": 91, "adaptability": 92, "tyreManagement": 95 },
+    "baseStats": { "pace": 93, "overtaking": 87, "defending": 84, "braking": 92, "consistency": 86, "experience": 87, "feedback": 84, "adaptability": 88, "racecraft": 89, "composure": 86, "starts": 84, "tyreManagement": 84 }
+  },
+  {
+    "id": "21d14e02-20b7-5977-8292-8d3a8c21a3b7",
+    "identity": { "firstName": "Pierre", "lastName": "Gasly", "dateOfBirth": "1996-02-07T00:00:00.000Z", "dorsalNumber": 10, "country": { "name": "France", "code": "FR" } },
+    "potentialBaseStats": { "pace": 87, "starts": 82, "braking": 86, "feedback": 85, "composure": 86, "defending": 85, "racecraft": 87, "experience": 87, "overtaking": 85, "consistency": 87, "adaptability": 85, "tyreManagement": 85 },
+    "baseStats": { "pace": 83, "overtaking": 82, "defending": 81, "braking": 82, "consistency": 84, "experience": 84, "feedback": 82, "adaptability": 82, "racecraft": 84, "composure": 83, "starts": 78, "tyreManagement": 82 }
+  },
+  {
+    "id": "2c917450-7554-560c-b66a-3448402a77cc",
+    "identity": { "firstName": "Franco", "lastName": "Colapinto", "dateOfBirth": "2003-05-27T00:00:00.000Z", "dorsalNumber": 43, "country": { "name": "Argentina", "code": "AR" } },
+    "potentialBaseStats": { "pace": 86, "starts": 87, "braking": 86, "feedback": 83, "composure": 80, "defending": 84, "racecraft": 85, "experience": 78, "overtaking": 85, "consistency": 85, "adaptability": 88, "tyreManagement": 83 },
+    "baseStats": { "pace": 78, "overtaking": 79, "defending": 75, "braking": 80, "consistency": 75, "experience": 62, "feedback": 70, "adaptability": 81, "racecraft": 78, "composure": 76, "starts": 80, "tyreManagement": 74 }
+  },
+  {
+    "id": "513f17f0-4937-59e0-8c10-bc78e943c08d",
+    "identity": { "firstName": "Esteban", "lastName": "Ocon", "dateOfBirth": "1996-09-17T00:00:00.000Z", "dorsalNumber": 31, "country": { "name": "France", "code": "FR" } },
+    "potentialBaseStats": { "pace": 86, "starts": 81, "braking": 85, "feedback": 83, "composure": 85, "defending": 87, "racecraft": 86, "experience": 88, "overtaking": 84, "consistency": 86, "adaptability": 83, "tyreManagement": 84 },
+    "baseStats": { "pace": 82, "overtaking": 79, "defending": 84, "braking": 82, "consistency": 83, "experience": 85, "feedback": 80, "adaptability": 79, "racecraft": 83, "composure": 82, "starts": 77, "tyreManagement": 80 }
+  },
+  {
+    "id": "b59f40de-d4e3-593a-89d7-fb8a79d3f571",
+    "identity": { "firstName": "Fernando", "lastName": "Alonso", "dateOfBirth": "1981-07-29T00:00:00.000Z", "dorsalNumber": 14, "country": { "name": "Spain", "code": "ES" } },
+    "potentialBaseStats": { "pace": 96, "starts": 93, "braking": 92, "feedback": 97, "composure": 96, "defending": 96, "racecraft": 97, "experience": 99, "overtaking": 94, "consistency": 94, "adaptability": 92, "tyreManagement": 92 },
+    "baseStats": { "pace": 85, "overtaking": 88, "defending": 87, "braking": 83, "consistency": 92, "experience": 99, "feedback": 90, "adaptability": 86, "racecraft": 91, "composure": 90, "starts": 85, "tyreManagement": 87 }
+  },
+  {
+    "id": "b89d9ae0-ae01-5ff1-b1e3-f553b3656f57",
+    "identity": { "firstName": "Carlos", "lastName": "Sainz", "dateOfBirth": "1994-09-01T00:00:00.000Z", "dorsalNumber": 55, "country": { "name": "Spain", "code": "ES" } },
+    "potentialBaseStats": { "pace": 90, "starts": 85, "braking": 90, "feedback": 90, "composure": 90, "defending": 88, "racecraft": 91, "experience": 91, "overtaking": 88, "consistency": 91, "adaptability": 90, "tyreManagement": 90 },
+    "baseStats": { "pace": 86, "overtaking": 82, "defending": 83, "braking": 86, "consistency": 89, "experience": 89, "feedback": 88, "adaptability": 87, "racecraft": 88, "composure": 88, "starts": 82, "tyreManagement": 87 }
+  },
+  {
+    "id": "78afe9d4-18d8-58a0-8f2b-bbb5f757bd8e",
+    "identity": { "firstName": "Alexander", "lastName": "Albon", "dateOfBirth": "1996-03-23T00:00:00.000Z", "dorsalNumber": 23, "country": { "name": "Thailand", "code": "TH" } },
+    "potentialBaseStats": { "pace": 88, "starts": 82, "braking": 87, "feedback": 84, "composure": 86, "defending": 86, "racecraft": 87, "experience": 89, "overtaking": 87, "consistency": 87, "adaptability": 87, "tyreManagement": 85 },
+    "baseStats": { "pace": 86, "overtaking": 84, "defending": 84, "braking": 84, "consistency": 84, "experience": 85, "feedback": 84, "adaptability": 86, "racecraft": 87, "composure": 84, "starts": 80, "tyreManagement": 84 }
+  },
+  {
+    "id": "c9a94525-d6ec-5caa-9cf8-55b8f2638a3d",
+    "identity": { "firstName": "Sergio", "lastName": "Perez", "dateOfBirth": "1990-01-26T00:00:00.000Z", "dorsalNumber": 11, "country": { "name": "Mexico", "code": "MX" } },
+    "potentialBaseStats": { "pace": 89, "starts": 86, "braking": 86, "feedback": 86, "composure": 89, "defending": 90, "racecraft": 88, "experience": 94, "overtaking": 86, "consistency": 83, "adaptability": 84, "tyreManagement": 91 },
+    "baseStats": { "pace": 85, "overtaking": 85, "defending": 87, "braking": 85, "consistency": 79, "experience": 94, "feedback": 84, "adaptability": 81, "racecraft": 86, "composure": 82, "starts": 83, "tyreManagement": 86 }
+  },
+  {
+    "id": "614cabcf-e629-57dd-96bb-d24b3cc7797f",
+    "identity": { "firstName": "Valtteri", "lastName": "Bottas", "dateOfBirth": "1989-08-28T00:00:00.000Z", "dorsalNumber": 77, "country": { "name": "Finland", "code": "FI" } },
+    "potentialBaseStats": { "pace": 86, "starts": 82, "braking": 85, "feedback": 91, "composure": 90, "defending": 85, "racecraft": 85, "experience": 94, "overtaking": 83, "consistency": 88, "adaptability": 85, "tyreManagement": 88 },
+    "baseStats": { "pace": 81, "overtaking": 78, "defending": 81, "braking": 82, "consistency": 86, "experience": 92, "feedback": 89, "adaptability": 80, "racecraft": 82, "composure": 88, "starts": 80, "tyreManagement": 84 }
+  },
+  {
+    "id": "56ad63f6-8cc9-5d4b-9efa-82f13c3e630d",
+    "identity": { "firstName": "Oscar", "lastName": "Piastri", "dateOfBirth": "2001-04-06T00:00:00.000Z", "dorsalNumber": 81, "country": { "name": "Australia", "code": "AU" } },
+    "potentialBaseStats": { "pace": 94, "starts": 91, "braking": 95, "feedback": 88, "composure": 93, "defending": 91, "racecraft": 90, "experience": 88, "overtaking": 92, "consistency": 91, "adaptability": 93, "tyreManagement": 90 },
+    "baseStats": { "pace": 87, "overtaking": 88, "defending": 86, "braking": 88, "consistency": 83, "experience": 77, "feedback": 81, "adaptability": 83, "racecraft": 85, "composure": 89, "starts": 86, "tyreManagement": 88 }
+  },
+  {
+    "id": "706bc245-b8d2-508a-ad06-997f87bc98f5",
+    "identity": { "firstName": "Lando", "lastName": "Norris", "dateOfBirth": "1999-11-13T00:00:00.000Z", "dorsalNumber": 4, "country": { "name": "United Kingdom", "code": "GB" } },
+    "potentialBaseStats": { "pace": 95, "starts": 92, "braking": 94, "feedback": 90, "composure": 91, "defending": 89, "racecraft": 94, "experience": 90, "overtaking": 94, "consistency": 92, "adaptability": 94, "tyreManagement": 91 },
+    "baseStats": { "pace": 90, "starts": 90, "braking": 92, "feedback": 90, "composure": 91, "defending": 89, "racecraft": 92, "experience": 86, "overtaking": 91, "consistency": 90, "adaptability": 94, "tyreManagement": 90 }
+  },
+  {
+    "id": "8533e0b5-5395-56f8-92e3-b5175720b7d2",
+    "identity": { "firstName": "Nico", "lastName": "Hulkenberg", "dateOfBirth": "1987-08-19T00:00:00.000Z", "dorsalNumber": 27, "country": { "name": "Germany", "code": "DE" } },
+    "potentialBaseStats": { "pace": 82, "starts": 78, "braking": 83, "feedback": 88, "composure": 89, "defending": 86, "racecraft": 85, "experience": 93, "overtaking": 80, "consistency": 88, "adaptability": 82, "tyreManagement": 86 },
+    "baseStats": { "pace": 78, "overtaking": 78, "defending": 80, "braking": 78, "consistency": 84, "experience": 89, "feedback": 86, "adaptability": 80, "racecraft": 83, "composure": 87, "starts": 76, "tyreManagement": 80 }
+  },
+  {
+    "id": "6e190341-af5f-5f7e-9054-7e56a54b4964",
+    "identity": { "firstName": "Gabriel", "lastName": "Bortoleto", "dateOfBirth": "2004-10-14T00:00:00.000Z", "dorsalNumber": 5, "country": { "name": "Brazil", "code": "BR" } },
+    "potentialBaseStats": { "pace": 94, "starts": 92, "braking": 93, "feedback": 90, "composure": 89, "defending": 91, "racecraft": 90, "experience": 88, "overtaking": 93, "consistency": 89, "adaptability": 92, "tyreManagement": 95 },
+    "baseStats": { "pace": 82, "overtaking": 83, "defending": 79, "braking": 82, "consistency": 77, "experience": 60, "feedback": 70, "adaptability": 83, "racecraft": 84, "composure": 76, "starts": 81, "tyreManagement": 75 }
+  },
+  {
+    "id": "0c411322-84df-52f6-bc69-b59667e8a8c1",
+    "identity": { "firstName": "Kimi", "lastName": "Antonelli", "dateOfBirth": "2006-08-25T00:00:00.000Z", "dorsalNumber": 12, "country": { "name": "Italy", "code": "IT" } },
+    "potentialBaseStats": { "pace": 96, "starts": 92, "braking": 93, "feedback": 91, "composure": 94, "defending": 95, "racecraft": 93, "experience": 95, "overtaking": 92, "consistency": 94, "adaptability": 93, "tyreManagement": 94 },
+    "baseStats": { "pace": 88, "overtaking": 85, "defending": 79, "braking": 82, "consistency": 79, "experience": 59, "feedback": 76, "adaptability": 83, "racecraft": 83, "composure": 82, "starts": 82, "tyreManagement": 77 }
+  }
+]

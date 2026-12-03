@@ -1,0 +1,362 @@
+using System;
+using DemoRacing.Domain.Track;
+using DemoRacing.Simulation;
+using Godot;
+
+namespace DemoRacing.Game;
+
+/// <summary>
+/// 3D view of a <see cref="TrackDefinition"/>: maps track space (x, y) onto the ground plane (X, Z)
+/// with the circuit's elevation as Y, precomputes per-sample centre points, side vectors and slopes,
+/// and provides a smooth terrain height field around the asphalt. Shared by the track builder and
+/// the car views so both agree on the geometry.
+/// </summary>
+public sealed class TrackLayout
+{
+    /// <summary>Metres per track-space unit (a 1000-unit circuit becomes ~100 m across).</summary>
+    public const float Scale = 0.1f;
+
+    public const float PitLaneWidth = 3.0f;
+    public const float PitLaneGap = 2.2f;
+    public const float KerbWidth = 0.55f;
+    public const float GravelWidth = 3.5f;
+    private const float TerrainCell = 4f;
+    /// <summary>Ground extends well past the circuit so the fog, not a hard edge, is what you see in the distance.</summary>
+    private const float TerrainMargin = 160f;
+
+    private readonly float[] _heights;
+    private readonly float _sampleSpacing;
+    private readonly float[] _innerSign;
+    private readonly float[] _innerLimit;
+    private readonly float[] _clearance;
+    private readonly float[] _curvature;
+    private readonly float[] _arc;
+    private float[,]? _terrain;
+    private Vector3 _terrainOrigin;
+
+    public TrackLayout(TrackDefinition def)
+    {
+        Def = def;
+        N = def.CenterLine.Count;
+        Center = new Vector3[N];
+        Side = new Vector3[N];
+        _heights = new float[N];
+        for (int i = 0; i < N; i++)
+        {
+            _heights[i] = (float)def.Elevation[i];
+            Center[i] = ToWorld(def.CenterLine[i], _heights[i]);
+            Side[i] = SideOf(def.Headings[i]);
+        }
+        _sampleSpacing = (float)def.Length * Scale / N;
+        HalfWidth = (float)def.TrackWidth * Scale / 2f;
+        PitSign = (float)def.PitSide;
+        PitLaneOffset = HalfWidth + PitLaneGap + PitLaneWidth / 2f;
+
+        // Inside of each bend: offsets towards the centre of curvature are capped just short of the
+        // turn radius, so ribbons built from the centre line never fold over themselves in hairpins.
+        _innerSign = new float[N];
+        _innerLimit = new float[N];
+        var curvature = new float[N];
+        for (int i = 0; i < N; i++)
+        {
+            double turn = RaceMath.HeadingDelta(def.Headings[(i - 3 + N) % N], def.Headings[(i + 3) % N]);
+            curvature[i] = (float)(turn / (6 * _sampleSpacing));
+        }
+        _curvature = new float[N];
+        for (int i = 0; i < N; i++)
+        {
+            float k = 0;
+            for (int d = -4; d <= 4; d++) k += curvature[(i + d + N) % N];
+            k /= 9;
+            _curvature[i] = k;
+            _innerSign[i] = k >= 0 ? 1f : -1f;
+            _innerLimit[i] = Mathf.Abs(k) < 1e-4f ? float.MaxValue : 0.92f / Mathf.Abs(k);
+        }
+
+        // Clearance: half the distance to the nearest part of the circuit that is not this stretch,
+        // so verges and run-offs never spill onto a neighbouring piece of track.
+        _clearance = new float[N];
+        int skip = Mathf.Max(12, (int)(30f / Mathf.Max(_sampleSpacing, 0.01f)));
+        for (int i = 0; i < N; i++)
+        {
+            float best = float.MaxValue;
+            for (int j = 0; j < N; j += 2)
+            {
+                int d = Math.Abs(i - j);
+                if (Math.Min(d, N - d) < skip) continue;
+                float dx = Center[i].X - Center[j].X, dz = Center[i].Z - Center[j].Z;
+                if (Mathf.Abs(Center[i].Y - Center[j].Y) > 3f) continue; // different level: no clash
+                best = Mathf.Min(best, dx * dx + dz * dz);
+            }
+            _clearance[i] = Mathf.Sqrt(best) * 0.5f;
+        }
+
+        // Horizontal arc length along the centre line, for placing kit pieces by distance.
+        _arc = new float[N + 1];
+        for (int i = 0; i < N; i++)
+        {
+            var d = Center[(i + 1) % N] - Center[i];
+            _arc[i + 1] = _arc[i] + new Vector2(d.X, d.Z).Length();
+        }
+
+        Min = new Vector3((float)(TrackGeometry.SceneryMargin * 0.5) * Scale, 0, (float)(TrackGeometry.SceneryMargin * 0.5) * Scale);
+        Max = new Vector3((float)(def.Width - TrackGeometry.SceneryMargin * 0.5) * Scale, 0, (float)(def.Height - TrackGeometry.SceneryMargin * 0.5) * Scale);
+    }
+
+    public TrackDefinition Def { get; }
+    public int N { get; }
+    /// <summary>Centre-line points in world space, including elevation.</summary>
+    public Vector3[] Center { get; }
+    /// <summary>Unit vector perpendicular to the direction of travel (the side heading increases towards).</summary>
+    public Vector3[] Side { get; }
+    public float HalfWidth { get; }
+    public float PitSign { get; }
+    public float PitLaneOffset { get; }
+    public Vector3 Min { get; }
+    public Vector3 Max { get; }
+    public Vector3 MidPoint => (Min + Max) / 2f + Vector3.Up * AverageHeight;
+    public Vector3 Size => Max - Min;
+    public float AverageHeight => _heights.Length == 0 ? 0 : System.Linq.Enumerable.Average(_heights);
+
+    public static Vector3 ToWorld(TrackPoint p, float y = 0) => new((float)p.X * Scale, y, (float)p.Y * Scale);
+
+    public static Vector3 DirectionOf(double heading) => new((float)Math.Cos(heading), 0, (float)Math.Sin(heading));
+
+    public static Vector3 SideOf(double heading) => new(-(float)Math.Sin(heading), 0, (float)Math.Cos(heading));
+
+    /// <summary>Y rotation that points a Kenney model (which faces +Z) along <paramref name="heading"/>.</summary>
+    public static float YawOf(double heading) => Mathf.Atan2((float)Math.Cos(heading), (float)Math.Sin(heading));
+
+    public int IndexOf(double progress) => (int)(RaceMath.WrapProgress(progress) * N) % N;
+
+    /// <summary>
+    /// Sideways offset at sample <paramref name="i"/>, limited so geometry never folds on the inside
+    /// of a bend and (beyond the asphalt) never reaches a neighbouring part of the circuit.
+    /// </summary>
+    public float ClampLateral(int i, float lateral)
+    {
+        i = ((i % N) + N) % N;
+        float a = Mathf.Abs(lateral);
+        if (Mathf.Sign(lateral) == _innerSign[i] && a > _innerLimit[i]) a = _innerLimit[i];
+        float roadEdge = HalfWidth + KerbWidth;
+        if (a > roadEdge) a = Mathf.Max(roadEdge, Mathf.Min(a, _clearance[i]));
+        return Mathf.Sign(lateral) * a;
+    }
+
+    /// <summary>Signed curvature (1/m) at sample <paramref name="i"/>; positive turns towards the +lateral side.</summary>
+    public float CurvatureAt(int i) => _curvature[((i % N) + N) % N];
+
+    public float LapLength => _arc[N];
+
+    public float ArcAt(int i) => _arc[((i % N) + N) % N];
+
+    /// <summary>Length (m) of the centre-line segment from sample <paramref name="i"/> to the next.</summary>
+    public float SegmentLength(int i)
+    {
+        int k = ((i % N) + N) % N;
+        return _arc[k + 1] - _arc[k];
+    }
+
+    /// <summary>Sample index and fraction at arc length <paramref name="s"/> (wraps around the lap).</summary>
+    public (int Index, float T) AtArc(float s)
+    {
+        float L = _arc[N];
+        s = ((s % L) + L) % L;
+        int lo = 0, hi = N;
+        while (hi - lo > 1)
+        {
+            int mid = (lo + hi) / 2;
+            if (_arc[mid] <= s) lo = mid;
+            else hi = mid;
+        }
+        float seg = _arc[lo + 1] - _arc[lo];
+        return (lo, seg > 1e-6f ? (s - _arc[lo]) / seg : 0);
+    }
+
+    /// <summary>Point at arc length <paramref name="s"/>, offset sideways (clamped against folding unless <paramref name="raw"/>).</summary>
+    public Vector3 PointAt(float s, float lateral, bool raw = false)
+    {
+        var (i, t) = AtArc(s);
+        int j = (i + 1) % N;
+        var a = raw ? Center[i] + Side[i] * lateral : EdgePoint(i, lateral);
+        var b = raw ? Center[j] + Side[j] * lateral : EdgePoint(j, lateral);
+        return a.Lerp(b, t);
+    }
+
+    /// <summary>Lap progress (0..1) at arc length <paramref name="s"/>.</summary>
+    public double ProgressAtArc(float s)
+    {
+        var (i, t) = AtArc(s);
+        return (i + t) / N;
+    }
+
+    /// <summary>Point offset sideways from centre-line sample <paramref name="i"/> (clamped, with elevation).</summary>
+    public Vector3 EdgePoint(int i, float lateral)
+    {
+        i = ((i % N) + N) % N;
+        return Center[i] + Side[i] * ClampLateral(i, lateral);
+    }
+
+    /// <summary>Track height (m) at fractional lap progress.</summary>
+    public float HeightAt(double progress)
+    {
+        double exact = RaceMath.WrapProgress(progress) * N;
+        int i0 = (int)Math.Floor(exact) % N;
+        int i1 = (i0 + 1) % N;
+        float t = (float)(exact - Math.Floor(exact));
+        return Mathf.Lerp(_heights[i0], _heights[i1], t);
+    }
+
+    /// <summary>Uphill slope (rise over run) at fractional lap progress.</summary>
+    public float GradeAt(double progress)
+    {
+        double step = 1.0 / N;
+        return (HeightAt(progress + step) - HeightAt(progress - step)) / (2 * _sampleSpacing);
+    }
+
+    /// <summary>World position (with elevation), heading and pitch at <paramref name="progress"/>, shifted sideways by <paramref name="lateral"/> metres.</summary>
+    public (Vector3 Position, double Heading, float Pitch) Pose(double progress, float lateral, float lift = 0)
+    {
+        var (point, heading) = TrackGeometry.Sample(Def, progress);
+        var pos = ToWorld(point, HeightAt(progress) + lift) + SideOf(heading) * lateral;
+        return (pos, heading, -Mathf.Atan(GradeAt(progress)));
+    }
+
+    /// <summary>0 outside the pit zone, easing to 1 along the pit straight (smooth entry/exit tapers).</summary>
+    public float PitBlend(double progress)
+    {
+        var pit = Def.PitLane;
+        double span = RaceMath.ForwardProgressDistance(pit.EntryProgress, pit.ExitProgress);
+        double u = RaceMath.ForwardProgressDistance(pit.EntryProgress, progress) / Math.Max(span, 1e-6);
+        if (u > 1) return 0;
+        const double ramp = 0.25;
+        return (float)(RaceMath.Smoothstep(RaceMath.Clamp(u / ramp, 0, 1)) * RaceMath.Smoothstep(RaceMath.Clamp((1 - u) / ramp, 0, 1)));
+    }
+
+    public float PitLateral(double progress) => PitSign * PitLaneOffset * PitBlend(progress);
+
+    /// <summary>+1/-1: which side the run-off sits on (the outside of the corner), from the curvature over the whole zone.</summary>
+    public float EscapeSign(EscapeZoneDefinition zone)
+    {
+        int from = IndexOf(zone.EntryProgress);
+        int count = Math.Max(1, (int)(RaceMath.ForwardProgressDistance(zone.EntryProgress, zone.ExitProgress) * N));
+        float sum = 0;
+        for (int k = 0; k <= count; k++) sum += CurvatureAt(from + k);
+        return sum >= 0 ? -1f : 1f;
+    }
+
+    /// <summary>Squared horizontal distance from a point to the nearest centre-line sample.</summary>
+    public float DistanceSqToLine(Vector3 p, int step = 2)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < N; i += step)
+        {
+            float dx = Center[i].X - p.X, dz = Center[i].Z - p.Z;
+            float d = dx * dx + dz * dz;
+            if (d < best) best = d;
+        }
+        return best;
+    }
+
+    // ---------- Terrain ----------
+
+    public Vector3 TerrainOrigin
+    {
+        get
+        {
+            EnsureTerrain();
+            return _terrainOrigin;
+        }
+    }
+
+    public float TerrainCellSize => TerrainCell;
+
+    public float[,] TerrainGrid
+    {
+        get
+        {
+            EnsureTerrain();
+            return _terrain!;
+        }
+    }
+
+    /// <summary>Ground height at a horizontal position (bilinear over the cached height field).</summary>
+    /// <summary>Lowest point of the generated terrain.</summary>
+    public float TerrainMinHeight
+    {
+        get
+        {
+            EnsureTerrain();
+            float min = float.MaxValue;
+            foreach (float h in _terrain!) min = Mathf.Min(min, h);
+            return min;
+        }
+    }
+
+    public float TerrainHeight(float x, float z)
+    {
+        EnsureTerrain();
+        var grid = _terrain!;
+        float gx = (x - _terrainOrigin.X) / TerrainCell, gz = (z - _terrainOrigin.Z) / TerrainCell;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        gx = Mathf.Clamp(gx, 0, w - 1.001f);
+        gz = Mathf.Clamp(gz, 0, h - 1.001f);
+        int x0 = (int)gx, z0 = (int)gz;
+        float tx = gx - x0, tz = gz - z0;
+        float a = Mathf.Lerp(grid[x0, z0], grid[x0 + 1, z0], tx);
+        float b = Mathf.Lerp(grid[x0, z0 + 1], grid[x0 + 1, z0 + 1], tx);
+        return Mathf.Lerp(a, b, tz);
+    }
+
+    /// <summary>
+    /// Builds the ground height field once: inverse-distance weighting of the track heights, so the
+    /// land rolls with the circuit (hills the track climbs, the valley at La Caixa...). It sits a
+    /// little below the asphalt so it never pokes through.
+    /// </summary>
+    /// <summary>
+    /// Desert circuits sit among low sand hills: smooth ridges that rise only well away from the track
+    /// (from ~35 m out) so the circuit itself stays flat. Other biomes: none.
+    /// </summary>
+    private float Dunes(float x, float z, float distanceToTrack)
+    {
+        if (Def.Biome != TrackBiome.Desert) return 0;
+        float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp((distanceToTrack - 35f) / 90f, 0, 1));
+        if (fade <= 0) return 0;
+        int seed = 0;
+        foreach (char c in Def.Id) seed = seed * 31 + c;
+        float p1 = (seed & 255) * 0.0245f, p2 = ((seed >> 8) & 255) * 0.0245f, p3 = ((seed >> 16) & 255) * 0.0245f;
+        float ridge = Mathf.Sin(x * 0.021f + p1) * Mathf.Cos(z * 0.017f + p2) * 0.6f
+            + Mathf.Sin((x + z) * 0.0085f + p3) * 0.4f;
+        float hills = Mathf.Max(0, ridge + 0.35f) * 8f;
+        return hills * fade;
+    }
+
+    private void EnsureTerrain()
+    {
+        if (_terrain != null) return;
+        _terrainOrigin = Min - new Vector3(TerrainMargin, 0, TerrainMargin);
+        var size = Size + new Vector3(TerrainMargin * 2, 0, TerrainMargin * 2);
+        int w = (int)(size.X / TerrainCell) + 2, h = (int)(size.Z / TerrainCell) + 2;
+        _terrain = new float[w, h];
+        float avg = AverageHeight;
+        for (int gx = 0; gx < w; gx++)
+        for (int gz = 0; gz < h; gz++)
+        {
+            float x = _terrainOrigin.X + gx * TerrainCell, z = _terrainOrigin.Z + gz * TerrainCell;
+            double sum = 0, weights = 0, nearest = double.MaxValue;
+            for (int i = 0; i < N; i += 3)
+            {
+                double dx = Center[i].X - x, dz = Center[i].Z - z;
+                double d2 = dx * dx + dz * dz + 1;
+                nearest = Math.Min(nearest, d2);
+                double wgt = 1 / (d2 * d2);
+                sum += _heights[i] * wgt;
+                weights += wgt;
+            }
+            float idw = (float)(sum / weights);
+            // Far from the circuit the land relaxes towards the average height.
+            float far = Mathf.Clamp(((float)Math.Sqrt(nearest) - 25f) / 60f, 0f, 1f);
+            _terrain[gx, gz] = Mathf.Lerp(idw, avg, far * 0.6f) - 0.12f + Dunes(x, z, (float)Math.Sqrt(nearest));
+        }
+    }
+}

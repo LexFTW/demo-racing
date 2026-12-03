@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "dependencies": { "svg-path-properties": "^2.2.0" } }

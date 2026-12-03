@@ -1,0 +1,378 @@
+using System.IO;
+using DemoRacing.Domain;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using DemoRacing.Domain.Track;
+using DemoRacing.Simulation;
+
+// Runs full races headlessly and checks the invariants the game relies on.
+int failures = 0;
+void Check(bool ok, string what)
+{
+    Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}");
+    if (!ok) failures++;
+}
+
+var overlapsByTrack = new Dictionary<string, int>();
+var overtakesByTrack = new Dictionary<string, int>();
+
+string RunRace(string trackId, uint seed, int laps, int speed, out RaceSnapshot final, out int scDeploys) // caution periods: yellow flags and safety cars
+{
+    var engine = new RaceEngine(new RaceSimulationConfig(seed, trackId, laps, "astonmartin"), TrackLibrary.Get(trackId));
+    int sc = 0, overtakes = 0, overlaps = 0;
+    engine.EventRaised += e =>
+    {
+        if (e.Message.StartsWith("Safety car en") || e.Message.StartsWith("Bandera amarilla")) sc++;
+        if (e.Type == RaceEventType.Overtake) overtakes++;
+    };
+    engine.SetSpeed(speed);
+    engine.Start();
+    int guard = 0;
+    while (!engine.IsFinished && guard++ < 200_000)
+    {
+        engine.Tick();
+        overlaps += engine.Traffic.CountOverlaps(engine.LastSnapshot!.Cars);
+    }
+    overlapsByTrack[$"{trackId}@x{speed}"] = overlaps;
+    overtakesByTrack[$"{trackId}@x{speed}"] = overtakes;
+    final = engine.LastSnapshot!;
+    scDeploys = sc;
+    var sb = new StringBuilder();
+    foreach (var c in final.Cars.OrderBy(c => c.Position)) sb.Append($"{c.CarId}:{c.Lap}:{c.Progress:R};");
+    return sb.ToString();
+}
+
+Check(new SeededRandom(1).Next() == 0.6270739405881613, "PRNG matches JavaScript mulberry32(1)");
+
+foreach (var track in TrackLibrary.All.Values)
+{
+    Check(Math.Abs(track.CornerFactor.Average(f => 1 / f) - 1) < 1e-9, $"{track.Id}: speed profile keeps the reference lap time");
+    Check(track.SpeedKmh.Min() < 170 && track.SpeedKmh.Max() > 240, $"{track.Id}: brakes for corners ({track.SpeedKmh.Min():0}-{track.SpeedKmh.Max():0} km/h)");
+    Check(track.EscapeZones.Count > 0, $"{track.Id}: has gravel traps ({track.EscapeZones.Count})");
+    Check(track.DrsZones.Count >= 1, $"{track.Id}: has Overtake Mode zones ({track.DrsZones.Count})");
+}
+
+var a = RunRace("barcelona-circuit", 20260101, 30, 1, out var barcelona, out var scCount);
+var b = RunRace("barcelona-circuit", 20260101, 30, 1, out _, out _);
+Check(a == b, "same seed => identical race");
+Check(barcelona.Status == RaceStatus.Finished, "30-lap race reaches the chequered flag");
+Check(scCount >= 1, "yellow flag / safety car after the scripted retirement");
+Check(barcelona.Cars.Where(c => !c.Retired).All(c => c.PitStopCount >= 1), $"every running car makes at least one tyre stop ({barcelona.Cars.Sum(c => c.PitStopCount)} stops)");
+Check(barcelona.Cars.Where(c => !c.Retired).All(c => c.TyreWear < 0.95), "nobody runs the tyres to destruction");
+
+foreach (var id in TrackLibrary.All.Keys)
+{
+    RunRace(id, 20260101, 30, 1, out _, out _);
+    Check(overlapsByTrack[$"{id}@x1"] == 0, $"{id}: 30 laps without a single car overlapping another");
+    Check(overtakesByTrack[$"{id}@x1"] > 20, $"{id}: overtaking still happens ({overtakesByTrack[$"{id}@x1"]} overtakes)");
+}
+
+foreach (var id in TrackLibrary.All.Keys)
+{
+    RunRace(id, 7, 5, 8, out var fin, out _);
+    Check(fin.Status == RaceStatus.Finished && fin.Cars.All(c => !c.PitLane) && fin.Cars.Sum(c => c.PitStopCount) >= 10,
+        $"{id}: x8 short race finishes, nobody stranded in the pit lane");
+}
+
+// Racing line and defending.
+foreach (var id in new[] { "barcelona-circuit", "spa-circuit" })
+{
+    var e = new RaceEngine(new RaceSimulationConfig(7, id, 12, "astonmartin"), TrackLibrary.Get(id));
+    e.SetSpeed(1);
+    e.Start();
+    long on = 0, total = 0, drs = 0, dirty = 0, push = 0, conserve = 0;
+    int defences = 0;
+    var wasDefending = new Dictionary<string, bool>();
+    for (int g = 0; g < 200000 && e.LastSnapshot?.Status != RaceStatus.Finished; g++)
+    {
+        e.Tick();
+        foreach (var c in e.LastSnapshot!.Cars)
+        {
+            if (c.Retired || c.PitLane) continue;
+            total++;
+            if (!c.Passing && !c.Defending && Math.Abs(c.Lateral - e.Traffic.LineAt(c.Progress)) < 4) on++;
+            if (c.Defending && !wasDefending.GetValueOrDefault(c.CarId)) defences++;
+            if (c.OvertakeActive) drs++;
+            if (c.DirtyAir > 0.3) dirty++;
+            if (c.Mode == DriverMode.Push) push++;
+            if (c.Mode == DriverMode.Conserve) conserve++;
+            wasDefending[c.CarId] = c.Defending;
+        }
+    }
+    Check(on > total * 0.6, $"{id}: cars follow the racing line most of the time ({100.0 * on / total:0}%)");
+    Check(defences > 10, $"{id}: defenders cover attacks ({defences} defensive moves)");
+    Check(drs > 0 && dirty > 0, $"{id}: Overtake Mode used ({100.0 * drs / total:0.0}% of car-ticks) and cars feel dirty air ({100.0 * dirty / total:0.0}%)");
+    Check(push > 0 && conserve > 0, $"{id}: drivers both push ({100.0 * push / total:0}%) and conserve ({100.0 * conserve / total:0}%)");
+}
+
+// Pit wall orders for the player's cars.
+{
+    var e = new RaceEngine(new RaceSimulationConfig(11, "spa-circuit", 20, "astonmartin"), TrackLibrary.Get("spa-circuit"));
+    e.SetSpeed(4);
+    e.Start();
+    e.SetDriverMode("astonmartin-1", DriverMode.Push);
+    e.RequestPit("astonmartin-1", true, TyreCompound.Hard);
+    int guard = 0;
+    while (!e.IsFinished && guard++ < 200_000 && e.LastSnapshot!.Cars.First(c => c.CarId == "astonmartin-1").PitStopCount == 0) e.Tick();
+    var me = e.LastSnapshot!.Cars.First(c => c.CarId == "astonmartin-1");
+    Check(me.PitStopCount == 1 && me.TyreCompound == TyreCompound.Hard && me.Lap <= 3, $"player BOX call honoured (stopped on lap {me.Lap} for {me.TyreCompound})");
+    Check(e.PlayerOrders("astonmartin-1") is { PitRequested: false, Mode: DriverMode.Push }, "BOX call cleared after the stop, mode kept");
+    Check(e.PlayerOrders("redbull-1") == null, "AI cars can't be ordered by the player");
+}
+
+// Driver roster (data/drivers.json): real drivers and ratings on the grid.
+{
+    string path = Path.Combine(AppContext.BaseDirectory, "../../../../../data/drivers.json");
+    if (File.Exists(path))
+    {
+        var roster = DriverRoster.Parse(File.ReadAllText(path));
+        Drivers.UseRoster(roster);
+        var top = Drivers.All.OrderByDescending(d => d.Overall).First();
+        Check(roster.Count > 0 && Drivers.All.Count == Teams.All.Count * 2, $"roster loaded ({roster.Count} drivers in file, {Drivers.All.Count(d => d.Overall > 0)} real on the grid of {Drivers.All.Count})");
+        Check(top.Name == roster.OrderByDescending(r => r.Overall).First().FirstName + " " + roster.OrderByDescending(r => r.Overall).First().LastName
+              && Teams.Get(top.TeamId).CarPerformance == Teams.All.Max(t => t.CarPerformance), $"best driver ({top.Name}) in the best car ({top.TeamId})");
+        var e1 = new RaceEngine(new RaceSimulationConfig(5, "barcelona-circuit", 10, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+        var e2 = new RaceEngine(new RaceSimulationConfig(5, "barcelona-circuit", 10, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+        e1.SetSpeed(8); e2.SetSpeed(8); e1.Start(); e2.Start();
+        for (int g = 0; g < 200_000 && !e1.IsFinished; g++) { e1.Tick(); e2.Tick(); }
+        var r1 = e1.LastSnapshot!.Cars.OrderBy(c => c.Position).Select(c => c.DriverId).ToList();
+        var r2 = e2.LastSnapshot!.Cars.OrderBy(c => c.Position).Select(c => c.DriverId).ToList();
+        Check(e1.IsFinished && r1.SequenceEqual(r2), $"race with the roster finishes and is deterministic (winner {Drivers.Get(r1[0]).Name})");
+        Drivers.UseGenerated();
+    }
+}
+
+// Race weekend: free practice -> qualifying (Q1/Q2/Q3) -> race from the qualifying grid.
+foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
+{
+    if (!TrackLibrary.All.ContainsKey(id)) continue;
+    var track = TrackLibrary.Get(id);
+    RaceEngine Session(SessionType type, IReadOnlyList<string>? grid = null, IReadOnlyDictionary<string, double>? setup = null) =>
+        new(new RaceSimulationConfig(11, id, 20, "astonmartin", type, grid, setup), track);
+
+    // Practice
+    var fp = Session(SessionType.Practice);
+    int overlaps = 0, ticks = 0;
+    fp.SetSpeed(8); fp.Start(); fp.AutoRunPlayerCars();
+    while (!fp.IsFinished && ticks++ < 100_000) { fp.Tick(); overlaps += fp.Traffic.CountOverlaps(fp.LastSnapshot!.Cars); }
+    var fpCars = fp.LastSnapshot!.Cars;
+    Check(fp.IsFinished && fpCars.All(c => c.BestLap > 60 && c.BestLap < 130), $"{id}: practice ends with a lap time for everyone (best {SessionDirector.FormatLap(fpCars.Min(c => c.BestLap))}, slowest {SessionDirector.FormatLap(fpCars.Max(c => c.BestLap))})");
+    Check(fpCars.All(c => fp.Director!.LapsCompleted(c.CarId) >= 6), $"{id}: every car runs in practice (min {fpCars.Min(c => fp.Director!.LapsCompleted(c.CarId))} laps)");
+    var setup = fp.SetupByCar();
+    var aiSetups = fpCars.Where(c => c.TeamId != "astonmartin").Select(c => setup[c.CarId]).ToList();
+    Check(aiSetups.Average() > 85 && aiSetups.Min() > 70, $"{id}: AI engineers converge on the set-up during practice (avg {aiSetups.Average():0}%, min {aiSetups.Min():0}%)");
+    Check(fpCars.All(c => c.Feedback != null && c.Feedback.Areas.Count == 3), $"{id}: every driver gave set-up feedback");
+    Check(overlaps == 0, $"{id}: practice without cars overlapping ({overlaps})");
+
+    // Qualifying
+    var q = Session(SessionType.Qualifying, null, setup);
+    int intermissions = 0; ticks = 0;
+    q.SetSpeed(8); q.Start(); q.AutoRunPlayerCars();
+    while (!q.IsFinished && ticks++ < 200_000)
+    {
+        if (q.InIntermission) { intermissions++; q.ContinueSession(); }
+        q.Tick();
+    }
+    var grid = q.Classification();
+    var qc = q.LastSnapshot!.Cars;
+    int n = qc.Count;
+    Check(q.IsFinished && intermissions == 2 && grid.Count == n && grid.Distinct().Count() == n, $"{id}: Q1, Q2 and Q3 give a full grid of {n}");
+    Check(qc.Count(c => c.Eliminated) == n - 10, $"{id}: {n - 16} out in Q1, 6 in Q2, 10 fight for pole");
+    var top10 = grid.Take(10).ToList();
+    Check(top10.All(cid => q.Director!.SegmentBest(cid, 2) > 0), $"{id}: every Q3 car sets a time");
+    bool sorted = true;
+    for (int i = 1; i < 10; i++) sorted &= q.Director!.SegmentBest(top10[i - 1], 2) <= q.Director!.SegmentBest(top10[i], 2);
+    Check(sorted, $"{id}: pole {Drivers.Get(grid[0]).Name} {SessionDirector.FormatLap(q.Director!.SegmentBest(grid[0], 2))}, top 10 ordered by Q3 time");
+
+    var q2 = Session(SessionType.Qualifying, null, setup);
+    q2.SimulateToEnd();
+    Check(q2.Classification().SequenceEqual(grid), $"{id}: simulated qualifying is deterministic");
+
+    // Race from that grid
+    var race = Session(SessionType.Race, grid, setup);
+    var start = race.LastSnapshot ?? null;
+    race.Start();
+    var startOrder = race.LastSnapshot!.Cars.OrderBy(c => c.Position).Select(c => c.CarId).ToList();
+    Check(startOrder.SequenceEqual(grid), $"{id}: race starts in qualifying order");
+    race.SimulateToEnd();
+    Check(race.IsFinished, $"{id}: the race from the qualifying grid finishes (winner {Drivers.Get(race.Classification()[0]).Name})");
+}
+
+// Player in practice: send a car out on hards, call it back in.
+{
+    var e = new RaceEngine(new RaceSimulationConfig(3, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), TrackLibrary.Get("barcelona-circuit"));
+    e.SetSpeed(8); e.Start();
+    var id = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
+    bool sent = e.SendOut(id, TyreCompound.Hard);
+    for (int i = 0; i < 400; i++) e.Tick();
+    var me = e.LastSnapshot!.Cars.First(c => c.CarId == id);
+    Check(sent && !me.InGarage && me.TyreCompound == TyreCompound.Hard && me.BestLap > 0, $"player sends a car out on hards and it sets a time ({SessionDirector.FormatLap(me.BestLap)})");
+    e.CallIn(id);
+    int t = 0;
+    while (!e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage && t++ < 400) e.Tick();
+    var back = e.LastSnapshot!.Cars.First(c => c.CarId == id);
+    for (int i = 0; i < 300; i++) e.Tick();
+    Check(back.InGarage && e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage, "called-in car returns to the garage and stays there");
+}
+
+// The set-up game: feedback points towards the ideal, the ideal set-up is 100% and faster.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var ideal = SetupModel.Ideal(track, "x");
+    // Too little wing: the aero bar is low and the driver asks for more; moving one slider moves several bars.
+    var off = ideal.With(SetupParam.RearWing, ideal.RearWing - 0.35).With(SetupParam.FrontWing, ideal.FrontWing - 0.25);
+    var fb = SetupModel.Feedback(off, ideal, 3, 10);
+    var aero = fb.Areas.First(a => a.Area == SetupArea.Aero);
+    var speed = fb.Areas.First(a => a.Area == SetupArea.Speed);
+    Check(aero.Direction > 0 && speed.Direction < 0, $"feedback asks for more downforce and less top speed («{aero.Comment}» / «{speed.Comment}»)");
+    var moved = CarSetup.Neutral.With(SetupParam.RearWing, 0.8);
+    Check(SetupModel.AreaValue(moved, SetupArea.Aero) > 0.5 && SetupModel.AreaValue(moved, SetupArea.Speed) < 0.5, "one slider moves several bars (more rear wing: more aero, less speed)");
+    var early = SetupModel.Feedback(off, ideal, 1, 2).Areas.First(a => a.Area == SetupArea.Aero).Comment;
+    var later = SetupModel.Feedback(off, ideal, 5, 8).Areas.First(a => a.Area == SetupArea.Aero).Comment;
+    Check(early.Contains("aún no") && later.Contains("mucho"), $"the driver gets more precise with laps («{early}» -> «{later}»)");
+    Check(Math.Abs(SetupModel.Satisfaction(ideal, ideal) - 100) < 1e-9 && fb.Satisfaction < 70, $"ideal set-up = 100%, off set-up = {fb.Satisfaction:0}%");
+    var fast = track.Id != "" && TrackLibrary.Get("spa-circuit") is { } spa ? SetupModel.Ideal(spa, "x") : ideal;
+    Check(Math.Abs(fast.RearWing - ideal.RearWing) > 0.01, $"each circuit wants its own set-up (rear wing Barcelona {ideal.RearWing:0.00}, Spa {fast.RearWing:0.00})");
+
+    // Player: perfect set-up vs a bad one, same car, practice lap times.
+    double Best(Func<CarSetup, CarSetup> pick)
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(4, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), track);
+        e.SetSpeed(8); e.Start();
+        var id = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
+        e.SetSetup(id, pick(e.IdealSetup(id)));
+        e.SendOut(id, TyreCompound.Medium);
+        for (int i = 0; i < 500; i++) e.Tick();
+        return e.LastSnapshot!.Cars.First(c => c.CarId == id).BestLap;
+    }
+    double good = Best(i => i), bad = Best(i => new CarSetup(1 - i.FrontWing, 1 - i.RearWing, 1 - i.Suspension, 1 - i.Camber, 1 - i.Gearbox));
+    Check(good < bad - 0.5, $"a good set-up is faster ({SessionDirector.FormatLap(good)} vs {SessionDirector.FormatLap(bad)})");
+}
+
+// Race start: five red lights on the grid, then lights out.
+{
+    var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+    var seen = new List<int>();
+    e.Start();
+    var grid = e.LastSnapshot!.Cars.ToDictionary(c => c.CarId, c => RaceMath.RaceDistance(c));
+    bool still = true;
+    for (int i = 0; i < 400 && e.StartLights >= 0; i++)
+    {
+        if (seen.Count == 0 || seen[^1] != e.StartLights) seen.Add(e.StartLights);
+        e.Tick();
+        still &= e.LastSnapshot!.Status != RaceStatus.Formation || e.LastSnapshot.Cars.All(c => RaceMath.RaceDistance(c) == grid[c.CarId]);
+    }
+    Check(seen.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5 }) && e.StartLights == -1 && e.LastSnapshot!.Status == RaceStatus.Racing, $"start lights: {string.Join("-", seen)} then lights out");
+    Check(still, "cars wait on the grid until the lights go out");
+}
+
+// Practice -> qualifying: the track rubbers in, quali laps are faster than practice.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var fp = new RaceEngine(new RaceSimulationConfig(7, track.Id, 30, "astonmartin", SessionType.Practice), track);
+    fp.SimulateToEnd();
+    var q = new RaceEngine(new RaceSimulationConfig(7, track.Id, 30, "astonmartin", SessionType.Qualifying, null, fp.SetupByCar()), track);
+    q.SimulateToEnd();
+    var fpBest = fp.LastSnapshot!.Cars.ToDictionary(c => c.CarId, c => c.BestLap);
+    var faster = q.LastSnapshot!.Cars.Count(c => q.Director!.SegmentBest(c.CarId, 0) < fpBest[c.CarId]);
+    Check(faster >= q.LastSnapshot.Cars.Count * 0.8, $"qualifying is faster than practice for {faster}/{q.LastSnapshot.Cars.Count} drivers");
+}
+
+// The player's cars wait in the garage until sent out.
+{
+    var e = new RaceEngine(new RaceSimulationConfig(3, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), TrackLibrary.Get("barcelona-circuit"));
+    e.SetSpeed(8); e.Start();
+    for (int i = 0; i < 1500; i++) e.Tick();
+    Check(e.LastSnapshot!.Cars.Where(c => c.TeamId == "astonmartin").All(c => c.InGarage), "player cars stay in the garage until the player sends them out");
+    Check(e.LastSnapshot!.Cars.Count(c => !c.InGarage) > 5, "AI cars go out on their own");
+}
+
+// Acceleration: no 0-300 km/h jumps at the start or out of the pits.
+{
+    var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+    e.Start();
+    while (e.LastSnapshot!.Status == RaceStatus.Formation) e.Tick();
+    double t = 0, at100 = -1, at250 = -1, maxJump = 0, prev = 0;
+    for (int i = 0; i < 600; i++)
+    {
+        e.Tick(); t += RaceEngine.TickIntervalSeconds * RaceEngine.TimeScale;
+        double v = e.LastSnapshot!.Cars.First(c => c.Position == 1).Speed;
+        if (i < 120) maxJump = Math.Max(maxJump, v - prev);
+        prev = v;
+        if (at100 < 0 && v >= 100) at100 = t;
+        if (at250 < 0 && v >= 250) at250 = t;
+    }
+    Check(at100 > 1.2 && at250 > 5, $"standing start: 0-100 km/h in {at100:0.0} s, 0-250 in {at250:0.0} s (max +{maxJump:0} km/h per tick)");
+}
+
+// Blue flags: lapped cars let the leaders through quickly; the lapping car gets DRS within 1 s of them.
+{
+    var e = new RaceEngine(new RaceSimulationConfig(5, "barcelona-circuit", 30, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+    e.SetSpeed(4); e.Start();
+    var blueTicks = new Dictionary<string, int>();
+    int lappingDrs = 0, ticks = 0, overlaps = 0;
+    while (!e.IsFinished && ticks++ < 60_000)
+    {
+        e.Tick();
+        var cars = e.LastSnapshot!.Cars;
+        overlaps += e.Traffic.CountOverlaps(cars);
+        // Time the faster car spends right behind the backmarker (within 0.4 s): that's the real hold-up.
+        foreach (var c in cars.Where(c => c.BlueFlag))
+        {
+            var f = cars.First(o => o.CarId == c.BlueFlagFor);
+            if (RaceMath.ForwardProgressDistance(f.Progress, c.Progress) * RaceOrderCalculator.BaseLapSeconds > 0.4) continue;
+            var k = c.CarId + ">" + c.BlueFlagFor; blueTicks[k] = blueTicks.GetValueOrDefault(k) + 1;
+        }
+        foreach (var c in cars.Where(c => c.OvertakeActive))
+            if (cars.Any(o => o.BlueFlag && o.BlueFlagFor == c.CarId) && (c.Position == 1 || c.GapToCarAhead > 1.0)) lappingDrs++;
+    }
+    double secPerTick = RaceEngine.TickIntervalSeconds * RaceEngine.TimeScale * 4;
+    double avg = blueTicks.Count == 0 ? 0 : blueTicks.Values.Average() * secPerTick;
+    double worst = blueTicks.Count == 0 ? 0 : blueTicks.Values.Max() * secPerTick;
+    Check(blueTicks.Count > 5 && avg < 6 && worst < 15, $"blue flags: {blueTicks.Count} lappings, the faster car spends {avg:0.0} s right behind the backmarker on average (worst {worst:0.0} s)");
+    Check(lappingDrs > 0, $"the lapping car gets Overtake Mode within 1 s of the backmarker ({lappingDrs} ticks)");
+    Check(overlaps == 0, $"no overlaps while lapping ({overlaps})");
+}
+
+// Energy: balanced is neutral over a lap, boost empties the battery, harvest refills it; the AI manages it.
+foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circuit" })
+{
+    var track = TrackLibrary.Get(id);
+    // One lap through the circuit's speed profile, one sample at a time.
+    double After(EnergyMode mode, int laps)
+    {
+        var car = new RaceCarState { CarId = "x", TeamId = "x", DriverId = "x", Battery = 0.5, Energy = mode };
+        var v = track.SpeedKmh; double max = v.Max();
+        double total = v.Sum(x => 1 / Math.Max(30, x));
+        var (st, co) = EnergyModel.PhaseSeconds(v, RaceOrderCalculator.BaseLapSeconds);
+        for (int lap = 0; lap < laps; lap++)
+            foreach (var x in v)
+                EnergyModel.Update(car, RaceOrderCalculator.BaseLapSeconds * (1 / Math.Max(30, x)) / total, x / max, false, st, co);
+        return car.Battery - 0.5;
+    }
+    double bal = After(EnergyMode.Balanced, 4), boost = After(EnergyMode.Boost, 1), harvest = After(EnergyMode.Harvest, 1);
+    Check(Math.Abs(bal) < 0.02 && boost < -0.2 && harvest > 0.2, $"{id}: battery per lap: balanced {bal / 4:+0.00;-0.00;0.00}, boost {boost:+0.00;-0.00}, harvest {harvest:+0.00;-0.00}");
+}
+{
+    var e = new RaceEngine(new RaceSimulationConfig(23, "barcelona-circuit", 30, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+    e.SetSpeed(4); e.Start();
+    var modes = new Dictionary<EnergyMode, int>();
+    double minB = 1, maxB = 0; int t = 0;
+    while (!e.IsFinished && t++ < 60_000)
+    {
+        e.Tick();
+        foreach (var c in e.LastSnapshot!.Cars.Where(c => c.TeamId != "astonmartin" && !c.Retired && c.Status == CarStatus.Racing))
+        {
+            modes[c.Energy] = modes.GetValueOrDefault(c.Energy) + 1;
+            minB = Math.Min(minB, c.Battery); maxB = Math.Max(maxB, c.Battery);
+        }
+    }
+    int all = modes.Values.Sum();
+    Check(modes.Count == 3 && modes.Values.All(v => v > all * 0.03) && minB >= 0 && maxB <= 1,
+        $"AI manages the battery: {string.Join(", ", modes.OrderBy(m => m.Key).Select(m => $"{EnergyModel.Name(m.Key)} {100.0 * m.Value / all:0}%"))}; battery {minB:0.00}-{maxB:0.00}");
+}
+
+Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
+return failures == 0 ? 0 : 1;

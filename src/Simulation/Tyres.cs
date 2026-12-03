@@ -1,0 +1,87 @@
+using System;
+
+namespace DemoRacing.Simulation;
+
+/// <summary>Per-compound behaviour. Tyre life is expressed as a share of the race distance, so every race
+/// length asks for at least one stop and the strategy question (which compounds, when) stays the same.</summary>
+/// <param name="Grip">Pace multiplier when fresh and in the window.</param>
+/// <param name="WindowCentre">Ideal operating temperature (°C).</param>
+/// <param name="LifeShare">Share of the race a compound lasts at normal pace before reaching the stop threshold.</param>
+public sealed record TyreSpec(TyreCompound Compound, double Grip, double WindowCentre, double LifeShare)
+{
+    /// <summary>± °C around <see cref="WindowCentre"/> where the tyre gives full grip.</summary>
+    public const double WindowHalfWidth = 12;
+    public double WindowLow => WindowCentre - WindowHalfWidth;
+    public double WindowHigh => WindowCentre + WindowHalfWidth;
+}
+
+/// <summary>
+/// Tyre temperature and wear, and the grip they leave. Deliberately simple (a manager game, not a tyre
+/// physics model): temperature relaxes towards a target set by driving mode, dirty air and caution periods;
+/// wear accumulates with pace, overheating and the driver's tyre management.
+/// </summary>
+public static class TyreModel
+{
+    /// <summary>Wear at which a stop is due (grip then starts falling off a cliff).</summary>
+    public const double StopThreshold = 0.72;
+    /// <summary>Temperature of a fresh set leaving the pits / sitting on the grid (cold: slower out-lap).</summary>
+    public const double ColdOffset = -26;
+    public const double GridOffset = -14;
+    private const double RelaxSeconds = 22;
+
+    public static TyreSpec Spec(TyreCompound compound) => compound switch
+    {
+        TyreCompound.Soft => new(compound, 1.010, 100, 0.40),
+        TyreCompound.Hard => new(compound, 0.991, 88, 0.85),
+        _ => new(TyreCompound.Medium, 1.000, 94, 0.60),
+    };
+
+    public static void Fit(RaceCarState car, TyreCompound compound, double tempOffset)
+    {
+        car.TyreCompound = compound;
+        car.TyreWear = 0;
+        car.TyreAge = 0;
+        car.TyreTemp = Spec(compound).WindowCentre + tempOffset;
+    }
+
+    /// <summary>Advances temperature and wear by <paramref name="dt"/> simulated seconds.</summary>
+    /// <param name="dirtyAir">0..1: how deep in another car's wake (overheats the tyres).</param>
+    /// <param name="paceShare">Fraction of a lap covered this tick at reference pace (wear follows distance).</param>
+    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement)
+    {
+        var spec = Spec(car.TyreCompound);
+        double target = spec.WindowCentre
+            + mode switch { DriverMode.Push => 12, DriverMode.Conserve => -9, _ => 0 }
+            + dirtyAir * 13
+            + (caution ? -16 : 0);
+        car.TyreTemp += (target - car.TyreTemp) * (1 - Math.Exp(-dt / RelaxSeconds));
+
+        double overheat = Math.Max(0, car.TyreTemp - spec.WindowHigh);
+        double modeWear = mode switch { DriverMode.Push => 1.55, DriverMode.Conserve => 0.62, _ => 1.0 };
+        double management = 1.22 - 0.44 * tyreManagement / 100.0;
+        double perLap = StopThreshold / Math.Max(1, spec.LifeShare * totalLaps);
+        double cautionWear = caution ? 0.35 : 1;
+        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * (1 + overheat * 0.03));
+        car.TyreAge += paceShare;
+    }
+
+    /// <summary>Pace multiplier from compound, temperature window and wear (with a cliff past the stop threshold).</summary>
+    public static double Grip(RaceCarState car)
+    {
+        var spec = Spec(car.TyreCompound);
+        double outside = Math.Max(0, Math.Max(spec.WindowLow - car.TyreTemp, car.TyreTemp - spec.WindowHigh));
+        double temperature = 1 - Math.Min(0.045, 0.00013 * outside * outside);
+        double cliff = Math.Max(0, car.TyreWear - StopThreshold) / (1 - StopThreshold);
+        double wear = 1 - 0.014 * car.TyreWear - 0.06 * cliff * cliff;
+        return spec.Grip * temperature * wear;
+    }
+
+    /// <summary>Compound for the remaining laps: soft for a short sprint, hard for a long stint.</summary>
+    public static TyreCompound ChooseFor(int lapsRemaining, int totalLaps)
+    {
+        double share = (double)lapsRemaining / Math.Max(1, totalLaps);
+        return share <= Spec(TyreCompound.Soft).LifeShare * 0.85 ? TyreCompound.Soft
+            : share <= Spec(TyreCompound.Medium).LifeShare * 0.85 ? TyreCompound.Medium
+            : TyreCompound.Hard;
+    }
+}

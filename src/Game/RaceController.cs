@@ -1,0 +1,586 @@
+using System.Collections.Generic;
+using System.Linq;
+using DemoRacing.Domain;
+using DemoRacing.Domain.Track;
+using DemoRacing.Simulation;
+using Godot;
+
+namespace DemoRacing.Game;
+
+/// <summary>
+/// Scene entry point. Hosts the pure-C# <see cref="RaceEngine"/> (ticked at a fixed 10 Hz, like
+/// the web demo's setInterval), builds the 3D circuit and cars, interpolates them every frame
+/// between snapshots, and wires the HUD and camera. The engine never knows Godot exists.
+/// </summary>
+public partial class RaceController : Node3D
+{
+    [Export] public string TrackId { get; set; } = TrackLibrary.DefaultTrackId;
+    [Export] public uint Seed { get; set; } = 20260101;
+    [Export] public int TotalLaps { get; set; } = 30;
+    [Export] public string PlayerTeamId { get; set; } = "astonmartin";
+
+    private static readonly string[] TrackOrder =
+    {
+        "barcelona-circuit", "bahrain-circuit", "silverstone-circuit", "spa-circuit",
+        "austria-circuit", "brasil-circuit", "madring-circuit", "summit-circuit",
+    };
+
+    private RaceEngine _engine = null!;
+    private TrackLayout? _layout;
+    private Node3D _world = null!;
+    private Node3D _carsRoot = null!;
+    private RaceCamera _camera = null!;
+    private RaceHud _hud = null!;
+    private DirectionalLight3D _sun = null!;
+    private WorldEnvironment _environment = null!;
+    private SafetyCarView? _safetyCarView;
+
+    private readonly Dictionary<string, CarView> _views = new();
+    private RaceSnapshot? _curr;
+    /// <summary>
+    /// The last four snapshots (oldest first) with their cars by id. The view renders one tick behind the
+    /// latest (33 ms), between the 2nd and 3rd, so it has a point on each side for a smooth cubic curve.
+    /// </summary>
+    private readonly List<(RaceSnapshot Snapshot, Dictionary<string, RaceCarState> Cars)> _history = new();
+    private double _accumulator;
+    private string _followedCarId = "";
+
+    // ---- Race weekend: free practice -> qualifying -> race ----
+    private SessionType _stage = SessionType.Practice;
+    /// <summary>Qualifying result: the race's starting grid.</summary>
+    private IReadOnlyList<string>? _grid;
+    /// <summary>Set-up work done in practice, per car.</summary>
+    private IReadOnlyDictionary<string, double>? _setup;
+    private bool _pausedForSetup;
+    private StartLightsGantry? _startLights;
+    private MarshalFlags? _marshalFlags;
+
+    /// <summary>An accident being cleared: the marshals around the car, and when they take it away.</summary>
+    private sealed record Incident(Node3D Crew, double RemoveAt);
+    private readonly Dictionary<string, Incident> _incidents = new();
+    private readonly HashSet<string> _retiredSeen = new();
+    private readonly Dictionary<string, double> _retiredAt = new();
+    private Vector3? _lastIncident;
+    /// <summary>Seconds (real time, while the race runs) the marshals spend at a stopped car before it is taken away.</summary>
+    private const double RecoverySeconds = 12;
+    /// <summary>Real seconds the session has been running (not paused): paces the recovery at any sim speed.</summary>
+    private double _raceClock;
+
+    /// <summary>Driver roster (real drivers and ratings). Optional: without it the generated grid is used.</summary>
+    public const string RosterPath = "res://data/drivers.json";
+
+    private static void LoadRoster()
+    {
+        if (!FileAccess.FileExists(RosterPath)) return;
+        try
+        {
+            var roster = DriverRoster.Parse(FileAccess.GetFileAsString(RosterPath));
+            if (roster.Count > 0) Drivers.UseRoster(roster);
+            GD.Print($"Roster: {roster.Count} drivers in {RosterPath}, {Drivers.All.Count(d => d.Overall > 0)} on the grid.");
+        }
+        catch (System.Exception e)
+        {
+            GD.PushWarning($"Could not read {RosterPath}: {e.Message}. Using the generated drivers.");
+        }
+    }
+
+    public override void _Ready()
+    {
+        LoadRoster();
+        _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
+        AddChild(_sun);
+        _environment = new WorldEnvironment();
+        AddChild(_environment);
+
+        _camera = new RaceCamera();
+        AddChild(_camera);
+
+        _hud = new RaceHud();
+        AddChild(_hud);
+        _hud.CarSelected += id => Follow(id);
+        _hud.OrdersProvider = id => _engine?.PlayerOrders(id);
+        _hud.EnergyProvider = id => _engine?.PlayerEnergy(id);
+        _hud.EnergyModeSelected += (id, mode) => _engine.SetEnergyMode(id, mode);
+        _hud.DriverModeSelected += (id, mode) =>
+        {
+            _engine.SetDriverMode(id, mode);
+            _hud.SetOrders(_engine.PlayerOrders(id));
+        };
+        _hud.PitToggled += id =>
+        {
+            if (_engine.PlayerOrders(id) is { } o) _engine.RequestPit(id, !o.PitRequested);
+            _hud.SetOrders(_engine.PlayerOrders(id));
+        };
+        _hud.PauseToggled += TogglePause;
+        _hud.SpeedSelected += SetSimulationSpeed;
+        _hud.CameraSelected += SetCameraMode;
+        _hud.TrackCycled += CycleTrack;
+        _hud.DepthOfFieldToggled += () =>
+        {
+            _camera.DepthOfField = !_camera.DepthOfField;
+            _hud.SetDepthOfField(_camera.DepthOfField);
+        };
+        _hud.RestartRequested += () =>
+        {
+            Seed++;
+            StartRace();
+        };
+        _hud.SendOutRequested += (id, compound) => _engine.SendOut(id, compound);
+        _hud.CallInRequested += id => _engine.CallIn(id);
+        _hud.NextRequested += NextSession;
+        _hud.SetupChanged += (id, setup) => _engine.SetSetup(id, setup);
+        // The set-up screen pauses the session while it is open (and resumes it if it was running).
+        _hud.SetupPanelToggled += open =>
+        {
+            if (open && _engine.IsRunning) { _pausedForSetup = true; _engine.Pause(); _hud.SetRunning(false, false); }
+            else if (!open && _pausedForSetup) { _pausedForSetup = false; _engine.Resume(); _hud.SetRunning(_engine.IsRunning, _engine.IsFinished); }
+        };
+        _hud.SimulateRequested += SimulateCurrentSession;
+        _hud.SetCameraMode(_camera.Mode);
+
+        StartRace();
+    }
+
+    /// <summary>A new Grand Prix weekend on the current circuit: starts with free practice.</summary>
+    private void StartRace()
+    {
+        _grid = null;
+        _setup = null;
+        StartSession(SessionType.Practice);
+    }
+
+    /// <summary>Next step of the weekend: Q2/Q3 after a break, practice -> qualifying -> race -> new weekend.</summary>
+    private void NextSession()
+    {
+        if (_engine.InIntermission)
+        {
+            _engine.ContinueSession();
+            _hud.SetRunning(true, false);
+            return;
+        }
+        if (!_engine.IsFinished) return;
+        switch (_stage)
+        {
+            case SessionType.Practice:
+                _setup = _engine.SetupByCar();
+                StartSession(SessionType.Qualifying);
+                break;
+            case SessionType.Qualifying:
+                _grid = _engine.Classification();
+                _setup = _engine.SetupByCar();
+                StartSession(SessionType.Race);
+                break;
+            default:
+                Seed++;
+                StartRace();
+                break;
+        }
+    }
+
+    /// <summary>(Re)builds the circuit if needed and starts a session of the weekend.</summary>
+    private void StartSession(SessionType session)
+    {
+        _stage = session;
+        var track = TrackLibrary.Get(TrackId);
+        var layout = _layout is { } existing && existing.Def.Id == track.Id ? existing : BuildWorld(track);
+
+        // Car views and the safety car all live under _carsRoot, so freeing it clears them.
+        _views.Clear();
+        foreach (var incident in _incidents.Values) incident.Crew.QueueFree();
+        _incidents.Clear();
+        _retiredSeen.Clear();
+        _retiredAt.Clear();
+        _lastIncident = null;
+        _carsRoot?.QueueFree();
+        _carsRoot = new Node3D { Name = "Cars" };
+        AddChild(_carsRoot);
+
+        _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup), track);
+        _engine.SnapshotPublished += OnSnapshot;
+        _engine.EventRaised += e => _hud.PushEvent(e);
+
+        foreach (var driver in Drivers.All)
+            _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId));
+        _safetyCarView = new SafetyCarView(_carsRoot, layout);
+
+        _curr = null;
+        _history.Clear();
+        _accumulator = 0;
+        _hud.ClearEvents();
+        _hud.ShowSetup("");
+        _pausedForSetup = false;
+        _hud.SetTrackName(track.Name);
+        _hud.SetPodiumButton("NUEVO GRAN PREMIO");
+        _engine.Start();
+        _hud.SetSpeed(_engine.Speed);
+        _hud.SetRunning(true, false);
+
+        // Follow the player's best-placed car by default.
+        Follow(_curr!.Cars.Where(c => c.TeamId == PlayerTeamId).OrderBy(c => c.Position).First().CarId);
+        _camera.TrackCenter = layout.MidPoint;
+        _camera.TrackSize = layout.Size;
+    }
+
+    private TrackLayout BuildWorld(TrackDefinition track)
+    {
+        _world?.QueueFree();
+        var layout = new TrackLayout(track);
+        _layout = layout;
+        _world = TrackBuilder.Build(layout);
+        _startLights = _world.FindChild("StartLights", true, false) as StartLightsGantry;
+        _marshalFlags = _world.FindChild("MarshalFlags", true, false) as MarshalFlags;
+        AddChild(_world);
+        ApplyLighting(track.TimeOfDay, track.Biome);
+        return layout;
+    }
+
+    private void ApplyLighting(TimeOfDay timeOfDay, TrackBiome biome)
+    {
+        var sky = new ProceduralSkyMaterial();
+        var env = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Sky,
+            Sky = new Sky { SkyMaterial = sky },
+            AmbientLightSource = Godot.Environment.AmbientSource.Sky,
+            TonemapMode = Godot.Environment.ToneMapper.Linear,
+        };
+
+        switch (timeOfDay)
+        {
+            case TimeOfDay.Night:
+                sky.SkyTopColor = new Color("#0b1026");
+                sky.SkyHorizonColor = new Color("#1d2a4a");
+                sky.GroundHorizonColor = new Color("#1d2a4a");
+                sky.GroundBottomColor = new Color("#05070f");
+                env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+                env.AmbientLightColor = new Color("#6f86c0");
+                env.AmbientLightEnergy = 0.5f;
+                // Floodlit circuit: a cool key light from high above.
+                _sun.LightColor = new Color("#dfe8ff");
+                _sun.LightEnergy = 0.75f;
+                _sun.RotationDegrees = new Vector3(-75, 20, 0);
+                break;
+            case TimeOfDay.Evening:
+                sky.SkyTopColor = new Color("#3b4f8a");
+                sky.SkyHorizonColor = new Color("#f2a46b");
+                sky.GroundHorizonColor = new Color("#f2a46b");
+                env.AmbientLightEnergy = 0.8f;
+                _sun.LightColor = new Color("#ffc58a");
+                _sun.LightEnergy = 1.1f;
+                _sun.RotationDegrees = new Vector3(-22, 120, 0);
+                break;
+            default:
+                sky.SkyTopColor = new Color("#4a90d9");
+                sky.SkyHorizonColor = biome == TrackBiome.Desert ? new Color("#e8d6b0") : new Color("#bcd8f0");
+                // Neutral, slightly warm fill instead of the blue sky ambient, so foliage reads green rather than teal.
+                env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+                env.AmbientLightColor = new Color("#d9dccb");
+                env.AmbientLightEnergy = 0.55f;
+                _sun.LightColor = Colors.White;
+                _sun.LightEnergy = 1.25f;
+                _sun.RotationDegrees = new Vector3(-55, -35, 0);
+                break;
+        }
+        // Below the horizon the sky is the same colour as the fog, so there is no "edge" to see past the world.
+        sky.GroundHorizonColor = sky.SkyHorizonColor;
+        sky.GroundBottomColor = sky.SkyHorizonColor;
+        sky.SunAngleMax = 30;
+
+        // Depth fog in the sky's horizon colour hides where the world ends; its range follows the camera (see UpdateFog).
+        env.FogEnabled = true;
+        env.FogMode = Godot.Environment.FogModeEnum.Depth;
+        env.FogLightColor = sky.SkyHorizonColor;
+        env.FogLightEnergy = timeOfDay == TimeOfDay.Night ? 0.6f : 1f;
+        env.FogDensity = 1f;
+        env.FogSkyAffect = 1f;
+        env.FogDepthCurve = 1.0f; // linear: thickens steadily instead of all at the end
+        if (timeOfDay == TimeOfDay.Night)
+        {
+            // Floodlights and gantry lamps bloom softly against the night sky.
+            env.GlowEnabled = true;
+            env.GlowIntensity = 0.9f;
+            env.GlowBloom = 0.05f;
+            env.GlowHdrThreshold = 1.0f;
+        }
+        _environment.Environment = env;
+        AddHorizonPlane(sky.SkyHorizonColor);
+    }
+
+    /// <summary>
+    /// A huge flat plane in the fog colour just below the lowest ground, so beyond the terrain's edge the
+    /// view meets "more land" melting into the fog rather than empty sky.
+    /// </summary>
+    private void AddHorizonPlane(Color color)
+    {
+        if (_world == null || _layout == null) return;
+        float y = _layout.TerrainMinHeight - 1.5f;
+        var plane = new MeshInstance3D
+        {
+            Name = "HorizonPlane",
+            Mesh = new PlaneMesh { Size = new Vector2(40000, 40000) },
+            Position = new Vector3(_layout.MidPoint.X, y, _layout.MidPoint.Z),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoColor = color,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            },
+        };
+        _world.AddChild(plane);
+    }
+
+    /// <summary>Starts the fog just past the circuit for the current camera, so the track stays clear and the horizon fades.</summary>
+    private void UpdateFog()
+    {
+        var env = _environment.Environment;
+        if (env == null || _layout == null) return;
+        float d = _camera.SubjectDistance;
+        if (_camera.Mode == CameraMode.Overview)
+        {
+            // Clear over the circuit, solid a short way past its edge (the terrain goes on for another 160 m).
+            float radius = Mathf.Max(_layout.Size.X, _layout.Size.Z) * 0.5f;
+            env.FogDepthBegin = Mathf.Sqrt(d * d + radius * radius) - 10f;
+            env.FogDepthEnd = Mathf.Sqrt(d * d + (radius + 70f) * (radius + 70f));
+        }
+        else if (_camera.Mode == CameraMode.Onboard)
+        {
+            // From the cockpit the view runs far down the straights: haze from 45 m, solid by 170 m
+            // (still inside the 160 m of terrain beyond the track edge plus the track itself).
+            env.FogDepthBegin = 45f;
+            env.FogDepthEnd = 170f;
+        }
+        else
+        {
+            // Close cameras: haze starts just behind the followed car and is solid well before the world ends.
+            env.FogDepthBegin = d + 30f;
+            env.FogDepthEnd = d + 130f;
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_engine.IsRunning)
+        {
+            _raceClock += delta;
+            _accumulator += delta;
+            // Cap catch-up after a hitch (e.g. app resumed from background) instead of fast-forwarding.
+            if (_accumulator > RaceEngine.TickIntervalSeconds * 5) _accumulator = RaceEngine.TickIntervalSeconds * 5;
+            while (_accumulator >= RaceEngine.TickIntervalSeconds && _engine.IsRunning)
+            {
+                _accumulator -= RaceEngine.TickIntervalSeconds;
+                _engine.Tick();
+            }
+        }
+
+        if (_curr == null || _history.Count == 0) return;
+        int count = _history.Count;
+        var h3 = _history[count - 1];
+        var h2 = count >= 2 ? _history[count - 2] : h3;
+        var h1 = count >= 3 ? _history[count - 3] : h2;
+        var h0 = count >= 4 ? _history[count - 4] : h1;
+        float alpha = _engine.IsRunning ? (float)(_accumulator / RaceEngine.TickIntervalSeconds) : 1f;
+        double frameSimSeconds = _engine.IsRunning || _engine.IsFinished ? delta * RaceEngine.TimeScale * _engine.Speed : 0;
+
+        foreach (var car in h2.Snapshot.Cars)
+        {
+            var c1 = h1.Cars.GetValueOrDefault(car.CarId, car);
+            _views[car.CarId].Update(
+                h0.Cars.GetValueOrDefault(car.CarId, c1), c1, car, h3.Cars.GetValueOrDefault(car.CarId, car),
+                alpha, frameSimSeconds, (float)delta);
+        }
+
+        _safetyCarView?.Update(h1.Snapshot.SafetyCar, h2.Snapshot.SafetyCar, alpha, (float)delta);
+
+        var followed = _views[_followedCarId];
+        if (_camera.Mode == CameraMode.Onboard)
+            _camera.FollowOnboard(followed.Root.GlobalTransform, followed.OnboardEye, (float)delta);
+        else
+            _camera.Follow(followed.Position, followed.Heading, (float)delta);
+        UpdateFog();
+    }
+
+    private void OnSnapshot(RaceSnapshot snapshot)
+    {
+        _curr = snapshot;
+        _history.Add((snapshot, snapshot.Cars.ToDictionary(c => c.CarId)));
+        if (_history.Count > 4) _history.RemoveAt(0);
+        _hud.UpdateSnapshot(snapshot);
+        _startLights?.SetLit(snapshot.StartLights);
+        UpdateIncidents(snapshot);
+        UpdateFlags(snapshot);
+        _hud.SetRunning(_engine.IsRunning, _engine.IsFinished);
+        _hud.SetOrders(_followedCarId != null ? _engine.PlayerOrders(_followedCarId) : null);
+    }
+
+    /// <summary>
+    /// A car that has just stopped on track gets three marshals around it (pushing it off the line); after
+    /// <see cref="RecoverySeconds"/> of race time the car and the marshals are gone.
+    /// </summary>
+    private void UpdateIncidents(RaceSnapshot snapshot)
+    {
+        foreach (var car in snapshot.Cars)
+        {
+            if (!car.Retired || _retiredSeen.Contains(car.CarId) || !_views.TryGetValue(car.CarId, out var view)) continue;
+            // Let the car finish sliding to a stop on screen before the marshals run to it.
+            if (!_retiredAt.TryGetValue(car.CarId, out double since)) { _retiredAt[car.CarId] = _raceClock; continue; }
+            if (_raceClock - since < 1.5) continue;
+            _retiredSeen.Add(car.CarId);
+            var pos = view.Position;
+            float yaw = view.Root.Rotation.Y;
+            var basis = Basis.Identity.Rotated(Vector3.Up, yaw);
+            var orange = new Color("#ff7a00");
+            var people = new List<(Vector3, float, string, Color)>
+            {
+                (basis * new Vector3(0.95f, 0, -0.5f), yaw - Mathf.Pi / 2, "mechanic", orange),
+                (basis * new Vector3(-0.95f, 0, -0.3f), yaw + Mathf.Pi / 2, "mechanic", orange),
+                (basis * new Vector3(0.2f, 0, -1.6f), yaw, "mechanic", orange),
+                (basis * new Vector3(1.3f, 0, 0.6f), yaw - Mathf.Pi / 2, "mechanic_standing", orange),
+            };
+            var crew = CrowdBuilder.CreateGroup("Incident_" + car.CarId, people, car.CarId.GetHashCode());
+            crew.Position = pos;
+            _world.AddChild(crew);
+            _incidents[car.CarId] = new Incident(crew, _raceClock + RecoverySeconds);
+            _lastIncident = pos;
+        }
+        foreach (var (id, incident) in _incidents.ToList())
+        {
+            if (_raceClock < incident.RemoveAt && snapshot.Status != RaceStatus.Finished) continue;
+            incident.Crew.QueueFree();
+            if (_views.TryGetValue(id, out var view)) view.Removed = true;
+            _incidents.Remove(id);
+            if (_incidents.Count == 0) _lastIncident = null;
+        }
+    }
+
+    /// <summary>Marshals' flags: yellow at the incident (everywhere under SC/VSC), red flag, blue for lapped cars.</summary>
+    private void UpdateFlags(RaceSnapshot snapshot)
+    {
+        if (_marshalFlags == null) return;
+        var cars = new List<(Vector3, bool)>();
+        foreach (var car in snapshot.Cars)
+            if (car.BlueFlag && !car.PitLane && _views.TryGetValue(car.CarId, out var view)) cars.Add((view.Position, true));
+        _marshalFlags.Update(snapshot.Status, cars, _lastIncident);
+    }
+
+    private void Follow(string carId)
+    {
+        if (!_views.ContainsKey(carId)) return;
+        _followedCarId = carId;
+        _hud.FollowedCarId = carId;
+        if (_curr != null) _hud.UpdateSnapshot(_curr);
+        _hud.SetOrders(_engine.PlayerOrders(carId));
+        if (_camera.Mode == CameraMode.Overview)
+        {
+            _camera.SetMode(CameraMode.Tv);
+            _hud.SetCameraMode(_camera.Mode);
+        }
+    }
+
+    /// <summary>Public controls (for tests, debug tools or a future menu).</summary>
+    public void GoToNextSession() => NextSession();
+
+    public void SimulateCurrentSession()
+    {
+        if (_engine.IsFinished) return;
+        _engine.SimulateToEnd();
+        _hud.SetRunning(false, true);
+    }
+
+    public void SetCameraMode(CameraMode mode)
+    {
+        _camera.SetMode(mode);
+        _hud.SetCameraMode(mode);
+    }
+
+    public void SetSimulationSpeed(int speed)
+    {
+        _engine.SetSpeed(speed);
+        _hud.SetSpeed(_engine.Speed);
+    }
+
+    public void SelectTrack(string trackId)
+    {
+        TrackId = trackId;
+        StartRace();
+    }
+
+    private void TogglePause()
+    {
+        if (_engine.IsFinished || _engine.InIntermission) return;
+        if (_engine.IsRunning) _engine.Pause();
+        else _engine.Resume();
+        _hud.SetRunning(_engine.IsRunning, false);
+    }
+
+    private void CycleTrack()
+    {
+        int index = System.Array.IndexOf(TrackOrder, TrackId);
+        TrackId = TrackOrder[(index + 1) % TrackOrder.Length];
+        StartRace();
+    }
+
+    public override void _Notification(int what)
+    {
+        // Auto-pause when the app goes to the background on Android/iOS.
+        if (what == NotificationApplicationPaused && _engine is { IsRunning: true })
+        {
+            _engine.Pause();
+            _hud.SetRunning(false, false);
+        }
+    }
+}
+
+/// <summary>Safety car visual: a sports car with a light bar that flashes while its lights are on.</summary>
+public sealed class SafetyCarView
+{
+    private readonly TrackLayout _layout;
+    private readonly StandardMaterial3D _lightMaterial;
+    private double _time;
+
+    public SafetyCarView(Node3D parent, TrackLayout layout)
+    {
+        _layout = layout;
+        Root = ModelLibrary.Instance(ModelLibrary.CarKit + "sedan-sports.glb", 0.9f);
+        Root.Name = "SafetyCar";
+        Root.Visible = false;
+        parent.AddChild(Root);
+
+        _lightMaterial = new StandardMaterial3D
+        {
+            AlbedoColor = new Color("#ff9d00"),
+            EmissionEnabled = true,
+            Emission = new Color("#ff9d00"),
+            EmissionEnergyMultiplier = 3f,
+        };
+        var bar = new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new Vector3(0.9f, 0.12f, 0.22f) },
+            MaterialOverride = _lightMaterial,
+            Position = new Vector3(0, 1.3f, -0.1f),
+        };
+        Root.AddChild(bar);
+    }
+
+    public Node3D Root { get; }
+
+    public void Update(SafetyCarState prev, SafetyCarState curr, float alpha, float delta)
+    {
+        Root.Visible = curr.Active;
+        if (!curr.Active) return;
+
+        double from = prev.Active ? prev.Progress : curr.Progress;
+        double step = RaceMath.ForwardProgressDistance(from, curr.Progress);
+        if (step > 0.5) step = 0; // wrapped backwards: snap
+        double progress = RaceMath.WrapProgress(from + step * alpha);
+
+        float lateral = curr.InPitLane ? _layout.PitLateral(progress) : 0;
+        var (pos, heading, pitch) = _layout.Pose(progress, lateral, 0.06f);
+        Root.Position = pos;
+        Root.Rotation = new Vector3(pitch, TrackLayout.YawOf(heading), 0);
+
+        _time += delta;
+        bool on = curr.LightsOn && (int)(_time * 4) % 2 == 0;
+        _lightMaterial.EmissionEnergyMultiplier = on ? 3.5f : 0f;
+        _lightMaterial.AlbedoColor = on ? new Color("#ff9d00") : new Color("#5a3a00");
+    }
+}

@@ -1,0 +1,1273 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DemoRacing.Domain;
+using DemoRacing.Domain.Track;
+using DemoRacing.Simulation;
+using Godot;
+
+namespace DemoRacing.Game;
+
+/// <summary>
+/// Builds the whole circuit out of Kenney kit pieces, bent onto the real layout:
+/// <list type="bullet">
+/// <item><c>roadStraight</c> for the asphalt (one piece per centre-line segment, so bends stay smooth),</item>
+/// <item><c>roadCornerLargeBorder</c> / <c>...BorderInner</c> kerbs and <c>roadCornerLargeSand</c> run-offs: their 90° arcs are
+/// re-mapped in polar coordinates onto each real bend,</item>
+/// <item><c>roadStart</c> + <c>roadStartPositions</c> for the start/finish and grid, <c>roadPitStraight</c> / <c>roadPitGarage</c>
+/// for the pit lane, <c>barrierWall</c> pit wall, tyre barriers, garages, grandstands,</item>
+/// <item>and the kit's <c>grass</c> tile laid over the terrain height field.</item>
+/// </list>
+/// Nothing is drawn procedurally: geometry and materials all come from the kits.
+/// </summary>
+public static class TrackBuilder
+{
+    /// <summary>Kit pieces are 0.02 units thick; scaled so the verge sits at 0, asphalt at 0.05 and raised edges at 0.10 m.</summary>
+    private const float Thickness = 5f;
+    /// <summary>Where the asphalt starts/ends across a straight road piece (its X goes 0..1).</summary>
+    private const float RoadFrom = 0.155f, RoadTo = 0.845f;
+    /// <summary>Corners tighter than this radius (world metres) get kerbs.</summary>
+    private const float KerbRadius = 14f;
+
+    /// <summary>Metres per kit unit across the track: the piece's asphalt matches the circuit width.</summary>
+    public static float RoadUnit(TrackLayout l) => l.HalfWidth * 2 / (RoadTo - RoadFrom);
+
+    /// <summary>Width (m) of a pit-lane piece, sized so its asphalt is <see cref="TrackLayout.PitLaneWidth"/>.</summary>
+    public static float PitPieceWidth(TrackLayout l) => TrackLayout.PitLaneWidth / (RoadTo - RoadFrom);
+
+    /// <summary>Outer edge (m from the centre line) of the run-off sand.</summary>
+    public static float SandOuter(TrackLayout l) => (2.53f - 1.5f) * RoadUnit(l);
+
+    public static Node3D Build(TrackLayout layout)
+    {
+        var root = new Node3D { Name = "Track" };
+        root.AddChild(BuildGround(layout));
+        root.AddChild(BuildCircuit(layout));
+        AddPitWall(root, layout);
+        AddPitMarkers(root, layout);
+        var structures = new List<Structure>();
+        var crowd = new CrowdBuilder(layout.Def.Id);
+        AddPitBuildings(root, layout, structures, crowd);
+        AddGrandstands(root, layout, structures, crowd);
+        AddPaddock(root, layout, structures);
+        AddLandmarks(root, layout, structures);
+        root.AddChild(BuildFoundations(layout, structures));
+        AddStartGantry(root, layout);
+        AddBillboards(root, layout, structures);
+        if (layout.Def.TimeOfDay == TimeOfDay.Night) AddFloodlights(root, layout, structures);
+        // Tyre barriers made in Blender line the whole circuit (the kit's barrier blocks are the fallback).
+        if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout);
+        AddScenery(root, layout, structures);
+        AddMarshals(layout, structures, crowd);
+        crowd.Build(root);
+        return root;
+    }
+
+    // ---------- Kit piece bending ----------
+
+    private sealed record Surface(Vector3[] Vertices, int[] Indices, Material? Material);
+
+    private static readonly Dictionary<string, List<Surface>> PieceCache = new();
+
+    private static List<Surface> Piece(string file)
+    {
+        string path = ModelLibrary.RacingKit + file;
+        if (PieceCache.TryGetValue(path, out var cached)) return cached;
+        var list = new List<Surface>();
+        foreach (var (arrays, material) in ModelLibrary.RawSurfaces(path))
+        {
+            var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var idxVariant = arrays[(int)Mesh.ArrayType.Index];
+            int[] indices = idxVariant.VariantType == Variant.Type.Nil ? Array.Empty<int>() : idxVariant.AsInt32Array();
+            if (indices.Length == 0) indices = Enumerable.Range(0, verts.Length).ToArray();
+            list.Add(new Surface(verts, indices, material));
+        }
+        PieceCache[path] = list;
+        return list;
+    }
+
+    /// <summary>Collects bent kit geometry, one surface per kit material, into a single mesh.</summary>
+    private sealed class MeshBatch
+    {
+        private readonly Dictionary<string, (SurfaceTool Tool, Material? Material)> _byMaterial = new();
+
+        public void Add(List<Surface> piece, Func<Vector3, Vector3> map)
+        {
+            foreach (var surface in piece)
+            {
+                string key = surface.Material?.ResourceName ?? "default";
+                if (!_byMaterial.TryGetValue(key, out var entry))
+                {
+                    var tool = new SurfaceTool();
+                    tool.Begin(Mesh.PrimitiveType.Triangles);
+                    entry = (tool, surface.Material);
+                    _byMaterial[key] = entry;
+                }
+
+                var v = surface.Vertices;
+                var idx = surface.Indices;
+                // Does this mapping mirror the piece? (Then the winding must flip to stay front-facing.)
+                bool mirrored = false;
+                for (int t = 0; t + 2 < idx.Length; t += 3)
+                {
+                    var a = v[idx[t]];
+                    var b = v[idx[t + 1]];
+                    var c = v[idx[t + 2]];
+                    float before = (b - a).Cross(c - a).Y;
+                    if (Mathf.Abs(before) < 1e-5f) continue;
+                    float after = (map(b) - map(a)).Cross(map(c) - map(a)).Y;
+                    if (Mathf.Abs(after) < 1e-7f) continue;
+                    mirrored = Mathf.Sign(before) != Mathf.Sign(after);
+                    break;
+                }
+
+                for (int t = 0; t + 2 < idx.Length; t += 3)
+                {
+                    var pa = map(v[idx[t]]);
+                    var pb = map(v[idx[t + 1]]);
+                    var pc = map(v[idx[t + 2]]);
+                    if (mirrored) (pb, pc) = (pc, pb);
+                    var normal = (pc - pa).Cross(pb - pa);
+                    normal = normal.LengthSquared() > 1e-12f ? normal.Normalized() : Vector3.Up;
+                    // Kit tops are flat: snap near-horizontal faces to straight up so slivers squeezed into
+                    // tight hairpins don't pick up noisy shading.
+                    if (normal.Y > 0.6f) normal = Vector3.Up;
+                    entry.Tool.SetNormal(normal);
+                    entry.Tool.AddVertex(pa);
+                    entry.Tool.AddVertex(pb);
+                    entry.Tool.AddVertex(pc);
+                }
+            }
+        }
+
+        public MeshInstance3D Commit(string name)
+        {
+            var mesh = new ArrayMesh();
+            foreach (var (tool, material) in _byMaterial.Values)
+            {
+                tool.SetMaterial(material);
+                tool.Commit(mesh);
+            }
+            return new MeshInstance3D { Name = name, Mesh = mesh };
+        }
+    }
+
+    /// <summary>Maps a straight kit piece (X across 0..1, Z along -length..0) onto the circuit by arc length.</summary>
+    private static Func<Vector3, Vector3> StraightByArc(TrackLayout l, float s0, float unit, float xOffset = 0, float lift = 0) =>
+        v => l.PointAt(s0 + -v.Z * unit, (v.X - xOffset - 0.5f) * unit) + Vector3.Up * (v.Y * Thickness + lift);
+
+    /// <summary>
+    /// Maps a 90° kit corner piece onto a real bend between arc lengths <paramref name="s0"/> and <paramref name="s1"/>:
+    /// the piece's angle becomes distance along the bend, its radius becomes the sideways offset.
+    /// </summary>
+    private static Func<Vector3, Vector3> CornerByArc(TrackLayout l, float s0, float s1, float outsideSign, Vector2 center, float midRadius, float unit, float lift = 0) =>
+        v =>
+        {
+            float dx = v.X - center.X, dz = v.Z - center.Y;
+            float r = Mathf.Sqrt(dx * dx + dz * dz);
+            float angle = Mathf.RadToDeg(Mathf.Atan2(-dz, dx));
+            if (angle < 0) angle += 360f;
+            float f = (angle - 90f) / 90f;
+            return l.PointAt(Mathf.Lerp(s0, s1, f), outsideSign * (r - midRadius) * unit) + Vector3.Up * (v.Y * Thickness + lift);
+        };
+
+    // ---------- The circuit ----------
+
+    private static MeshInstance3D BuildCircuit(TrackLayout l)
+    {
+        var batch = new MeshBatch();
+        float unit = RoadUnit(l);
+        int n = l.N;
+        float lap = l.LapLength;
+
+        // Start/finish piece (with its gantry) straddling the line, grid pieces behind it.
+        float startFrom = -unit;
+        // Enough grid pieces for the 20-car staggered grid behind the line (see RaceEngine.GridSlotTrackUnits).
+        int gridPieces = Mathf.Clamp((int)Mathf.Ceil((Teams.All.Count * 2 * RaceEngine.GridSlotTrackUnits * TrackLayout.Scale + 4f) / (2 * unit)), 2, 8);
+        float gridFrom = startFrom - gridPieces * 2 * unit;
+        batch.Add(Piece("roadStart.glb"), StraightByArc(l, startFrom, unit, xOffset: 0.13f));
+        for (int k = 0; k < gridPieces; k++)
+            batch.Add(Piece("roadStartPositions.glb"), StraightByArc(l, gridFrom + k * 2 * unit, unit));
+
+        bool CoveredByStart(int i)
+        {
+            float s = l.ArcAt(i);
+            float rel = s > lap / 2 ? s - lap : s;
+            // Measured from this sample (not re-wrapped), so the segment at half a lap isn't mistaken for one at the line.
+            float relNext = rel + l.SegmentLength(i);
+            return rel >= gridFrom - 0.01f && relNext <= startFrom + 2 * unit + 0.01f;
+        }
+
+        // Asphalt: one roadStraight per centre-line segment.
+        var road = Piece("roadStraight.glb");
+        for (int i = 0; i < n; i++)
+        {
+            if (CoveredByStart(i)) continue;
+            int j = (i + 1) % n;
+            batch.Add(road, v =>
+            {
+                float lateral = (v.X - 0.5f) * unit;
+                float t = Mathf.Clamp(-v.Z, 0f, 1f);
+                return l.EdgePoint(i, lateral).Lerp(l.EdgePoint(j, lateral), t) + Vector3.Up * (v.Y * Thickness);
+            });
+        }
+
+        // Kerbs: kit corner borders on both sides of every real bend.
+        var outer = Piece("roadCornerLargeBorder.glb");
+        var inner = Piece("roadCornerLargeBorderInner.glb");
+        float pieceArc = Mathf.Pi / 2 * 2.1f * unit;
+        foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
+        {
+            float s0 = l.ArcAt(from), s1 = l.ArcAt(to);
+            if (s1 < s0) s1 += lap;
+            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc));
+            float step = (s1 - s0) / pieces;
+            for (int p = 0; p < pieces; p++)
+            {
+                float a = s0 + p * step, b = a + step;
+                batch.Add(outer, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f, unit, lift: 0.02f));
+                batch.Add(inner, CornerByArc(l, a, b, -sign, new Vector2(2, 0), 1.5f, unit, lift: 0.02f));
+            }
+        }
+
+        // Run-off sand behind the kerbs at the gravel-trap corners.
+        var sand = Piece("roadCornerLargeSand.glb");
+        foreach (var zone in l.Def.EscapeZones)
+        {
+            float outside = l.EscapeSign(zone);
+            // Only where the bend keeps turning the same way: in an S the sand would otherwise land on the inside.
+            int apex = l.IndexOf(zone.ApexProgress);
+            int lo = apex, hi = apex;
+            int limit = (int)(RaceMath.ForwardProgressDistance(zone.EntryProgress, zone.ExitProgress) * n / 2) + 4;
+            while (apex - lo < limit && Mathf.Sign(l.CurvatureAt(lo - 1)) == -outside) lo--;
+            while (hi - apex < limit && Mathf.Sign(l.CurvatureAt(hi + 1)) == -outside) hi++;
+            if (hi - lo < 3) continue;
+            float s0 = l.ArcAt(lo), s1 = l.ArcAt(hi);
+            if (s1 < s0) s1 += lap;
+            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc));
+            float step = (s1 - s0) / pieces;
+            for (int p = 0; p < pieces; p++)
+                batch.Add(sand, CornerByArc(l, s0 + p * step, s0 + (p + 1) * step, outside, new Vector2(2, 0), 1.5f, unit, lift: -0.04f));
+        }
+
+        // Pit lane: kit pit pieces along the (tapered) pit path, garage boxes on the pit straight.
+        var pitStraight = Piece("roadPitStraight.glb");
+        var pitGarage = Piece("roadPitGarage.glb");
+        float pitUnit = PitPieceWidth(l);
+        var pit = l.Def.PitLane;
+        float pitFrom = l.ArcAt(l.IndexOf(pit.EntryProgress));
+        float pitTo = l.ArcAt(l.IndexOf(pit.ExitProgress));
+        if (pitTo < pitFrom) pitTo += lap;
+        var ribbon = PitRibbon(Piece("roadStraight.glb"));
+        for (float s = pitFrom; s < pitTo; s += pitUnit)
+        {
+            float sStart = s;
+            bool boxes = l.PitBlend(l.ProgressAtArc(s)) > 0.99f && l.PitBlend(l.ProgressAtArc(s + pitUnit)) > 0.99f;
+            if (!boxes && ribbon != null)
+            {
+                // Entry / exit taper: a smooth asphalt ribbon with white edge lines, laid just under the
+                // circuit's road surface. Where it overlaps the track the track hides it, so the pit lane
+                // peels away cleanly from the edge line instead of showing the kit pieces' grass and seams.
+                batch.Add(ribbon, v =>
+                {
+                    float along = sStart + -v.Z * pitUnit;
+                    float lateral = l.PitLateral(l.ProgressAtArc(along)) + l.PitSign * (0.5f - v.X) * pitUnit;
+                    return l.PointAt(along, lateral, raw: true) + Vector3.Up * v.Y;
+                });
+                continue;
+            }
+            batch.Add(boxes ? pitGarage : pitStraight, v =>
+            {
+                float along = sStart + -v.Z * pitUnit;
+                // Grass side of the piece faces away from the circuit.
+                float lateral = l.PitLateral(l.ProgressAtArc(along)) + l.PitSign * (0.5f - v.X) * pitUnit;
+                // Where the pit lane merges, the part that lies on the circuit's asphalt (lines included)
+                // drops under it, so only the pit lane beyond the track edge shows.
+                float sink = Mathf.Abs(lateral) < l.HalfWidth + 0.2f ? 0.2f : 0.03f;
+                return l.PointAt(along, lateral, raw: true) + Vector3.Up * (v.Y * Thickness - sink);
+            });
+        }
+
+        return batch.Commit("Circuit");
+    }
+
+    /// <summary>
+    /// One pit-lane length of flat ribbon in kit-piece space (x across 0..1, z along 0..-1): asphalt across
+    /// the lane (the kit's road width, <see cref="RoadFrom"/>..<see cref="RoadTo"/>) and a white line on each
+    /// edge, in four steps along so it bends smoothly. Heights are absolute: just below the circuit's road
+    /// (0) so the track covers it where they overlap, above the track's grass margins (-0.05).
+    /// Uses the kit road's own materials; null if they can't be found.
+    /// </summary>
+    private static List<Surface>? PitRibbon(List<Surface> road)
+    {
+        var asphalt = road.FirstOrDefault(r => r.Material?.ResourceName == "road")?.Material;
+        var lines = road.FirstOrDefault(r => r.Material?.ResourceName == "grey")?.Material;
+        if (asphalt == null || lines == null) return null;
+        const int steps = 4;
+        const float line = 0.025f, asphaltY = -0.012f, lineY = -0.006f;
+        Surface Strip(float x0, float x1, float y, Material m)
+        {
+            var verts = new List<Vector3>();
+            var idx = new List<int>();
+            for (int k = 0; k <= steps; k++)
+            {
+                float z = -(float)k / steps;
+                verts.Add(new Vector3(x0, y, z));
+                verts.Add(new Vector3(x1, y, z));
+                if (k == 0) continue;
+                int a = verts.Count - 4;
+                // Both windings: MeshBatch keeps whichever faces up after the bend mapping (the other is culled).
+                idx.AddRange(new[] { a, a + 1, a + 3, a, a + 3, a + 2, a, a + 3, a + 1, a, a + 2, a + 3 });
+            }
+            return new Surface(verts.ToArray(), idx.ToArray(), m);
+        }
+        return new List<Surface>
+        {
+            Strip(RoadFrom, RoadTo, asphaltY, asphalt),
+            Strip(RoadFrom, RoadFrom + line, lineY, lines),
+            Strip(RoadTo - line, RoadTo, lineY, lines),
+        };
+    }
+
+    /// <summary>
+    /// <see cref="Bends"/> with bends of the same direction separated by a short gap joined into one run, so
+    /// the kerb pieces don't end and restart (which left a seam across the road between them).
+    /// </summary>
+    private static List<(int From, int To, float Sign)> MergedBends(TrackLayout l, float radius)
+    {
+        int n = l.N;
+        var list = Bends(l, radius).ToList();
+        int maxGap = Math.Max(4, n / 60);
+        bool merged = true;
+        while (merged && list.Count > 1)
+        {
+            merged = false;
+            for (int k = 0; k < list.Count; k++)
+            {
+                var a = list[k];
+                var b = list[(k + 1) % list.Count];
+                int gap = ((b.From - a.To) % n + n) % n;
+                if (a.Sign != b.Sign || gap > maxGap) continue;
+                list[k] = (a.From, b.To, a.Sign);
+                list.RemoveAt((k + 1) % list.Count);
+                merged = true;
+                break;
+            }
+        }
+        return list;
+    }
+
+    /// <summary>Contiguous stretches tighter than <paramref name="radius"/>: (first sample, last sample, turn sign).</summary>
+    private static IEnumerable<(int From, int To, float Sign)> Bends(TrackLayout l, float radius)
+    {
+        int n = l.N;
+        float kMin = 1f / radius;
+        // Start scanning on a straight so no bend is split across the wrap.
+        int start = 0;
+        while (start < n && Mathf.Abs(l.CurvatureAt(start)) >= kMin) start++;
+        int i = 0;
+        while (i < n)
+        {
+            int idx = (start + i) % n;
+            if (Mathf.Abs(l.CurvatureAt(idx)) < kMin)
+            {
+                i++;
+                continue;
+            }
+            float sign = Mathf.Sign(l.CurvatureAt(idx));
+            int from = start + i;
+            while (i < n && Mathf.Abs(l.CurvatureAt((start + i) % n)) >= kMin * 0.8f && Mathf.Sign(l.CurvatureAt((start + i) % n)) == sign) i++;
+            int to = start + i;
+            if (to - from >= 3) yield return (from % n, to % n, sign);
+        }
+    }
+
+    // ---------- Ground ----------
+
+    /// <summary>The kit's grass tile (sand in the desert) laid over every terrain cell, following its heights.</summary>
+    private static MeshInstance3D BuildGround(TrackLayout layout)
+    {
+        var tileSurfaces = Piece("grass.glb");
+        if (layout.Def.Biome == TrackBiome.Desert)
+        {
+            var sandMat = Piece("roadCornerLargeSand.glb").FirstOrDefault()?.Material;
+            tileSurfaces = tileSurfaces.Select(s => s with { Material = sandMat }).ToList();
+        }
+
+        // Normalise the tile's own footprint to 0..1 so any pivot works.
+        var all = tileSurfaces.SelectMany(s => s.Vertices).ToArray();
+        float minX = all.Min(v => v.X), maxX = all.Max(v => v.X), minZ = all.Min(v => v.Z), maxZ = all.Max(v => v.Z);
+
+        var grid = layout.TerrainGrid;
+        var origin = layout.TerrainOrigin;
+        float cell = layout.TerrainCellSize;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+
+        var batch = new MeshBatch();
+        for (int x = 0; x < w - 1; x++)
+        for (int z = 0; z < h - 1; z++)
+        {
+            int cx = x, cz = z;
+            batch.Add(tileSurfaces, v =>
+            {
+                float u = (v.X - minX) / Mathf.Max(maxX - minX, 1e-6f);
+                float t = (v.Z - minZ) / Mathf.Max(maxZ - minZ, 1e-6f);
+                float hgt = Mathf.Lerp(Mathf.Lerp(grid[cx, cz], grid[cx + 1, cz], u), Mathf.Lerp(grid[cx, cz + 1], grid[cx + 1, cz + 1], u), t);
+                return new Vector3(origin.X + (cx + u) * cell, hgt, origin.Z + (cz + t) * cell);
+            });
+        }
+        return batch.Commit("Ground");
+    }
+
+    // ---------- Props ----------
+
+    private static void Place(Node3D parent, Node3D node, Vector3 position, double heading, float extraYaw = 0)
+    {
+        node.Position = position;
+        node.Rotation = new Vector3(0, TrackLayout.YawOf(heading) + extraYaw, 0);
+        parent.AddChild(node);
+    }
+
+    /// <summary>Empty nodes where the pit lane leaves and rejoins the circuit (for cameras / debugging).</summary>
+    private static void AddPitMarkers(Node3D root, TrackLayout l)
+    {
+        var pit = l.Def.PitLane;
+        double span = RaceMath.ForwardProgressDistance(pit.EntryProgress, pit.ExitProgress);
+        foreach (var (name, u) in new[] { ("PitEntryMarker", 0.12), ("PitExitMarker", 0.88) })
+        {
+            double p = RaceMath.WrapProgress(pit.EntryProgress + span * u);
+            var (i, _) = l.AtArc(l.ArcAt(l.IndexOf(p)));
+            root.AddChild(new Node3D { Name = name, Position = l.Center[i] + l.Side[i] * l.PitLateral(p) });
+        }
+    }
+
+    /// <summary>Kit <c>barrierWall</c> pieces between the circuit and the pit lane along the pit straight.</summary>
+    private static void AddPitWall(Node3D root, TrackLayout l)
+    {
+        const float wallScale = 4f;
+        var transforms = new List<Transform3D>();
+        var pit = l.Def.PitLane;
+        float s0 = l.ArcAt(l.IndexOf(pit.EntryProgress)), s1 = l.ArcAt(l.IndexOf(pit.ExitProgress));
+        if (s1 < s0) s1 += l.LapLength;
+        float lateral = l.PitSign * (RoadUnit(l) * 0.5f + 0.25f);
+        for (float s = s0; s + wallScale <= s1; s += wallScale)
+        {
+            if (l.PitBlend(l.ProgressAtArc(s)) < 0.98f || l.PitBlend(l.ProgressAtArc(s + wallScale)) < 0.98f) continue;
+            var a = l.PointAt(s, lateral, raw: true);
+            var b = l.PointAt(s + wallScale, lateral, raw: true);
+            var dir = (b - a).Normalized();
+            var basis = new Basis(dir, Vector3.Up, dir.Cross(Vector3.Up));
+            transforms.Add(new Transform3D(basis, (a + b) / 2));
+        }
+        AddMulti(root, ModelLibrary.RacingKit + "barrierWall.glb", wallScale, transforms);
+    }
+
+    /// <summary>Kenney red/white tyre barriers along the outer edge of every run-off.</summary>
+    private static void AddBarriers(Node3D root, TrackLayout layout)
+    {
+        const float barrierScale = 5f, barrierLength = 0.25f * barrierScale;
+        var red = new List<Transform3D>();
+        var white = new List<Transform3D>();
+        int n = layout.N;
+        foreach (var zone in layout.Def.EscapeZones)
+        {
+            float sign = layout.EscapeSign(zone);
+            int a = layout.IndexOf(zone.EntryProgress);
+            int count = (int)(RaceMath.ForwardProgressDistance(zone.EntryProgress, zone.ExitProgress) * n);
+            Vector3? last = null;
+            int index = 0;
+            for (int k = 0; k <= count; k++)
+            {
+                int i = (a + k) % n;
+                var p = layout.EdgePoint(i, sign * (SandOuter(layout) + 0.5f));
+                if (last is { } prev && prev.DistanceTo(p) < barrierLength) continue;
+                last = p;
+                var dir = TrackLayout.DirectionOf(layout.Def.Headings[i]);
+                var basis = new Basis(dir, Vector3.Up, dir.Cross(Vector3.Up));
+                p.Y = Mathf.Max(p.Y, layout.TerrainHeight(p.X, p.Z));
+                (index++ % 2 == 0 ? red : white).Add(new Transform3D(basis, p));
+            }
+        }
+        AddMulti(root, ModelLibrary.RacingKit + "barrierRed.glb", barrierScale, red);
+        AddMulti(root, ModelLibrary.RacingKit + "barrierWhite.glb", barrierScale, white);
+    }
+
+    /// <summary>
+    /// Tyre barrier (stacks of three tyres strapped with a red or white belt) with the debris fence behind
+    /// it, along both sides of the circuit, made in Blender (assets/props/tyre_wall_red|white.glb): just
+    /// beyond the kerbs and grass, and at the far edge of the gravel in the run-off areas. Left out along the
+    /// pit lane (the pit wall is there) and wherever another part of the circuit or a building is too close.
+    /// Bays are chained point to point so the barrier follows the bends; the colours alternate.
+    /// </summary>
+    /// <returns>False if the models aren't installed.</returns>
+    private static bool AddTrackWalls(Node3D root, TrackLayout layout, List<Structure> structures)
+    {
+        string red = PropsDir + "tyre_wall_red.glb", white = PropsDir + "tyre_wall_white.glb";
+        if (!ResourceLoader.Exists(red) || !ResourceLoader.Exists(white)) return false;
+        const float scale = 0.42f, bay = 4f * scale;
+        var def = layout.Def;
+        var pit = def.PitLane;
+        var reach = SurfaceReach(layout);
+        float roadEdge = RoadUnit(layout) * 0.5f;
+        int n = layout.N;
+        var bays = new List<Transform3D>();
+        var baysWhite = new List<Transform3D>();
+        int count = 0;
+        foreach (float side in new[] { -1f, 1f })
+        {
+            Vector3? last = null;
+            for (float s = 0; s <= layout.LapLength + bay; s += bay * 0.25f)
+            {
+                var (i, _) = layout.AtArc(s % layout.LapLength);
+                double p = (double)i / n;
+                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025)) { last = null; continue; }
+                bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && layout.EscapeSign(z) == side);
+                var probe = layout.Center[i] + layout.Side[i] * (side * roadEdge);
+                float dist = Mathf.Max(escape ? SandOuter(layout) + 0.6f : roadEdge + 0.9f, reach(probe + layout.Side[i] * side * 0.5f) + 0.4f);
+                var pos = layout.Center[i] + layout.Side[i] * (side * dist);
+                bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
+                    || structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.5f);
+                if (blocked) { last = null; continue; }
+                pos.Y = Mathf.Max(pos.Y, layout.TerrainHeight(pos.X, pos.Z));
+                if (last is not { } from) { last = pos; continue; }
+                float length = from.DistanceTo(pos);
+                if (length < bay) continue;
+                if (length > bay * 2.5f) { last = pos; continue; } // a jump (wrapped or cut): start a new run
+                var mid = (from + pos) / 2;
+                var along = (pos - from).Normalized();
+                // Track side of the model is +Z: point it back towards the circuit.
+                var toward = (layout.Center[i] - pos) with { Y = 0 };
+                var z = (toward - along * toward.Dot(along)).Normalized();
+                var x = Vector3.Up.Cross(z).Normalized();
+                var basis = new Basis(x * (length / bay), Vector3.Up, z);
+                (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(basis, mid));
+                last = pos;
+            }
+        }
+        AddMultiChunked(root, red, scale, bays);
+        AddMultiChunked(root, white, scale, baysWhite);
+        return true;
+    }
+
+    /// <summary>Like <see cref="AddMulti"/> but in chunks of consecutive instances, so the parts of the
+    /// circuit behind the camera are culled instead of drawing the whole lap every frame.</summary>
+    private static void AddMultiChunked(Node3D root, string path, float scale, List<Transform3D> transforms, int chunk = 40)
+    {
+        for (int start = 0; start < transforms.Count; start += chunk)
+            AddMulti(root, path, scale, transforms.GetRange(start, Math.Min(chunk, transforms.Count - start)));
+    }
+
+    private static void AddMulti(Node3D root, string path, float scale, List<Transform3D> transforms)
+    {
+        if (transforms.Count == 0) return;
+        foreach (var (mesh, local) in ModelLibrary.ExtractMeshes(path, scale))
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh };
+            mm.InstanceCount = transforms.Count;
+            for (int t = 0; t < transforms.Count; t++) mm.SetInstanceTransform(t, transforms[t] * local);
+            root.AddChild(new MultiMeshInstance3D { Multimesh = mm, Name = System.IO.Path.GetFileNameWithoutExtension(path) });
+        }
+    }
+
+    /// <summary>A placed building: footprint is <c>Size x Size</c> centred on <c>Position</c>, its back (tallest side) at local -Z.</summary>
+    private sealed record Structure(Vector3 Position, float Yaw, float Size, float Height, bool Berm);
+
+    private static void AddPitBuildings(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
+    {
+        var pit = layout.Def.PitLane;
+        int n = layout.N;
+        int start = layout.IndexOf(pit.EntryProgress);
+        int count = (int)(RaceMath.ForwardProgressDistance(pit.EntryProgress, pit.ExitProgress) * n);
+        const float garageSize = 3.2f;
+        float offset = layout.PitSign * (layout.PitLaneOffset + PitPieceWidth(layout) / 2f + garageSize / 2f + 0.2f);
+        var last = new Vector3(float.MaxValue, 0, 0);
+        for (int k = 0; k < count; k++)
+        {
+            int i = (start + k) % n;
+            if (layout.PitBlend((double)i / n) < 0.99f) continue;
+            var pos = layout.Center[i] + layout.Side[i] * offset;
+            if (pos.DistanceTo(last) < garageSize) continue;
+            last = pos;
+            // Kenney models face +Z; turn the garage doors towards the pit lane.
+            float faceTrack = layout.PitSign > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2;
+            var garage = ModelLibrary.Instance(ModelLibrary.RacingKit + "pitsGarage.glb", garageSize);
+            Place(root, garage, pos, layout.Def.Headings[i], faceTrack);
+            crowd.AddGarage(garage, garageSize);
+            structures.Add(new Structure(pos, TrackLayout.YawOf(layout.Def.Headings[i]) + faceTrack, garageSize, 0.7f * garageSize, false));
+        }
+    }
+
+    private enum StandSide { OppositePits, PitSide, Outside, Inside }
+
+    /// <param name="From">Lap fraction where the stand block starts.</param>
+    /// <param name="To">Lap fraction where it ends (blocks are filled with consecutive stands).</param>
+    /// <param name="Side">Which side of the track; Outside/Inside are relative to the bend at <paramref name="Turn"/>.</param>
+    /// <param name="Kind">grandStand / grandStandCovered / grandStandAwning.</param>
+    private sealed record StandBlock(double From, double To, StandSide Side, double Turn, string Kind, float Size);
+
+    private const string Open = "grandStand.glb", Covered = "grandStandCovered.glb", Awning = "grandStandAwning.glb";
+    /// <summary>Open grandstand under Bedouin-tent sails (Bahrain's main grandstand), made in Blender.</summary>
+    private const string Sails = "sails";
+
+    /// <summary>
+    /// Real grandstand layout per circuit, by lap fraction on our (smoothed) layout. Barcelona follows the
+    /// circuit's seating plan: Main + J opposite the pits, K/E/F and A around T1-T2, L and M in the infield
+    /// (T3-T5), S/N at the exit of T8-T9, the B/G/C "stadium" around T10-T13 and H at the final corner.
+    /// </summary>
+    private static readonly Dictionary<string, StandBlock[]> RealStands = new()
+    {
+        ["barcelona-circuit"] = new StandBlock[]
+        {
+            new(0.850, 0.955, StandSide.OppositePits, 0, Covered, 6.5f), // Tribuna Principal
+            new(0.958, 1.012, StandSide.OppositePits, 0, Open, 6.0f),    // J
+            new(0.012, 0.046, StandSide.Outside, 0.051, Open, 5.5f),      // K, E, F (T1 braking)
+            new(0.052, 0.074, StandSide.Outside, 0.051, Covered, 5.5f),   // A (T1-T2)
+            new(0.090, 0.118, StandSide.Inside, 0.124, Covered, 5.5f),    // L (infield, T2-T3)
+            new(0.270, 0.312, StandSide.Inside, 0.263, Covered, 5.5f),    // M (T4 exit to T5)
+            new(0.520, 0.545, StandSide.Outside, 0.497, Covered, 5.0f),   // S (T8 exit / T9)
+            new(0.548, 0.585, StandSide.Outside, 0.497, Open, 5.0f),      // N
+            new(0.600, 0.628, StandSide.Outside, 0.629, Open, 5.5f),      // B (La Caixa)
+            new(0.640, 0.690, StandSide.Outside, 0.669, Open, 6.5f),      // G, the biggest (T11-T12)
+            new(0.695, 0.728, StandSide.Outside, 0.713, Open, 5.5f),      // C (T13)
+            new(0.750, 0.800, StandSide.Outside, 0.783, Awning, 5.5f),    // H (final corner)
+        },
+    };
+
+    private static readonly StandBlock[] BahrainStands =
+    {
+        new(0.000, 0.110, StandSide.OppositePits, 0, Sails, 6.5f),     // Main (incl. Batelco, opposite the pit exit), tent roof
+        new(0.112, 0.134, StandSide.OppositePits, 0, Sails, 6.0f),     // Turn 1 grandstand, end of the main straight
+        new(0.150, 0.172, StandSide.Outside, 0.140, Open, 5.0f),       // University 1 (T1 exit, T2-T3)
+        new(0.178, 0.196, StandSide.Outside, 0.140, Open, 5.0f),       // University 2
+        new(0.202, 0.220, StandSide.Outside, 0.140, Open, 5.0f),       // University 3 (towards T4)
+        new(0.852, 0.872, StandSide.Outside, 0.903, Awning, 5.5f),     // Victory 1 (back straight)
+        new(0.878, 0.898, StandSide.Outside, 0.903, Awning, 5.5f),     // Victory 2 (outside the last corners)
+    };
+
+    /// <summary>Generic layout for circuits without a seating plan: the main straight plus the slow corners.</summary>
+    private static StandBlock[] GenericStands(TrackLayout layout)
+    {
+        var def = layout.Def;
+        var list = new List<StandBlock>
+        {
+            new(def.PitLane.EntryProgress + 0.01, def.PitLane.ExitProgress - 0.01, StandSide.OppositePits, 0, Covered, 6.5f),
+        };
+        foreach (var zone in def.EscapeZones)
+            list.Add(new(zone.ApexProgress - 0.025, zone.ApexProgress + 0.025, StandSide.Outside, zone.ApexProgress, Open, 5.5f));
+        return list.ToArray();
+    }
+
+    private static void AddGrandstands(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
+    {
+        int n = layout.N;
+        var def = layout.Def;
+        var blocks = def.Id == "bahrain-circuit" ? BahrainStands
+            : RealStands.TryGetValue(def.Id, out var real) ? real : GenericStands(layout);
+        float roadEdge = RoadUnit(layout) * 0.5f;
+
+        float SideOf(StandBlock b) => b.Side switch
+        {
+            StandSide.OppositePits => -layout.PitSign,
+            StandSide.PitSide => layout.PitSign,
+            StandSide.Outside => -Math.Sign(TurnCurvature(b.Turn)) is var o && o != 0 ? o : -layout.PitSign,
+            _ => Math.Sign(TurnCurvature(b.Turn)) is var i && i != 0 ? i : -layout.PitSign,
+        };
+        double TurnCurvature(double turn)
+        {
+            double sum = 0;
+            int c = layout.IndexOf(turn);
+            for (int d = -8; d <= 8; d++) sum += def.Curvature[((c + d) % n + n) % n];
+            return sum;
+        }
+        bool InEscape(int i, float side)
+        {
+            double p = (double)i / n;
+            return def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.01, z.ExitProgress + 0.01) && layout.EscapeSign(z) == side);
+        }
+        bool InPitLane(int i, float side)
+        {
+            if (side != layout.PitSign) return false;
+            return RaceMath.ProgressInRange((double)i / n, def.PitLane.EntryProgress - 0.015, def.PitLane.ExitProgress + 0.03);
+        }
+
+        var reach = SurfaceReach(layout);
+        bool modular = ResourceLoader.Exists(PropsDir + "stand_open.glb");
+        foreach (var block in blocks)
+        {
+            float side = SideOf(block);
+            if (modular)
+            {
+                AddModularStand(root, layout, structures, crowd, block, side, reach, InPitLane, InEscape);
+                continue;
+            }
+            float size = block.Size;
+            float s0 = layout.ArcAt(layout.IndexOf(block.From));
+            float s1 = layout.ArcAt(layout.IndexOf(block.To));
+            if (s1 < s0) s1 += layout.LapLength;
+            for (float s = s0 + size * 0.5f; s <= s1 - size * 0.4f; s += size)
+            {
+                var (i, _) = layout.AtArc(s % layout.LapLength);
+                if (InPitLane(i, side)) continue;
+                float gap = InEscape(i, side) ? SandOuter(layout) + 1.2f : roadEdge + 1.6f;
+                float dist = gap + size * 0.5f;
+                var pos = layout.Center[i] + layout.Side[i] * (side * dist);
+                float yaw = TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+
+                // Keep clear of every part of the circuit (footprint corners) and of other buildings.
+                var basis = Basis.Identity.Rotated(Vector3.Up, yaw);
+                bool blocked = false;
+                foreach (var (cx, cz) in new[] { (-0.5f, -0.5f), (0.5f, -0.5f), (-0.5f, 0.5f), (0.5f, 0.5f), (0f, 0f) })
+                {
+                    var corner = pos + basis * new Vector3(cx * size, 0, cz * size);
+                    float need = reach(corner) + 0.3f;
+                    if (layout.DistanceSqToLine(corner, 1) < need * need) { blocked = true; break; }
+                }
+                if (blocked || structures.Any(o => o.Position.DistanceTo(pos) < (o.Size + size) * 0.45f)) continue;
+
+                // Seats rise towards -Z, so spectators face +Z: turn that towards the track.
+                bool sails = block.Kind == Sails;
+                var stand = ModelLibrary.Instance(ModelLibrary.RacingKit + (sails ? Open : block.Kind), size);
+                if (sails && ResourceLoader.Exists(PropsDir + "stand_canopy.glb"))
+                {
+                    // Authored in the stand's own 1 x 1 units: same scale, same centre.
+                    var canopy = ModelLibrary.Instance(PropsDir + "stand_canopy.glb", 1f);
+                    stand.AddChild(canopy);
+                }
+                stand.Position = pos;
+                stand.Rotation = new Vector3(0, yaw, 0);
+                root.AddChild(stand);
+                crowd.AddStand(stand, size);
+                float height = block.Kind == Open ? 0.9f : block.Kind == Covered ? 1.19f : sails ? 1.35f : 1.39f;
+                structures.Add(new Structure(pos, yaw, size, height * size, true));
+            }
+        }
+    }
+
+    /// <summary>Scale of the Blender grandstand modules (metres -> world units) and their footprint.</summary>
+    private const float StandScale = 0.45f, StandModuleWidth = 8f * StandScale, StandModuleDepth = 12f * StandScale;
+
+    /// <summary>
+    /// A grandstand of any length, F1 style: 8 m modules made in Blender (stand_open / stand_roof /
+    /// stand_sails) chained side by side along the block's stretch of track, each turned to face the circuit
+    /// so the stand follows the bend. Modules that would touch the circuit or another building are left out.
+    /// </summary>
+    private static void AddModularStand(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd,
+        StandBlock block, float side, Func<Vector3, float> reach, Func<int, float, bool> inPitLane, Func<int, float, bool> inEscape)
+    {
+        var def = layout.Def;
+        float roadEdge = RoadUnit(layout) * 0.5f;
+        string model = block.Kind switch { Open => "stand_open.glb", Sails => "stand_sails.glb", _ => "stand_roof.glb" };
+        float height = (block.Kind == Open ? 8.4f : 11.6f) * StandScale;
+        int before = structures.Count;
+        float s0 = layout.ArcAt(layout.IndexOf(block.From));
+        float s1 = layout.ArcAt(layout.IndexOf(block.To));
+        if (s1 < s0) s1 += layout.LapLength;
+        for (float s = s0 + StandModuleWidth * 0.5f; s <= s1 - StandModuleWidth * 0.4f; s += StandModuleWidth)
+        {
+            var (i, _) = layout.AtArc(s % layout.LapLength);
+            if (inPitLane(i, side)) continue;
+            float gap = inEscape(i, side) ? SandOuter(layout) + 1.2f : roadEdge + 1.6f;
+            float dist = gap + StandModuleDepth * 0.5f;
+            // Exact arc position (not the nearest sample), so the modules butt up against each other.
+            var pos = layout.PointAt(s % layout.LapLength, side * dist, raw: true);
+            var ahead = layout.PointAt((s + 0.5f) % layout.LapLength, 0, raw: true) - layout.PointAt((s - 0.5f + layout.LapLength) % layout.LapLength, 0, raw: true);
+            float yaw = Mathf.Atan2(ahead.X, ahead.Z) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+            if (Mathf.Abs(Mathf.AngleDifference(yaw, TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2))) > 0.6f)
+                yaw = TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+            var basis = Basis.Identity.Rotated(Vector3.Up, yaw);
+            bool blocked = false;
+            foreach (var (cx, cz) in new[] { (-0.5f, -0.5f), (0.5f, -0.5f), (-0.5f, 0.5f), (0.5f, 0.5f), (0f, 0.5f), (0f, 0f) })
+            {
+                var corner = pos + basis * new Vector3(cx * StandModuleWidth, 0, cz * StandModuleDepth);
+                float need = reach(corner) + 0.3f;
+                if (layout.DistanceSqToLine(corner, 1) < need * need) { blocked = true; break; }
+            }
+            // Other buildings (but not this stand's own modules, which sit side by side on purpose).
+            for (int k = 0; k < before && !blocked; k++)
+                blocked = structures[k].Position.DistanceTo(pos) < (structures[k].Size + StandModuleDepth) * 0.45f;
+            if (blocked) continue;
+
+            // Spectators face +Z: turned towards the track.
+            var stand = ModelLibrary.Instance(PropsDir + model, StandScale);
+            stand.Position = pos;
+            stand.Rotation = new Vector3(0, yaw, 0);
+            root.AddChild(stand);
+            crowd.AddModuleStand(stand);
+            structures.Add(new Structure(pos, yaw, StandModuleDepth, height, true));
+        }
+    }
+
+    /// <summary>
+    /// Ground under and around every building, so nothing floats where the land falls away: a flat pad at
+    /// the building's base, an embankment behind grandstands that climbs up the back of the seating (hiding
+    /// the open underside, like a stadium bowl), and a slope that blends into the terrain. Uses the kit's
+    /// grass material (sand in the desert).
+    /// </summary>
+    private static MeshInstance3D BuildFoundations(TrackLayout layout, List<Structure> structures)
+    {
+        var grass = Piece("grass.glb").FirstOrDefault()?.Material;
+        if (layout.Def.Biome == TrackBiome.Desert)
+            grass = Piece("roadCornerLargeSand.glb").FirstOrDefault()?.Material ?? grass;
+
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        const int grid = 14;
+        var surfaces = SurfaceReach(layout);
+        foreach (var b in structures)
+        {
+            float half = b.Size * 0.5f + 0.1f;
+            float margin = b.Berm ? b.Size * 0.9f : b.Size * 0.6f;
+            var basis = Basis.Identity.Rotated(Vector3.Up, b.Yaw);
+            float baseY = b.Position.Y - 0.03f;
+            var verts = new Vector3[grid + 1, grid + 1];
+            for (int gx = 0; gx <= grid; gx++)
+            for (int gz = 0; gz <= grid; gz++)
+            {
+                float lx = Mathf.Lerp(-half - margin, half + margin, (float)gx / grid);
+                float lz = Mathf.Lerp(-half - margin, half + margin, (float)gz / grid);
+                var world = b.Position + basis * new Vector3(lx, 0, lz);
+                float terrain = layout.TerrainHeight(world.X, world.Z) - 0.05f;
+                // Distance outside the footprint and how far back the nearest footprint point is.
+                float cx = Mathf.Clamp(lx, -half, half), cz = Mathf.Clamp(lz, -half, half);
+                float outside = new Vector2(lx - cx, lz - cz).Length();
+                float rear = Mathf.Clamp((-cz + half) / (2 * half), 0, 1);
+                float top = baseY + (b.Berm ? 0.55f * b.Height * rear * rear : 0);
+                float t = Mathf.SmoothStep(0, 1, outside / margin);
+                float y = outside <= 0 ? baseY : Mathf.Lerp(top, terrain, t);
+                // Never over the circuit: near the road, kerbs, run-off or pit lane, sink under the ground.
+                float clearance = surfaces(world) - Mathf.Sqrt(DistanceSq(layout, world));
+                if (clearance > -1.5f) y = Mathf.Lerp(y, Mathf.Min(y, terrain - 0.1f), Mathf.Clamp((clearance + 1.5f) / 1.5f, 0, 1));
+                verts[gx, gz] = new Vector3(world.X, y, world.Z);
+            }
+            for (int gx = 0; gx < grid; gx++)
+            for (int gz = 0; gz < grid; gz++)
+            {
+                var a = verts[gx, gz];
+                var c = verts[gx + 1, gz];
+                var d = verts[gx + 1, gz + 1];
+                var e = verts[gx, gz + 1];
+                AddTri(st, a, d, c);
+                AddTri(st, a, e, d);
+            }
+        }
+        st.SetMaterial(grass);
+        var mesh = st.Commit();
+        return new MeshInstance3D { Mesh = mesh, Name = "Foundations" };
+    }
+
+    /// <summary>Squared distance from a point to the circuit's centre line (every sample).</summary>
+    private static float DistanceSq(TrackLayout l, Vector3 p) => l.DistanceSqToLine(p, 1);
+
+    /// <summary>
+    /// How far from the centre line the circuit's own surfaces reach at the nearest point: road and kerbs,
+    /// run-off sand at the gravel traps, and the pit lane along the pit straight.
+    /// </summary>
+    private static Func<Vector3, float> SurfaceReach(TrackLayout l)
+    {
+        int n = l.N;
+        var reachPlus = new float[n];
+        var reachMinus = new float[n];
+        float road = RoadUnit(l) * 0.5f + TrackLayout.KerbWidth + 0.4f;
+        for (int i = 0; i < n; i++) reachPlus[i] = reachMinus[i] = road;
+        foreach (var zone in l.Def.EscapeZones)
+        {
+            float side = l.EscapeSign(zone);
+            for (int i = 0; i < n; i++)
+                if (RaceMath.ProgressInRange((double)i / n, zone.EntryProgress - 0.01, zone.ExitProgress + 0.01))
+                    (side > 0 ? reachPlus : reachMinus)[i] = SandOuter(l) + 0.4f;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            float pit = Mathf.Abs(l.PitLateral((double)i / n));
+            if (pit > 0.01f)
+            {
+                ref float r = ref (l.PitSign > 0 ? ref reachPlus[i] : ref reachMinus[i]);
+                r = Mathf.Max(r, pit + PitPieceWidth(l) * 0.5f + 0.4f);
+            }
+        }
+        return p =>
+        {
+            int best = 0;
+            float bestD = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                float d = (l.Center[i] - p) with { Y = 0 } is var v ? v.LengthSquared() : 0;
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            float lateral = (p - l.Center[best]).Dot(l.Side[best]);
+            return lateral >= 0 ? reachPlus[best] : reachMinus[best];
+        };
+    }
+
+    /// <summary>Upward-facing triangle (winding fixed so it faces up).</summary>
+    private static void AddTri(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c)
+    {
+        var normal = (b - a).Cross(c - a);
+        if (normal.Y < 0)
+        {
+            (b, c) = (c, b);
+            normal = -normal;
+        }
+        normal = normal.Normalized();
+        // Godot treats clockwise (seen from the front) as front-facing.
+        foreach (var v in new[] { a, c, b })
+        {
+            st.SetNormal(normal);
+            st.AddVertex(v);
+        }
+    }
+
+    /// <summary>
+    /// Paddock behind the garages: a row of team offices (some with an upper floor) and, behind them,
+    /// hospitality tents with radar / timing equipment dotted between.
+    /// </summary>
+    private static void AddPaddock(Node3D root, TrackLayout layout, List<Structure> structures)
+    {
+        var pit = layout.Def.PitLane;
+        int n = layout.N;
+        int start = layout.IndexOf(pit.EntryProgress);
+        int count = (int)(RaceMath.ForwardProgressDistance(pit.EntryProgress, pit.ExitProgress) * n);
+        const float garageSize = 3.2f, officeSize = 3.4f, tentSize = 4.2f;
+        float garageOut = layout.PitLaneOffset + PitPieceWidth(layout) / 2f + garageSize + 0.2f;
+        float officeOffset = garageOut + 2.4f + officeSize / 2f;
+        float tentOffset = officeOffset + officeSize / 2f + 3.0f + tentSize * 0.35f;
+        float faceTrack = layout.PitSign > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2;
+        var lastOffice = new Vector3(float.MaxValue, 0, 0);
+        var lastTent = lastOffice;
+        int k2 = 0;
+        for (int k = 0; k < count; k++)
+        {
+            int i = (start + k) % n;
+            if (layout.PitBlend((double)i / n) < 0.99f) continue;
+            float yaw = TrackLayout.YawOf(layout.Def.Headings[i]) + faceTrack;
+            var office = layout.Center[i] + layout.Side[i] * (layout.PitSign * officeOffset);
+            if (office.DistanceTo(lastOffice) >= officeSize && Clear(layout, structures, office, officeSize))
+            {
+                lastOffice = office;
+                string model = (k2++ % 3) switch { 0 => "pitsOfficeRoof.glb", _ => "pitsOffice.glb" };
+                Place(root, ModelLibrary.Instance(ModelLibrary.RacingKit + model, officeSize), office, layout.Def.Headings[i], faceTrack);
+                structures.Add(new Structure(office, yaw, officeSize, 0.9f * officeSize, false));
+            }
+            var tent = layout.Center[i] + layout.Side[i] * (layout.PitSign * tentOffset);
+            if (tent.DistanceTo(lastTent) >= tentSize * 1.25f && Clear(layout, structures, tent, tentSize * 0.7f))
+            {
+                lastTent = tent;
+                bool radar = k2 % 4 == 3;
+                string model = radar ? "radarEquipment.glb" : (k2 % 2 == 0 ? "tentLong.glb" : "tentRoofDouble.glb");
+                float size = radar ? 1.6f : tentSize * (model == "tentLong.glb" ? 0.8f : 1.4f);
+                Place(root, ModelLibrary.Instance(ModelLibrary.RacingKit + model, size), tent, layout.Def.Headings[i], faceTrack);
+                structures.Add(new Structure(tent, yaw, tentSize * 0.7f, 0.3f, false));
+            }
+        }
+    }
+
+    /// <summary>Marshals in orange every so often along the track, on alternate sides, clear of everything.</summary>
+    private static void AddMarshals(TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
+    {
+        var def = layout.Def;
+        var reach = SurfaceReach(layout);
+        float roadEdge = RoadUnit(layout) * 0.5f;
+        int post = 0;
+        for (float s = 20; s < layout.LapLength; s += 48, post++)
+        {
+            var (i, _) = layout.AtArc(s);
+            float side = post % 2 == 0 ? -layout.PitSign : layout.PitSign;
+            double p = (double)i / layout.N;
+            if (side == layout.PitSign && RaceMath.ProgressInRange(p, def.PitLane.EntryProgress - 0.03, def.PitLane.ExitProgress + 0.04)) side = -side;
+            bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.01, z.ExitProgress + 0.01) && layout.EscapeSign(z) == side);
+            float dist = (escape ? SandOuter(layout) : roadEdge) + 1.9f;
+            var pos = layout.Center[i] + layout.Side[i] * (side * dist);
+            float need = reach(pos) + 0.6f;
+            if (layout.DistanceSqToLine(pos, 1) < need * need) continue;
+            if (structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.6f + 0.8f)) continue;
+            float yaw = TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+            crowd.AddMarshal(pos, yaw);
+        }
+    }
+
+    /// <summary>True if a building of <paramref name="size"/> at <paramref name="pos"/> stays off the circuit and other buildings.</summary>
+    private static bool Clear(TrackLayout layout, List<Structure> structures, Vector3 pos, float size)
+    {
+        float need = RoadUnit(layout) * 0.5f + size * 0.6f + 0.6f;
+        if (layout.DistanceSqToLine(pos, 1) < need * need) return false;
+        return !structures.Any(o => o.Position.DistanceTo(pos) < (o.Size + size) * 0.5f);
+    }
+
+    /// <summary>
+    /// Bahrain's Sakhir tower: the round VIP tower behind the paddock. Built from two city-kit towers
+    /// turned 45 degrees to each other (an almost round 16-sided shaft), with a wider crown on top.
+    /// </summary>
+    private static void AddLandmarks(Node3D root, TrackLayout layout, List<Structure> structures)
+    {
+        if (layout.Def.Id != "bahrain-circuit") return;
+        var pit = layout.Def.PitLane;
+        int i = layout.IndexOf(pit.CenterProgress);
+        float garageOut = layout.PitLaneOffset + PitPieceWidth(layout) / 2f + 3.2f + 0.2f;
+        // Behind the paddock rows, a little before the middle of the pit straight.
+        for (float extra = 22f; extra < 60f; extra += 4f)
+        {
+            var pos = layout.Center[i] + layout.Side[i] * (layout.PitSign * (garageOut + extra));
+            if (!Clear(layout, structures, pos, 9f)) continue;
+            pos.Y = layout.TerrainHeight(pos.X, pos.Z) + 0.05f;
+            if (ResourceLoader.Exists(PropsDir + "sakhir_tower.glb"))
+            {
+                // Made in Blender (tools/blender/make_circuit_props.py): 55 m -> ~25 units, like the rest of the scenery.
+                var model = ModelLibrary.Instance(PropsDir + "sakhir_tower.glb", 0.45f);
+                model.Name = "SakhirTower";
+                model.Position = pos;
+                root.AddChild(model);
+                structures.Add(new Structure(pos, 0, 10.5f, 4f, false));
+                return;
+            }
+            var tower = new Node3D { Name = "SakhirTower", Position = pos };
+            for (int r = 0; r < 2; r++)
+            {
+                var shaft = ModelLibrary.Instance(CityKit + "building-skyscraper-a.glb", 5.5f);
+                shaft.Scale = new Vector3(5.5f, 7.5f, 5.5f);
+                shaft.RotationDegrees = new Vector3(0, r * 45, 0);
+                tower.AddChild(shaft);
+            }
+            for (int r = 0; r < 2; r++)
+            {
+                var crown = ModelLibrary.Instance(CityKit + "building-skyscraper-a.glb", 8.5f);
+                crown.Scale = new Vector3(8.5f, 1.6f, 8.5f);
+                crown.Position = new Vector3(0, 2.86f * 7.5f - 1.0f, 0);
+                crown.RotationDegrees = new Vector3(0, 22.5f + r * 45, 0);
+                tower.AddChild(crown);
+            }
+            root.AddChild(tower);
+            structures.Add(new Structure(pos, 0, 9f, 4f, false));
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Chequered flag beside the start line. (The start gantry itself is part of the kit's
+    /// <c>roadStart</c> piece, so no second arch is added.)
+    /// </summary>
+    private static void AddStartGantry(Node3D root, TrackLayout layout)
+    {
+        // Red-light pods under the beam of the kit's start arch (beam centre 0.655 road units past the
+        // line, underside 0.562 x Thickness high), centred under its banner and facing the grid.
+        if (StartLightsGantry.Available)
+        {
+            float unit = RoadUnit(layout);
+            var lights = new StartLightsGantry();
+            float width = 0.32f * unit;
+            lights.Scale = Vector3.One * (width / 5.4f);
+            var at = layout.PointAt(0.655f * unit, (0.28f - 0.13f - 0.5f) * unit); // under the middle of the arch banner
+            lights.Position = at + Vector3.Up * (0.562f * Thickness - 0.25f * width / 5.4f);
+            var (si, _) = layout.AtArc(0.655f * unit);
+            lights.Rotation = new Vector3(0, TrackLayout.YawOf(layout.Def.Headings[si]) + Mathf.Pi, 0);
+            root.AddChild(lights);
+        }
+        int i = 0;
+        float side = -layout.PitSign * (RoadUnit(layout) * 0.5f + 1.2f);
+        var flag = ModelLibrary.Instance(ModelLibrary.RacingKit + "flagCheckers.glb", 3f);
+        Place(root, flag, layout.Center[i] + layout.Side[i] * side, layout.Def.Headings[i]);
+    }
+
+    /// <summary>Sponsor billboards along the DRS straights, on whichever side is free.</summary>
+    private static void AddBillboards(Node3D root, TrackLayout layout, List<Structure> structures)
+    {
+        var reach = SurfaceReach(layout);
+        foreach (var zone in layout.Def.DrsZones)
+        {
+            float s0 = layout.ArcAt(layout.IndexOf(zone.Start)), s1 = layout.ArcAt(layout.IndexOf(zone.End));
+            if (s1 < s0) s1 += layout.LapLength;
+            int k = 0;
+            for (float s = s0 + 6; s < s1 - 6; s += 14f, k++)
+            {
+                var (i, _) = layout.AtArc(s % layout.LapLength);
+                foreach (float side in new[] { -layout.PitSign, layout.PitSign })
+                {
+                    var probe = layout.Center[i] + layout.Side[i] * (side * (RoadUnit(layout) * 0.5f));
+                    float dist = reach(probe + layout.Side[i] * side * 0.5f) + 1.6f;
+                    var pos = layout.Center[i] + layout.Side[i] * (side * dist);
+                    if (!Clear(layout, structures, pos, 2.2f) || layout.DistanceSqToLine(pos, 1) < (dist - 0.5f) * (dist - 0.5f)) continue;
+                    string model = k % 2 == 0 ? "billboardLow.glb" : "billboard.glb";
+                    Place(root, ModelLibrary.Instance(ModelLibrary.RacingKit + model, 3.2f), pos, layout.Def.Headings[i], side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+                    structures.Add(new Structure(pos, 0, 2.2f, 1f, false));
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Night races: floodlight masts all round the lap (alternating sides, beyond the run-off) with glowing
+    /// lamp heads, so the circuit reads as lit against the dark desert.
+    /// </summary>
+    private static void AddFloodlights(Node3D root, TrackLayout layout, List<Structure> structures)
+    {
+        var reach = SurfaceReach(layout);
+        const float spacing = 26f, height = 9f;
+        int k = 0;
+        for (float s = 0; s < layout.LapLength; s += spacing, k++)
+        {
+            var (i, _) = layout.AtArc(s);
+            float side = k % 2 == 0 ? 1 : -1;
+            var edge = layout.Center[i] + layout.Side[i] * (side * RoadUnit(layout) * 0.5f);
+            float dist = reach(edge + layout.Side[i] * side * 0.5f) + 1.0f;
+            var pos = layout.Center[i] + layout.Side[i] * (side * dist);
+            if (layout.DistanceSqToLine(pos, 1) < (dist - 0.5f) * (dist - 0.5f)) continue; // another part of the track is closer
+            if (structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.75f)) continue;
+            pos.Y = Mathf.Min(pos.Y, layout.TerrainHeight(pos.X, pos.Z) + 0.05f);
+            bool own = ResourceLoader.Exists(PropsDir + "floodlight_mast.glb");
+            var mast = own ? ModelLibrary.Instance(PropsDir + "floodlight_mast.glb", height / 22.4f)
+                : ModelLibrary.Instance(ModelLibrary.RacingKit + "lightPostLarge.glb", height);
+            // The lamp head leans towards the track.
+            Place(root, mast, pos, layout.Def.Headings[i], side > 0 ? -Mathf.Pi / 2 : Mathf.Pi / 2);
+            ModelLibrary.MakeEmissive(mast, "pylon", new Color("#fff4d6"), 4f);
+        }
+    }
+
+    private const string NatureKit = "res://assets/kenney/nature/Models/GLTF format/";
+    /// <summary>Props made in Blender for this game (tools/blender/make_circuit_props.py).</summary>
+    public const string PropsDir = "res://assets/props/";
+    private const string CityKit = "res://assets/kenney/city/Models/GLB format/";
+
+    /// <summary>A scattered prop: model path, scale, relative weight, and how far from the track it may sit.</summary>
+    private sealed record Prop(string Path, float Scale, float Weight, float MinDistance = 0, float MaxDistance = float.MaxValue);
+
+    /// <summary>(prop list, how many to scatter, whether to cluster them into woods) for one layer of scenery.</summary>
+    private static IEnumerable<(Prop[] Props, int Count, bool Clustered)> SceneryFor(TrackBiome biome)
+    {
+        switch (biome)
+        {
+            case TrackBiome.Desert:
+                // Sparse: a few palms near the circuit, cacti and scrub between, rock outcrops out on the dunes.
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "tree_palmDetailedTall.glb", 5.5f, 3, 0, 70),
+                    new Prop(NatureKit + "tree_palmDetailedShort.glb", 5.0f, 2, 0, 70),
+                    new Prop(NatureKit + "tree_palmTall.glb", 5.0f, 1, 0, 70),
+                }, 45, true);
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "cactus_tall.glb", 3.0f, 2),
+                    new Prop(NatureKit + "cactus_short.glb", 3.0f, 2),
+                    new Prop(NatureKit + "plant_bush.glb", 3.0f, 1),
+                }, 60, false);
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "rock_tallA.glb", 6.0f, 2, 45),
+                    new Prop(NatureKit + "rock_tallE.glb", 6.0f, 2, 45),
+                    new Prop(NatureKit + "rock_largeB.glb", 5.0f, 2, 30),
+                    new Prop(NatureKit + "rock_largeE.glb", 6.0f, 2, 30),
+                }, 70, false);
+                break;
+
+            case TrackBiome.Urban:
+                yield return (new[]
+                {
+                    new Prop(CityKit + "low-detail-building-a.glb", 7f, 3, 38),
+                    new Prop(CityKit + "low-detail-building-e.glb", 7f, 3, 38),
+                    new Prop(CityKit + "low-detail-building-wide-a.glb", 7f, 3, 38),
+                    new Prop(CityKit + "building-skyscraper-b.glb", 6f, 1, 60),
+                }, 110, false);
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "tree_default.glb", 3.2f, 2),
+                    new Prop(NatureKit + "tree_fat.glb", 3.4f, 1),
+                    new Prop(NatureKit + "plant_bushDetailed.glb", 3.0f, 2),
+                }, 120, false);
+                break;
+
+            default:
+                // Mediterranean / temperate parkland: stone pines and oaks in woods, scrub and rocks between.
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "tree_pineRoundA.glb", 4.6f, 3),
+                    new Prop(NatureKit + "tree_pineRoundC.glb", 4.8f, 2),
+                    new Prop(NatureKit + "tree_pineTallA.glb", 4.2f, 2),
+                    new Prop(NatureKit + "tree_oak.glb", 4.8f, 2),
+                    new Prop(NatureKit + "tree_default.glb", 3.6f, 2),
+                    new Prop(NatureKit + "tree_detailed.glb", 4.4f, 1),
+                    new Prop(NatureKit + "tree_fat.glb", 4.6f, 1),
+                }, 420, true);
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "plant_bushDetailed.glb", 3.4f, 3),
+                    new Prop(NatureKit + "plant_bushLarge.glb", 4.0f, 2),
+                    new Prop(NatureKit + "rock_largeA.glb", 3.5f, 1),
+                    new Prop(NatureKit + "rock_largeC.glb", 3.0f, 1),
+                }, 220, true);
+                yield return (new[]
+                {
+                    new Prop(NatureKit + "grass_large.glb", 3.0f, 5, 0, 45),
+                    new Prop(NatureKit + "flower_redA.glb", 3.0f, 1, 0, 45),
+                    new Prop(NatureKit + "flower_yellowB.glb", 3.0f, 1, 0, 45),
+                }, 700, false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Scatters the biome's vegetation (or city blocks) with a fixed seed: clear of the asphalt, run-offs
+    /// and pits, clustered into woods where it suits, sitting on the terrain. One MultiMesh per mesh keeps
+    /// it to a handful of draw calls on mobile.
+    /// </summary>
+    private static void AddScenery(Node3D root, TrackLayout layout, List<Structure> structures)
+    {
+        uint seed = 0x5eed;
+        foreach (char ch in layout.Def.Id) seed = seed * 31 + ch; // stable across runs (string.GetHashCode is not)
+        var rng = new SeededRandom(seed);
+        float woodsPhaseX = (float)rng.Next() * 10f, woodsPhaseZ = (float)rng.Next() * 10f;
+
+        float clear = layout.HalfWidth + TrackLayout.GravelWidth * 1.6f + 2.5f;
+        var pitCenter = layout.Center[layout.IndexOf(layout.Def.PitLane.CenterProgress)];
+        float pitClear = layout.PitLaneOffset + 9f;
+        var min = layout.Min - new Vector3(90, 0, 90);
+        var size = layout.Size + new Vector3(180, 0, 180);
+
+        // Keep roughly the same density however big the (scaled) circuit is.
+        float density = Mathf.Clamp(size.X * size.Z / 40000f, 1f, 4f);
+        foreach (var (props, baseCount, clustered) in SceneryFor(layout.Def.Biome))
+        {
+            int count = (int)(baseCount * density);
+            float totalWeight = props.Sum(p => p.Weight);
+            var transforms = props.Select(_ => new List<Transform3D>()).ToArray();
+            int placed = 0;
+            for (int attempt = 0; attempt < count * 8 && placed < count; attempt++)
+            {
+                var p = new Vector3(min.X + (float)rng.Next() * size.X, 0, min.Z + (float)rng.Next() * size.Z);
+                if (clustered)
+                {
+                    float woods = 0.5f + 0.5f * Mathf.Sin(p.X * 0.06f + woodsPhaseX) * Mathf.Cos(p.Z * 0.05f + woodsPhaseZ);
+                    if (rng.Next() > woods * woods * 1.3f) continue;
+                }
+
+                // Pick a prop by weight.
+                double roll = rng.Next() * totalWeight;
+                int m = 0;
+                while (m < props.Length - 1 && (roll -= props[m].Weight) > 0) m++;
+                var prop = props[m];
+
+                float distSq = layout.DistanceSqToLine(p);
+                float minDist = Mathf.Max(clear, prop.MinDistance);
+                if (distSq < minDist * minDist || distSq > prop.MaxDistance * prop.MaxDistance) continue;
+                if (p.DistanceTo(pitCenter) < pitClear) continue;
+                if (structures.Any(o => new Vector2(o.Position.X - p.X, o.Position.Z - p.Z).Length() < o.Size * 1.3f)) continue;
+
+                p.Y = layout.TerrainHeight(p.X, p.Z) - 0.05f;
+                float s = 0.8f + (float)rng.Next() * 0.45f;
+                var basis = Basis.Identity.Rotated(Vector3.Up, (float)rng.Next() * Mathf.Tau).Scaled(Vector3.One * s);
+                transforms[m].Add(new Transform3D(basis, p));
+                placed++;
+            }
+
+            for (int m = 0; m < props.Length; m++)
+            {
+                if (transforms[m].Count == 0) continue;
+                foreach (var (mesh, local) in ModelLibrary.ExtractMeshes(props[m].Path, props[m].Scale))
+                {
+                    var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh };
+                    mm.InstanceCount = transforms[m].Count;
+                    for (int t = 0; t < transforms[m].Count; t++) mm.SetInstanceTransform(t, transforms[m][t] * local);
+                    root.AddChild(new MultiMeshInstance3D { Multimesh = mm, Name = System.IO.Path.GetFileNameWithoutExtension(props[m].Path) });
+                }
+            }
+        }
+    }
+}

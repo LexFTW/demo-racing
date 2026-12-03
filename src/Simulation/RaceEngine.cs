@@ -1,0 +1,516 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DemoRacing.Domain;
+using DemoRacing.Domain.Track;
+
+namespace DemoRacing.Simulation;
+
+/// <summary>
+/// Orchestrates the race: owns the clock, the grid, the flag state machine, the order calculator
+/// and the safety car, and publishes <see cref="RaceSnapshot"/>s plus discrete <see cref="RaceEvent"/>s.
+/// It has no timer and no Godot dependency: the host calls <see cref="Tick"/> at a fixed rate,
+/// so the same engine can run in a test, on a phone or on a server.
+/// </summary>
+public sealed class RaceEngine
+{
+	/// <summary>Real-world interval (seconds) at which the host should call <see cref="Tick"/> (30 Hz).</summary>
+	public const double TickIntervalSeconds = 1.0 / 30;
+	/// <summary>Race time runs this many times faster than real time at 1x.</summary>
+	public const double TimeScale = 3;
+	/// <summary>Simulated race-seconds advanced per tick at 1x speed.</summary>
+	private const double BaseDtSeconds = TickIntervalSeconds * TimeScale;
+	private const double YellowDurationSeconds = 6;
+	private const double SafetyCarEscalationProbability = 0.6;
+	private const double OvertakeCooldownSeconds = 3;
+	/// <summary>Grid slot spacing in track units (two columns, so ~5 m between cars in the same column).</summary>
+	public const double GridSlotTrackUnits = 26;
+
+	public static readonly int[] Speeds = { 1, 2, 4, 8 };
+
+	private readonly RaceSimulationConfig _config;
+	private readonly RaceStatusMachine _status = new();
+	private readonly RaceOrderCalculator _order = new();
+	private readonly CarSimulator _carSimulator;
+	private readonly SafetyCarController _safetyCar;
+	private readonly SeededRandom _rng;
+	private readonly List<RaceCarState> _cars;
+	private readonly Dictionary<string, int> _previousPositions = new();
+	private readonly Dictionary<string, double> _lastOvertakeAt = new();
+	private readonly HashSet<string> _retiredCarIds = new();
+	private readonly Dictionary<string, IDriverController> _controllers = new();
+	private readonly Dictionary<string, PlayerDriverController> _playerControllers = new();
+	private readonly Dictionary<string, int> _previousStops = new();
+	/// <summary>Overtake Mode is enabled from this lap on (and after each restart, once racing resumes).</summary>
+	public const int DrsFromLap = 3;
+
+	private readonly SessionDirector? _session;
+	private double _elapsed;
+	private int _eventSeq;
+	/// <summary>Race start: ticks since the light sequence began (-1 = not in the sequence).</summary>
+	private int _lightsTick = -1;
+	private readonly int _lightsHoldTicks;
+	/// <summary>One more red light every second (30 ticks), then a random hold before they go out.</summary>
+	public const int LightIntervalTicks = 30;
+	private double _yellowRemaining;
+	private bool _yellowWillEscalate;
+
+	public RaceEngine(RaceSimulationConfig config, TrackDefinition track)
+	{
+		_config = config;
+		Track = track;
+		// Lights-out delay: 0.6-3 s after the fifth light, deterministic per race (doesn't touch the RNG stream).
+		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
+		_rng = new SeededRandom(config.Seed);
+		_cars = RaceGrid.Create(_rng, GridSlotTrackUnits / track.Length, config.StartingGrid);
+		// Practice set-up work pays off from qualifying on.
+		if (config.Session != SessionType.Practice)
+			foreach (var car in _cars)
+			{
+				double setup = config.Setup != null && config.Setup.TryGetValue(car.CarId, out var s) ? s
+					: car.TeamId == config.PlayerTeamId ? SessionDirector.DefaultPlayerSetup : SessionDirector.DefaultAiSetup;
+				car.SetupProgress = setup;
+				car.SetupFactor = SetupModel.PaceFactor(setup);
+			}
+		Traffic = new TrafficModel(track.Length, track.TrackWidth, track.PitSide, track.Curvature);
+		Traffic.PlaceGrid(_cars);
+		Traffic.DefendChanceOf = id =>
+		{
+			var a = Drivers.Get(id).Abilities;
+			return Math.Clamp(0.1 + 0.4 * a.Defending / 100.0 + 0.25 * a.Aggression / 100.0, 0.1, 0.8);
+		};
+		foreach (var car in _cars)
+		{
+			if (car.TeamId == config.PlayerTeamId)
+			{
+				var player = new PlayerDriverController();
+				_playerControllers[car.CarId] = player;
+				_controllers[car.CarId] = player;
+			}
+			else _controllers[car.CarId] = new AiDriverController();
+			TyreModel.Fit(car, StartingCompound(car), TyreModel.GridOffset);
+			car.NextCompound = TyreModel.ChooseFor(config.TotalLaps / 2, config.TotalLaps);
+			_previousStops[car.CarId] = 0;
+		}
+		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones);
+		if (IsTimed)
+		{
+			// Nobody fights for position in practice or qualifying: let the faster car by.
+			Traffic.DefendChanceOf = _ => 0;
+			_carSimulator.TimedSession = true;
+			_session = new SessionDirector(config.Session, _cars, _carSimulator, config.Seed,
+				id => _playerControllers.ContainsKey(id), config.Setup, track);
+			_session.Begin();
+		}
+		_order.Recompute(_cars);
+		foreach (var car in _cars) _previousPositions[car.CarId] = car.Position;
+		_safetyCar = new SafetyCarController(_rng.Fork(), track.PitLane, track.CornerFactor);
+	}
+
+	public event Action<RaceSnapshot>? SnapshotPublished;
+	public event Action<RaceEvent>? EventRaised;
+
+	public TrackDefinition Track { get; }
+	public TrafficModel Traffic { get; }
+	public bool IsRunning { get; private set; }
+	public bool IsFinished => _status.Status == RaceStatus.Finished;
+	public int Speed { get; private set; } = 1;
+	public RaceSnapshot? LastSnapshot { get; private set; }
+	public SessionType Session => _config.Session;
+	/// <summary>Practice or qualifying (run against the clock, from the garage).</summary>
+	public bool IsTimed => _config.Session != SessionType.Race;
+	/// <summary>Qualifying: between two segments, waiting for <see cref="ContinueSession"/>.</summary>
+	public bool InIntermission => _session?.Intermission == true;
+	public SessionDirector? Director => _session;
+
+	/// <summary>Final (or current) classification: timed sessions by lap time, the race by position.</summary>
+	public IReadOnlyList<string> Classification() =>
+		_session != null ? _session.Classification() : _cars.OrderBy(c => c.Position).Select(c => c.CarId).ToList();
+
+	/// <summary>Set-up progress per car after this session (practice raises it).</summary>
+	public IReadOnlyDictionary<string, double> SetupByCar() => _cars.ToDictionary(c => c.CarId, c => c.SetupProgress);
+
+	/// <summary>Timed sessions: send one of the player's cars out of the garage on <paramref name="compound"/>.</summary>
+	public bool SendOut(string carId, TyreCompound compound)
+	{
+		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
+		bool ok = _session.SendOut(_cars.First(c => c.CarId == carId), compound);
+		Publish();
+		return ok;
+	}
+
+	/// <summary>Timed sessions: call one of the player's cars back to the garage.</summary>
+	public bool CallIn(string carId)
+	{
+		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
+		bool ok = _session.CallIn(_cars.First(c => c.CarId == carId));
+		Publish();
+		return ok;
+	}
+
+	/// <summary>Practice: change the set-up of one of the player's cars (only while it is in the garage).</summary>
+	public bool SetSetup(string carId, CarSetup setup)
+	{
+		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
+		bool ok = _session.SetSetup(_cars.First(c => c.CarId == carId), setup);
+		Publish();
+		return ok;
+	}
+
+	/// <summary>The driver's ideal set-up (tests and debugging only: the game never shows it).</summary>
+	public CarSetup IdealSetup(string carId) => SetupModel.Ideal(Track, _cars.First(c => c.CarId == carId).DriverId);
+
+	/// <summary>Timed sessions: let the team run the player's cars on the AI plan.</summary>
+	public void AutoRunPlayerCars() => _session?.AutoRunPlayerCars();
+
+	/// <summary>Qualifying: start the next segment (Q2, Q3) after the break.</summary>
+	public void ContinueSession()
+	{
+		if (_session == null || !_session.Intermission) return;
+		_session.BeginNextSegment();
+		Emit(RaceEventType.StatusChanged, $"Arranca la {_session.SegmentName}");
+		IsRunning = true;
+		Publish();
+	}
+
+	/// <summary>Simulates the rest of the session (all qualifying segments, or the whole race) at once.</summary>
+	public void SimulateToEnd(int maxTicks = 200000)
+	{
+		if (_status.Status == RaceStatus.Formation) Start();
+		_session?.AutoRunPlayerCars();
+		int saved = Speed;
+		Speed = Speeds[^1];
+		IsRunning = true;
+		for (int i = 0; i < maxTicks && !IsFinished; i++)
+		{
+			if (InIntermission) ContinueSession();
+			Tick();
+			IsRunning = !IsFinished;
+		}
+		Speed = saved;
+		IsRunning = false;
+		Publish();
+	}
+
+	/// <summary>Starting tyres: a deterministic spread (about 40% soft, 45% medium, 15% hard) so strategies differ.</summary>
+	private static TyreCompound StartingCompound(RaceCarState car)
+	{
+		int h = 0;
+		foreach (char ch in car.DriverId) h = h * 31 + ch;
+		int bucket = Math.Abs(h) % 20;
+		return bucket < 8 ? TyreCompound.Soft : bucket < 17 ? TyreCompound.Medium : TyreCompound.Hard;
+	}
+
+	/// <summary>Player's pit wall: driving mode for one of the player's cars.</summary>
+	public void SetDriverMode(string carId, DriverMode mode)
+	{
+		if (_playerControllers.TryGetValue(carId, out var p)) p.Mode = mode;
+	}
+
+	/// <summary>Player's pit wall: call the car in at the next pass of the pit entry (toggle).</summary>
+	public void RequestPit(string carId, bool request, TyreCompound? compound = null)
+	{
+		if (!_playerControllers.TryGetValue(carId, out var p)) return;
+		p.PitRequested = request;
+		p.RequestedCompound = compound;
+	}
+
+	/// <summary>Current orders for a player car (null for AI cars).</summary>
+	public (DriverMode Mode, bool PitRequested)? PlayerOrders(string carId) =>
+		_playerControllers.TryGetValue(carId, out var p) ? (p.Mode, p.PitRequested) : null;
+
+	/// <summary>Player's pit wall: how the driver uses the battery.</summary>
+	public void SetEnergyMode(string carId, EnergyMode mode)
+	{
+		if (_playerControllers.TryGetValue(carId, out var p)) p.Energy = mode;
+	}
+
+	public EnergyMode? PlayerEnergy(string carId) => _playerControllers.TryGetValue(carId, out var p) ? p.Energy : null;
+
+	public void Start()
+	{
+		if (IsRunning || _status.Status != RaceStatus.Formation) return;
+		if (_session == null)
+		{
+			// Race: cars wait on the grid while the five red lights come on one by one.
+			if (_lightsTick < 0) _lightsTick = 0;
+			IsRunning = true;
+			Publish();
+			return;
+		}
+		_status.TransitionTo(RaceStatus.Racing);
+		IsRunning = true;
+		Emit(RaceEventType.RaceStarted, _config.Session switch
+		{
+			SessionType.Practice => $"Semáforo verde: comienzan los entrenamientos libres ({SessionDirector.PracticeSeconds / 60:0} min)",
+			SessionType.Qualifying => "Semáforo verde: arranca la Q1",
+			_ => "",
+		});
+		Publish();
+	}
+
+	public void Pause()
+	{
+		if (!IsRunning) return;
+		IsRunning = false;
+		Publish();
+	}
+
+	public void Resume()
+	{
+		bool lights = _status.Status == RaceStatus.Formation && _lightsTick >= 0;
+		if (!IsRunning && !InIntermission && (lights || _status.Status is not (RaceStatus.Finished or RaceStatus.Formation))) IsRunning = true;
+	}
+
+	public void SetSpeed(int speed)
+	{
+		Speed = Array.IndexOf(Speeds, speed) >= 0 ? speed : 1;
+		Publish();
+	}
+
+	/// <summary>Advances the simulation by one logical tick. No-op while paused or finished.</summary>
+	public void Tick()
+	{
+		if (!IsRunning) return;
+		if (_session != null) { TickTimed(); return; }
+		if (_status.Status == RaceStatus.Formation)
+		{
+			if (++_lightsTick >= 5 * LightIntervalTicks + _lightsHoldTicks) LightsOut();
+			else { Publish(); return; }
+		}
+
+		bool scActive = _status.Status == RaceStatus.SafetyCar;
+		double dt = BaseDtSeconds * Speed;
+
+		_elapsed += dt;
+		int lapNow = Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap));
+		var conditions = new RaceConditions(
+			DrsEnabled: _status.Status == RaceStatus.Racing && lapNow >= DrsFromLap,
+			Caution: scActive || _status.Status == RaceStatus.Vsc);
+		DecideDrivers(conditions.Caution);
+		_carSimulator.Update(_cars, dt, _config.TotalLaps, scActive ? _safetyCar.Control : null, conditions);
+		_order.Recompute(_cars);
+		DetectOvertakes();
+		DetectPitStops();
+		UpdateCautionState(dt);
+
+		int leaderLap = Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap));
+
+		bool allFinished = _cars.All(c => c.Status == CarStatus.Finished || c.Retired);
+		if (allFinished && _status.Status != RaceStatus.Finished)
+		{
+			_status.TransitionTo(RaceStatus.Finished);
+			Emit(RaceEventType.RaceFinished, "¡Bandera a cuadros!");
+			IsRunning = false;
+		}
+
+		Publish(leaderLap);
+	}
+
+	/// <summary>Red lights on the gantry right now (0-5), or -1 once they are out.</summary>
+	public int StartLights => _status.Status != RaceStatus.Formation ? -1 : _lightsTick < 0 ? 0 : Math.Min(5, _lightsTick / LightIntervalTicks);
+
+	private void LightsOut()
+	{
+		_status.TransitionTo(RaceStatus.Racing);
+		_lightsTick = -1;
+		Emit(RaceEventType.RaceStarted, $"¡Se apagan los semáforos! {_config.TotalLaps} vueltas");
+	}
+
+	/// <summary>Practice / qualifying tick: no flags, no safety car, the director runs the clock.</summary>
+	private void TickTimed()
+	{
+		double dt = BaseDtSeconds * Speed;
+		_elapsed += dt;
+		_session!.BeforeUpdate(dt);
+		_carSimulator.TrackGrip = _session.TrackGrip;
+		_carSimulator.Update(_cars, dt, _config.TotalLaps, null, new RaceConditions(DrsEnabled: true, Caution: false));
+		_order.Recompute(_cars);
+		foreach (var (message, carId) in _session.AfterUpdate(dt))
+		{
+			if (carId != null) Emit(RaceEventType.StatusChanged, message, carId);
+			else Emit(RaceEventType.StatusChanged, message);
+		}
+		if (_session.Intermission) IsRunning = false;
+		if (_session.Finished && _status.Status != RaceStatus.Finished)
+		{
+			_status.TransitionTo(RaceStatus.Finished);
+			Emit(RaceEventType.RaceFinished, _config.Session == SessionType.Practice ? "Fin de los entrenamientos libres" : "Fin de la clasificación");
+			IsRunning = false;
+		}
+		Publish();
+	}
+
+	/// <summary>
+	/// A newly stopped car triggers a local yellow, which then clears or (with
+	/// <see cref="SafetyCarEscalationProbability"/>) escalates into a full safety car period.
+	/// </summary>
+	private void UpdateCautionState(double dt)
+	{
+		var newlyRetired = _cars.FirstOrDefault(c => c.Retired && !_retiredCarIds.Contains(c.CarId));
+		foreach (var car in _cars.Where(c => c.Retired)) _retiredCarIds.Add(car.CarId);
+
+		if (newlyRetired != null && _status.Status == RaceStatus.Racing)
+		{
+			_status.TransitionTo(RaceStatus.Yellow);
+			_yellowRemaining = YellowDurationSeconds;
+			_yellowWillEscalate = _rng.Chance(SafetyCarEscalationProbability);
+			Emit(RaceEventType.StatusChanged, $"Bandera amarilla: coche parado en pista ({Drivers.Get(newlyRetired.DriverId).Name})", newlyRetired.CarId);
+			return;
+		}
+
+		switch (_status.Status)
+		{
+			case RaceStatus.Yellow:
+				_yellowRemaining -= dt;
+				if (_yellowRemaining <= 0)
+				{
+					if (_yellowWillEscalate)
+					{
+						DeploySafetyCar();
+					}
+					else
+					{
+						_status.TransitionTo(RaceStatus.Racing);
+						Emit(RaceEventType.StatusChanged, "Bandera verde: pista despejada");
+					}
+				}
+				break;
+
+			case RaceStatus.SafetyCar:
+				var leader = _cars.FirstOrDefault(c => c.Position == 1 && !c.Retired);
+				if (leader == null) return;
+				var outcome = _safetyCar.Update(dt, leader);
+				if (outcome == SafetyCarOutcome.LightsOff)
+				{
+					Emit(RaceEventType.StatusChanged, "El safety car entra en esta vuelta");
+				}
+				else if (outcome == SafetyCarOutcome.Green)
+				{
+					_status.TransitionTo(RaceStatus.Racing);
+					Emit(RaceEventType.StatusChanged, "Bandera verde: se reanuda la carrera");
+				}
+				break;
+		}
+	}
+
+	private void DeploySafetyCar()
+	{
+		_status.TransitionTo(RaceStatus.SafetyCar);
+		var leader = _cars.FirstOrDefault(c => c.Position == 1 && !c.Retired);
+		if (leader != null) _safetyCar.Deploy(leader);
+		Emit(RaceEventType.StatusChanged, "Safety car en pista");
+	}
+
+	/// <summary>Asks every driver controller (AI or player) for its mode and pit call this tick.</summary>
+	private void DecideDrivers(bool caution)
+	{
+		var byPosition = _cars.OrderBy(c => c.Position).ToList();
+		for (int i = 0; i < byPosition.Count; i++)
+		{
+			var car = byPosition[i];
+			if (car.Retired || car.Status == CarStatus.Finished) continue;
+			var behind = i + 1 < byPosition.Count && !byPosition[i + 1].Retired ? byPosition[i + 1] : null;
+			var context = new DriverContext(
+				car,
+				Drivers.Get(car.DriverId).Abilities,
+				GapAhead: i == 0 ? double.PositiveInfinity : car.GapToCarAhead,
+				GapBehind: behind?.GapToCarAhead ?? double.PositiveInfinity,
+				LapsRemaining: Math.Max(0, _config.TotalLaps - car.Lap + 1),
+				TotalLaps: _config.TotalLaps,
+				Caution: caution);
+			var decision = _controllers[car.CarId].Decide(context);
+			car.Mode = decision.Mode;
+			car.Energy = decision.Energy;
+			if (!car.PitLane)
+			{
+				car.PitRequested = decision.Pit;
+				car.NextCompound = decision.NextCompound;
+			}
+		}
+	}
+
+	private static string CompoundName(TyreCompound c) => c switch
+	{
+		TyreCompound.Soft => "blando",
+		TyreCompound.Hard => "duro",
+		TyreCompound.Intermediate => "intermedio",
+		TyreCompound.Wet => "lluvia",
+		_ => "medio",
+	};
+
+	private void DetectPitStops()
+	{
+		foreach (var car in _cars)
+		{
+			if (car.PitStopCount == _previousStops[car.CarId]) continue;
+			_previousStops[car.CarId] = car.PitStopCount;
+			if (_playerControllers.TryGetValue(car.CarId, out var p)) p.PitDone();
+			Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes: neumático {CompoundName(car.TyreCompound)}", car.CarId);
+		}
+	}
+
+	private void DetectOvertakes()
+	{
+		var sorted = _cars.OrderBy(c => c.Position).ToList();
+		for (int i = 1; i < sorted.Count; i++)
+		{
+			var car = sorted[i];
+			var ahead = sorted[i - 1];
+			if (car.Retired || ahead.Retired) continue;
+			if (_previousPositions[car.CarId] < _previousPositions[ahead.CarId])
+			{
+				string pairKey = string.CompareOrdinal(car.CarId, ahead.CarId) < 0 ? $"{car.CarId}|{ahead.CarId}" : $"{ahead.CarId}|{car.CarId}";
+				double lastAt = _lastOvertakeAt.TryGetValue(pairKey, out var t) ? t : double.NegativeInfinity;
+				if (_elapsed - lastAt < OvertakeCooldownSeconds) continue;
+				_lastOvertakeAt[pairKey] = _elapsed;
+				Emit(RaceEventType.Overtake,
+					$"{ShortName(car)} adelanta a {ShortName(ahead)} por la P{ahead.Position}",
+					car.CarId, ahead.CarId);
+			}
+		}
+		foreach (var car in _cars) _previousPositions[car.CarId] = car.Position;
+	}
+
+	private static string ShortName(RaceCarState car) => Drivers.Get(car.DriverId).Name.Split(' ')[^1];
+
+	private void Emit(RaceEventType type, string message, params string[] carIds)
+	{
+		int lap = _cars.Max(c => Math.Min(c.Lap, _config.TotalLaps));
+		EventRaised?.Invoke(new RaceEvent($"evt-{++_eventSeq}", _elapsed, lap, type, message, carIds.Length > 0 ? carIds : null));
+	}
+
+	private void Publish(int? leaderLap = null)
+	{
+		var safetyCar = _status.Status == RaceStatus.SafetyCar ? _safetyCar.ToSnapshot() : SafetyCarState.None;
+		var cars = _cars.Select(c => c.Clone()).ToList();
+		SessionInfo info;
+		if (_session != null)
+		{
+			// Timed sessions: "position" is the timing-screen position, by lap time.
+			var order = _session.Classification();
+			var rank = order.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i + 1);
+			foreach (var c in cars) c.Position = rank[c.CarId];
+			var best = cars.Where(c => c.BestLap > 0 && !c.Eliminated).OrderBy(c => c.BestLap).FirstOrDefault();
+			info = new SessionInfo(_config.Session, _session.SegmentName, _session.TimeRemaining, best?.BestLap ?? 0, best?.CarId, _session.CutOff)
+			{
+				Intermission = _session.Intermission,
+			};
+		}
+		else info = new SessionInfo(SessionType.Race, "", 0, 0, null, 0);
+		LastSnapshot = new RaceSnapshot(
+			_status.Status,
+			leaderLap ?? Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap)),
+			_config.TotalLaps,
+			_elapsed,
+			cars,
+			safetyCar,
+			Speed,
+			_config.PlayerTeamId,
+			info)
+		{
+			StartLights = StartLights,
+		};
+		SnapshotPublished?.Invoke(LastSnapshot);
+	}
+}

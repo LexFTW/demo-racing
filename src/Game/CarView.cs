@@ -1,0 +1,347 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DemoRacing.Domain;
+using DemoRacing.Simulation;
+using Godot;
+
+namespace DemoRacing.Game;
+
+/// <summary>
+/// Visual for one car: the low-poly F1 (or the Kenney race car as fallback) repainted in the team livery. It interpolates position and
+/// lane between simulation snapshots (lanes now come from the simulation's traffic model, so cars
+/// never drive through each other), follows the circuit's elevation with pitch, and only adds the
+/// cosmetic moves the simulation doesn't model: the pit lane and sliding into the gravel.
+/// </summary>
+public sealed class CarView
+{
+    /// <summary>Kenney car-kit <c>race.glb</c> is 2.56 units long; this makes it ~2.2 m, matching the traffic model's footprint.</summary>
+    private const float CarScale = 0.86f;
+    /// <summary>
+    /// Low-poly F1 by salasilma13 (Sketchfab, CC-BY-4.0), added by the user. Used when present; the Kenney
+    /// car is the fallback. Scaled to the same ~2.3 m length as the traffic model's footprint.
+    /// </summary>
+    public const string F1Model = "res://assets/others/car/f1.glb";
+    private const float F1Length = 2.3f;
+    private float _wheelRadius = 0.3f * CarScale;
+
+    /// <summary>
+    /// Repaints only the livery: texels close to race.glb's orange-red paint are swapped for the team
+    /// colour (keeping their shading), everything else in the shared colormap stays untouched.
+    /// </summary>
+    private static readonly Shader LiveryShader = new()
+    {
+        Code = @"
+shader_type spatial;
+uniform sampler2D colormap : source_color, filter_nearest;
+uniform vec4 team_color : source_color = vec4(1.0);
+
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+}
+
+void fragment() {
+    vec3 base = texture(colormap, UV).rgb;
+    vec3 hsv = rgb2hsv(base);
+    float hueDist = min(hsv.x, 1.0 - hsv.x);              // distance to red (hue 0)
+    float paint = step(0.5, hsv.y) * (1.0 - smoothstep(0.035, 0.07, hueDist));
+    vec3 tinted = team_color.rgb * clamp(hsv.z / 0.83, 0.0, 1.3);
+    ALBEDO = mix(base, tinted, paint);
+    ROUGHNESS = mix(0.8, 0.45, paint);
+}
+",
+    };
+    private const float Lift = 0.06f;
+    /// <summary>View-only cool-down pace after the flag, so finished cars don't pile up on the line.</summary>
+    private const double CoolDownLapsPerSimSecond = 0.5 / RaceOrderCalculator.BaseLapSeconds;
+
+    private readonly TrackLayout _layout;
+    private float _lateral;
+    private float _lateralVelocity;
+    private float _yawOffset;
+    private float _pitch;
+    private double _coolDownDistance;
+    private bool _placed;
+
+    public CarView(Node3D parent, TrackLayout layout, Driver driver, Team team)
+    {
+        _layout = layout;
+        CarId = driver.Id;
+        Driver = driver;
+        Team = team;
+        Color = new Color(team.Color);
+
+        if (ResourceLoader.Exists(F1Model))
+        {
+            Root = BuildF1(Color, HelmetAccent(driver), out _wheelRadius, out _tyreStripe);
+            CollectF1Wheels(Root);
+        }
+        else
+        {
+            Root = ModelLibrary.Instance(ModelLibrary.CarKit + "race.glb", CarScale);
+            ApplyLivery(Root, Color);
+            CollectWheels(Root);
+        }
+        Root.Name = driver.Id;
+        parent.AddChild(Root);
+        // T-cam on the airbox: from the car's real size (scale included), so it works for either model.
+        if (ModelLibrary.ComputeAabb(Root, Root.Transform) is { } box)
+            OnboardEye = new Vector3(0, box.Size.Y * 0.98f + 0.04f, -box.Size.Z * 0.1f);
+    }
+
+    private readonly List<Node3D> _wheels = new();
+    /// <summary>Sidewall stripe of the F1 tyres, coloured by the compound fitted (S red, M yellow, H white).</summary>
+    private StandardMaterial3D? _tyreStripe;
+    private TyreCompound? _shownCompound;
+    private Vector3 _lastPosition;
+
+    private static void ApplyLivery(Node node, Color color)
+    {
+        foreach (var child in node.GetChildren()) ApplyLivery(child, color);
+        if (node is not MeshInstance3D mi || mi.Mesh == null || !mi.Name.ToString().StartsWith("body")) return;
+        for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
+        {
+            if (mi.GetActiveMaterial(s) is not BaseMaterial3D original || original.AlbedoTexture == null) continue;
+            var livery = new ShaderMaterial { Shader = LiveryShader };
+            livery.SetShaderParameter("colormap", original.AlbedoTexture);
+            livery.SetShaderParameter("team_color", color);
+            mi.SetSurfaceOverrideMaterial(s, livery);
+        }
+    }
+
+    /// <summary>
+    /// The F1 model faces the same way as the Kenney car (what <see cref="TrackLayout.YawOf"/> expects),
+    /// scaled to <see cref="F1Length"/> and repainted: main body in the team colour, the second colour a
+    /// darker shade of it and the accent colour white. Materials are duplicated per car.
+    /// </summary>
+    /// <summary>Driver's helmet (Blender, tools/blender/make_circuit_props.py) sitting in the cockpit under the halo.</summary>
+    public const string HelmetModel = "res://assets/props/driver_helmet.glb";
+    /// <summary>Where the helmet sits in the F1 model's own frame (glTF units: the car is ~12 long, 1 m = 2.17).</summary>
+    private static readonly Vector3 HelmetSeat = new(0, 1.78f, 1.3f);
+
+    private static readonly Color[] HelmetColours =
+    {
+        new("#ffd400"), new("#ffffff"), new("#ff3b30"), new("#2f80ff"), new("#00d084"), new("#ff7a00"), new("#c86bff"), new("#111111"),
+    };
+
+    /// <summary>Each driver's helmet stripe colour (stable per driver).</summary>
+    private static Color HelmetAccent(Driver driver)
+    {
+        uint h = 2166136261u;
+        foreach (char c in driver.Id) h = (h ^ c) * 16777619u;
+        return HelmetColours[h % (uint)HelmetColours.Length];
+    }
+
+    private static Node3D BuildF1(Color team, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
+    {
+        var holder = ModelLibrary.Instance(F1Model, 1f);
+        var model = (Node3D)holder.GetChild(0);
+        if (ResourceLoader.Exists(HelmetModel))
+        {
+            var helmet = GD.Load<PackedScene>(HelmetModel).Instantiate<Node3D>();
+            helmet.Name = "Helmet";
+            helmet.Position = HelmetSeat;
+            helmet.Scale = Vector3.One * 2.0f;
+            model.AddChild(helmet);
+        }
+        var box = ModelLibrary.ComputeAabb(model, Transform3D.Identity) ?? new Aabb(Vector3.Zero, Vector3.One);
+        float scale = F1Length / Mathf.Max(box.Size.Z, 0.01f);
+        holder.Scale = Vector3.One * scale;
+        // The model's nose already points the way the Kenney car does (+Z), which is what YawOf expects.
+        wheelRadius = 0.9f * scale; // tyre mesh radius (0.9 after the model's own node scales)
+
+        var paint = new Dictionary<string, Color>
+        {
+            ["BaseColor"] = team,
+            ["2ndColor"] = team.Darkened(0.45f),
+            ["3rdColor"] = new Color(0.95f, 0.95f, 0.95f),
+            ["Bloody_Red"] = new Color("#ff3b30"),
+            ["HelmetPaint"] = team,
+            ["HelmetAccent"] = accent,
+        };
+        var made = new Dictionary<string, StandardMaterial3D>();
+        Repaint(holder, paint, made);
+        tyreStripe = made.GetValueOrDefault("Bloody_Red");
+        return holder;
+    }
+
+    private static void Repaint(Node node, Dictionary<string, Color> paint, Dictionary<string, StandardMaterial3D> made)
+    {
+        foreach (var child in node.GetChildren()) Repaint(child, paint, made);
+        if (node is not MeshInstance3D mi || mi.Mesh == null) return;
+        for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
+        {
+            if (mi.GetActiveMaterial(s) is not BaseMaterial3D original) continue;
+            string name = original.ResourceName;
+            if (!paint.TryGetValue(name, out var color)) continue;
+            if (!made.TryGetValue(name, out var mat))
+            {
+                mat = (StandardMaterial3D)original.Duplicate();
+                mat.AlbedoColor = color;
+                mat.Metallic = 0.1f;
+                mat.Roughness = 0.45f;
+                made[name] = mat;
+            }
+            mi.SetSurfaceOverrideMaterial(s, mat);
+        }
+    }
+
+    private void CollectF1Wheels(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D n3 && n3 is not MeshInstance3D && n3.Name.ToString().EndsWith("_Tire")) _wheels.Add(n3);
+            CollectF1Wheels(child);
+        }
+    }
+
+    private void CollectWheels(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D n3 && n3.Name.ToString().StartsWith("wheel")) _wheels.Add(n3);
+            CollectWheels(child);
+        }
+    }
+
+    /// <summary>The marshals have taken the car away (after an accident): no longer drawn.</summary>
+    public bool Removed { get; set; }
+
+    public string CarId { get; }
+    public Driver Driver { get; }
+    public Team Team { get; }
+    public Color Color { get; }
+    public Node3D Root { get; }
+
+    /// <summary>Onboard camera position in the car's frame (metres, unscaled): above and just behind the driver's helmet.</summary>
+    public Vector3 OnboardEye { get; private set; } = new(0, 0.75f, -0.25f);
+    public Vector3 Position => Root.Position;
+    public double Heading { get; private set; }
+
+    /// <summary>
+    /// Monotone cubic (Hermite) interpolation between <paramref name="p1"/> and <paramref name="p2"/>, with
+    /// tangents from the neighbours (Catmull-Rom) limited so the curve never overshoots (Fritsch-Carlson).
+    /// Returns the value and its derivative per tick.
+    /// </summary>
+    private static (double Value, double Slope) Smooth(double p0, double p1, double p2, double p3, double t)
+    {
+        double d = p2 - p1;
+        double m1 = (p2 - p0) * 0.5, m2 = (p3 - p1) * 0.5;
+        if (Math.Abs(d) < 1e-12) m1 = m2 = 0;
+        else
+        {
+            if (Math.Sign(m1) != Math.Sign(d)) m1 = 0;
+            if (Math.Sign(m2) != Math.Sign(d)) m2 = 0;
+            double limit = 3 * Math.Abs(d);
+            m1 = Math.Clamp(m1, -limit, limit);
+            m2 = Math.Clamp(m2, -limit, limit);
+        }
+        double t2 = t * t, t3 = t2 * t;
+        double value = (2 * t3 - 3 * t2 + 1) * p1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2 + (t3 - t2) * m2;
+        double slope = (6 * t2 - 6 * t) * p1 + (3 * t2 - 4 * t + 1) * m1 + (-6 * t2 + 6 * t) * p2 + (3 * t2 - 2 * t) * m2;
+        return (value, slope);
+    }
+
+    /// <param name="before">This car one snapshot before <paramref name="prev"/> (for the curve's tangent).</param>
+    /// <param name="prev">The snapshot the view is moving away from.</param>
+    /// <param name="curr">The snapshot the view is moving towards (status, pit, finish come from it).</param>
+    /// <param name="after">The newest snapshot (for the curve's tangent).</param>
+    /// <param name="alpha">0..1 between <paramref name="prev"/> and <paramref name="curr"/>.</param>
+    public void Update(RaceCarState before, RaceCarState prev, RaceCarState curr, RaceCarState after, float alpha, double frameSimSeconds, float delta)
+    {
+        if (_tyreStripe != null && _shownCompound != curr.TyreCompound)
+        {
+            _shownCompound = curr.TyreCompound;
+            _tyreStripe.AlbedoColor = curr.TyreCompound switch
+            {
+                TyreCompound.Soft => new Color("#ff3b30"),
+                TyreCompound.Medium => new Color("#ffd400"),
+                TyreCompound.Hard => new Color("#f2f2f2"),
+                TyreCompound.Intermediate => new Color("#3cc13b"),
+                _ => new Color("#3d8bff"),
+            };
+        }
+        // Practice / qualifying: a car in its garage is not on the circuit; a recovered wreck is gone.
+        Root.Visible = !curr.InGarage && !Removed;
+        if (curr.InGarage || Removed) return;
+        var (distance, distanceSlope) = Smooth(RaceMath.RaceDistance(before), RaceMath.RaceDistance(prev), RaceMath.RaceDistance(curr), RaceMath.RaceDistance(after), alpha);
+        if (curr.Status == CarStatus.Finished)
+        {
+            _coolDownDistance += CoolDownLapsPerSimSecond * frameSimSeconds;
+            distance = RaceMath.RaceDistance(curr) + _coolDownDistance;
+        }
+        double progress = RaceMath.WrapProgress(distance);
+
+        // Lane from the simulation (track units -> metres), interpolated like the position.
+        var (latValue, _) = Smooth(before.Lateral, prev.Lateral, curr.Lateral, after.Lateral, alpha);
+        float simLateral = (float)latValue * TrackLayout.Scale;
+        float target = simLateral;
+        float rate = 0; // 0 = follow the simulation exactly
+        if (curr.PitLane)
+        {
+            target = _layout.PitLateral(progress);
+            rate = 10f;
+        }
+        else if (curr.OffTrack && _layout.Def.EscapeZones.Count > 0)
+        {
+            // Into the run-off of the corner the car is in (not just the first one on the list).
+            var zone = _layout.Def.EscapeZones.FirstOrDefault(z => RaceMath.ProgressInRange(progress, z.EntryProgress - 0.01, z.ExitProgress + 0.01))
+                ?? _layout.Def.EscapeZones[0];
+            target = _layout.EscapeSign(zone) * (_layout.HalfWidth + TrackLayout.KerbWidth + 2.2f);
+            rate = 2.2f;
+        }
+
+        float lateralBefore = _lateral;
+        if (!_placed)
+        {
+            _lateral = target;
+            _lateralVelocity = 0;
+            _placed = true;
+        }
+        else if (rate > 0)
+        {
+            // View-only pit / gravel moves.
+            _lateral = Mathf.MoveToward(_lateral, target, rate * delta);
+            _lateralVelocity = delta > 0 ? (_lateral - lateralBefore) / delta : 0;
+        }
+        else
+        {
+            // Track the simulation's lane through a critically damped spring: lane changes start and stop
+            // with an S-curve instead of the simulation's constant-rate steps (lag ~0.1 s, a few cm).
+            const float omega = 14f;
+            float remaining = delta;
+            while (remaining > 1e-5f)
+            {
+                float h = Mathf.Min(remaining, 1f / 120f);
+                float accel = omega * omega * (target - _lateral) - 2 * omega * _lateralVelocity;
+                _lateralVelocity += accel * h;
+                _lateral += _lateralVelocity * h;
+                remaining -= h;
+            }
+        }
+
+        // Forward velocity in metres per real second, from the smooth curve.
+        float tick = (float)RaceEngine.TickIntervalSeconds;
+        float forwardVelocity = (float)(distanceSlope / tick) * _layout.LapLength;
+        float lateralVelocity = _lateralVelocity;
+
+        var (pos, heading, pitch) = _layout.Pose(progress, _lateral, Lift);
+        Heading = heading;
+        // Point the car where it is actually going (track direction + sideways drift), eased so it never snaps.
+        float drift = Mathf.Clamp(Mathf.Atan2(-lateralVelocity, Mathf.Max(forwardVelocity, 2f)), -0.35f, 0.35f);
+        _yawOffset = Mathf.Lerp(_yawOffset, drift, 1f - Mathf.Exp(-delta * 12f));
+        _pitch = Mathf.Lerp(_pitch, pitch, 1f - Mathf.Exp(-delta * 10f));
+        // Spin the wheels by the distance actually covered this frame.
+        float travelled = _placed && delta > 0 ? new Vector2(pos.X - _lastPosition.X, pos.Z - _lastPosition.Z).Length() : 0;
+        if (travelled < 5f)
+            foreach (var wheel in _wheels) wheel.RotateObjectLocal(Vector3.Right, travelled / _wheelRadius);
+        _lastPosition = pos;
+
+        Root.Position = pos;
+        Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset, 0);
+    }
+}

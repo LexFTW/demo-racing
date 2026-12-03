@@ -1,0 +1,433 @@
+# Demo Racing (Godot 4.7 · C# · móvil)
+
+Port a Godot del simulador de carreras web (`MotorsportManagerRaceSimulatorDemo`), en 3D low poly con los kits de Kenney y pensado para Android.
+
+
+## Generar la APK para probar en el móvil
+
+Requisitos (una sola vez):
+
+1. **Godot 4.7.2 .NET** (la versión "Mono/.NET" del editor) y el **SDK de .NET 8**.
+2. **Plantillas de exportación**: en Godot, *Editor → Gestionar plantillas de exportación → Descargar e instalar* (las de 4.7.2 .NET).
+3. **JDK 17** (por ejemplo Eclipse Temurin 17).
+4. **Android SDK**: lo más sencillo es instalar Android Studio y, en *SDK Manager*, marcar *Android SDK Platform 34/35*, *Build-Tools*, *Platform-Tools* y *Command-line Tools*.
+5. En Godot, *Editor → Configuración del editor → Exportar → Android*: rellena **Java SDK Path** (carpeta del JDK 17) y **Android SDK Path** (normalmente `C:\Users\<tú>\AppData\Local\Android\Sdk`). Godot crea solo el keystore de depuración.
+
+Exportar:
+
+- El proyecto ya trae el preset **Android** (`export_presets.cfg`: arm64-v8a, paquete `com.sailex.demoracing`, incluye `data/*.json`, excluye `tests/` y `tools/`).
+- Desde el editor: *Proyecto → Exportar… → Android → Exportar proyecto*, marca **Exportar con depuración** y guarda `build/demo-racing.apk`.
+- Desde la línea de comandos (con el editor .NET en el PATH):
+
+  ```bash
+  godot --headless --path . --export-debug "Android" build/demo-racing.apk
+  ```
+
+Instalar en el teléfono:
+
+- Por cable: activa *Opciones de desarrollador → Depuración USB* y ejecuta `adb install -r build/demo-racing.apk`.
+- O copia el `.apk` al móvil y ábrelo (permite "instalar apps de origen desconocido").
+- Atajo: con el móvil conectado por USB, el botón de Android que aparece arriba a la derecha del editor (*Despliegue con un clic*) exporta, instala y abre el juego.
+
+Si falla la exportación, lo habitual es una ruta mal puesta del JDK/SDK o que falten las plantillas .NET de la misma versión que el editor.
+
+## Banderas de los comisarios, accidentes y casco del piloto (v34)
+
+- **Comisarios con bandera** (`MarshalFlags`): cada puesto tiene un comisario que, cuando toca, cambia a la pose con el brazo levantado (`marshal_flag.glb`) y agita la bandera (`flag.glb`, ondea y se balancea con un shader): **amarilla** en los puestos cercanos a un accidente (en todos con safety car o VSC), **roja** en todos con bandera roja y **azul** en el puesto más cercano a un coche que va a ser doblado.
+- **Accidentes**: cuando un coche se queda parado, al segundo y medio (cuando ya ha terminado de deslizarse) aparecen cuatro comisarios a su alrededor empujándolo; a los 12 s de carrera (tiempo real, con la carrera en marcha, a cualquier velocidad) se retiran el coche y los comisarios. Arreglado de paso: el coche se iba a la escapatoria de la primera curva de la lista en vez de la de la curva donde se salía.
+- **Casco del piloto** (`driver_helmet.glb`, 190 triángulos, hecho con `make_circuit_props.py`): dentro del cockpit del F1, bajo el halo, con el color del equipo, una franja de color propia de cada piloto y la visera oscura.
+
+## Cómo abrirlo
+
+1. Abre el proyecto con **Godot 4.7.2 .NET (mono)**. Es necesario tener instalado el **SDK de .NET 8** o superior.
+2. La primera vez, pulsa el martillo (**Build**) arriba a la derecha y después **F5**.
+3. En el escritorio, el ratón emula el táctil: arrastra para girar o desplazar la cámara y usa la rueda para el zoom.
+
+## Controles
+
+| Acción | Cómo |
+|---|---|
+| Seguir a un coche | Toca su fila en la torre de tiempos |
+| Intervalo / diferencia al líder | Toca la cabecera de la torre |
+| Cámara | **COCHE · TV · MAPA** |
+| Girar / desplazar | Arrastrar con un dedo |
+| Zoom | Pellizco con dos dedos (rueda del ratón) |
+| Velocidad | 1x · 2x · 4x · 8x |
+| Circuito | **CIRCUITO ›**: recorre los 8 circuitos |
+
+## Arquitectura
+
+```
+src/
+  Simulation/   Motor puro en C#, determinista y sin dependencias de Godot (port del TS)
+                RaceEngine, CarSimulator, TrafficModel (colisiones y adelantamientos),
+                SafetyCarController, RaceOrderCalculator, RaceStatusMachine,
+                SeededRandom (mulberry32, mismos números que en JS)
+  Domain/       Equipos, pilotos y circuitos (TrackGeometry: corner factor, pit lane, grava;
+                TrackElevation: alturas). TrackData.Generated.cs = circuitos desde los SVG
+  Game/         Capa Godot: RaceController (escena), TrackBuilder (pista procedural + props),
+                CarView, RaceCamera, RaceHud
+tests/SimTests  Tests de la simulación sin Godot
+tools/          Script de Node que regenera los circuitos a partir de los SVG de la web
+```
+
+El contrato sigue siendo el mismo que en la web: `RaceEngine → RaceSnapshot → vista`. El motor no tiene temporizador: `RaceController` lo llama a 10 Hz y la vista interpola entre snapshots a los FPS del dispositivo.
+
+### Colisiones: modelo de tráfico (no un motor de físicas)
+
+Un motor de físicas (Jolt) rompería lo que hace útil al simulador: misma semilla = misma carrera, y poder llevarlo a un servidor con autoridad. En su lugar, `TrafficModel` aplica las ideas de los modelos de simulación de tráfico (seguimiento de coche tipo IDM y cambio de carril tipo MOBIL):
+
+- Cada coche tiene un carril lateral (izquierda, trazada o derecha) y nunca puede acercarse a menos de un hueco mínimo de un coche con el que se solape lateralmente.
+- Si llega al alerón de otro coche, busca un carril libre (mirando delante y detrás) y se abre para adelantar. Si alguien ocupa ese hueco, aborta la maniobra.
+- Con el safety car en pista no se adelanta y los coches vuelven a fila india en cuanto hay sitio.
+
+Los huecos se miden por el carril de cada coche, teniendo en cuenta la curvatura: por el interior de una horquilla el recorrido es más corto, así que dos coches allí están más cerca de lo que indica la trazada central. Al final de cada paso hay además una pasada de seguridad que separa a cualquier coche que se haya metido encima de otro. Los tests lo verifican: 30 vueltas en los 8 circuitos sin un solo solape, y con más de 130 adelantamientos por carrera.
+
+### Alturas
+
+Montmeló sigue su perfil real (unos 30 m): la recta principal baja hacia la T1, se sube por la T3 hasta Repsol, se baja a Seat, se sube hasta Campsa (el punto más alto) y se cae por la recta de atrás hasta La Caixa (el más bajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. El resto de circuitos tiene colinas suaves según su carácter (Spa y Austria más montañosos, Silverstone casi plano). El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
+
+### Cambios respecto a la web
+
+- **Parrilla escalonada**: antes los 20 coches salían apilados en la línea de meta.
+- **Bug corregido en la parada de prueba**: a x8, un tick podía saltarse el box y el coche se quedaba en "BOX" para siempre.
+- **Bug corregido en el final de carrera**: una carrera que terminaba con el safety car en pista no llegaba nunca a la bandera a cuadros.
+- **Textos en español.**
+- **Colisiones**: los coches ya no se atraviesan (ver arriba).
+
+## Trazado: el SVG como inspiración
+
+A la escala del juego, las horquillas reales eran más cerradas que el propio ancho de la pista, y las piezas del kit se aplastaban y se cortaban. Por eso el trazado que se dibuja es una versión suavizada del real (`TrackGeometry.SmoothToMinRadius`):
+
+- Ninguna curva baja de unos 6 m de radio, lo mínimo que admiten los pianos interiores sin deformarse.
+- Si las dos rectas de una horquilla están demasiado juntas para abrirla, el circuito entero se amplía (hasta ×2,2) y se vuelve a suavizar.
+
+El circuito no es idéntico al real, pero todas las piezas encajan. Las velocidades y frenadas siguen calculándose con el trazado real, así que cada circuito conserva su carácter.
+
+## Frenada y tráfico (v7)
+
+- **Perfil de velocidad**:
+  - Se calcula sobre el trazado que se ve, con la misma escala en todos los circuitos, así que dos curvas del mismo tamaño se toman a la misma velocidad.
+  - La frenada depende de la velocidad: unos 3,2 g a 330 km/h y unos 1,9 g a baja velocidad. Antes era de 4,6 g fijos.
+  - Una media móvil de unos 60 m suaviza el momento en que se empieza a frenar y a acelerar.
+  - Resultado: una frenada fuerte dura unos 3 s, frente a algo más de 1 s antes.
+- **Seguimiento (tipo IDM)**:
+  - Un coche más rápido detecta al de delante desde unos 4 cuerpos de distancia.
+  - A partir de ahí iguala su ritmo y va cerrando el hueco poco a poco (τ ≈ 0,9 s), en vez de frenar en seco al llegar a la distancia mínima.
+  - Esto evita los tapones en las frenadas.
+
+## Gradas modulares estilo F1 y entradas a boxes limpias (v33)
+
+- **Gradas por módulos** (`stand_open.glb`, `stand_roof.glb`, `stand_sails.glb`, ~300 triángulos cada uno, hechos con `make_circuit_props.py`): módulos de 8 m con antepecho elevado con banda roja, 12 filas de asientos azules en grada de hormigón, estructura de acero detrás y, según el tipo, sin techo, con tejado voladizo o con velas tipo jaima. Se encadenan uno al lado de otro a lo largo de todo el tramo de cada bloque de gradas, cada uno girado hacia la pista, así que forman tribunas tan largas como haga falta y siguen las curvas (`AddModularStand`). Los laterales van cerrados con el perfil de la grada. Tipos: `Open` → sin techo, `Covered`/`Awning` → tejado, `Sails` → velas. Si faltan los modelos se vuelve a las gradas de Kenney.
+- El público se reparte por las 12 filas de cada módulo (`CrowdBuilder.AddModuleStand`) y se agrupa cada 6 módulos para dibujarlo con pocas llamadas.
+- **Entrada y salida de boxes**: las rampas del pit lane ya no son piezas del kit (se veían la hierba de sus bordes y los cortes en diente de sierra). Ahora son una cinta de asfalto con líneas blancas generada a medida (`PitRibbon`), justo por debajo del asfalto del circuito: donde se solapan la tapa la pista y el pit lane sale limpio desde la línea del borde. En la zona de garajes siguen las piezas del kit.
+- `PitEntryMarker` / `PitExitMarker`: nodos vacíos en la entrada y salida de boxes, útiles para cámaras.
+
+## Props de Bahréin hechos en Blender (v30)
+
+Inspirados en el low-poly de Bahréin de Sketchfab (rickythunder), creados con un script propio (`tools/blender/make_circuit_props.py`) en `assets/props/`:
+
+- `sakhir_tower.glb` (~1.350 triángulos): la torre de Sakhir, con podio, fuste blanco con bandas de cristal y aletas, mirador acampanado de cristal, tejado en disco y antena. Sustituye a la torre montada con piezas de Kenney.
+- `stand_canopy.glb` (108 triángulos): toldos de vela blancos con picos, al estilo de las jaimas de la tribuna principal. Va encima de las gradas abiertas de la recta y la curva 1 de Bahréin (tipo `Sails`).
+- `floodlight_mast.glb` (164 triángulos): torre de focos esbelta con una batería de 8 focos emisivos inclinada hacia la pista. Sustituye a `lightPostLarge` en los circuitos nocturnos.
+- `tyre_wall_red.glb` / `tyre_wall_white.glb` (~400 triángulos): tramo de 4 m de **barrera de neumáticos** (pilas de tres neumáticos con el hueco visible arriba, sujetas con una banda roja o blanca) con la valla de protección detrás (postes inclinados hacia la pista, malla semitransparente y cables). Bordea todos los circuitos por los dos lados: pasados los pianos y la hierba, y al final de la grava en las escapatorias (sustituye a los bloques de barrera de Kenney y al muro de hormigón). No se pone junto al pit lane (ya está el muro de boxes) ni donde otro tramo de pista o un edificio quedan demasiado cerca. Los tramos se encadenan punto a punto siguiendo las curvas, alternan colores y van en grupos de 40 para que el motor descarte lo que queda fuera de cámara (`AddTrackWalls`). `track_wall.glb` (muro de hormigón) se queda en la carpeta por si se quiere volver a usar.
+- `start_lights.glb` (472 triángulos): los cinco módulos de luces rojas colgados del arco de salida, cada uno como nodo `Lamp_1`…`Lamp_5`. `StartLightsGantry` los enciende uno a uno con el semáforo de la carrera y los apaga a la vez; está en todos los circuitos.
+
+## Público, mecánicos y comisarios (v29)
+
+Personas low-poly hechas en Blender con un script (`tools/blender/make_people.py`, se ejecuta con `blender --background --python make_people.py -- <carpeta>` o con el módulo `bpy`). Salen 5 modelos en `assets/people/` (~200 triángulos cada uno): `fan_standing`, `fan_cheering`, `fan_standing_wide`, `mechanic` (con los brazos hacia delante, como con la pistola de las ruedas) y `mechanic_standing`.
+
+- Cada modelo es una sola malla y su UV.x marca la parte del cuerpo (camiseta/mono, piel, pantalón, pelo, zapatillas, gorra). Un shader (`CrowdBuilder`) pinta cada persona con colores distintos, así que con unos pocos `MultiMesh` hay miles de personas diferentes casi sin coste.
+- **Gradas**: aficionados en las 7 filas de cada grada (~78 % de ocupación) con camisetas de los equipos; algunos celebran saltando.
+- **Boxes**: 2–4 mecánicos con el mono del equipo en la puerta de cada garaje.
+- **Comisarios**: con mono naranja cada cierto tramo, alternando lados y lejos de la pista y de los edificios.
+- Sin sombras y ocultos a más de 260 unidades, para el móvil. Los modelos son originales (generados con el script), sin licencias de terceros.
+
+## Energía y Overtake Mode (v28)
+
+Como en el reglamento 2026: el DRS desaparece y llegan la batería y el **Overtake Mode** (`EnergyModel`).
+
+- **Batería** (0–100 %, se sale al 80 %): se recarga en frenadas y curvas y se gasta en las rectas. El cálculo es por circuito (`EnergyModel.PhaseSeconds`), así que en todos el balance es el mismo.
+- **Modos de energía** (botón en la tarjeta de cada piloto, toca para cambiar):
+  - RECARGAR: −1 % en recta, +24 % de batería por vuelta.
+  - EQUILIBRADO: neutro.
+  - BOOST: +0,9 % en recta, −25 % de batería por vuelta.
+  - Batería vacía: −1,8 % en recta (solo motor térmico). La torre lo marca con "BAT".
+- **Overtake Mode** (sustituye al DRS, desde la vuelta 3): a menos de 1 s del coche de delante en el punto de detección de cada zona, ese coche tiene +2,5 % en la recta a cambio de batería extra. También vale contra un doblado. En la torre: "OVT".
+- **IA**: recarga por debajo del 20 %, usa BOOST para atacar o defenderse si tiene más del 35 %, y vacía la batería en las últimas vueltas. En libres y clasificación: recarga en la vuelta de salida y BOOST en la lanzada (sale del garaje con la batería llena).
+- Con bandera amarilla o safety car todos recargan.
+
+## Banderas azules y DRS al doblar (v27)
+
+- **Bandera azul**: cuando un coche con al menos una vuelta de ventaja llega a menos de 1,6 s por detrás en pista, el doblado no defiende, se aparta de la trazada hacia el lado contrario y levanta (−1,5 %, −5 % cuando lo tiene a menos de 0,7 s). En la torre sale "AZUL". En libres y clasificación pasa lo mismo con un coche en vuelta lanzada que alcanza a otro en vuelta de salida o de entrada.
+- **Al doblar**: la detección (antes DRS, ahora Overtake Mode) usa también el coche que hay físicamente delante en pista, aunque vaya doblado, así que quien dobla la tiene si lo pilla a menos de 1 s.
+
+## Aceleración progresiva (v26)
+
+Los coches ya no pasan de 0 a 300 km/h de golpe: desde parado (parrilla, box, garaje) o al salir del limitador del pit lane aceleran con un límite de tracción (`CarSimulator.AccelerationLimit`): ~15 m/s² arrancando (0-100 km/h en ~2 s) que baja a ~2 m/s² cerca de la punta. Es algo más permisivo que el perfil de velocidad del circuito, así que en una vuelta normal no cambia nada.
+
+## Salida con semáforo (v24)
+
+La carrera arranca con los coches parados en la parrilla: se encienden los cinco pares de luces rojas, uno por segundo, y tras una espera aleatoria (0,6–3 s) se apagan y empieza la carrera. El semáforo se dibuja arriba en el centro del HUD (`StartLightsView`); en la simulación es `RaceEngine.StartLights` (0–5 luces, −1 = apagado).
+
+## Reglaje en los libres (v22)
+
+Como en Motorsport Manager: en el garaje se ajusta el coche y, tras cada tanda, el piloto cuenta cómo va.
+
+- **Cinco ajustes** (0–100): alerón delantero, alerón trasero, suspensión, caída y desarrollo de la caja.
+- **Ideal oculto por piloto y circuito**: los circuitos rápidos piden menos alerón, caja más larga y coche más rígido; cada piloto tiene además sus manías (unos ±10 puntos). Se calcula en `SetupModel.Ideal`.
+- **Cada ajuste influye en varias áreas** (como en MM): Aerodinámica = alerones + algo de suspensión; Manejo = suspensión, caída y alerón delantero; Velocidad = caja, y el alerón trasero y la caída restan. Bajo cada área se indica qué ajustes la suben (▲) o bajan (▼).
+- **Zona ideal en cada barra**: el piloto marca con dos rayas verdes dónde cree que está lo ideal de cada área. Siempre contiene el ideal real, pero al principio es ancha y descentrada; se estrecha con cada vuelta que da en la sesión. El marcador blanco indica dónde dejan el área los deslizadores actuales y se mueve en directo. La **marca gris** es tu mejor reglaje hasta ahora (el de mayor satisfacción); los deslizadores muestran también sus valores ("mejor reglaje: 46").
+- **Comentarios del piloto por radio en cada vuelta**: nota de cada área (Malo / Regular / Bueno / Excelente) y una frase ("Le falta carga, el coche flota en las curvas rápidas"). A partir de 4 vueltas en la sesión dice también cuánto: un poco, bastante o mucho.
+- **Satisfacción** (0–100 %) = media de las tres áreas. Afecta al ritmo ya en los libres y se arrastra a clasificación y carrera: 100 % = +1 %, 75 % = neutro, 50 % = −1 % (unos 2 s por vuelta entre un reglaje malo y uno perfecto).
+- **Evolución de la pista**: en los libres la pista empieza verde (−0,8 %) y gana goma con las vueltas; en clasificación (poca gasolina, pista engomada) se va un +0,6 % más rápido en la Q1, +0,8 % en la Q2 y +1 % en la Q3.
+- **Tus coches no salen solos**: se quedan en el garaje hasta que pulsas SALIR A PISTA (si usas SIMULAR SESIÓN, el equipo los saca con el plan de la IA).
+- Los equipos llegan con un reglaje base de simulador. El ingeniero de la IA corrige tras cada tanda y acaba en un 85–95 %. Tus coches también los ajusta tu ingeniero hasta que tocas un deslizador; desde entonces el reglaje es solo tuyo.
+- Los ajustes solo se cambian con el coche en el garaje. La pantalla de reglaje pausa la sesión mientras está abierta.
+- UI: botón **REGLAJE** en la tarjeta de cada piloto durante los libres. La tarjeta muestra la última satisfacción conocida.
+
+## Fin de semana: Libres, Clasificación y Carrera (v21)
+
+Cada Gran Premio tiene ahora tres sesiones encadenadas:
+
+| Sesión | Duración (tiempo simulado) | Qué pasa |
+|---|---|---|
+| Entrenamientos libres | 40 min | Los coches salen del garaje en tandas (medio, duro y blando) y se trabaja el **reglaje** (ver abajo). |
+| Clasificación | Q1 9 min · Q2 8 min · Q3 7 min | Formato eliminatorio: caen 6 en la Q1, 6 en la Q2 y los 10 últimos pelean la pole. Una vuelta lanzada que empezó antes de la bandera a cuadros cuenta. |
+| Carrera | 30 vueltas | Se sale en el orden de la clasificación. |
+
+- Cronometraje: la vuelta se cierra en el instante exacto en que se cruza la línea (interpolado dentro del tick). Las vueltas de salida, de entrada o por el pit lane no cuentan.
+- Torre: mejor vuelta del líder y diferencias, OUT / IN / BOX, zona de eliminación en rojo y los eliminados en gris.
+- Tarjetas de tus pilotos: última y mejor vuelta (la mejor de la sesión sale en morado), estado de la vuelta, el neumático a montar (− / +), **SALIR A PISTA** y **VOLVER AL GARAJE**. Tus pilotos siguen el plan del equipo hasta que les das una orden.
+- Al acabar cada parte sale un panel con la clasificación y el botón para seguir (EMPEZAR LA Q2, IR A LA CARRERA…).
+- Menú: **SIMULAR SESIÓN** resuelve al instante lo que queda de sesión; **NUEVO GP** empieza otro fin de semana desde los libres.
+- Código: `SessionDirector` (simulación, sin Godot) lleva el reloj, los planes de la IA, el cronometraje y las eliminaciones; `RaceEngine` lo usa cuando `RaceSimulationConfig.Session` no es `Race`.
+
+## Equipos reales de F1 y colores F1 (v20)
+
+- **Las 11 escuderías de 2026 (22 coches)** con sus colores de retransmisión: Mercedes, McLaren, Red Bull, Ferrari, Williams, Aston Martin, Racing Bulls, Alpine, Haas, Audi y Cadillac. El rendimiento de cada coche es solo para equilibrar el juego.
+- **Paquete de arte** `assets/others/yvuiwcbjkczvamggskvt/`:
+  - Logos: `teams/{assetId}`.
+  - Retratos: `drivers/{rosterId}/{rosterId}_{assetId}.png`, el piloto con el mono de cada equipo. Si no está, se usa `_default`, después el piloto anónimo con el mono del equipo (`drivers/default/default_{assetId}.png`) y por último `assets/drivers/`.
+  - Cada piloto sale con el mono del equipo en el que corre.
+- **HUD con la paleta de F1**: paneles negro carbono (#15151E), acento rojo F1 (#E10600) y texto blanco. Las filas de tu equipo se tiñen con el color de tu escudería, y las tarjetas muestran el logo del equipo.
+- Los pilotos generados de relleno ya no repiten el apellido de un piloto real.
+
+## HUD estilo Motorsport Manager Mobile (v19)
+
+- **Torre de tiempos a la izquierda:**
+  - Arriba, una cabecera «CARRERA · Vuelta x/30»; tócala para alternar entre intervalo y diferencia al líder.
+  - En cada fila: posición, barra con el color del equipo, apellido, diferencia, compuesto y PIT, DRS u OUT.
+  - Tu equipo aparece resaltado y el coche que sigues, en blanco.
+- **Dos tarjetas de muro de boxes a la derecha**, una por cada piloto tuyo:
+  - Foto (o iniciales), posición, apellido y vuelta. Toca la cabecera para seguir a ese piloto.
+  - Sección ESTRATEGIA: neumático (compuesto, temperatura y vida, con aviso FRÍO o CALIENTE), DELANTE, DETRÁS, MODO con tres puntos y botones − / +, y LLAMAR A BOX.
+- **Barra inferior**, con iconos dibujados por código:
+  - Menú: cambiar de circuito, desenfoque y nueva carrera.
+  - Cámara: cambia de cámara y unos puntos indican cuál está activa.
+  - Pausa y reanudar.
+  - Vuelta y progreso de la carrera.
+  - Velocidad: cambia de velocidad y unos puntos indican cuál está activa.
+- **Mensajes de dirección de carrera y avisos** (adelantamientos y paradas) arriba en el centro.
+- **Fotos de pilotos:** van en `assets/drivers/` (ver `assets/drivers/LEEME.md`).
+
+## Cámara onboard (v18)
+
+- **Cámara ONBOARD** (también al recorrer las cámaras con el ciclo): la vista desde el airbox, encima del casco del piloto, mirando hacia el morro.
+  - La posición va fija al coche. La dirección de la vista está ligeramente amortiguada para que no tiemble.
+  - Arrastrando con el dedo se mira a los lados.
+  - Lente angular de 78°, para que se vea el halo y el morro.
+  - La niebla empieza a 45 m y es total a 170 m.
+- **Línea de salida:** se ha quitado el pórtico que añadí en la v15. La pieza `roadStart` del kit ya lleva su propio arco, así que había dos.
+
+## Pilotos reales desde un roster (v16)
+
+- **Roster:** `data/drivers.json` admite la respuesta de lista del backend (`{ isSuccess, value: [...] }`), un array, o fichas de piloto pegadas una detrás de otra. Los stats pueden venir en `stats` o en `baseStats`. Si falta `overall`, se calcula con una media ponderada de los stats (el ritmo pesa más). `identity.dorsalNumber` es el número del coche; quien no lo tenga recibe el número libre más bajo. Si un piloto aparece repetido, cuenta una sola vez. Si existe, `RaceController` lo carga al arrancar (`DriverRoster.Parse` y luego `Drivers.UseRoster`). Si no, se usa la parrilla generada.
+- **Selección:** se cogen los 20 mejores por *overall* (los empates se resuelven por nombre, así que es determinista). Se reparten de mejor a peor en los equipos ordenados por rendimiento de coche: los dos mejores al mejor coche, y el mejor de cada pareja en el asiento 1. Si hay menos de 20, se completan con pilotos generados con valoraciones por debajo de los reales.
+- **Conversión de stats** (escala del roster, unos 70–97, a la de la simulación, donde 50 es la media): `50 + (stat − 85) × 2,5`.
+  - **Ritmo:** cada punto vale ±0,4 % de ritmo por vuelta (94 → +3,6 %).
+  - **Pilotaje:** media de racecraft y overtaking.
+  - **Regularidad:** media de consistency y composure.
+  - **Agresividad:** sale de overtaking, defending y composure.
+  - **Salidas:** starts da ventaja o la quita en los primeros 8 s de carrera.
+  - Feedback, experience y adaptability todavía no tienen efecto en carrera.
+- **Códigos de TV** únicos: si dos pilotos coinciden (Perez y Pereira), el mejor valorado se queda el código normal.
+- **Salida de pista** de la vuelta 2: el coche se elige al azar, ponderado por el riesgo de cada piloto (que viene de su composure).
+- **Clasificación final (corrección):** el líder termina al acabar la última vuelta y los demás en su siguiente paso por meta, sin vueltas extra para los doblados. El orden de llegada es el de paso por meta. Antes, a 8x, se ordenaba por cuánto se había pasado cada coche de la línea en el último paso.
+
+## Bahréin de noche (v15)
+
+Inspirado en «F1 Bahrain lowpoly circuit» de rickythunder (Sketchfab). Ese modelo no se puede usar directamente: es de pago y tiene 1,4 millones de triángulos. Se ha rehecho solo con piezas de Kenney.
+
+- **Gradas según el plano real:**
+  - Main (incluye Batelco) y Turn 1 frente a boxes.
+  - University 1, 2 y 3 en el exterior de la T1-T3.
+  - Victory 1 y 2 en la recta de atrás, por fuera de las últimas curvas.
+- **Torre de Sakhir:** la torre redonda VIP detrás del paddock. Está hecha con dos torres del kit de ciudad giradas 45° entre sí, lo que da un fuste casi redondo, y una corona más ancha encima.
+- **Noche:**
+  - Mástiles `lightPostLarge` cada 26 m alrededor de la vuelta, alternando lados y más allá de las escapatorias, con los focos emisivos.
+  - Brillo (glow) activado en los circuitos nocturnos.
+- **Desierto:**
+  - Dunas suaves que se levantan a partir de unos 35 m de la pista.
+  - Vegetación escasa: palmeras cerca del circuito, cactus y matorral, y rocas altas sobre las dunas.
+
+En todos los circuitos:
+
+- **Paddock** detrás de los garajes: oficinas de equipo (algunas con planta superior) y, detrás, carpas y equipos de radar.
+- **Pórtico de salida** con los semáforos en la línea de meta y bandera a cuadros.
+- **Vallas publicitarias** a lo largo de las rectas de DRS.
+
+## Niebla más densa (v14)
+
+- **Niebla más densa en todos los circuitos:**
+  - Cámaras COCHE y TV: empieza 30 m detrás del coche seguido y es total a 130 m.
+  - MAPA: despejada sobre el circuito y total a 70 m de su borde. El terreno sigue otros 160 m más allá.
+  - La curva de la niebla es lineal y afecta al cielo al 100 %.
+- **Horizonte sin cortes:** por debajo del horizonte, el cielo tiene el mismo color que la niebla, y hay un plano enorme de ese color bajo el terreno. Más allá del borde del mundo solo se ve niebla, nunca un hueco.
+
+## Fluidez (v13)
+
+- **Simulación a 30 Hz** (antes 10 Hz). El tiempo de carrera sigue corriendo 3 veces más rápido que el real a 1x. Las ventanas de detección (DRS, entrada a boxes) se adaptan al tamaño del paso, así que a 8x no se saltan.
+- **Interpolación cúbica monótona** (Hermite / Catmull-Rom con el límite de Fritsch-Carlson) de la distancia y del carril:
+  - La vista va una instantánea por detrás (33 ms) para tener un punto a cada lado de la curva.
+  - Así la velocidad no da saltos en cada paso y la curva nunca se pasa de largo.
+- **Cambio de carril con muelle críticamente amortiguado**: los cambios de carril de la simulación, que van a velocidad constante, se ven como curvas en S. El retraso es de unos 0,1 s, apenas unos centímetros.
+- **Orientación según el movimiento real**: dirección de la pista más el ángulo de deriva (`atan2(lateral, avance)`), con suavizado exponencial.
+- **Cámara con suavizado exponencial**, que se comporta igual a 30, 60 o 120 fps. La dirección de la cámara de persecución también se suaviza.
+- **Prueba sin pantalla** (60 fps, Barcelona): la irregularidad de la velocidad pasa de alrededor de 2,25 a 0,011, y la de la velocidad lateral de alrededor de 2,4 a 0,033.
+
+## Coche F1 (v12)
+
+- **Modelo:** si existe `assets/others/car/f1.glb`, cada coche lo usa; si no, vuelve al `race.glb` de Kenney.
+- **Colores:** la carrocería principal va con el color del equipo, el segundo color en un tono más oscuro y los detalles en blanco. Los materiales se duplican por coche.
+- **Neumáticos:** la franja del flanco cambia de color según el compuesto: blando rojo, medio amarillo y duro blanco.
+- **Tamaño y ruedas:** se escala a 2,3 m de largo, la huella que usa el modelo de tráfico, y las ruedas giran según la distancia recorrida.
+
+### Créditos
+
+- «Low Poly-F1» de **salasilma13** (https://sketchfab.com/3d-models/low-poly-f1-0ac02bfa81f64549be15acaa78f36f29), licencia **CC BY 4.0**. Hay que acreditar al autor en el juego publicado (pantalla de créditos o ficha de la tienda).
+- Kenney: kits Racing, Car, Nature y City (CC0).
+
+## Gradas (v10)
+
+- **Montmeló según su plano de tribunas** (`TrackBuilder.RealStands`):
+  - Principal (cubierta) y J frente a boxes.
+  - K, E, F y A en la T1-T2.
+  - L y M en el interior (T3-T5).
+  - S y N a la salida de la T8-T9.
+  - El «estadio» B, G y C en la T10-T13, con G como la más grande.
+  - H en la última curva.
+  - Las tribunas se colocan en bloques continuos, por fracción de vuelta, en el lado que toca (exterior o interior de la curva, o frente a boxes). Usan la grada abierta, la cubierta o la de toldo del kit.
+  - Los demás circuitos siguen una regla genérica: recta principal más curvas lentas.
+- **Terreno bajo los edificios** (`BuildFoundations`):
+  - Cada grada y cada garaje se asienta sobre una plataforma con el material de hierba del kit.
+  - Detrás de las gradas hay un talud que sube por la parte trasera y tapa los bajos, como un estadio.
+  - El borde baja suavemente hasta el terreno, así que nada flota.
+  - Los árboles y rocas evitan esas zonas.
+
+## Rendimiento, neumáticos y muro de boxes (v9)
+
+Ideas tomadas de StintegyEVO (AGPL-3.0). Solo se han tomado las ideas; no se ha copiado código.
+
+- **Pilotos con atributos de 0 a 100** (`DriverAbilities`):
+  - Ritmo, Frenada (gana tiempo en las zonas de frenada), Pilotaje (remata un adelantamiento cuando va a la par), Defensa y Agresividad (probabilidad de cubrir un ataque), Regularidad (menos ruido vuelta a vuelta) y Gestión de neumáticos (menos desgaste).
+  - Los equipos tienen un rendimiento de coche ligeramente distinto.
+- **Neumáticos** (`TyreModel`):
+  - Compuestos blando, medio y duro, cada uno con su agarre, su ventana de temperatura de ±12 °C y su duración.
+  - La duración se expresa como parte de la carrera, así que cualquier distancia pide al menos una parada.
+  - La temperatura sube atacando o en aire sucio y baja conservando o tras el safety car.
+  - Fuera de la ventana se pierde agarre. A partir de un 72 % de desgaste empieza el «acantilado».
+  - Los neumáticos salen fríos de boxes, así que la vuelta de salida es más lenta y hay *undercut* y *overcut*.
+- **Aerodinámica del coche de delante**:
+  - Aire sucio en curva a menos de 1,2 s: hasta −2,2 % de ritmo y neumáticos más calientes.
+  - Rebufo en recta a menos de 1 s: hasta +1,8 %.
+  - DRS: zonas calculadas en las rectas más largas, detección a menos de 1 s al entrar en la zona, +3,2 %. Se activa desde la vuelta 3, nunca con safety car.
+- **Agarre combinado** en el perfil de velocidad: el agarre se reparte entre girar y frenar o acelerar. Con el coche ya girando se frena menos (*trail braking*) y la potencia entra al ir enderezando.
+- **Pilotos enchufables** (`IDriverController`):
+  - `AiDriverController` elige el modo (CONSERVAR, NORMAL o ATACAR) según los huecos, la temperatura y el desgaste.
+  - Decide cuándo parar: por desgaste, aprovechando el safety car o por la parada obligatoria con dos compuestos. Cerca del final no para si los neumáticos aguantan.
+  - `PlayerDriverController` recibe las órdenes del muro de boxes. Sin órdenes, sigue el plan por defecto.
+- **Interfaz**:
+  - Letra y color del compuesto en la torre, y DRS en verde.
+  - La tarjeta del piloto muestra compuesto, temperatura, vida restante, modo y si el neumático está frío o caliente.
+  - Botones CONSERVAR / NORMAL / ATACAR / BOX cuando sigues a un coche de tu equipo.
+  - Avisos de cada parada.
+
+## Trazada ideal, adelantamientos y defensa (v8)
+
+- **Trazada ideal**:
+  - `TrafficModel.ComputeRacingLine` calcula para cada circuito el desplazamiento lateral que contrarresta su curvatura (o'' = −k).
+  - Respeta el ancho útil de la pista y da la trazada clásica de fuera, dentro y fuera.
+  - Cuando nadie se lo impide, los coches siguen esa línea mirando un poco por delante.
+- **Adelantamiento**:
+  - Cuando un coche queda bloqueado, sale por un lado del de delante. Prefiere el interior de la próxima curva y, si no, el lado que le pide menos movimiento.
+  - Si le cierran la puerta, prueba una vez por el otro lado.
+  - Al terminar, vuelve a la trazada.
+- **Defensa**:
+  - Con un atacante todavía detrás (sin llegar a estar a su altura), el defensor decide una vez por atacante y vuelta si cubre el lado que este busca.
+  - La decisión es determinista, con un 45 % de probabilidad, para que las repeticiones salgan iguales.
+  - Solo puede hacer un movimiento: si el atacante cambia de lado, no vuelve a moverse.
+- **Respeto**:
+  - Nadie gira hacia un coche que tenga a su lado; siempre le deja el ancho de un coche.
+  - Las reglas de hueco mínimo siguen evitando cualquier solape.
+
+## Niebla
+
+Niebla de profundidad del color del horizonte. Empieza justo después del circuito según la cámara: detrás del coche seguido en COCHE y TV, y pasado el borde del circuito en el MAPA. El terreno se extiende 160 m más allá de la pista, así que lo que se ve a lo lejos se funde con la niebla en vez de acabar en un borde.
+
+## Pista y coches: todo con piezas de Kenney
+
+Lo único que viene del proyecto web es la **forma** de cada circuito, es decir, su trazado real sacado del SVG. Todo lo que se ve son piezas de los kits, dobladas sobre ese trazado:
+
+| Elemento | Pieza |
+|---|---|
+| Asfalto | `roadStraight`, una pieza por tramo del trazado |
+| Pianos | `roadCornerLargeBorder` (exterior) y `roadCornerLargeBorderInner` (interior): su arco de 90° se reasigna en coordenadas polares a cada curva real |
+| Grava | `roadCornerLargeSand`, en las curvas con escapatoria |
+| Salida y parrilla | `roadStart` (con su pórtico) y `roadStartPositions` |
+| Pit lane | `roadPitStraight`, y `roadPitGarage` frente a los boxes |
+| Muro de boxes y barreras | `barrierWall`, `barrierRed` y `barrierWhite` |
+| Terreno | baldosa `grass` del kit sobre el relieve (con el material de arena en el desierto) |
+| Garajes, gradas y vegetación | `pitsGarage`, `grandStand`, Nature Kit y City Kit |
+| Coches | `race.glb` del Car Kit, con la pintura recoloreada por equipo mediante un shader |
+
+En el interior de las curvas el ancho se limita al radio de giro, así que nada se pliega en las horquillas. Donde dos partes del circuito se acercan, los arcenes y la grava se recortan.
+
+La línea de salida se adelanta automáticamente por la recta cuando el trazado original la pone justo después de una curva. Así la parrilla cabe entera en la recta, como en los circuitos reales.
+
+**Falta en los kits:** no hay ninguna pieza con la línea de meta a cuadros pintada en el asfalto. La salida se marca con el pórtico de `roadStart`.
+
+## Velocidad: frenadas reales
+
+`TrackGeometry.ComputeSpeedProfile` calcula, para cada punto de la vuelta, la velocidad a la que se puede pasar según el radio real de la curva, con un agarre que aumenta con la carga aerodinámica. Después hace una pasada hacia atrás para las frenadas (unos 4,5 g) y otra hacia delante para la aceleración limitada por la tracción. En Barcelona salen 331 km/h al final de la recta, 136 en la T1, 106 en Seat y 111 en La Caixa. La velocidad que muestra el HUD es la de ese perfil, escalada por lo que el coche avanza de verdad: ritmo del piloto, safety car, tráfico o limitador del pit lane.
+
+## HUD y cámara
+
+- **HUD de retransmisión**: torre de tiempos inspirada en la F1 TV, ficha del piloto seguido al estilo Motorsport Manager, banner de dirección de carrera, avisos de adelantamiento y controles segmentados. Usa la tipografía Titillium Web (licencia OFL, en `assets/fonts`). No incluye logos ni tipografías oficiales.
+- **Profundidad de campo**: viene desactivada, porque en el renderizador Mobile deja halos y dobles alrededor de los coches. Se activa con el botón **DESENFOQUE** del HUD. Cuando está activa, enfoca el coche seguido en las cámaras COCHE y TV, y da un efecto de maqueta en el MAPA.
+
+## Tests
+
+```
+cd tests/SimTests
+dotnet run
+```
+
+Comprueban el determinismo (misma semilla, misma carrera), que la carrera llega a la bandera, el safety car, las paradas en boxes y las carreras cortas a x8 en los 8 circuitos.
+
+## Regenerar circuitos
+
+```
+cd tools && npm install
+node bake.mjs ../../../MotorsportManagerRaceSimulatorDemo/src/entities/track/tracks
+node gen.mjs
+```
+
+## Exportar a Android (APK)
+
+1. En Godot, ve a **Editor → Manage Export Templates** y descarga las plantillas de 4.7.2 (mono).
+2. Instala **OpenJDK 17** y el **Android SDK** (lo más sencillo es con Android Studio) e indica sus rutas en **Editor Settings → Export → Android**.
+3. Ve a **Project → Export → Add… → Android**. Para pruebas sirve el keystore de debug que Godot genera solo.
+4. Pulsa **Export Project** y obtendrás el `.apk`. Con el móvil conectado por USB y la depuración activada, el botón de Android de la barra superior lo instala y lo lanza directamente.
+
+Las carpetas de Kenney que no se usan (OBJ, FBX, STL, DAE y renders PNG de todos los kits, y el kit de barcos entero) llevan un `.gdignore`: Godot no las importa y no engordan el APK. Si quieres usar alguna, borra su `.gdignore`.

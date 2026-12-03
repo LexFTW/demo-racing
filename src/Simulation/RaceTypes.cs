@@ -1,0 +1,175 @@
+using System.Collections.Generic;
+
+namespace DemoRacing.Simulation;
+
+public enum TyreCompound { Soft, Medium, Hard, Intermediate, Wet }
+
+public enum CarStatus { Racing, Pit, Retired, Finished }
+
+/// <summary>Sessions of a race weekend.</summary>
+public enum SessionType { Practice, Qualifying, Race }
+
+/// <summary>A car's run in practice / qualifying.</summary>
+public enum RunPhase { Garage, OutLap, Flying, InLap }
+
+/// <summary>Session-level info published with every snapshot.</summary>
+/// <param name="Segment">"Q1", "Q2", "Q3" in qualifying; empty otherwise.</param>
+/// <param name="TimeRemaining">Seconds left (timed sessions); 0 in the race.</param>
+/// <param name="CutOff">Positions below this are in the knock-out zone (qualifying); 0 = none.</param>
+public sealed record SessionInfo(SessionType Type, string Segment, double TimeRemaining, double BestLap, string? BestLapCarId, int CutOff)
+{
+    /// <summary>Qualifying: the segment is over, waiting for the next one to start.</summary>
+    public bool Intermission { get; init; }
+    public bool IsTimed => Type != SessionType.Race;
+}
+
+/// <summary>Race-wide flag state, driven by <see cref="RaceStatusMachine"/>.</summary>
+public enum RaceStatus { Formation, Racing, Yellow, SafetyCar, Vsc, RedFlag, Finished }
+
+public enum RaceEventType { RaceStarted, LapCompleted, Overtake, RaceFinished, StatusChanged, PitStop }
+
+public enum SafetyCarPhase { InPit, LeavingPit, Leading, Returning, Gone }
+
+public enum SafetyCarOutcome { None, LightsOff, Green }
+
+/// <summary>
+/// Per-car simulation state. Fields not yet exercised (tyres, fuel, damage) keep stable
+/// defaults so later phases can start mutating them without reshaping consumers.
+/// </summary>
+public sealed class RaceCarState
+{
+    public required string CarId { get; init; }
+    public required string TeamId { get; init; }
+    public required string DriverId { get; init; }
+
+    public int Position { get; set; }
+    public int Lap { get; set; } = 1;
+    /// <summary>Fraction (0..1) of the current lap completed.</summary>
+    public double Progress { get; set; }
+    /// <summary>Arbitrary speed unit for telemetry, not physically calibrated.</summary>
+    public double Speed { get; set; }
+    public int CurrentSector { get; set; }
+
+    public TyreCompound TyreCompound { get; set; } = TyreCompound.Medium;
+    public double TyreAge { get; set; }
+    public double TyreWear { get; set; }
+    /// <summary>Tyre surface temperature (°C); grip falls off outside the compound's window.</summary>
+    public double TyreTemp { get; set; } = 90;
+    /// <summary>Driving mode chosen by the driver controller this tick.</summary>
+    public DriverMode Mode { get; set; } = DriverMode.Normal;
+    /// <summary>Wants to stop at the next pass of the pit entry.</summary>
+    public bool PitRequested { get; set; }
+    public TyreCompound NextCompound { get; set; } = TyreCompound.Hard;
+    /// <summary>Blue flag: a car a lap ahead is right behind; let it through.</summary>
+    public bool BlueFlag { get; set; }
+    /// <summary>The car about to lap this one (while <see cref="BlueFlag"/>).</summary>
+    public string? BlueFlagFor { get; set; }
+
+    // ---- Practice / qualifying ----
+    /// <summary>Parked in the team's garage (not on track, not drawn).</summary>
+    public bool InGarage { get; set; }
+    /// <summary>On the next pit stop, stay in the garage instead of changing tyres and leaving.</summary>
+    public bool ReturnToGarage { get; set; }
+    /// <summary>Set by the simulation on the tick the car crossed the line, with the exact (interpolated) time.</summary>
+    public bool CrossedLine { get; set; }
+    public double LapCrossedAt { get; set; }
+    /// <summary>What the car is doing in a timed session.</summary>
+    public RunPhase Run { get; set; } = RunPhase.Garage;
+    /// <summary>Best valid lap of the session (current qualifying segment in Q2/Q3); 0 = no time.</summary>
+    public double BestLap { get; set; }
+    /// <summary>Last completed timed lap; 0 = none.</summary>
+    public double LastLap { get; set; }
+    /// <summary>Knocked out of qualifying.</summary>
+    public bool Eliminated { get; set; }
+    /// <summary>How happy the driver really is with the set-up (0-100%); decides <see cref="SetupFactor"/>.</summary>
+    public double SetupProgress { get; set; }
+    /// <summary>Pace multiplier from the set-up (1 = neutral).</summary>
+    public double SetupFactor { get; set; } = 1;
+    /// <summary>Practice: the car's current set-up.</summary>
+    public CarSetup Setup { get; set; } = CarSetup.Neutral;
+    /// <summary>Practice: what the driver said after his last run (null until he has done one).</summary>
+    public SetupFeedback? Feedback { get; set; }
+    /// <summary>Practice: the feedback of the best set-up tried so far (highest satisfaction).</summary>
+    public SetupFeedback? BestFeedback { get; set; }
+
+    /// <summary>Order in which the car took the chequered flag (1 = winner); 0 while racing.</summary>
+    public int FinishOrder { get; set; }
+    /// <summary>Overtake Mode deploying (in a zone, detected within 1 s of the car ahead).</summary>
+    public bool OvertakeActive { get; set; }
+    /// <summary>Battery charge, 0..1.</summary>
+    public double Battery { get; set; } = EnergyModel.StartBattery;
+    /// <summary>How the battery is being used.</summary>
+    public EnergyMode Energy { get; set; } = EnergyMode.Balanced;
+    /// <summary>0..1 how deep in the wake of the car ahead (for HUD / effects).</summary>
+    public double DirtyAir { get; set; }
+    public double Fuel { get; set; } = 100;
+
+    public bool PitLane { get; set; }
+    public int PitStopCount { get; set; }
+    public CarStatus Status { get; set; } = CarStatus.Racing;
+
+    /// <summary>Seconds behind the leader (infinity when retired).</summary>
+    public double GapToLeader { get; set; }
+    /// <summary>Seconds behind the car immediately ahead (infinity when retired).</summary>
+    public double GapToCarAhead { get; set; }
+
+    /// <summary>Effective pace multiplier for the current tick (1 = reference pace).</summary>
+    public double Pace { get; set; }
+    public double Damage { get; set; }
+    public bool Retired { get; set; }
+    /// <summary>True once the car has slid into a run-off area and parked there.</summary>
+    public bool OffTrack { get; set; }
+
+    /// <summary>Sideways offset from the racing line, in track units (positive = the side the heading turns towards).</summary>
+    public double Lateral { get; set; }
+    /// <summary>Lane the car is steering towards (see <see cref="TrafficModel"/>).</summary>
+    public double TargetLateral { get; set; }
+    /// <summary>True while the car is off the racing line attempting to pass <see cref="PassTargetId"/>.</summary>
+    public bool Passing { get; set; }
+    public string? PassTargetId { get; set; }
+    /// <summary>True while the car has moved over to cover an attack (one move per attack).</summary>
+    public bool Defending { get; set; }
+    /// <summary>"attackerId:lap" of the last attack this car decided whether to defend.</summary>
+    public string? DefenceKey { get; set; }
+
+    public RaceCarState Clone() => (RaceCarState)MemberwiseClone();
+}
+
+public sealed record RaceEvent(string Id, double Timestamp, int Lap, RaceEventType Type, string Message, IReadOnlyList<string>? CarIds);
+
+public sealed record SafetyCarState(
+    bool Active,
+    double Progress = 0,
+    bool LightsOn = false,
+    bool InPitLane = false,
+    SafetyCarPhase Phase = SafetyCarPhase.Gone)
+{
+    public static readonly SafetyCarState None = new(false);
+}
+
+/// <param name="Session">Which session of the weekend this engine runs.</param>
+/// <param name="StartingGrid">Race only: car ids in grid order (from qualifying). Null = seeded shuffle.</param>
+/// <param name="Setup">Set-up progress per car id (0-100) carried over from practice.</param>
+public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLaps, string PlayerTeamId,
+    SessionType Session = SessionType.Race,
+    IReadOnlyList<string>? StartingGrid = null,
+    IReadOnlyDictionary<string, double>? Setup = null);
+
+/// <summary>
+/// Immutable snapshot published by <see cref="RaceEngine"/> on every tick: the single contract
+/// between the simulation and everything downstream (HUD, 3D view, a future network layer).
+/// </summary>
+public sealed record RaceSnapshot(
+    RaceStatus Status,
+    int CurrentLap,
+    int TotalLaps,
+    double ElapsedSeconds,
+    IReadOnlyList<RaceCarState> Cars,
+    SafetyCarState SafetyCar,
+    int SimulationSpeed,
+    string PlayerTeamId,
+    SessionInfo? Session = null)
+{
+    /// <summary>Race start: red lights lit on the gantry (0-5) while the cars wait on the grid; -1 once they are out.</summary>
+    public int StartLights { get; init; } = -1;
+}

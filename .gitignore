@@ -1,0 +1,13 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# .NET / tools
+tests/**/bin/
+tests/**/obj/
+tools/node_modules/
+
+# Builds
+build/
+*.apk
+*.aab

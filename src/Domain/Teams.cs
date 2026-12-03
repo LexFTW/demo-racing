@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DemoRacing.Domain;
+
+/// <param name="Color">Primary livery colour as a hex string, used for car rendering and UI accents.</param>
+/// <param name="CarPerformance">Relative car performance factor (1 = midfield baseline).</param>
+/// <param name="AssetId">Id of the team in the art pack (logo file name, and the suffix of each driver's
+/// portrait in this team's race suit).</param>
+public sealed record Team(string Id, string Name, string ShortName, string Color, double CarPerformance, string AssetId = "");
+
+/// <summary>Driver ratings on a 0-100 scale (50 = average F1 driver).</summary>
+/// <param name="Pace">Raw speed over a lap.</param>
+/// <param name="Braking">Late braking: time gained in braking zones.</param>
+/// <param name="Racecraft">Finishing a pass once alongside.</param>
+/// <param name="Defending">How readily the driver covers an attack.</param>
+/// <param name="Consistency">Lap-to-lap variation (higher = steadier).</param>
+/// <param name="TyreManagement">How gently the driver uses the tyres.</param>
+/// <param name="Aggression">Appetite for pushing and blocking.</param>
+/// <param name="Starts">Getting off the line: time gained or lost in the first seconds of the race.</param>
+public sealed record DriverAbilities(int Pace, int Braking, int Racecraft, int Defending, int Consistency, int TyreManagement, int Aggression, int Starts = 50)
+{
+	public static readonly DriverAbilities Average = new(50, 50, 50, 50, 50, 50, 50);
+}
+
+/// <param name="Skill">Relative driver skill multiplier (1 = baseline), derived from <see cref="DriverAbilities.Pace"/>.</param>
+/// <param name="Riskiness">Tendency to take risks; reserved for incident probability.</param>
+/// <param name="Country">ISO country code (from the roster), empty for generated drivers.</param>
+/// <param name="Overall">Overall rating from the roster (0 for generated drivers).</param>
+public sealed record Driver(string Id, string TeamId, string Name, int Number, double Skill, double Riskiness, DriverAbilities Abilities, string Country = "", int Overall = 0)
+{
+	/// <summary>Three-letter TV code (VER, ALO...). Unique on the grid: set by <see cref="Drivers"/>.</summary>
+	public string Code { get; init; } = "";
+	/// <summary>Id in the roster file (used to find the driver's portrait); empty for generated drivers.</summary>
+	public string RosterId { get; init; } = "";
+}
+
+/// <summary>
+/// The eleven F1 teams of 2026 (22 cars) with their broadcast colours. Car performance values are game
+/// balance, not a prediction.
+/// </summary>
+public static class Teams
+{
+	public static readonly IReadOnlyList<Team> All = new[]
+	{
+		new Team("astonmartin", "Aston Martin", "AMR", "#229971", 1.000, "9076f2ed-6439-5784-bc5c-f5c93955d41e"),
+		new Team("redbull", "Red Bull Racing", "RBR", "#3671C6", 1.007, "5b82ba35-4f1c-50f2-a48d-c2a99071d27e"),
+		new Team("ferrari", "Ferrari", "FER", "#E8002D", 1.007, "d39739c2-d2a6-5c27-944d-8dbdc7d78127"),
+		new Team("mercedes", "Mercedes", "MER", "#27F4D2", 1.009, "3ccd5e45-eb31-525e-8e27-a9ac48a6e0cb"),
+		new Team("mclaren", "McLaren", "MCL", "#FF8000", 1.008, "e92472e6-18ff-5526-b20a-507d60041103"),
+		new Team("alpine", "Alpine", "ALP", "#FF87BC", 0.998, "c7ef6e3a-c14d-5814-868c-f208710f5296"),
+		new Team("williams", "Williams", "WIL", "#1868DB", 1.001, "e58713bc-1639-5fe2-95b0-efa311ba5a24"),
+		new Team("racingbulls", "Racing Bulls", "RB", "#6692FF", 0.999, "c84f92e2-99b6-58e8-851a-49b79fe678b5"),
+		new Team("haas", "Haas", "HAA", "#B6BABD", 0.997, "7f93ae2c-af13-5aaf-9461-8ca136812c4a"),
+		new Team("audi", "Audi", "AUD", "#D9D9D9", 0.996, "2bc69359-2838-58cd-b5eb-3967270b45ad"),
+		new Team("cadillac", "Cadillac", "CAD", "#5C5C5C", 0.993, "9e8015df-8825-510d-9936-c517223ae6d9"),
+	};
+
+	private static readonly Dictionary<string, Team> ById = All.ToDictionary(t => t.Id);
+
+	public static Team Get(string id) => ById[id];
+}
+
+/// <summary>
+/// The 20 drivers on the grid, two per team (car ids are "{team}-1" / "{team}-2"). By default they are
+/// generated deterministically; <see cref="UseRoster"/> replaces them with real drivers from a roster file.
+/// </summary>
+public static class Drivers
+{
+	private static readonly string[] FirstNames =
+	{
+		"Fernando", "Lewis", "Kai", "Noah", "Elio", "Hugo", "Ivan", "Yuki", "Theo", "Mateo",
+		"Oscar", "Felix", "Ravi", "Dante", "Milo", "Axel", "Enzo", "Leon", "Caio", "Bruno",
+	};
+
+	private static readonly string[] LastNames =
+	{
+		"Alonso", "Hamilton", "Nakamura", "Keller", "Moreau", "Santini", "Kessler", "Lindgren",
+		"Pereira", "Hartmann", "Novak", "Brandt", "Costa", "Weiss", "Dubois", "Ferraro",
+		"Larsson", "Okafor", "Reyes", "Horvat",
+	};
+
+	private static IReadOnlyList<Driver> _all = WithCodes(Generated());
+	private static Dictionary<string, Driver> _byId = _all.ToDictionary(d => d.Id);
+
+	public static IReadOnlyList<Driver> All => _all;
+
+	public static Driver Get(string id) => _byId[id];
+
+	/// <summary>True when the grid comes from a roster file rather than the generated drivers.</summary>
+	public static bool FromRoster { get; private set; }
+
+	/// <summary>Back to the generated grid.</summary>
+	public static void UseGenerated()
+	{
+		Set(Generated());
+		FromRoster = false;
+	}
+
+	/// <summary>
+	/// Builds the grid from a roster: the 20 best by overall rating (ties by name, so it's deterministic),
+	/// placed best-first into the teams ranked by car performance (the best two drivers in the best car,
+	/// the better of each pair in seat 1). If the roster has fewer than 20, generated drivers fill the
+	/// remaining seats. Ratings are converted with <see cref="RosterEntry.ToAbilities"/>.
+	/// </summary>
+	public static void UseRoster(IReadOnlyList<RosterEntry> roster)
+	{
+		int seats = Teams.All.Count * 2;
+		var picked = roster
+			.OrderByDescending(r => r.Overall)
+			.ThenBy(r => r.LastName, System.StringComparer.Ordinal)
+			.ThenBy(r => r.FirstName, System.StringComparer.Ordinal)
+			.Take(seats)
+			.ToList();
+		var teams = Teams.All.OrderByDescending(t => t.CarPerformance).ThenBy(t => t.Id, System.StringComparer.Ordinal).ToList();
+		var generated = Generated();
+		var result = new List<Driver>();
+		// Car numbers: the drivers' own dorsal numbers; anyone without one gets the lowest free number.
+		var takenSurnames = new HashSet<string>(picked.Select(r => r.LastName), StringComparer.OrdinalIgnoreCase);
+		var usedNumbers = new HashSet<int>(picked.Where(r => r.DorsalNumber is > 0).Select(r => r.DorsalNumber!.Value));
+		int NextFree()
+		{
+			int n = 1;
+			while (usedNumbers.Contains(n)) n++;
+			usedNumbers.Add(n);
+			return n;
+		}
+		for (int slot = 0; slot < seats; slot++)
+		{
+			var team = teams[slot / 2];
+			string id = $"{team.Id}-{slot % 2 + 1}";
+			if (slot < picked.Count)
+			{
+				var r = picked[slot];
+				result.Add(new Driver(
+					Id: id,
+					TeamId: team.Id,
+					Name: $"{r.FirstName} {r.LastName}",
+					Number: r.DorsalNumber is > 0 ? r.DorsalNumber.Value : NextFree(),
+					Skill: r.Skill,
+					Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
+					Abilities: r.ToAbilities(),
+					Country: r.CountryCode,
+					Overall: r.Overall) { RosterId = r.Id });
+			}
+			else
+			{
+				// Fill with a generated driver, rated below the real ones (30-54 pace on the simulation
+				// scale) and with the same pace -> skill rule, so stand-ins never outrun the roster.
+				// Skip generated names that clash with a real driver's surname (no second "Alonso").
+				var g = generated.First(x => !takenSurnames.Contains(x.Name.Split(' ')[^1]));
+				takenSurnames.Add(g.Name.Split(' ')[^1]);
+				int pace = 30 + slot * 7 % 25;
+				result.Add(g with
+				{
+					Id = id,
+					TeamId = team.Id,
+					Number = NextFree(),
+					Skill = 1 + (pace - 50) * (RosterEntry.SkillPerPoint / RosterEntry.Spread),
+					Abilities = g.Abilities with { Pace = pace },
+				});
+			}
+		}
+		// Keep the usual order (by team list, seat 1 then 2) so everything that enumerates drivers is stable.
+		var order = Teams.All.Select((t, i) => (t.Id, i)).ToDictionary(x => x.Id, x => x.i);
+		Set(result.OrderBy(d => order[d.TeamId]).ThenBy(d => d.Id, System.StringComparer.Ordinal).ToList());
+		FromRoster = true;
+	}
+
+	/// <summary>
+	/// TV codes: the first three letters of the surname; if that is taken (Perez / Pereira), the first two
+	/// plus a later letter of the surname, then of the first name. Better-rated drivers keep the plain code.
+	/// </summary>
+	private static List<Driver> WithCodes(IEnumerable<Driver> drivers)
+	{
+		var taken = new HashSet<string>();
+		var codes = new Dictionary<string, string>();
+		foreach (var d in drivers.OrderByDescending(d => d.Overall).ThenBy(d => d.Id, StringComparer.Ordinal))
+		{
+			string last = new string(d.Name.Split(' ')[^1].Where(char.IsLetter).ToArray()).ToUpperInvariant();
+			string first = new string(d.Name.Split(' ')[0].Where(char.IsLetter).ToArray()).ToUpperInvariant();
+			if (last.Length < 3) last = (last + "XXX")[..3];
+			string code = last[..3];
+			foreach (char c in last[3..] + first)
+			{
+				if (!taken.Contains(code)) break;
+				code = last[..2] + c;
+			}
+			for (char c = 'A'; taken.Contains(code) && c <= 'Z'; c++) code = last[..2] + c;
+			taken.Add(code);
+			codes[d.Id] = code;
+		}
+		return drivers.Select(d => d with { Code = codes[d.Id] }).ToList();
+	}
+
+	private static void Set(IReadOnlyList<Driver> drivers)
+	{
+		drivers = WithCodes(drivers);
+		_all = drivers;
+		_byId = drivers.ToDictionary(d => d.Id);
+	}
+
+	private static IReadOnlyList<Driver> Generated() => Teams.All
+		.SelectMany((team, teamIndex) => new[] { 0, 1 }.Select(seat =>
+		{
+			int index = teamIndex * 2 + seat;
+			int Rate(int salt) => 35 + (index * salt + salt * 7) % 51; // 35..85, varied per attribute
+			int pace = 40 + (index * 37 % 10) * 6 + (seat == 0 ? 6 : 0); // 40..100: the old skill spread
+			var abilities = new DriverAbilities(
+				Pace: System.Math.Min(100, pace),
+				Braking: Rate(13),
+				Racecraft: Rate(29),
+				Defending: Rate(41),
+				Consistency: Rate(17),
+				TyreManagement: Rate(23),
+				Aggression: Rate(31),
+				Starts: Rate(19));
+			return new Driver(
+				Id: $"{team.Id}-{(seat == 0 ? "1" : "2")}",
+				TeamId: team.Id,
+				Name: $"{FirstNames[index % FirstNames.Length]} {LastNames[index % LastNames.Length]}",
+				Number: index + 1,
+				Skill: 0.97 + (index * 37 % 10) / 100.0 + (seat == 0 ? 0.015 : 0),
+				Riskiness: 0.2 + (index * 53 % 10) / 20.0,
+				Abilities: abilities);
+		}))
+		.ToList();
+}

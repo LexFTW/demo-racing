@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless checks for the pure C# simulation (no Godot needed). Run: dotnet run, from this folder. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Simulation/**/*.cs" />
+    <Compile Include="../../src/Domain/**/*.cs" />
+  </ItemGroup>
+</Project>

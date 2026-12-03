@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DemoRacing.Domain;
+using Godot;
+
+namespace DemoRacing.Game;
+
+/// <summary>
+/// People at the circuit: fans in the grandstands, mechanics at the garages and marshals by the track.
+/// The models are low-poly people made in Blender (assets/people, see tools/blender/make_people.py): one
+/// mesh per pose whose UV.x marks the body part. A single shader colours shirt, skin, trousers and hair per
+/// instance, so a few MultiMeshes give thousands of different-looking people at almost no cost.
+/// </summary>
+public sealed class CrowdBuilder
+{
+    public const string PeopleDir = "res://assets/people/";
+    /// <summary>World units per metre: the cars are 2.3 units long (a real F1 is ~5.6 m).</summary>
+    private const float PersonScale = 0.42f;
+
+    // Kenney grandstand seating (model units, after ModelLibrary centres it): front row lowest at +Z.
+    private static readonly float[] RowHeight = { 0.245f, 0.283f, 0.341f, 0.400f, 0.458f, 0.516f, 0.574f };
+    private static readonly float[] RowDepth = { 0.43f, 0.36f, 0.30f, 0.23f, 0.17f, 0.105f, 0.04f };
+    private const float SeatHalfWidth = 0.44f;
+
+    /// <summary>A grandstand to fill: rows (tread height, depth) in the model's own units, seat width and spacing.</summary>
+    private sealed record Stand(Transform3D Transform, float[] Heights, float[] Depths, float HalfWidth, float Spacing);
+
+    // Blender grandstand module (tools/blender/make_circuit_props.py, metres): 12 rows.
+    private static readonly float[] ModuleHeight = Enumerable.Range(0, 12).Select(r => 2.3f + r * 0.42f).ToArray();
+    private static readonly float[] ModuleDepth = Enumerable.Range(0, 12).Select(r => 4.6f - r * 0.8f).ToArray();
+    private sealed record Garage(Transform3D Transform, float Size, int Index);
+    private readonly List<Stand> _stands = new();
+    private readonly List<Garage> _garages = new();
+    private readonly List<Transform3D> _marshals = new();
+    private readonly Random _rng;
+
+    public CrowdBuilder(string seedKey)
+    {
+        int h = 17;
+        foreach (char c in seedKey) h = h * 31 + c;
+        _rng = new Random(h);
+    }
+
+    public void AddStand(Node3D stand, float size) => _stands.Add(new Stand(stand.Transform, RowHeight, RowDepth, SeatHalfWidth, 0.31f / size));
+    /// <summary>A module of the Blender grandstand (8 m wide, 12 rows); its scale is in the transform.</summary>
+    public void AddModuleStand(Node3D stand) => _stands.Add(new Stand(stand.Transform, ModuleHeight, ModuleDepth, 3.75f, 0.78f));
+    public void AddGarage(Node3D garage, float size) => _garages.Add(new Garage(garage.Transform, size, _garages.Count));
+    public void AddMarshal(Vector3 position, float yaw) => _marshals.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw), position));
+
+    // ---------------------------------------------------------------- building
+
+    private sealed class Batch
+    {
+        public readonly List<Transform3D> Transforms = new();
+        public readonly List<Color> Custom = new();
+    }
+
+    public void Build(Node3D root)
+    {
+        var fanModels = new[] { "fan_standing", "fan_cheering", "fan_standing_wide" };
+        if (!FileAccess.FileExists(PeopleDir + "fan_standing.glb")) return; // people not installed
+
+        // Fans: one MultiMesh per pose for every few neighbouring stands / modules (culled together).
+        var batches = new Dictionary<string, Batch>();
+        int grouped = 0;
+        foreach (var stand in _stands)
+        {
+            float spacing = stand.Spacing;                            // ~0.75 m between people
+            for (int r = 0; r < stand.Heights.Length; r++)
+                for (float x = -stand.HalfWidth; x <= stand.HalfWidth; x += spacing)
+                {
+                    if (_rng.NextDouble() > 0.78) continue;           // empty seat
+                    var local = new Vector3(x + (float)(_rng.NextDouble() - 0.5) * spacing * 0.3f, stand.Heights[r], stand.Depths[r]);
+                    var world = stand.Transform * local;
+                    float yaw = stand.Transform.Basis.GetEuler().Y + (float)(_rng.NextDouble() - 0.5) * 0.5f;
+                    string model = fanModels[_rng.NextDouble() < 0.22 ? 1 : _rng.NextDouble() < 0.25 ? 2 : 0];
+                    Add(batches, model, world, yaw, FanShirt(), Look());
+                }
+            if (++grouped % 6 == 0) { Flush(root, batches, "Crowd"); batches = new Dictionary<string, Batch>(); }
+        }
+        Flush(root, batches, "Crowd");
+
+        // Mechanics in team kit at the garage doors, marshals in orange by the track.
+        var crew = new Dictionary<string, Batch>();
+        var teams = Teams.All;
+        foreach (var g in _garages)
+        {
+            var team = teams[g.Index % teams.Count];
+            var kit = new Color(team.Color);
+            int count = 2 + _rng.Next(3);
+            for (int k = 0; k < count; k++)
+            {
+                var local = new Vector3((k - (count - 1) / 2f) * 0.2f + (float)(_rng.NextDouble() - 0.5) * 0.05f, 0, 0.42f + (float)_rng.NextDouble() * 0.1f);
+                var world = g.Transform * local;
+                float yaw = g.Transform.Basis.GetEuler().Y + (float)(_rng.NextDouble() - 0.5) * 0.8f;
+                Add(crew, k % 2 == 0 ? "mechanic" : "mechanic_standing", world, yaw, kit, Look());
+            }
+        }
+        Flush(root, crew, "Crew");
+
+        // Marshals: posts that can switch to waving a flag.
+        if (_marshals.Count > 0 && MeshOf("mechanic_standing") is { } standing && MeshOf("marshal_flag") is { } waving && MeshOf("flag") is { } flag)
+        {
+            var posts = new List<Transform3D>();
+            foreach (var m in _marshals)
+            {
+                float s = PersonScale * (0.94f + (float)_rng.NextDouble() * 0.12f);
+                posts.Add(new Transform3D(m.Basis.Scaled(Vector3.One * s), m.Origin));
+            }
+            root.AddChild(new MarshalFlags(posts, standing, waving, flag, Material(false), Look));
+        }
+    }
+
+    private void Add(Dictionary<string, Batch> batches, string model, Vector3 position, float yaw, Color shirt, float look)
+    {
+        if (!batches.TryGetValue(model, out var b)) batches[model] = b = new Batch();
+        float s = PersonScale * (0.94f + (float)_rng.NextDouble() * 0.12f);
+        b.Transforms.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw).Scaled(Vector3.One * s), position));
+        b.Custom.Add(new Color(shirt.R, shirt.G, shirt.B, look));
+    }
+
+    private static void Flush(Node3D root, Dictionary<string, Batch> batches, string name)
+    {
+        foreach (var (model, b) in batches)
+        {
+            if (b.Transforms.Count == 0 || MeshOf(model) is not { } mesh) continue;
+            var mm = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseCustomData = true,
+                Mesh = mesh,
+                InstanceCount = b.Transforms.Count,
+            };
+            for (int i = 0; i < b.Transforms.Count; i++)
+            {
+                mm.SetInstanceTransform(i, b.Transforms[i]);
+                mm.SetInstanceCustomData(i, b.Custom[i]);
+            }
+            root.AddChild(new MultiMeshInstance3D
+            {
+                Name = $"{name}_{model}",
+                Multimesh = mm,
+                MaterialOverride = Material(model == "fan_cheering"),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                VisibilityRangeEnd = 260,
+            });
+        }
+    }
+
+    // ---------------------------------------------------------------- looks
+
+    private static readonly Color[] FanShirts =
+    {
+        new("#e10600"), new("#e10600"), new("#ff8000"), new("#27f4d2"), new("#3671c6"), new("#229971"),
+        new("#f2f2f2"), new("#f2f2f2"), new("#1b1b1f"), new("#ffd400"), new("#ff87bc"), new("#6692ff"),
+        new("#7a7a80"), new("#0b2a5b"),
+    };
+
+    private Color FanShirt() => FanShirts[_rng.Next(FanShirts.Length)];
+
+    /// <summary>Skin, trousers and hair indices (0-3 each) packed into one float for the shader.</summary>
+    private float Look() => (_rng.Next(4) + 4 * _rng.Next(4) + 16 * _rng.Next(4)) / 64f;
+
+    private static readonly Dictionary<string, Mesh?> Meshes = new();
+
+    /// <summary>
+    /// A small group of people (e.g. marshals at an accident), coloured like the crowd. Each entry: position,
+    /// facing, model name and shirt colour.
+    /// </summary>
+    public static Node3D CreateGroup(string name, IEnumerable<(Vector3 Position, float Yaw, string Model, Color Shirt)> people, int seed)
+    {
+        var builder = new CrowdBuilder(name + seed);
+        var batches = new Dictionary<string, Batch>();
+        foreach (var (pos, yaw, model, shirt) in people) builder.Add(batches, model, pos, yaw, shirt, builder.Look());
+        var holder = new Node3D { Name = name };
+        Flush(holder, batches, name);
+        return holder;
+    }
+
+    private static Mesh? MeshOf(string model)
+    {
+        if (Meshes.TryGetValue(model, out var cached)) return cached;
+        Mesh? mesh = null;
+        if (ResourceLoader.Exists(PeopleDir + model + ".glb") && GD.Load<PackedScene>(PeopleDir + model + ".glb")?.Instantiate() is Node node)
+        {
+            mesh = Find(node)?.Mesh;
+            node.Free();
+        }
+        return Meshes[model] = mesh;
+
+        static MeshInstance3D? Find(Node n)
+        {
+            if (n is MeshInstance3D mi) return mi;
+            foreach (var c in n.GetChildren()) if (Find(c) is { } f) return f;
+            return null;
+        }
+    }
+
+    private static ShaderMaterial? _still, _cheer;
+
+    private static ShaderMaterial Material(bool cheering)
+    {
+        if (cheering && _cheer != null) return _cheer;
+        if (!cheering && _still != null) return _still;
+        var m = new ShaderMaterial { Shader = new Shader { Code = ShaderCode } };
+        m.SetShaderParameter("bob", cheering ? 0.07f : 0f);
+        return cheering ? (_cheer = m) : (_still = m);
+    }
+
+    private const string ShaderCode = @"
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+
+// Per-instance: custom.rgb = shirt / overalls colour, custom.a = skin + 4*trousers + 16*hair (/64).
+uniform float bob = 0.0;
+varying flat vec4 v_custom;
+varying flat float v_part;
+
+const vec3 SKIN[4] = vec3[](vec3(0.96, 0.80, 0.69), vec3(0.86, 0.66, 0.52), vec3(0.62, 0.43, 0.31), vec3(0.36, 0.24, 0.17));
+const vec3 PANTS[4] = vec3[](vec3(0.13, 0.17, 0.32), vec3(0.10, 0.10, 0.11), vec3(0.46, 0.40, 0.31), vec3(0.30, 0.36, 0.52));
+const vec3 HAIR[4] = vec3[](vec3(0.10, 0.07, 0.05), vec3(0.32, 0.20, 0.10), vec3(0.75, 0.62, 0.38), vec3(0.04, 0.04, 0.04));
+
+void vertex() {
+    v_custom = INSTANCE_CUSTOM;
+    v_part = floor(UV.x * 8.0);
+    // Cheering fans jump on the spot, each to its own rhythm.
+    VERTEX.y += bob * max(0.0, sin(TIME * 7.0 + float(INSTANCE_ID) * 2.39));
+}
+
+void fragment() {
+    int code = int(v_custom.a * 64.0 + 0.5);
+    vec3 c = v_custom.rgb;                       // 0 shirt / overalls, 5 cap
+    if (v_part > 0.5 && v_part < 1.5) c = SKIN[code & 3];
+    else if (v_part > 1.5 && v_part < 2.5) c = PANTS[(code >> 2) & 3];
+    else if (v_part > 2.5 && v_part < 3.5) c = HAIR[(code >> 4) & 3];
+    else if (v_part > 3.5 && v_part < 4.5) c = vec3(0.06);
+    ALBEDO = c;
+    ROUGHNESS = 0.9;
+}
+";
+}

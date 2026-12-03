@@ -1,0 +1,144 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DemoRacing.Domain.Track;
+
+/// <summary>Builds every circuit once from the baked data and serves them by id.</summary>
+public static class TrackLibrary
+{
+    public const string DefaultTrackId = "barcelona-circuit";
+
+    private static Dictionary<string, TrackDefinition>? _tracks;
+
+    /// <summary>Real lap lengths (m), used to give every bend its real radius for the speed profile.</summary>
+    private static readonly Dictionary<string, double> RealLapMetres = new()
+    {
+        ["barcelona-circuit"] = 4657,
+        ["bahrain-circuit"] = 5412,
+        ["madring-circuit"] = 5470,
+        ["brasil-circuit"] = 4309,
+        ["silverstone-circuit"] = 5891,
+        ["spa-circuit"] = 7004,
+        ["austria-circuit"] = 4318,
+        ["summit-circuit"] = 3500,
+    };
+
+    public static IReadOnlyDictionary<string, TrackDefinition> All => _tracks ??= TrackData.All.Select(Build).ToDictionary(t => t.Id);
+
+    public static TrackDefinition Get(string id) => All.TryGetValue(id, out var track) ? track : All[DefaultTrackId];
+
+    /// <summary>
+    /// Tightest bend radius (track units) of the drawn layout: the inner kerb piece sits ~4.5 m inside the
+    /// centre line, so anything tighter than ~6 m would squash the kit pieces.
+    /// </summary>
+    private const double MinRadiusTrackUnits = 62;
+
+    /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>
+    private const double GridLengthTrackUnits = 22 * 26 + 80; // up to 22 cars (11 teams)
+
+    /// <summary>
+    /// Moves the start/finish line further down its straight when the traced data puts it too close to the
+    /// previous corner, so the whole grid fits on the straight behind it (as on the real circuits).
+    /// </summary>
+    private static List<TrackPoint> PlaceStartLine(List<TrackPoint> line)
+    {
+        int n = line.Count;
+        var headings = TrackGeometry.ComputeHeadings(line);
+        var curvature = TrackGeometry.Curvature(headings);
+        double sample = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var a = line[i];
+            var b = line[(i + 1) % n];
+            sample += System.Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+        }
+        sample /= n;
+
+        const double straight = 0.03;
+        int back = 0;
+        while (back < n / 2 && curvature[((n - 1 - back) % n + n) % n] <= straight) back++;
+        int forward = 0;
+        while (forward < n / 2 && curvature[forward] <= straight) forward++;
+
+        int needed = (int)System.Math.Ceiling(GridLengthTrackUnits / sample);
+        if (back >= needed) return line;
+        int shift = System.Math.Max(0, System.Math.Min(forward - 20, needed - back));
+        if (shift == 0) return line;
+        return line.Skip(shift).Concat(line.Take(shift)).ToList();
+    }
+
+    private static double[] SignedCurvature(double[] headings, double sampleLength)
+    {
+        int n = headings.Length;
+        var raw = new double[n];
+        for (int i = 0; i < n; i++)
+            raw[i] = Simulation.RaceMath.HeadingDelta(headings[((i - 3) % n + n) % n], headings[(i + 3) % n]) / (6 * sampleLength);
+        var smooth = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            double sum = 0;
+            for (int d = -4; d <= 4; d++) sum += raw[((i + d) % n + n) % n];
+            smooth[i] = sum / 9;
+        }
+        return smooth;
+    }
+
+    /// <summary>Scale used to turn the drawn layout into physics for the speed profile (~ Barcelona's real ratio).</summary>
+    private const double SpeedMetresPerUnit = 0.77;
+
+    private static TrackDefinition Build(RawTrack raw)
+    {
+        var rawLine = new List<TrackPoint>(raw.Points.Length / 2);
+        for (int i = 0; i < raw.Points.Length; i += 2) rawLine.Add(new TrackPoint(raw.Points[i], raw.Points[i + 1]));
+
+        rawLine = PlaceStartLine(rawLine);
+        // The drawn layout is a smoothed version of the traced SVG whose bends are never tighter than the
+        // kit's road pieces can follow cleanly. Speeds and braking are computed on that same layout, so
+        // cars slow down exactly where the bends you see are.
+        var drawable = TrackGeometry.SmoothToMinRadius(rawLine, MinRadiusTrackUnits);
+        var (line, width, height) = TrackGeometry.PadTrackBounds(drawable);
+        double[] headings = TrackGeometry.ComputeHeadings(line);
+        var pitLane = raw.PitForwardBias is { } bias
+            ? TrackGeometry.ComputePitZone(headings, bias)
+            : TrackGeometry.ComputePitZone(headings);
+
+        double length = 0;
+        double interior = 0;
+        double cx = 0, cy = 0;
+        foreach (var p in line) { cx += p.X; cy += p.Y; }
+        cx /= line.Count;
+        cy /= line.Count;
+        for (int i = 0; i < line.Count; i++)
+        {
+            var p = line[i];
+            var q = line[(i + 1) % line.Count];
+            length += System.Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y));
+            // Lateral convention: (-sin h, cos h). Sum which way the infield lies.
+            interior += -System.Math.Sin(headings[i]) * (cx - p.X) + System.Math.Cos(headings[i]) * (cy - p.Y);
+        }
+
+        var profile = TrackGeometry.ComputeSpeedProfile(line, headings, SpeedMetresPerUnit);
+
+        return new TrackDefinition
+        {
+            Length = System.Math.Max(length, 1),
+            Curvature = SignedCurvature(headings, System.Math.Max(length, 1) / line.Count),
+            PitSide = interior >= 0 ? -1 : 1,
+            Elevation = TrackElevation.Build(raw.Id, line.Count),
+            Id = raw.Id,
+            Name = raw.Name,
+            Width = width,
+            Height = height,
+            TrackWidth = raw.TrackWidth,
+            CenterLine = line,
+            Headings = headings,
+            CornerFactor = profile.Factor,
+            SpeedKmh = profile.Kmh,
+            PitLane = pitLane,
+            EscapeZones = TrackGeometry.ComputeEscapeZones(headings, pitLane),
+            DrsZones = TrackGeometry.ComputeDrsZones(profile.Kmh),
+            Biome = raw.Biome,
+            TimeOfDay = raw.TimeOfDay,
+        };
+    }
+}

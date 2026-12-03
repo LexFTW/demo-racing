@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://bndsbhyapgtxf"]
+
+[ext_resource type="Script" uid="uid://b8ccik2f3btpf" path="res://src/Game/RaceController.cs" id="1_race"]
+
+[node name="Race" type="Node3D" unique_id=1345155367]
+script = ExtResource("1_race")
+TrackId = "brasil-circuit"
+PlayerTeamId = "ferrari"
