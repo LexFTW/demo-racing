@@ -187,7 +187,7 @@ public partial class RaceCamera : Camera3D
         float t = _shakeTime;
 
         // Fine high-frequency vibration (engine and road), stronger with speed.
-        float vib = running ? 0.0016f + 0.0042f * speed01 * speed01 : 0f;
+        float vib = running ? 0.0004f + 0.0011f * speed01 * speed01 : 0f;
         var shake = new Vector3(
             (Mathf.Sin(t * 47f) + 0.6f * Mathf.Sin(t * 83f + 1.3f)) * vib * 0.5f,
             (Mathf.Sin(t * 61f + 0.7f) + 0.5f * Mathf.Sin(t * 109f)) * vib,
@@ -197,24 +197,24 @@ public partial class RaceCamera : Camera3D
         {
             _kerbPhase += delta * (14f + 10f * speed01);
             float hit = Mathf.Abs(Mathf.Sin(_kerbPhase * Mathf.Pi));
-            shake.Y += (hit - 0.5f) * 0.03f * Mathf.Min(kerb, 1.3f) * (0.4f + speed01);
-            shake.X += Mathf.Sin(_kerbPhase * 2.3f) * 0.01f * Mathf.Min(kerb, 1.3f);
+            shake.Y += (hit - 0.5f) * 0.006f * Mathf.Min(kerb, 1.3f) * (0.4f + speed01);
+            shake.X += Mathf.Sin(_kerbPhase * 2.3f) * 0.002f * Mathf.Min(kerb, 1.3f);
         }
         // A lock-up or a slide: the car shudders.
-        if (running && mistake) shake += new Vector3(Mathf.Sin(t * 37f), Mathf.Sin(t * 53f + 2f), 0) * 0.012f;
+        if (running && mistake) shake += new Vector3(Mathf.Sin(t * 37f), Mathf.Sin(t * 53f + 2f), 0) * 0.003f;
 
         // Braking dips the nose (camera pitches down), acceleration squats the car; corners lean the horizon.
-        float pitchTarget = Mathf.Clamp(-_accel * 0.00022f, -0.05f, 0.03f);
-        float rollTarget = Mathf.Clamp(-_yawRate * speed01 * 0.05f, -0.045f, 0.045f);
+        float pitchTarget = Mathf.Clamp(-_accel * 0.00006f, -0.015f, 0.008f);
+        float rollTarget = Mathf.Clamp(-_yawRate * speed01 * 0.015f, -0.012f, 0.012f);
         _pitchOffset = Mathf.Lerp(_pitchOffset, pitchTarget, 1f - Mathf.Exp(-delta * 5f));
         _rollOffset = Mathf.Lerp(_rollOffset, rollTarget, 1f - Mathf.Exp(-delta * 4f));
 
         GlobalPosition = eye + basis * shake;
         LookAt(eye + look * 20f - basis.Y * 1.6f, basis.Y);
-        RotateObjectLocal(Vector3.Right, -_pitchOffset + shake.Y * 0.8f);
-        RotateObjectLocal(Vector3.Forward, _rollOffset + shake.X * 0.6f);
+        RotateObjectLocal(Vector3.Right, -_pitchOffset + shake.Y * 0.15f);
+        RotateObjectLocal(Vector3.Forward, _rollOffset + shake.X * 0.1f);
         // A touch more field of view at speed makes it feel faster.
-        Fov = 76f + 8f * speed01 * speed01;
+        Fov = 77f + 3f * speed01 * speed01;
 
         _smoothedTarget = car.Origin;
         _hasTarget = true;
