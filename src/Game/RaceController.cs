@@ -44,6 +44,8 @@ public partial class RaceController : Node3D
     private readonly List<(RaceSnapshot Snapshot, Dictionary<string, RaceCarState> Cars)> _history = new();
     private double _accumulator;
     private string _followedCarId = "";
+    private GameAudio _audio = null!;
+    private int _lightsShown;
 
     // ---- Race weekend: free practice -> qualifying -> race ----
     private SessionType _stage = SessionType.Practice;
@@ -94,6 +96,8 @@ public partial class RaceController : Node3D
 
         _camera = new RaceCamera();
         AddChild(_camera);
+        _audio = new GameAudio { Name = "Audio" };
+        AddChild(_audio);
 
         _hud = new RaceHud();
         AddChild(_hud);
@@ -115,6 +119,11 @@ public partial class RaceController : Node3D
         _hud.SpeedSelected += SetSimulationSpeed;
         _hud.CameraSelected += SetCameraMode;
         _hud.TrackCycled += CycleTrack;
+        _hud.SoundToggled += () =>
+        {
+            GameAudio.Muted = !GameAudio.Muted;
+            _hud.SetSound(!GameAudio.Muted);
+        };
         _hud.DepthOfFieldToggled += () =>
         {
             _camera.DepthOfField = !_camera.DepthOfField;
@@ -200,7 +209,13 @@ public partial class RaceController : Node3D
 
         _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup), track);
         _engine.SnapshotPublished += OnSnapshot;
-        _engine.EventRaised += e => _hud.PushEvent(e);
+        _engine.EventRaised += e =>
+        {
+            _hud.PushEvent(e);
+            // The nearest grandstands roar for an overtake and for the start.
+            if (e.Type is RaceEventType.Overtake or RaceEventType.RaceStarted && e.CarIds is { Count: > 0 } ids && _views.TryGetValue(ids[0], out var v))
+                GameAudio.Cheer(v.Root.GlobalPosition);
+        };
 
         foreach (var driver in Drivers.All)
             _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId));
@@ -227,6 +242,7 @@ public partial class RaceController : Node3D
     private TrackLayout BuildWorld(TrackDefinition track)
     {
         _world?.QueueFree();
+        GameAudio.ResetCrowd();
         var layout = new TrackLayout(track);
         _layout = layout;
         _world = TrackBuilder.Build(layout);
@@ -395,6 +411,9 @@ public partial class RaceController : Node3D
         _safetyCarView?.Update(h1.Snapshot.SafetyCar, h2.Snapshot.SafetyCar, alpha, (float)delta);
 
         var followed = _views[_followedCarId];
+        _audio.Running = _engine.IsRunning;
+        GameAudio.Doppler = _engine.Speed <= 1;
+        foreach (var (id, view) in _views) view.Followed = id == _followedCarId;
         if (_camera.Mode == CameraMode.Onboard)
             _camera.FollowOnboard(followed.Root.GlobalTransform, followed.OnboardEye, (float)delta, followed.SpeedKmh, followed.Kerb, followed.Mistake != MistakeKind.None, _engine.IsRunning);
         else
@@ -409,6 +428,8 @@ public partial class RaceController : Node3D
         if (_history.Count > 4) _history.RemoveAt(0);
         _hud.UpdateSnapshot(snapshot);
         _startLights?.SetLit(snapshot.StartLights);
+        if (snapshot.StartLights > _lightsShown && snapshot.StartLights <= 5) _audio.StartLight();
+        _lightsShown = snapshot.StartLights;
         UpdateIncidents(snapshot);
         UpdateFlags(snapshot);
         _hud.SetRunning(_engine.IsRunning, _engine.IsFinished);

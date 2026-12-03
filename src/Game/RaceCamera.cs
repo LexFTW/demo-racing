@@ -53,6 +53,7 @@ public partial class RaceCamera : Camera3D
         Far = 800;
         Attributes = _dof;
         Current = true;
+        DopplerTracking = DopplerTrackingEnum.IdleStep;
     }
 
     /// <summary>

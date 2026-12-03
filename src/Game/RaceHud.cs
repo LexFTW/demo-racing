@@ -72,6 +72,7 @@ public partial class RaceHud : CanvasLayer
     private IconButton _speedButton = null!;
     private PanelContainer _menu = null!;
     private Button _dofButton = null!;
+    private Button _soundButton = null!;
     private PanelContainer _podium = null!;
     private VBoxContainer _podiumRows = null!;
     private Label _podiumTitle = null!;
@@ -108,6 +109,7 @@ public partial class RaceHud : CanvasLayer
     public event Action<CameraMode>? CameraSelected;
     public event Action? TrackCycled;
     public event Action? DepthOfFieldToggled;
+    public event Action? SoundToggled;
     public event Action? RestartRequested;
     /// <summary>Pit-wall order for one of the player's cars.</summary>
     public event Action<string, DriverMode>? DriverModeSelected;
@@ -394,6 +396,8 @@ public partial class RaceHud : CanvasLayer
         h.AddChild(Pill("CIRCUITO  ›", () => { _menu.Visible = false; TrackCycled?.Invoke(); }, 200));
         _dofButton = Pill("DESENFOQUE: NO", () => DepthOfFieldToggled?.Invoke(), 230);
         h.AddChild(_dofButton);
+        _soundButton = Pill("SONIDO: SÍ", () => SoundToggled?.Invoke(), 190);
+        h.AddChild(_soundButton);
         h.AddChild(Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230));
         h.AddChild(Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170));
         menu.AddChild(h);
@@ -688,6 +692,7 @@ public partial class RaceHud : CanvasLayer
 
     public void SetTrackName(string name) => _trackName = name;
 
+    public void SetSound(bool on) => _soundButton.Text = on ? "SONIDO: SÍ" : "SONIDO: NO";
     public void SetDepthOfField(bool on) => _dofButton.Text = on ? "DESENFOQUE: SÍ" : "DESENFOQUE: NO";
 
     public void SetRunning(bool running, bool finished)

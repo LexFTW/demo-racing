@@ -88,6 +88,22 @@ void fragment() {
         }
         Root.Name = driver.Id;
         parent.AddChild(Root);
+        // Engine: a 3D loop on the car, pitched by speed (GameAudio.EnginePitch).
+        if (GameAudio.Load("engine_loop", true) is { } engine)
+        {
+            _engine = new AudioStreamPlayer3D
+            {
+                Name = "Engine",
+                Stream = engine,
+                UnitSize = 2.2f,
+                MaxDistance = 70f,
+                VolumeDb = -8,
+                AttenuationFilterCutoffHz = 7000,
+                AttenuationFilterDb = -12,
+                PanningStrength = 0.8f,
+            };
+            Root.GetParent().AddChild(_engine);
+        }
         // T-cam: on the F1 model, sitting on the car's own onboard-camera pod above the airbox (behind it the
         // pod filled the picture), so the driver's helmet shows just below and ahead; otherwise from the car's size.
         if (FindNode(Root, "Onboard Camera") is Node3D pod && ModelLibrary.ComputeAabb(pod, RelativeTo(pod, Root.GetParent() as Node ?? Root)) is { } podBox)
@@ -302,7 +318,11 @@ void fragment() {
         }
         // Practice / qualifying: a car in its garage is not on the circuit; a recovered wreck is gone.
         Root.Visible = !curr.InGarage && !Removed;
-        if (curr.InGarage || Removed) return;
+        if (curr.InGarage || Removed)
+        {
+            if (_engine?.Playing == true) _engine.Stop();
+            return;
+        }
         var (distance, distanceSlope) = Smooth(RaceMath.RaceDistance(before), RaceMath.RaceDistance(prev), RaceMath.RaceDistance(curr), RaceMath.RaceDistance(after), alpha);
         if (curr.Status == CarStatus.Finished)
         {
@@ -386,6 +406,7 @@ void fragment() {
         float kerbStart = _layout.HalfWidth + 0.15f;
         Kerb = Mathf.Clamp((Mathf.Abs(_lateral) - kerbStart) / TrackLayout.KerbWidth, 0f, 1.5f);
         Mistake = curr.Mistake;
+        UpdateSound(curr, frameSimSeconds > 0, delta);
     }
 
     /// <summary>Speed from the simulation (km/h), for camera effects.</summary>
@@ -393,6 +414,52 @@ void fragment() {
     /// <summary>0 on the asphalt, 1 across the kerb, more beyond it (grass).</summary>
     public float Kerb { get; private set; }
     public MistakeKind Mistake { get; private set; }
+
+    // ---------- Sound ----------
+
+    private AudioStreamPlayer3D? _engine;
+    private AudioStreamPlayer3D? _squeal;
+    private float _engineKmh;
+    private MistakeKind _lastMistake;
+
+    /// <summary>Louder for the car being followed.</summary>
+    public bool Followed { get; set; }
+
+    private void UpdateSound(RaceCarState curr, bool running, float delta)
+    {
+        if (_engine == null) return;
+        bool onTrack = Root.Visible && running && curr.Status != CarStatus.Retired && !curr.Retired;
+        if (!onTrack)
+        {
+            if (_engine.Playing) _engine.Stop();
+            return;
+        }
+        if (!_engine.Playing) _engine.Play((float)(GD.Randf() * 0.9));
+        _engine.GlobalPosition = Root.GlobalPosition;
+        _engine.DopplerTracking = GameAudio.Doppler ? AudioStreamPlayer3D.DopplerTrackingEnum.IdleStep : AudioStreamPlayer3D.DopplerTrackingEnum.Disabled;
+        float kmh = (float)curr.Speed;
+        float accel = (kmh - _engineKmh) / Mathf.Max(delta, 1e-3f);
+        _engineKmh = Mathf.Lerp(_engineKmh, kmh, 1f - Mathf.Exp(-delta * 8f));
+        // Off the throttle (braking): quieter and a little lower.
+        bool lifting = accel < -20f;
+        _engine.PitchScale = GameAudio.EnginePitch(_engineKmh) * (lifting ? 0.94f : 1f);
+        float target = (Followed ? -2f : -8f) + (lifting ? -5f : 0f);
+        _engine.VolumeDb = Mathf.Lerp(_engine.VolumeDb, target, 1f - Mathf.Exp(-delta * 6f));
+
+        // Lock-up squeal.
+        if (curr.Mistake == MistakeKind.LockUp && _lastMistake != MistakeKind.LockUp && GameAudio.Load("lockup") is { } squeal)
+        {
+            if (_squeal == null)
+            {
+                _squeal = new AudioStreamPlayer3D { Name = "Squeal", Stream = squeal, UnitSize = 3f, MaxDistance = 60f, VolumeDb = -4 };
+                Root.GetParent().AddChild(_squeal);
+            }
+            _squeal.GlobalPosition = Root.GlobalPosition;
+            _squeal.Play();
+        }
+        else if (_squeal != null && _squeal.Playing) _squeal.GlobalPosition = Root.GlobalPosition;
+        _lastMistake = curr.Mistake;
+    }
 
     // ---------- Lock-up smoke and skid marks ----------
 
