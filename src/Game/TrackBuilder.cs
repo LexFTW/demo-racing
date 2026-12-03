@@ -745,12 +745,14 @@ public static class TrackBuilder
 
         var reach = SurfaceReach(layout);
         bool modular = ResourceLoader.Exists(PropsDir + "stand_open.glb");
+        var standBatch = new MeshBatch();
+        bool anyModule = false;
         foreach (var block in blocks)
         {
             float side = SideOf(block);
             if (modular)
             {
-                AddModularStand(root, layout, structures, crowd, block, side, reach, InPitLane, InEscape);
+                anyModule |= AddModularStand(standBatch, layout, structures, crowd, block, side, reach, InPitLane, InEscape);
                 continue;
             }
             float size = block.Size;
@@ -794,6 +796,7 @@ public static class TrackBuilder
                 structures.Add(new Structure(pos, yaw, size, height * size, true));
             }
         }
+        if (anyModule) root.AddChild(standBatch.Commit("Grandstands"));
     }
 
     /// <summary>Scale of the Blender grandstand modules (metres -> world units) and their footprint.</summary>
@@ -801,32 +804,52 @@ public static class TrackBuilder
 
     /// <summary>
     /// A grandstand of any length, F1 style: 8 m modules made in Blender (stand_open / stand_roof /
-    /// stand_sails) chained side by side along the block's stretch of track, each turned to face the circuit
-    /// so the stand follows the bend. Modules that would touch the circuit or another building are left out.
+    /// stand_sails) chained side by side along the block's stretch of track. Each module is bent onto the
+    /// track (like the road pieces), so in a corner the front of the stand follows the bend as one continuous
+    /// curved stand instead of a fan of straight boxes. Modules that would touch the circuit or another
+    /// building are left out. Returns whether any module was added to <paramref name="batch"/>.
     /// </summary>
-    private static void AddModularStand(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd,
+    private static bool AddModularStand(MeshBatch batch, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd,
         StandBlock block, float side, Func<Vector3, float> reach, Func<int, float, bool> inPitLane, Func<int, float, bool> inEscape)
     {
         var def = layout.Def;
+        float lap = layout.LapLength;
         float roadEdge = RoadUnit(layout) * 0.5f;
         string model = block.Kind switch { Open => "stand_open.glb", Sails => "stand_sails.glb", _ => "stand_roof.glb" };
+        var piece = PieceAt(PropsDir + model);
         float height = (block.Kind == Open ? 8.4f : 11.6f) * StandScale;
         int before = structures.Count;
+        bool added = false;
         float s0 = layout.ArcAt(layout.IndexOf(block.From));
         float s1 = layout.ArcAt(layout.IndexOf(block.To));
-        if (s1 < s0) s1 += layout.LapLength;
-        for (float s = s0 + StandModuleWidth * 0.5f; s <= s1 - StandModuleWidth * 0.4f; s += StandModuleWidth)
+        if (s1 < s0) s1 += lap;
+        Vector3 At(float s, float lateral) => layout.PointAt((s % lap + lap) % lap, lateral, raw: true);
+
+        float sa = s0;
+        while (true)
         {
-            var (i, _) = layout.AtArc(s % layout.LapLength);
+            var (i0, _) = layout.AtArc((sa % lap + lap) % lap);
+            float gap = inEscape(i0, side) ? SandOuter(layout) + 1.2f : roadEdge + 1.6f;
+            // Module end: where the stand's front edge has covered one module width (longer than the
+            // centre line on the outside of a bend, shorter on the inside).
+            float sb = sa + StandModuleWidth;
+            for (int it = 0; it < 3; it++)
+            {
+                float chord = At(sa, side * gap).DistanceTo(At(sb, side * gap));
+                if (chord < 1e-3f) break;
+                sb = sa + (sb - sa) * StandModuleWidth / chord;
+            }
+            if (sb > s1 + StandModuleWidth * 0.1f) break;
+            float mid = (sa + sb) * 0.5f;
+            float a = sa, b = sb, front = gap;
+            sa = sb;
+
+            var (i, _) = layout.AtArc((mid % lap + lap) % lap);
             if (inPitLane(i, side)) continue;
-            float gap = inEscape(i, side) ? SandOuter(layout) + 1.2f : roadEdge + 1.6f;
             float dist = gap + StandModuleDepth * 0.5f;
-            // Exact arc position (not the nearest sample), so the modules butt up against each other.
-            var pos = layout.PointAt(s % layout.LapLength, side * dist, raw: true);
-            var ahead = layout.PointAt((s + 0.5f) % layout.LapLength, 0, raw: true) - layout.PointAt((s - 0.5f + layout.LapLength) % layout.LapLength, 0, raw: true);
-            float yaw = Mathf.Atan2(ahead.X, ahead.Z) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
-            if (Mathf.Abs(Mathf.AngleDifference(yaw, TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2))) > 0.6f)
-                yaw = TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+            var pos = At(mid, side * dist);
+            var chordDir = At(b, side * gap) - At(a, side * gap);
+            float yaw = Mathf.Atan2(chordDir.X, chordDir.Z) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
             var basis = Basis.Identity.Rotated(Vector3.Up, yaw);
             bool blocked = false;
             foreach (var (cx, cz) in new[] { (-0.5f, -0.5f), (0.5f, -0.5f), (-0.5f, 0.5f), (0.5f, 0.5f), (0f, 0.5f), (0f, 0f) })
@@ -840,14 +863,22 @@ public static class TrackBuilder
                 blocked = structures[k].Position.DistanceTo(pos) < (structures[k].Size + StandModuleDepth) * 0.45f;
             if (blocked) continue;
 
-            // Spectators face +Z: turned towards the track.
-            var stand = ModelLibrary.Instance(PropsDir + model, StandScale);
-            stand.Position = pos;
-            stand.Rotation = new Vector3(0, yaw, 0);
-            root.AddChild(stand);
-            crowd.AddModuleStand(stand);
+            // Model space (metres): X across the module -4..4, seats rising from the front (+Z 6) to the back
+            // (-Z 6). Mapped onto the track: X along the bend between a and b, depth away from the circuit.
+            float baseY = pos.Y;
+            Vector3 Map(Vector3 v)
+            {
+                float u = (v.X + 4f) / 8f;
+                float depth = (6f - v.Z) * StandScale;
+                var p = At(Mathf.Lerp(a, b, u), side * (front + depth));
+                return new Vector3(p.X, baseY + v.Y * StandScale, p.Z);
+            }
+            batch.Add(piece, Map);
+            crowd.AddBentModuleStand(Map);
             structures.Add(new Structure(pos, yaw, StandModuleDepth, height, true));
+            added = true;
         }
+        return added;
     }
 
     /// <summary>

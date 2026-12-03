@@ -24,7 +24,7 @@ public sealed class CrowdBuilder
     private const float SeatHalfWidth = 0.44f;
 
     /// <summary>A grandstand to fill: rows (tread height, depth) in the model's own units, seat width and spacing.</summary>
-    private sealed record Stand(Transform3D Transform, float[] Heights, float[] Depths, float HalfWidth, float Spacing);
+    private sealed record Stand(Transform3D Transform, float[] Heights, float[] Depths, float HalfWidth, float Spacing, Func<Vector3, Vector3>? Map = null);
 
     // Blender grandstand module (tools/blender/make_circuit_props.py, metres): 12 rows.
     private static readonly float[] ModuleHeight = Enumerable.Range(0, 12).Select(r => 2.3f + r * 0.42f).ToArray();
@@ -45,6 +45,8 @@ public sealed class CrowdBuilder
     public void AddStand(Node3D stand, float size) => _stands.Add(new Stand(stand.Transform, RowHeight, RowDepth, SeatHalfWidth, 0.31f / size));
     /// <summary>A module of the Blender grandstand (8 m wide, 12 rows); its scale is in the transform.</summary>
     public void AddModuleStand(Node3D stand) => _stands.Add(new Stand(stand.Transform, ModuleHeight, ModuleDepth, 3.75f, 0.78f));
+    /// <summary>A Blender grandstand module bent onto the track: <paramref name="map"/> takes model metres to world.</summary>
+    public void AddBentModuleStand(Func<Vector3, Vector3> map) => _stands.Add(new Stand(Transform3D.Identity, ModuleHeight, ModuleDepth, 3.75f, 0.78f, map));
     public void AddGarage(Node3D garage, float size) => _garages.Add(new Garage(garage.Transform, size, _garages.Count));
     public void AddMarshal(Vector3 position, float yaw) => _marshals.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw), position));
 
@@ -72,8 +74,21 @@ public sealed class CrowdBuilder
                 {
                     if (_rng.NextDouble() > 0.78) continue;           // empty seat
                     var local = new Vector3(x + (float)(_rng.NextDouble() - 0.5) * spacing * 0.3f, stand.Heights[r], stand.Depths[r]);
-                    var world = stand.Transform * local;
-                    float yaw = stand.Transform.Basis.GetEuler().Y + (float)(_rng.NextDouble() - 0.5) * 0.5f;
+                    Vector3 world;
+                    float yaw;
+                    if (stand.Map is { } map)
+                    {
+                        // Bent stand: face the way the seat's row faces (towards the track).
+                        world = map(local);
+                        var facing = map(local + Vector3.Back) - world;
+                        yaw = Mathf.Atan2(facing.X, facing.Z);
+                    }
+                    else
+                    {
+                        world = stand.Transform * local;
+                        yaw = stand.Transform.Basis.GetEuler().Y;
+                    }
+                    yaw += (float)(_rng.NextDouble() - 0.5) * 0.5f;
                     string model = fanModels[_rng.NextDouble() < 0.22 ? 1 : _rng.NextDouble() < 0.25 ? 2 : 0];
                     Add(batches, model, world, yaw, FanShirt(), Look());
                 }
