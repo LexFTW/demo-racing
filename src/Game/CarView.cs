@@ -95,9 +95,9 @@ void fragment() {
             {
                 Name = "Engine",
                 Stream = engine,
-                UnitSize = 2.2f,
-                MaxDistance = 70f,
-                VolumeDb = -8,
+                UnitSize = 3.5f,
+                MaxDistance = 80f,
+                VolumeDb = -4,
                 AttenuationFilterCutoffHz = 7000,
                 AttenuationFilterDb = -12,
                 PanningStrength = 0.8f,
@@ -443,7 +443,7 @@ void fragment() {
         // Off the throttle (braking): quieter and a little lower.
         bool lifting = accel < -20f;
         _engine.PitchScale = GameAudio.EnginePitch(_engineKmh) * (lifting ? 0.94f : 1f);
-        float target = (Followed ? -2f : -8f) + (lifting ? -5f : 0f);
+        float target = (Followed ? 3f : -4f) + (lifting ? -5f : 0f);
         _engine.VolumeDb = Mathf.Lerp(_engine.VolumeDb, target, 1f - Mathf.Exp(-delta * 6f));
 
         // Lock-up squeal.

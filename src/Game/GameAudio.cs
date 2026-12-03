@@ -45,10 +45,11 @@ public partial class GameAudio : Node
             if (loop)
             {
                 wav = (AudioStreamWav)wav.Duplicate();
-                int bytesPerSample = (wav.Format == AudioStreamWav.FormatEnum.Format16Bits ? 2 : 1) * (wav.Stereo ? 2 : 1);
+                // Loop points in sample frames, from the length (works whatever the import compression:
+                // Godot imports WAVs as QOA by default, so the data size is not the sample count).
                 wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
                 wav.LoopBegin = 0;
-                wav.LoopEnd = wav.Data.Length / bytesPerSample;
+                wav.LoopEnd = Math.Max(1, (int)Math.Round(wav.GetLength() * wav.MixRate) - 1);
             }
             stream = wav;
         }
@@ -65,7 +66,7 @@ public partial class GameAudio : Node
             AudioServer.SetBusSend(bus, "Master");
             AudioServer.AddBusEffect(bus, new AudioEffectReverb { RoomSize = 0.85f, Damping = 0.4f, Wet = 0.35f, Dry = 0.8f, Spread = 1f });
         }
-        _pa = new AudioStreamPlayer { Stream = Load("pa_announcement"), Bus = PaBus, VolumeDb = -9 };
+        _pa = new AudioStreamPlayer { Stream = Load("pa_announcement"), Bus = PaBus, VolumeDb = -5 };
         AddChild(_pa);
         _beep = new AudioStreamPlayer { Stream = Load("light_on"), VolumeDb = -8 };
         AddChild(_beep);
@@ -97,9 +98,9 @@ public partial class GameAudio : Node
             Name = "CrowdSound",
             Stream = loop,
             Position = position + Vector3.Up * 2f,
-            UnitSize = 9f,
-            MaxDistance = 90f,
-            VolumeDb = -6,
+            UnitSize = 12f,
+            MaxDistance = 100f,
+            VolumeDb = -2,
             AttenuationFilterCutoffHz = 9000,
             Autoplay = false,
         };
