@@ -10,6 +10,9 @@ public enum CarStatus { Racing, Pit, Retired, Finished }
 public enum SessionType { Practice, Qualifying, Race }
 
 /// <summary>A car's run in practice / qualifying.</summary>
+/// <summary>A pit stop planned by the player: box at the end of <see cref="Lap"/> for <see cref="Compound"/>.</summary>
+public sealed record PlannedStop(int Lap, TyreCompound Compound);
+
 /// <summary>Driving errors under pressure in a battle.</summary>
 public enum MistakeKind { None, LockUp, RunWide, OffTrack }
 

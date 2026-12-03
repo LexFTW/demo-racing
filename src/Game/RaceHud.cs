@@ -558,6 +558,7 @@ public partial class RaceHud : CanvasLayer
         minus.Pressed += () => Step(card, -1);
         plus.Pressed += () => Step(card, +1);
         box.Pressed += () => BoxPressed(card);
+        BuildTabs(card, v, body);
         return card;
     }
 
@@ -1029,8 +1030,9 @@ public partial class RaceHud : CanvasLayer
         card.TyreState.AddThemeColorOverride("font_color", hot ? Loss : Cyan);
         // Practice / qualifying fill the rest of the card themselves. Each property is set exactly once per
         // refresh: toggling Disabled / Visible off and on again in the same frame cancels a tap in progress.
+        FillTabs(card, car);
         if (_last?.Session is { IsTimed: true } session) { FillTimedCard(card, car, session); return; }
-        card.Title.Text = "ESTRATEGIA";
+        card.Title.Text = "ÓRDENES";
         card.AheadCaption.Text = "DELANTE";
         card.BehindCaption.Text = "DETRÁS";
         card.ModeCaption.Text = "MODO";

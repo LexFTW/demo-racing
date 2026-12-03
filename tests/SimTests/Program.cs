@@ -412,5 +412,25 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         $"battle mistakes: {perRace:0.0} per 30-lap race (max {maxCar} for one car), kinds {string.Join("/", seen)}, attackers {attackerErrors} / defenders {defenderErrors}");
 }
 
+{
+    // Player strategy: the car boxes on the planned lap for the planned tyres.
+    var e = new RaceEngine(new RaceSimulationConfig(5, "barcelona-circuit", 20, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+    e.SetSpeed(8); e.Start(); e.Tick();
+    var player = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
+    var suggested = e.Strategy(player);
+    e.SetStrategy(player, new[] { new PlannedStop(6, TyreCompound.Hard), new PlannedStop(13, TyreCompound.Medium) });
+    var pitLaps = new List<(int Lap, TyreCompound Tyre)>();
+    int stops = 0, t = 0;
+    while (!e.IsFinished && t++ < 60_000)
+    {
+        e.Tick();
+        var c = e.LastSnapshot!.Cars.First(x => x.CarId == player);
+        if (c.PitStopCount > stops) { stops = c.PitStopCount; pitLaps.Add((c.Lap, c.TyreCompound)); }
+    }
+    bool ok = suggested is { Count: 1 } && pitLaps.Count == 2 && Math.Abs(pitLaps[0].Lap - 7) <= 1 && pitLaps[0].Tyre == TyreCompound.Hard
+        && Math.Abs(pitLaps[1].Lap - 14) <= 1 && pitLaps[1].Tyre == TyreCompound.Medium;
+    Check(ok, $"player strategy followed: stops {string.Join(", ", pitLaps.Select(p => $"lap {p.Lap} {p.Tyre}"))} (suggested {suggested?.Count} stop)");
+}
+
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
 return failures == 0 ? 0 : 1;

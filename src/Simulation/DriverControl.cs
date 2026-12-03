@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using DemoRacing.Domain;
 
@@ -100,12 +101,23 @@ public sealed class PlayerDriverController : IDriverController
 	public bool PitRequested { get; set; }
 	public TyreCompound? RequestedCompound { get; set; }
 	public EnergyMode Energy { get; set; } = EnergyMode.Balanced;
+	/// <summary>
+	/// The player's strategy (stops in order). With a plan the car boxes on the planned laps for the planned
+	/// tyres instead of when the engineer thinks the tyres are done (except to save a destroyed tyre).
+	/// Null: the engineer's default calls.
+	/// </summary>
+	public List<PlannedStop>? Plan { get; set; }
 
 	public DriverDecision Decide(DriverContext c)
 	{
 		bool mandatory = c.Car.PitStopCount == 0 && c.LapsRemaining <= AiDriverController.MandatoryStopBy - 1 && c.LapsRemaining > 1;
-		bool pit = PitRequested || mandatory || AiDriverController.WantsPit(c);
-		var compound = RequestedCompound ?? AiDriverController.NextCompound(c);
+		PlannedStop? planned = Plan != null && c.Car.PitStopCount < Plan.Count ? Plan[c.Car.PitStopCount] : null;
+		bool planDue = planned != null && c.Car.Lap >= planned.Lap && c.LapsRemaining > 1;
+		bool rescue = c.Car.TyreWear >= 0.93 && c.LapsRemaining > 2;
+		bool pit = Plan != null
+			? PitRequested || planDue || rescue || (mandatory && planned == null)
+			: PitRequested || mandatory || AiDriverController.WantsPit(c);
+		var compound = RequestedCompound ?? (planDue && planned != null ? planned.Compound : AiDriverController.NextCompound(c));
 		if (c.Car.PitStopCount == 0 && compound == c.Car.TyreCompound) compound = compound == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
 		return new DriverDecision(c.Caution ? DriverMode.Normal : Mode, pit, compound, c.Caution ? EnergyMode.Harvest : Energy);
 	}

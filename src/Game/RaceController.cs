@@ -106,6 +106,8 @@ public partial class RaceController : Node3D
         _hud.OrdersProvider = id => _engine?.PlayerOrders(id);
         _hud.EnergyProvider = id => _engine?.PlayerEnergy(id);
         _hud.EnergyModeSelected += (id, mode) => _engine.SetEnergyMode(id, mode);
+        _hud.StrategyProvider = id => _engine?.Strategy(id);
+        _hud.StrategyChanged += (id, plan) => _engine.SetStrategy(id, plan);
         _hud.DriverModeSelected += (id, mode) =>
         {
             _engine.SetDriverMode(id, mode);

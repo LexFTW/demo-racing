@@ -227,6 +227,29 @@ public sealed class RaceEngine
 
 	public EnergyMode? PlayerEnergy(string carId) => _playerControllers.TryGetValue(carId, out var p) ? p.Energy : null;
 
+	/// <summary>Player's pit wall: the strategy for one car (planned stops in order; empty = no more stops).</summary>
+	public void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops)
+	{
+		if (_playerControllers.TryGetValue(carId, out var p)) p.Plan = stops.OrderBy(s => s.Lap).ToList();
+	}
+
+	/// <summary>
+	/// The strategy for a player car: the player's plan, or the engineer's suggestion (one stop, onto the
+	/// harder tyre, timed by how long the starting set lasts). Stops already made are included. Null for AI cars.
+	/// </summary>
+	public IReadOnlyList<PlannedStop>? Strategy(string carId)
+	{
+		if (!_playerControllers.TryGetValue(carId, out var p)) return null;
+		if (p.Plan != null) return p.Plan;
+		var car = _cars.FirstOrDefault(c => c.CarId == carId);
+		var start = car?.TyreCompound ?? TyreCompound.Medium;
+		int laps = _config.TotalLaps;
+		double share = start switch { TyreCompound.Soft => 0.38, TyreCompound.Hard => 0.6, _ => 0.5 };
+		var next = start == TyreCompound.Hard ? TyreCompound.Medium : TyreCompound.Hard;
+		p.Plan = new List<PlannedStop> { new(Math.Clamp((int)Math.Round(laps * share), 2, Math.Max(2, laps - 2)), next) };
+		return p.Plan;
+	}
+
 	public void Start()
 	{
 		if (IsRunning || _status.Status != RaceStatus.Formation) return;
