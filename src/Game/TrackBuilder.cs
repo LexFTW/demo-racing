@@ -65,7 +65,9 @@ public static class TrackBuilder
         // Braking boards, LED flag panels and Overtake Mode boards.
         TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
         AddScenery(root, layout, structures);
-        AddMarshals(layout, structures, crowd);
+        var posts = AddMarshals(layout, structures, crowd);
+        // LED flag panels beside the marshal posts, behind the barriers.
+        TracksideSigns.AddFlagPanels(root, layout, posts);
         crowd.Build(root);
         return root;
     }
@@ -1070,8 +1072,10 @@ public static class TrackBuilder
     }
 
     /// <summary>Marshals in orange every so often along the track, on alternate sides, clear of everything.</summary>
-    private static void AddMarshals(TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
+    /// <returns>The posts placed: arc along the lap, side and distance from the centre line.</returns>
+    private static List<(float Arc, float Side, float Distance)> AddMarshals(TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
     {
+        var placed = new List<(float, float, float)>();
         var def = layout.Def;
         var reach = SurfaceReach(layout);
         float roadEdge = RoadUnit(layout) * 0.5f;
@@ -1090,7 +1094,9 @@ public static class TrackBuilder
             if (structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.6f + 0.8f)) continue;
             float yaw = TrackLayout.YawOf(def.Headings[i]) + (side > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
             crowd.AddMarshal(pos, yaw);
+            placed.Add((s, side, dist));
         }
+        return placed;
     }
 
     /// <summary>True if a building of <paramref name="size"/> at <paramref name="pos"/> stays off the circuit and other buildings.</summary>

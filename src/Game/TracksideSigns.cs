@@ -96,25 +96,28 @@ public static class TracksideSigns
                 }
         }
 
-        // ---- LED flag panels every so often, alternating sides (not along the pit lane).
-        if (ResourceLoader.Exists(Dir + "led_panel.glb"))
+    }
+
+    /// <summary>
+    /// LED flag panels at every other marshal post, behind the barrier just past the marshal (along the
+    /// lap), facing the oncoming cars.
+    /// </summary>
+    public static void AddFlagPanels(Node3D root, TrackLayout layout, List<(float Arc, float Side, float Distance)> posts)
+    {
+        if (!ResourceLoader.Exists(Dir + "led_panel.glb") || posts.Count == 0) return;
+        var panels = new FlagPanels();
+        root.AddChild(panels);
+        float lap = layout.LapLength;
+        for (int k = 0; k < posts.Count; k += 2)
         {
-            var panels = new FlagPanels();
-            root.AddChild(panels);
-            var pit = layout.Def.PitLane;
-            int k = 0;
-            for (float s = 60; s < lap - 30; s += 115, k++)
-            {
-                float side = k % 2 == 0 ? layout.PitSign : -layout.PitSign;
-                double p = layout.ProgressAtArc(s);
-                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.03, pit.ExitProgress + 0.04)) side = -side;
-                if (Spot(s, side, 0.5f) is not { } at) continue;
-                var node = ModelLibrary.Instance(Dir + "led_panel.glb", SignScale);
-                node.Position = at.Pos;
-                node.Rotation = new Vector3(0, at.Yaw, 0);
-                panels.AddChild(node);
-                panels.Register(node);
-            }
+            var (arc, side, dist) = posts[k];
+            float s = Mathf.PosMod(arc + 1.1f, lap);
+            var (i, _) = layout.AtArc(s);
+            var node = ModelLibrary.Instance(Dir + "led_panel.glb", SignScale);
+            node.Position = layout.PointAt(s, side * (dist + 0.15f), raw: true);
+            node.Rotation = new Vector3(0, TrackLayout.YawOf(layout.Def.Headings[i]) + Mathf.Pi - side * 0.25f, 0);
+            panels.AddChild(node);
+            panels.Register(node);
         }
     }
 
