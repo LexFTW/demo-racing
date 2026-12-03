@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using DemoRacing.Domain;
+
+namespace DemoRacing.Simulation;
+
+/// <summary>
+/// Wheel-to-wheel pressure and the mistakes it causes (in the spirit of Motorsport Manager's pressure
+/// score and its run-wide / lock-up directors):
+/// <list type="bullet">
+/// <item>A car within a second behind builds up <see cref="RaceCarState.Pressure"/> on the car ahead, faster
+/// the closer it is and the better its racecraft and aggression. At every heavy-braking corner entry the car
+/// under pressure may make a mistake; its consistency keeps that down.</item>
+/// <item>Attacking has a price too: a car right on the gearbox of a good defender (more so while the
+/// defender covers the line or while it is alongside) may lock up or run wide itself; its braking and
+/// consistency keep that down.</item>
+/// </list>
+/// A mistake costs a few tenths (or a second off the track) and pushes the car wide in the corner
+/// (<see cref="TrafficModel"/>), which is what opens the door for the pass. Rolls are hashed from car, lap
+/// and corner, so races stay deterministic for a given seed without touching the random streams.
+/// </summary>
+public static class BattleModel
+{
+    /// <summary>Gap (s) within which the car behind puts pressure on the car ahead.</summary>
+    public const double PressureRange = 1.0;
+    /// <summary>Gap (s) within which an attacker risks a mistake against the car ahead.</summary>
+    public const double AttackRiskRange = 0.6;
+    /// <summary>Per-corner mistake chance at full pressure for an average-consistency defender.</summary>
+    public const double DefenderBase = 0.016;
+    /// <summary>Per-corner mistake chance for an average attacker against an average defender.</summary>
+    public const double AttackerBase = 0.0035;
+    private const double BuildSeconds = 6, ReleaseSeconds = 3;
+    private const double CooldownSeconds = 10;
+
+    /// <summary>Duration (simulated s), pace multiplier while it lasts, and extra tyre wear per mistake.</summary>
+    public static (double Seconds, double Pace, double Wear) Effect(MistakeKind kind) => kind switch
+    {
+        MistakeKind.LockUp => (1.0, 0.72, 0.015),
+        MistakeKind.RunWide => (1.6, 0.72, 0.004),
+        MistakeKind.OffTrack => (2.4, 0.55, 0.006),
+        _ => (0, 1, 0),
+    };
+
+    /// <summary>Pace multiplier for a car in the middle of a mistake.</summary>
+    public static double PaceFactor(RaceCarState car) => car.Mistake == MistakeKind.None ? 1 : Effect(car.Mistake).Pace;
+
+    /// <param name="byPosition">Cars in race order (previous tick's positions).</param>
+    /// <param name="heavyBraking">Whether a car is in a heavy-braking zone right now.</param>
+    /// <param name="calm">Safety car / caution / timed session: no battles, pressure fades.</param>
+    public static void Update(IReadOnlyList<RaceCarState> byPosition, IReadOnlyDictionary<string, DriverAbilities> abilities,
+        Func<RaceCarState, bool> heavyBraking, double dt, bool calm)
+    {
+        for (int i = 0; i < byPosition.Count; i++)
+        {
+            var car = byPosition[i];
+            if (car.MistakeCooldown > 0) car.MistakeCooldown -= dt;
+            if (car.Mistake != MistakeKind.None)
+            {
+                car.MistakeTime -= dt;
+                if (car.MistakeTime <= 0) car.Mistake = MistakeKind.None;
+            }
+            if (!Racing(car))
+            {
+                car.Pressure = 0;
+                car.InBrakingZone = false;
+                continue;
+            }
+
+            // Pressure from the car behind.
+            var behind = i + 1 < byPosition.Count ? byPosition[i + 1] : null;
+            double target = 0;
+            if (!calm && behind != null && Racing(behind) && !behind.BlueFlag && behind.GapToCarAhead < PressureRange)
+            {
+                var b = abilities[behind.CarId];
+                double closeness = 1 - behind.GapToCarAhead / PressureRange;
+                target = closeness * (0.45 + 0.55 * (b.Racecraft + b.Aggression) / 200.0);
+            }
+            double rate = target > car.Pressure ? BuildSeconds : ReleaseSeconds;
+            car.Pressure += (target - car.Pressure) * (1 - Math.Exp(-dt / rate));
+
+            // Mistakes happen on the way into a corner.
+            bool braking = heavyBraking(car);
+            bool entry = braking && !car.InBrakingZone;
+            car.InBrakingZone = braking;
+            if (!entry || calm) continue;
+            car.CornerEntry++;
+            if (car.Mistake != MistakeKind.None || car.MistakeCooldown > 0) continue;
+
+            var me = abilities[car.CarId];
+            double chance = 0;
+            bool attacking = false;
+            // Defending: under pressure from the car behind (more so while it is alongside).
+            if (car.Pressure > 0.05)
+            {
+                double attackerAlongside = behind != null && behind.Passing && behind.PassTargetId == car.CarId ? 1.3 : 1;
+                chance += DefenderBase * car.Pressure * (1.5 - me.Consistency / 100.0) * attackerAlongside;
+            }
+            // Attacking: right behind a car that defends well.
+            var ahead = i > 0 ? byPosition[i - 1] : null;
+            if (ahead != null && Racing(ahead) && !car.BlueFlag && car.GapToCarAhead < AttackRiskRange)
+            {
+                var d = abilities[ahead.CarId];
+                double covering = ahead.Defending ? 1.6 : 1;
+                double committed = car.Passing && car.PassTargetId == ahead.CarId ? 1.4 : 1;
+                double skill = 1.5 - (me.Braking + me.Consistency) / 200.0;
+                double attackChance = AttackerBase * (0.4 + d.Defending / 100.0) * skill * covering * committed;
+                attacking = attackChance > chance;
+                chance += attackChance;
+            }
+            if (chance <= 0 || Roll(car.CarId, car.Lap, car.CornerEntry, 0) >= chance) continue;
+
+            // Attackers mostly lock up on the brakes; defenders mostly run wide.
+            double kind = Roll(car.CarId, car.Lap, car.CornerEntry, 1);
+            var mistake = attacking
+                ? kind < 0.5 ? MistakeKind.LockUp : kind < 0.85 ? MistakeKind.RunWide : MistakeKind.OffTrack
+                : kind < 0.5 ? MistakeKind.RunWide : kind < 0.85 ? MistakeKind.LockUp : MistakeKind.OffTrack;
+            var effect = Effect(mistake);
+            car.Mistake = mistake;
+            car.MistakeTime = effect.Seconds;
+            car.MistakeCooldown = CooldownSeconds;
+            car.Mistakes++;
+            car.TyreWear = Math.Min(1, car.TyreWear + effect.Wear);
+        }
+    }
+
+    private static bool Racing(RaceCarState c) =>
+        !c.Retired && !c.PitLane && !c.InGarage && c.Status == CarStatus.Racing;
+
+    private static double Roll(string carId, int lap, int corner, int salt)
+    {
+        uint h = 2166136261;
+        foreach (char ch in carId + "|" + lap + "|" + corner + "|" + salt) h = (h ^ ch) * 16777619;
+        h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+        return h / 4294967296.0;
+    }
+}

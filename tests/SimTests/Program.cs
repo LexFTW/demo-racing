@@ -374,5 +374,43 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         $"AI manages the battery: {string.Join(", ", modes.OrderBy(m => m.Key).Select(m => $"{EnergyModel.Name(m.Key)} {100.0 * m.Value / all:0}%"))}; battery {minB:0.00}-{maxB:0.00}");
 }
 
+{
+    // Battles: pressure from the car behind causes a few mistakes per race (defenders and attackers alike).
+    int total = 0, races = 0, maxCar = 0, kinds = 0;
+    var seen = new HashSet<MistakeKind>();
+    int attackerErrors = 0, defenderErrors = 0;
+    foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "brasil-circuit", "spa-circuit" })
+    foreach (uint seed in new uint[] { 3, 11 })
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(seed, id, 30, "astonmartin"), TrackLibrary.Get(id));
+        e.SetSpeed(8); e.Start();
+        var prev = new Dictionary<string, MistakeKind>();
+        int t = 0;
+        while (!e.IsFinished && t++ < 80_000)
+        {
+            e.Tick();
+            var snap = e.LastSnapshot!;
+            var order = snap.Cars.OrderBy(c => c.Position).ToList();
+            foreach (var c in snap.Cars)
+            {
+                if (c.Mistake != MistakeKind.None && prev.GetValueOrDefault(c.CarId) == MistakeKind.None)
+                {
+                    seen.Add(c.Mistake);
+                    int idx = order.IndexOf(c);
+                    bool attacker = c.GapToCarAhead < BattleModel.AttackRiskRange + 0.2;
+                    if (attacker) attackerErrors++; else defenderErrors++;
+                }
+                prev[c.CarId] = c.Mistake;
+            }
+        }
+        int n = e.LastSnapshot!.Cars.Sum(c => c.Mistakes);
+        total += n; races++;
+        maxCar = Math.Max(maxCar, e.LastSnapshot!.Cars.Max(c => c.Mistakes));
+    }
+    double perRace = (double)total / races;
+    Check(perRace >= 2 && perRace <= 14 && maxCar <= 6 && seen.Count == 3 && attackerErrors > 0 && defenderErrors > 0,
+        $"battle mistakes: {perRace:0.0} per 30-lap race (max {maxCar} for one car), kinds {string.Join("/", seen)}, attackers {attackerErrors} / defenders {defenderErrors}");
+}
+
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
 return failures == 0 ? 0 : 1;

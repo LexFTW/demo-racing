@@ -10,6 +10,9 @@ public enum CarStatus { Racing, Pit, Retired, Finished }
 public enum SessionType { Practice, Qualifying, Race }
 
 /// <summary>A car's run in practice / qualifying.</summary>
+/// <summary>Driving errors under pressure in a battle.</summary>
+public enum MistakeKind { None, LockUp, RunWide, OffTrack }
+
 public enum RunPhase { Garage, OutLap, Flying, InLap }
 
 /// <summary>Session-level info published with every snapshot.</summary>
@@ -131,6 +134,21 @@ public sealed class RaceCarState
     public bool Defending { get; set; }
     /// <summary>"attackerId:lap" of the last attack this car decided whether to defend.</summary>
     public string? DefenceKey { get; set; }
+
+    /// <summary>Battle pressure from the car behind, 0..1 (see <see cref="BattleModel"/>).</summary>
+    public double Pressure { get; set; }
+    /// <summary>Driving error in progress (lock-up, running wide, off the track), see <see cref="BattleModel"/>.</summary>
+    public MistakeKind Mistake { get; set; }
+    /// <summary>Simulated seconds left of the current mistake.</summary>
+    public double MistakeTime { get; set; }
+    /// <summary>Mistakes made this session.</summary>
+    public int Mistakes { get; set; }
+    /// <summary>No new mistake before this runs out (simulated seconds).</summary>
+    public double MistakeCooldown { get; set; }
+    /// <summary>Was the car in a braking zone last tick (to detect corner entries).</summary>
+    public bool InBrakingZone { get; set; }
+    /// <summary>Corner entries counted this lap (for deterministic per-corner rolls).</summary>
+    public int CornerEntry { get; set; }
 
     public RaceCarState Clone() => (RaceCarState)MemberwiseClone();
 }

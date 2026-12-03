@@ -377,5 +377,99 @@ void fragment() {
 
         Root.Position = pos;
         Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset, 0);
+        UpdateTyreEffects(curr.Mistake, travelled);
+    }
+
+    // ---------- Lock-up smoke and skid marks ----------
+
+    private CpuParticles3D? _smoke;
+    private readonly Dictionary<Node3D, Vector3> _markFrom = new();
+
+    /// <summary>
+    /// While the car makes a mistake (BattleModel): a lock-up smokes the front tyres and lays two black
+    /// lines; running wide or off the track leaves fainter marks from all four tyres (and dust off the road).
+    /// </summary>
+    private void UpdateTyreEffects(MistakeKind mistake, float travelled)
+    {
+        if (_wheels.Count < 4) return;
+        bool lockUp = mistake == MistakeKind.LockUp;
+        bool sliding = mistake is MistakeKind.RunWide or MistakeKind.OffTrack;
+        bool moving = travelled > 0.0005f && travelled < 5f;
+
+        // Smoke from the front axle (dust when off the track).
+        if ((lockUp || mistake == MistakeKind.OffTrack) && moving)
+        {
+            _smoke ??= CreateSmoke();
+            var front = _wheels.Where(w => w.Name.ToString().StartsWith("F")).ToList();
+            var at = front.Count > 0 ? front.Aggregate(Vector3.Zero, (a, w) => a + w.GlobalPosition) / front.Count : Root.GlobalPosition;
+            _smoke.GlobalPosition = at - Vector3.Up * _wheelRadius * 0.6f;
+            _smoke.Color = lockUp ? new Color(0.92f, 0.92f, 0.92f) : new Color(0.62f, 0.55f, 0.42f);
+            _smoke.Emitting = true;
+        }
+        else if (_smoke != null) _smoke.Emitting = false;
+
+        // Rubber on the road.
+        var marks = SkidMarks.Active;
+        if (marks == null || !(lockUp || sliding) || !moving)
+        {
+            _markFrom.Clear();
+            return;
+        }
+        float width = _wheelRadius * 0.75f;
+        foreach (var wheel in _wheels)
+        {
+            bool front = wheel.Name.ToString().StartsWith("F");
+            if (lockUp && !front) continue;
+            var contact = wheel.GlobalPosition - Vector3.Up * _wheelRadius;
+            if (_markFrom.TryGetValue(wheel, out var from))
+            {
+                if (from.DistanceTo(contact) < 0.12f) continue;
+                marks.Add(from, contact, width, lockUp ? 0.85f : 0.45f);
+            }
+            _markFrom[wheel] = contact;
+        }
+    }
+
+    private CpuParticles3D CreateSmoke()
+    {
+        var puff = new SphereMesh { Radius = 0.5f, Height = 1f, RadialSegments = 6, Rings = 3 };
+        puff.Material = new StandardMaterial3D
+        {
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            VertexColorUseAsAlbedo = true,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = Colors.White,
+        };
+        var ramp = new Gradient();
+        ramp.SetColor(0, new Color(1, 1, 1, 0.75f));
+        ramp.SetColor(1, new Color(1, 1, 1, 0));
+        var grow = new Curve();
+        grow.AddPoint(new Vector2(0, 0.25f));
+        grow.AddPoint(new Vector2(1, 1f));
+        var smoke = new CpuParticles3D
+        {
+            Name = "TyreSmoke",
+            Mesh = puff,
+            Amount = 70,
+            Lifetime = 1.6,
+            LocalCoords = false,
+            Emitting = false,
+            EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
+            EmissionBoxExtents = new Vector3(0.25f, 0.02f, 0.05f),
+            Direction = Vector3.Up,
+            Spread = 60,
+            Gravity = new Vector3(0, 0.35f, 0),
+            InitialVelocityMin = 0.15f,
+            InitialVelocityMax = 0.45f,
+            DampingMin = 0.6f,
+            DampingMax = 1.2f,
+            ScaleAmountMin = 0.35f,
+            ScaleAmountMax = 0.6f,
+            ScaleAmountCurve = grow,
+            ColorRamp = ramp,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        (Root.GetParent() ?? Root).AddChild(smoke);
+        return smoke;
     }
 }

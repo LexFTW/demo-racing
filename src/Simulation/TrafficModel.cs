@@ -28,6 +28,8 @@ public sealed class TrafficModel
     private const double LateralSpeed = 16;
     /// <summary>Faster sideways speed for a deliberate move (pulling out to pass, covering a line).</summary>
     private const double ManoeuvreSpeed = 22;
+    /// <summary>Sideways speed of a car sliding wide after a mistake.</summary>
+    private const double MistakeSpeed = 26;
     /// <summary>How far ahead (units) a car aims along the racing line.</summary>
     private const double LineLookAhead = 20;
     /// <summary>Attack window behind the defender, in units: further back it's not an attack yet, closer it's alongside.</summary>
@@ -47,6 +49,7 @@ public sealed class TrafficModel
     private readonly double _lapLength;
     private readonly double _lane;
     private readonly double _pitSide;
+    private readonly double _halfWidth;
     private readonly double[] _curvature;
     private readonly double[] _line;
 
@@ -57,6 +60,7 @@ public sealed class TrafficModel
         // Three lanes (left / racing line / right), never closer together than a car is wide.
         _lane = Math.Min(Math.Max(trackWidth * 0.3, CarWidth + 1), trackWidth / 2 + 1); // narrow tracks: wheels on the kerbs
         _pitSide = pitSide;
+        _halfWidth = trackWidth / 2;
         _line = _curvature.Length > 0 ? ComputeRacingLine(_curvature, lapLength, _lane) : Array.Empty<double>();
     }
 
@@ -257,6 +261,17 @@ public sealed class TrafficModel
             return;
         }
 
+        // A mistake in the corner: the car slides wide (onto the kerb, or past it when it goes off).
+        if (car.Mistake != MistakeKind.None && _curvature.Length > 0)
+        {
+            car.Passing = car.Defending = false;
+            double k = SampleLoop(_curvature, WrapProgress(car.Progress + 0.004));
+            double outside = k >= 0 ? -1 : 1;
+            double reach = car.Mistake switch { MistakeKind.OffTrack => _halfWidth + 16, MistakeKind.RunWide => _halfWidth + 7, _ => _lane + 3 };
+            car.TargetLateral = outside * reach;
+            return;
+        }
+
         // Blue flag: no defending, move off the racing line to the side away from the faster car.
         if (car.BlueFlag && active.FirstOrDefault(c => c.CarId == car.BlueFlagFor) is { } lapper)
         {
@@ -410,7 +425,7 @@ public sealed class TrafficModel
     {
         double delta = car.TargetLateral - car.Lateral;
         if (Math.Abs(delta) < 1e-6) return;
-        double rate = car.Passing || car.Defending ? ManoeuvreSpeed : LateralSpeed;
+        double rate = car.Mistake != MistakeKind.None ? MistakeSpeed : car.Passing || car.Defending ? ManoeuvreSpeed : LateralSpeed;
         double step = Math.Sign(delta) * Math.Min(Math.Abs(delta), rate * dt);
         double next = car.Lateral + step;
 

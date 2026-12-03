@@ -194,6 +194,9 @@ public partial class RaceController : Node3D
         _carsRoot?.QueueFree();
         _carsRoot = new Node3D { Name = "Cars" };
         AddChild(_carsRoot);
+        // Rubber laid down by lock-ups and cars running wide (cleared with each session).
+        SkidMarks.Active = new SkidMarks();
+        _carsRoot.AddChild(SkidMarks.Active);
 
         _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup), track);
         _engine.SnapshotPublished += OnSnapshot;

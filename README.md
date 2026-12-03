@@ -397,6 +397,14 @@ La línea de salida se adelanta automáticamente por la recta cuando el trazado 
 
 **Falta en los kits:** no hay ninguna pieza con la línea de meta a cuadros pintada en el asfalto. La salida se marca con el pórtico de `roadStart`.
 
+## Duelos: presión y errores (`BattleModel`)
+
+- El coche que va a menos de 1 s detrás mete **presión** al de delante (más cuanto más cerca y cuanto mejor Racecraft/Agresividad). En cada frenada fuerte, el presionado puede cometer un error; su Consistencia lo reduce.
+- Atacar también tiene riesgo: pegado a un buen defensor (más si cierra la trazada o si ya está por el interior), el atacante puede fallar; su Frenada y Consistencia lo reducen.
+- Errores: **bloqueo** (~0,3 s, humo blanco en las ruedas delanteras, marcas de neumático y algo de desgaste), **trazada abierta** (~0,45 s, el coche se abre hasta el piano) y **salida de pista** (~1,1 s, por fuera del piano con polvo). Unos 10 por carrera de 30 vueltas.
+- Las tiradas son un hash de coche, vuelta y curva: la carrera sigue siendo determinista para una semilla.
+- Las marcas de goma (`SkidMarks`) se quedan en la pista y se desvanecen en un par de minutos.
+
 ## Velocidad: frenadas reales
 
 `TrackGeometry.ComputeSpeedProfile` calcula, para cada punto de la vuelta, la velocidad a la que se puede pasar según el radio real de la curva, con un agarre que aumenta con la carga aerodinámica. Después hace una pasada hacia atrás para las frenadas (unos 4,5 g) y otra hacia delante para la aceleración limitada por la tracción. En Barcelona salen 331 km/h al final de la recta, 136 en la T1, 106 en Seat y 111 en La Caixa. La velocidad que muestra el HUD es la de ese perfil, escalada por lo que el coche avanza de verdad: ritmo del piloto, safety car, tráfico o limitador del pit lane.

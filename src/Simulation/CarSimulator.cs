@@ -171,6 +171,8 @@ public sealed class CarSimulator
 
 		UpdateBlueFlags(cars, caution, TimedSession);
 		_roadGap = RoadGaps(cars);
+		// Battles: pressure from the car behind, and the lock-ups / running wide it causes.
+		BattleModel.Update(byPosition, _abilities, HeavyBraking, dt, caution || TimedSession);
 
 		var desired = new Dictionary<string, double>(cars.Count);
 		var reference = new Dictionary<string, (double Advance, double Kmh)>(cars.Count);
@@ -300,6 +302,14 @@ public sealed class CarSimulator
 		}
 	}
 
+	/// <summary>A real stop on the brakes just ahead (where lock-ups and running wide happen).</summary>
+	private bool HeavyBraking(RaceCarState car)
+	{
+		if (_speedKmh.Length == 0) return false;
+		double here = SampleLoop(_speedKmh, car.Progress);
+		return here > 150 && SampleLoop(_speedKmh, WrapProgress(car.Progress + 0.006)) < here - 25;
+	}
+
 	/// <summary>
 	/// Pace multiplier on top of car x driver: tyres, driving mode, the car ahead's wake (dirty air in
 	/// corners, slipstream on straights, DRS) and the driver's braking and racecraft.
@@ -332,6 +342,7 @@ public sealed class CarSimulator
 		if (_speedKmh.Length > 0 && SampleLoop(_speedKmh, WrapProgress(car.Progress + 0.004)) < refKmh - 5)
 			f *= 1 + 0.015 * (ability.Braking - 50) / 50.0;
 		if (car.Passing) f *= 1 + 0.01 * (ability.Racecraft - 50) / 50.0;
+		f *= BattleModel.PaceFactor(car);
 		// The start: a good launch gains a few tenths, a poor one loses them (fades out over the first seconds).
 		if (_elapsed < LaunchSeconds) f *= 1 + 0.04 * (ability.Starts - 50) / 50.0 * (1 - _elapsed / LaunchSeconds);
 		return f;
