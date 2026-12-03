@@ -13,6 +13,7 @@ public partial class GameAudio : Node
 {
     public const string Dir = "res://assets/sounds/";
     private const string PaBus = "PA";
+    private const string AmbientBus = "Ambient";
 
     /// <summary>Whether doppler is on (only at x1: fast-forward would bend the pitch wildly).</summary>
     public static bool Doppler { get; set; } = true;
@@ -26,6 +27,10 @@ public partial class GameAudio : Node
     private static readonly List<AudioStreamPlayer3D> CrowdSpots = new();
 
     private AudioStreamPlayer? _pa;
+    // General circuit ambience (2D) for distant views: the field heard from afar and the whole crowd.
+    private AudioStreamPlayer? _ambCrowd;
+    private readonly List<AudioStreamPlayer> _ambEngines = new();
+    private float _ambAmount;
     private AudioStreamPlayer? _beep;
     private double _paTimer = 25;
     private readonly Random _rng = new(5);
@@ -66,6 +71,26 @@ public partial class GameAudio : Node
             AudioServer.SetBusSend(bus, "Master");
             AudioServer.AddBusEffect(bus, new AudioEffectReverb { RoomSize = 0.85f, Damping = 0.4f, Wet = 0.35f, Dry = 0.8f, Spread = 1f });
         }
+        if (AudioServer.GetBusIndex(AmbientBus) < 0)
+        {
+            AudioServer.AddBus();
+            int bus = AudioServer.BusCount - 1;
+            AudioServer.SetBusName(bus, AmbientBus);
+            AudioServer.SetBusSend(bus, "Master");
+            // Far away: the highs are gone and everything bounces around the circuit.
+            AudioServer.AddBusEffect(bus, new AudioEffectLowPassFilter { CutoffHz = 1400, Resonance = 0.5f });
+            AudioServer.AddBusEffect(bus, new AudioEffectReverb { RoomSize = 0.9f, Damping = 0.6f, Wet = 0.3f, Dry = 0.85f, Spread = 1f });
+        }
+        _ambCrowd = new AudioStreamPlayer { Stream = Load("crowd_loop", true), Bus = AmbientBus, VolumeDb = -80 };
+        AddChild(_ambCrowd);
+        // Several engine loops slightly detuned from each other: a pack of cars rather than one.
+        foreach (float detune in new[] { 0.94f, 1.0f, 1.07f, 0.88f })
+        {
+            var engine = new AudioStreamPlayer { Stream = Load("engine_loop", true), Bus = AmbientBus, VolumeDb = -80, PitchScale = detune };
+            engine.SetMeta("detune", detune);
+            AddChild(engine);
+            _ambEngines.Add(engine);
+        }
         _pa = new AudioStreamPlayer { Stream = Load("pa_announcement"), Bus = PaBus, VolumeDb = -5 };
         AddChild(_pa);
         _beep = new AudioStreamPlayer { Stream = Load("light_on"), VolumeDb = -8 };
@@ -79,6 +104,38 @@ public partial class GameAudio : Node
         if (_paTimer > 0) return;
         _paTimer = 50 + _rng.NextDouble() * 60;
         _pa.Play();
+    }
+
+    /// <summary>
+    /// The general ambience for views far from the cars (the map): <paramref name="amount"/> 0..1 how much of
+    /// it to hear, <paramref name="avgKmh"/> the field's average speed (engine pitch) and how many cars are
+    /// out (<paramref name="carsOut"/>; none: just the crowd).
+    /// </summary>
+    public void SetAmbience(float amount, float avgKmh, int carsOut, float delta)
+    {
+        _ambAmount = Mathf.Lerp(_ambAmount, amount, 1f - Mathf.Exp(-delta * 3f));
+        float level = _ambAmount;
+        if (_ambCrowd != null && _ambCrowd.Stream != null)
+        {
+            _ambCrowd.VolumeDb = level > 0.01f ? Mathf.LinearToDb(level) - 4f : -80f;
+            if (level > 0.01f && !_ambCrowd.Playing) _ambCrowd.Play();
+            else if (level <= 0.01f && _ambCrowd.Playing) _ambCrowd.Stop();
+        }
+        float field = Running ? Mathf.Clamp(carsOut / 12f, 0f, 1f) : 0f;
+        float t = (float)Time.GetTicksMsec() / 1000f;
+        for (int i = 0; i < _ambEngines.Count; i++)
+        {
+            var engine = _ambEngines[i];
+            if (engine.Stream == null) continue;
+            float lvl = level * field;
+            if (lvl <= 0.01f) { if (engine.Playing) engine.Stop(); continue; }
+            if (!engine.Playing) engine.Play(i * 0.23f);
+            float detune = (float)engine.GetMeta("detune");
+            // Cars come and go: each layer swells and fades slowly at its own pace.
+            float swell = 0.6f + 0.4f * Mathf.Sin(t * (0.21f + 0.07f * i) + i * 1.7f);
+            engine.PitchScale = EnginePitch(avgKmh) * detune;
+            engine.VolumeDb = Mathf.LinearToDb(lvl * swell) - 9f;
+        }
     }
 
     /// <summary>A light of the start gantry came on.</summary>

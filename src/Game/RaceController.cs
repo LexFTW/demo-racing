@@ -412,6 +412,17 @@ public partial class RaceController : Node3D
 
         var followed = _views[_followedCarId];
         _audio.Running = _engine.IsRunning;
+        // Map view: far from every car, so play the general circuit ambience instead (a little under TV too).
+        float ambience = _camera.Mode switch { CameraMode.Overview => 1f, CameraMode.Tv => 0.25f, _ => 0f };
+        int carsOut = 0;
+        float kmhSum = 0;
+        foreach (var c in h2.Snapshot.Cars)
+        {
+            if (c.Retired || c.InGarage || c.Status != CarStatus.Racing) continue;
+            carsOut++;
+            kmhSum += (float)c.Speed;
+        }
+        _audio.SetAmbience(ambience, carsOut > 0 ? kmhSum / carsOut : 0, carsOut, (float)delta);
         GameAudio.Doppler = _engine.Speed <= 1;
         foreach (var (id, view) in _views) view.Followed = id == _followedCarId;
         if (_camera.Mode == CameraMode.Onboard)
