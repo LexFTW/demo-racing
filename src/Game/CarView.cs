@@ -77,7 +77,7 @@ void fragment() {
 
         if (ResourceLoader.Exists(F1Model))
         {
-            Root = BuildF1(Color, HelmetAccent(driver), out _wheelRadius, out _tyreStripe);
+            Root = BuildF1(team, HelmetAccent(driver), out _wheelRadius, out _tyreStripe);
             CollectF1Wheels(Root);
         }
         else
@@ -88,8 +88,11 @@ void fragment() {
         }
         Root.Name = driver.Id;
         parent.AddChild(Root);
-        // T-cam on the airbox: from the car's real size (scale included), so it works for either model.
-        if (ModelLibrary.ComputeAabb(Root, Root.Transform) is { } box)
+        // T-cam: on the F1 model, sitting on the car's own onboard-camera pod above the airbox (behind it the
+        // pod filled the picture), so the driver's helmet shows just below and ahead; otherwise from the car's size.
+        if (FindNode(Root, "Onboard Camera") is Node3D pod && ModelLibrary.ComputeAabb(pod, RelativeTo(pod, Root.GetParent() as Node ?? Root)) is { } podBox)
+            OnboardEye = new Vector3(0, podBox.End.Y + 0.03f, podBox.GetCenter().Z - 0.02f);
+        else if (ModelLibrary.ComputeAabb(Root, Root.Transform) is { } box)
             OnboardEye = new Vector3(0, box.Size.Y * 0.98f + 0.04f, -box.Size.Z * 0.1f);
     }
 
@@ -136,7 +139,38 @@ void fragment() {
         return HelmetColours[h % (uint)HelmetColours.Length];
     }
 
-    private static Node3D BuildF1(Color team, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
+    private static Node? FindNode(Node node, string prefix)
+    {
+        if (node.Name.ToString().StartsWith(prefix)) return node;
+        foreach (var c in node.GetChildren()) if (FindNode(c, prefix) is { } f) return f;
+        return null;
+    }
+
+    /// <summary>Transform from <paramref name="node"/>'s frame to <paramref name="ancestor"/>'s frame (ancestor excluded).</summary>
+    private static Transform3D RelativeTo(Node node, Node ancestor)
+    {
+        var t = Transform3D.Identity;
+        for (var n = node; n != null && n != ancestor; n = n.GetParent())
+            if (n is Node3D n3) t = n3.Transform * t;
+        return t;
+    }
+
+    private static readonly HashSet<string> LiveryMaterials = new() { "BaseColor", "2ndColor", "3rdColor" };
+
+    private static void PaintLivery(Node node, Node model, CarLivery livery)
+    {
+        foreach (var child in node.GetChildren()) PaintLivery(child, model, livery);
+        if (node is not MeshInstance3D mi || mi.Mesh == null) return;
+        ShaderMaterial? mat = null;
+        for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
+        {
+            if (mi.GetActiveMaterial(s) is not BaseMaterial3D original || !LiveryMaterials.Contains(original.ResourceName)) continue;
+            mat ??= livery.Material(RelativeTo(mi, model));
+            mi.SetSurfaceOverrideMaterial(s, mat);
+        }
+    }
+
+    private static Node3D BuildF1(Team teamInfo, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
     {
         var holder = ModelLibrary.Instance(F1Model, 1f);
         var model = (Node3D)holder.GetChild(0);
@@ -154,11 +188,11 @@ void fragment() {
         // The model's nose already points the way the Kenney car does (+Z), which is what YawOf expects.
         wheelRadius = 0.9f * scale; // tyre mesh radius (0.9 after the model's own node scales)
 
+        var livery = CarLivery.For(teamInfo);
+        PaintLivery(model, model, livery);
+        var team = livery.Main;
         var paint = new Dictionary<string, Color>
         {
-            ["BaseColor"] = team,
-            ["2ndColor"] = team.Darkened(0.45f),
-            ["3rdColor"] = new Color(0.95f, 0.95f, 0.95f),
             ["Bloody_Red"] = new Color("#ff3b30"),
             ["HelmetPaint"] = team,
             ["HelmetAccent"] = accent,
