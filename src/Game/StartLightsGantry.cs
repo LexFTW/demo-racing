@@ -11,6 +11,10 @@ namespace DemoRacing.Game;
 public partial class StartLightsGantry : Node3D
 {
     public const string ModelPath = "res://assets/props/start_lights.glb";
+    /// <summary>Full F1-style gantry with the lights built in (tools/blender/make_start_gantry.py).</summary>
+    public const string GantryPath = "res://assets/props/start_gantry.glb";
+    /// <summary>Pylon centres in the gantry model (metres).</summary>
+    public const float GantrySpan = 18f;
     private readonly List<MeshInstance3D> _lamps = new();
     private int _lit = -1;
 
@@ -23,13 +27,14 @@ public partial class StartLightsGantry : Node3D
         EmissionEnergyMultiplier = 6f,
     };
 
-    public static bool Available => ResourceLoader.Exists(ModelPath);
+    public static bool Available => ResourceLoader.Exists(ModelPath) || FullGantry;
+    public static bool FullGantry => ResourceLoader.Exists(GantryPath);
 
     public StartLightsGantry()
     {
         Name = "StartLights";
         if (!Available) return;
-        var model = GD.Load<PackedScene>(ModelPath).Instantiate<Node3D>();
+        var model = GD.Load<PackedScene>(FullGantry ? GantryPath : ModelPath).Instantiate<Node3D>();
         AddChild(model);
         for (int k = 1; k <= 5; k++)
             if (model.FindChild($"Lamp_{k}", true, false) is MeshInstance3D lamp) _lamps.Add(lamp);

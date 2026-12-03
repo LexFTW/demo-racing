@@ -92,6 +92,26 @@ public static class TrackBuilder
         return list;
     }
 
+    /// <summary>The flat part of a kit piece (road surface and paint): drops anything standing up from it.</summary>
+    private static List<Surface> FlatOnly(List<Surface> piece)
+    {
+        var list = new List<Surface>();
+        foreach (var s in piece)
+        {
+            var keep = new List<int>();
+            for (int t = 0; t + 2 < s.Indices.Length; t += 3)
+            {
+                var a = s.Vertices[s.Indices[t]];
+                var b = s.Vertices[s.Indices[t + 1]];
+                var c = s.Vertices[s.Indices[t + 2]];
+                if (Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)) > 0.025f || Mathf.Max(a.X, Mathf.Max(b.X, c.X)) > 1.001f) continue;
+                keep.Add(s.Indices[t]); keep.Add(s.Indices[t + 1]); keep.Add(s.Indices[t + 2]);
+            }
+            list.Add(s with { Indices = keep.ToArray() });
+        }
+        return list;
+    }
+
     /// <summary>Collects bent kit geometry, one surface per kit material, into a single mesh.</summary>
     private sealed class MeshBatch
     {
@@ -251,7 +271,9 @@ public static class TrackBuilder
         // Enough grid pieces for the 20-car staggered grid behind the line (see RaceEngine.GridSlotTrackUnits).
         int gridPieces = Mathf.Clamp((int)Mathf.Ceil((Teams.All.Count * 2 * RaceEngine.GridSlotTrackUnits * TrackLayout.Scale + 4f) / (2 * unit)), 2, 8);
         float gridFrom = startFrom - gridPieces * 2 * unit;
-        batch.Add(Piece("roadStart.glb"), StraightByArc(l, startFrom, unit, xOffset: 0.13f));
+        // With the F1 gantry, only the road of the kit's start piece (its arch is replaced).
+        var start = StartLightsGantry.FullGantry ? FlatOnly(Piece("roadStart.glb")) : Piece("roadStart.glb");
+        batch.Add(start, StraightByArc(l, startFrom, unit, xOffset: 0.13f));
         for (int k = 0; k < gridPieces; k++)
             batch.Add(Piece("roadStartPositions.glb"), StraightByArc(l, gridFrom + k * 2 * unit, unit));
 
@@ -1133,7 +1155,20 @@ public static class TrackBuilder
     {
         // Red-light pods under the beam of the kit's start arch (beam centre 0.655 road units past the
         // line, underside 0.562 x Thickness high), centred under its banner and facing the grid.
-        if (StartLightsGantry.Available)
+        if (StartLightsGantry.FullGantry)
+        {
+            // F1 gantry across the track on the start line: one pylon on the pit wall, the other just past
+            // the verge on the far side; the lights hang over the middle of the track facing the grid.
+            float span = 2 * (RoadUnit(layout) * 0.5f + 0.3f);
+            var gantry = new StartLightsGantry();
+            gantry.Scale = Vector3.One * (span / StartLightsGantry.GantrySpan);
+            const float s = 0.15f;
+            gantry.Position = layout.PointAt(s, 0) + Vector3.Up * 0.02f;
+            var (gi, _) = layout.AtArc(s);
+            gantry.Rotation = new Vector3(0, TrackLayout.YawOf(layout.Def.Headings[gi]), 0);
+            root.AddChild(gantry);
+        }
+        else if (StartLightsGantry.Available)
         {
             float unit = RoadUnit(layout);
             var lights = new StartLightsGantry();
