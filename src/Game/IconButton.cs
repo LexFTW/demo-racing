@@ -3,7 +3,7 @@ using Godot;
 
 namespace DemoRacing.Game;
 
-public enum IconKind { Menu, Camera, Pause, Play, Fast }
+public enum IconKind { Menu, Camera, Pause, Play, Fast, Panels, PanelsShow }
 
 /// <summary>
 /// Square icon button drawn with vector shapes (no icon font needed), optionally with a row of dots
@@ -62,6 +62,19 @@ public partial class IconButton : Button
             case IconKind.Play:
                 DrawColoredPolygon(new[] { new Vector2(c.X - 9, c.Y - 13), new Vector2(c.X + 13, c.Y), new Vector2(c.X - 9, c.Y + 13) }, white);
                 break;
+            case IconKind.Panels:
+            case IconKind.PanelsShow:
+            {
+                // Screen outline with the two side panels; hollow panels when they are hidden.
+                var r = new Rect2(c.X - 18, c.Y - 12, 36, 24);
+                DrawRect(r, white, false, 2.5f);
+                var left = new Rect2(c.X - 15, c.Y - 9, 8, 18);
+                var right = new Rect2(c.X + 7, c.Y - 9, 8, 18);
+                bool filled = Kind == IconKind.Panels;
+                DrawRect(left, white, filled, filled ? -1 : 1.5f);
+                DrawRect(right, white, filled, filled ? -1 : 1.5f);
+                break;
+            }
             case IconKind.Fast:
                 for (int i = 0; i < 2; i++)
                 {

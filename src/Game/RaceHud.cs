@@ -58,6 +58,9 @@ public partial class RaceHud : CanvasLayer
     private PanelContainer _flagBanner = null!;
     private Label _flagLabel = null!;
     private VBoxContainer _rowsBox = null!;
+    private Control _towerList = null!;
+    private IconButton _panelsButton = null!;
+    private bool _panelsHidden;
     private PanelContainer _raceControl = null!;
     private Label _raceControlText = null!;
     private VBoxContainer _toasts = null!;
@@ -233,7 +236,7 @@ public partial class RaceHud : CanvasLayer
 
     private Control BuildTower()
     {
-        var tower = Box(new VBoxContainer { CustomMinimumSize = new Vector2(250, 0) }, 3);
+        var tower = Box(new VBoxContainer { CustomMinimumSize = new Vector2(330, 0) }, 4);
         tower.MouseFilter = Control.MouseFilterEnum.Ignore;
 
         // Session header: tap to switch interval / gap to leader.
@@ -247,16 +250,16 @@ public partial class RaceHud : CanvasLayer
         };
         var hv = Fill(new VBoxContainer(), false);
         hv.AddThemeConstantOverride("separation", -8);
-        _sessionLabel = Text("CARRERA", _black, 24, Colors.White);
+        _sessionLabel = Text("CARRERA", _black, 30, Colors.White);
         header.AddThemeStyleboxOverride("normal", Style(CarbonDeep, 6, 16, 6, null, F1Red));
         _sessionLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _lapSmall = Text("Vuelta 1/30", _semi, 15, Muted);
+        _lapSmall = Text("Vuelta 1/30", _semi, 18, Muted);
         _lapSmall.HorizontalAlignment = HorizontalAlignment.Center;
         hv.AddChild(_sessionLabel);
         hv.AddChild(_lapSmall);
         header.AddChild(hv);
         hv.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        header.CustomMinimumSize = new Vector2(140, 56);
+        header.CustomMinimumSize = new Vector2(160, 72);
         tower.AddChild(header);
 
         _flagBanner = new PanelContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -270,17 +273,19 @@ public partial class RaceHud : CanvasLayer
         var v = Box(new VBoxContainer(), 0);
         var caption = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         caption.AddThemeStyleboxOverride("panel", Style(CarbonDeep, 0, 12, 1));
-        _modeLabel = Text("INTERVALO", _bold, 11, Muted);
+        _modeLabel = Text("INTERVALO", _bold, 13, Muted);
         _modeLabel.HorizontalAlignment = HorizontalAlignment.Right;
         caption.AddChild(_modeLabel);
         v.AddChild(caption);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        _rowsBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        // Rows stretch so the tower always fills the full height; it only scrolls if the screen is too short.
+        _rowsBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         _rowsBox.AddThemeConstantOverride("separation", 1);
         scroll.AddChild(_rowsBox);
         v.AddChild(scroll);
         list.AddChild(v);
         tower.AddChild(list);
+        _towerList = list;
         return tower;
     }
 
@@ -343,6 +348,9 @@ public partial class RaceHud : CanvasLayer
         h.AddChild(_cameraButton);
         _pauseButton = new IconButton(IconKind.Pause, () => PauseToggled?.Invoke(), 0, F1Red);
         h.AddChild(_pauseButton);
+        // Show / hide the timing tower and the pit-wall cards to see more of the track.
+        _panelsButton = new IconButton(IconKind.Panels, TogglePanels, 0, F1Red);
+        h.AddChild(_panelsButton);
 
         var lap = Box(new VBoxContainer { CustomMinimumSize = new Vector2(210, 0) }, 2);
         lap.Alignment = BoxContainer.AlignmentMode.Center;
@@ -367,6 +375,16 @@ public partial class RaceHud : CanvasLayer
         return bar;
     }
 
+    private void TogglePanels()
+    {
+        _panelsHidden = !_panelsHidden;
+        _towerList.Visible = !_panelsHidden;
+        if (_last != null) _cardsBox.Visible = !_panelsHidden && _last.Status != RaceStatus.Finished;
+        else _cardsBox.Visible = !_panelsHidden;
+        _panelsButton.Kind = _panelsHidden ? IconKind.PanelsShow : IconKind.Panels;
+        _panelsButton.QueueRedraw();
+    }
+
     /// <summary>Menu opened from the bar: change circuit, depth of field, restart.</summary>
     private PanelContainer BuildMenu()
     {
@@ -386,7 +404,7 @@ public partial class RaceHud : CanvasLayer
 
     private Control BuildCards()
     {
-        _cardsBox = Box(new VBoxContainer { CustomMinimumSize = new Vector2(268, 0), MouseFilter = Control.MouseFilterEnum.Ignore }, 8);
+        _cardsBox = Box(new VBoxContainer { CustomMinimumSize = new Vector2(330, 0), MouseFilter = Control.MouseFilterEnum.Ignore }, 12);
         return _cardsBox;
     }
 
@@ -397,7 +415,7 @@ public partial class RaceHud : CanvasLayer
         var v = Box(new VBoxContainer(), 0);
 
         // Header (tap to follow): position, team bar, surname, lap — portrait on the right.
-        var header = new Button { FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 74) };
+        var header = new Button { FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 112) };
         foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed" })
             header.AddThemeStyleboxOverride(state, Style(state == "pressed" ? CarbonRow.Lightened(0.1f) : CarbonDeep with { A = 0.0f }, 10, 0, 0));
         var hh = Fill(new HBoxContainer());
@@ -407,23 +425,23 @@ public partial class RaceHud : CanvasLayer
         info.Alignment = BoxContainer.AlignmentMode.End;
         var infoPad = Fill(new MarginContainer(), false);
         infoPad.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        foreach (var (side, value) in new[] { ("left", 10), ("bottom", 5), ("top", 5), ("right", 4) }) infoPad.AddThemeConstantOverride($"margin_{side}", value);
+        foreach (var (side, value) in new[] { ("left", 14), ("bottom", 8), ("top", 8), ("right", 6) }) infoPad.AddThemeConstantOverride($"margin_{side}", value);
         var line = Fill(new HBoxContainer(), false);
-        line.AddThemeConstantOverride("separation", 6);
-        var pos = Text("1º", _black, 20, Colors.White);
-        var bar = new ColorRect { CustomMinimumSize = new Vector2(3, 20), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
-        var name = Text("", _bold, 18, Colors.White);
+        line.AddThemeConstantOverride("separation", 8);
+        var pos = Text("1º", _black, 26, Colors.White);
+        var bar = new ColorRect { CustomMinimumSize = new Vector2(4, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var name = Text("", _bold, 22, Colors.White);
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         name.ClipText = true;
         line.AddChild(pos);
         line.AddChild(bar);
         line.AddChild(name);
-        var lapRow = Box(new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 6);
-        var chip = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(34, 20) };
+        var lapRow = Box(new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 8);
+        var chip = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(46, 28) };
         chip.AddThemeStyleboxOverride("panel", Style(new Color(1, 1, 1, 0.95f), 4, 4, 2));
-        var logo = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(28, 16), MouseFilter = Control.MouseFilterEnum.Ignore };
+        var logo = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(38, 24), MouseFilter = Control.MouseFilterEnum.Ignore };
         chip.AddChild(logo);
-        var lap = Text("VUELTA 1", _bold, 12, Muted);
+        var lap = Text("VUELTA 1", _bold, 15, Muted);
         lapRow.AddChild(chip);
         lapRow.AddChild(lap);
         info.AddChild(line);
@@ -431,11 +449,11 @@ public partial class RaceHud : CanvasLayer
         infoPad.AddChild(info);
         hh.AddChild(infoPad);
 
-        var frame = new PanelContainer { CustomMinimumSize = new Vector2(74, 74), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true };
+        var frame = new PanelContainer { CustomMinimumSize = new Vector2(112, 112), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true };
         frame.AddThemeStyleboxOverride("panel", Style(Colors.Transparent, 0, 0, 0));
         var portraitBg = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portraitBg);
-        var initials = Text("", _black, 28, new Color(1, 1, 1, 0.9f));
+        var initials = Text("", _black, 40, new Color(1, 1, 1, 0.9f));
         initials.HorizontalAlignment = HorizontalAlignment.Center;
         frame.AddChild(initials);
         var portrait = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -446,9 +464,9 @@ public partial class RaceHud : CanvasLayer
 
         // Body: strategy.
         var body = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        body.AddThemeStyleboxOverride("panel", Style(CarbonRow, 0, 10, 6));
-        var b = Box(new VBoxContainer(), 3);
-        var title = Text("ESTRATEGIA", _black, 14, Colors.White);
+        body.AddThemeStyleboxOverride("panel", Style(CarbonRow, 0, 14, 10));
+        var b = Box(new VBoxContainer(), 6);
+        var title = Text("ESTRATEGIA", _black, 18, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         b.AddChild(title);
 
@@ -456,10 +474,10 @@ public partial class RaceHud : CanvasLayer
         (Label Value, HBoxContainer Row) StatRow(string caption)
         {
             var row = Box(new HBoxContainer(), 6);
-            var c = Text(caption, _bold, 12, Muted);
+            var c = Text(caption, _bold, 15, Muted);
             lastCaption = c;
             c.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            var value = Text("-", _bold, 14, Colors.White);
+            var value = Text("-", _bold, 17, Colors.White);
             value.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(c);
             row.AddChild(value);
@@ -467,7 +485,7 @@ public partial class RaceHud : CanvasLayer
             return (value, row);
         }
         var (tyre, tyreRow) = StatRow("NEUMÁTICO");
-        var tyreState = Text("", _bold, 11, Muted);
+        var tyreState = Text("", _bold, 13, Muted);
         tyreRow.AddChild(tyreState);
         tyreRow.MoveChild(tyreState, 1);
         var (ahead, _) = StatRow("DELANTE");
@@ -479,15 +497,15 @@ public partial class RaceHud : CanvasLayer
 
         var dots = Box(new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }, 10);
         for (int i = 0; i < 3; i++)
-            dots.AddChild(new ColorRect { CustomMinimumSize = new Vector2(8, 8), MouseFilter = Control.MouseFilterEnum.Ignore });
+            dots.AddChild(new ColorRect { CustomMinimumSize = new Vector2(10, 10), MouseFilter = Control.MouseFilterEnum.Ignore });
         b.AddChild(dots);
 
-        var steps = Box(new HBoxContainer(), 6);
+        var steps = Box(new HBoxContainer(), 10);
         var minus = StepButton("−");
         var plus = StepButton("+");
         // Practice: the set-up screen opens from between the two steppers.
-        var setupButton = new Button { Text = "REGLAJE", FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 40), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.6f, Visible = false };
-        setupButton.AddThemeFontSizeOverride("font_size", 15);
+        var setupButton = new Button { Text = "REGLAJE", FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 54), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.6f, Visible = false };
+        setupButton.AddThemeFontSizeOverride("font_size", 18);
         setupButton.AddThemeStyleboxOverride("normal", Style(new Color("#3a2a6b"), 6, 6, 6));
         setupButton.AddThemeStyleboxOverride("hover", Style(new Color("#4a3788"), 6, 6, 6));
         steps.AddChild(minus);
@@ -497,25 +515,25 @@ public partial class RaceHud : CanvasLayer
 
         // Power unit: battery level and how it is used (race only; tap to cycle the mode).
         var energyRow = Box(new HBoxContainer(), 8);
-        var batteryCaption = Text("BATERÍA", _bold, 12, Muted);
+        var batteryCaption = Text("BATERÍA", _bold, 15, Muted);
         batteryCaption.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         energyRow.AddChild(batteryCaption);
-        var battery = new ProgressBar { MinValue = 0, MaxValue = 100, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 9), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var battery = new ProgressBar { MinValue = 0, MaxValue = 100, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 12), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
         battery.AddThemeStyleboxOverride("background", Style(new Color(1, 1, 1, 0.14f), 4, 0, 0));
         battery.AddThemeStyleboxOverride("fill", Style(Cyan, 4, 0, 0));
         energyRow.AddChild(battery);
-        var batteryText = Text("80%", _bold, 12, Colors.White);
-        batteryText.CustomMinimumSize = new Vector2(34, 0);
+        var batteryText = Text("80%", _bold, 15, Colors.White);
+        batteryText.CustomMinimumSize = new Vector2(44, 0);
         batteryText.HorizontalAlignment = HorizontalAlignment.Right;
         batteryText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         energyRow.AddChild(batteryText);
-        var energyButton = new Button { Text = "EQUILIBRADO", FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(104, 32) };
-        energyButton.AddThemeFontSizeOverride("font_size", 12);
+        var energyButton = new Button { Text = "EQUILIBRADO", FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(132, 40) };
+        energyButton.AddThemeFontSizeOverride("font_size", 14);
         energyRow.AddChild(energyButton);
         b.AddChild(energyRow);
 
-        var box = new Button { Text = "LLAMAR A BOX", ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 40) };
-        box.AddThemeFontSizeOverride("font_size", 15);
+        var box = new Button { Text = "LLAMAR A BOX", ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 50) };
+        box.AddThemeFontSizeOverride("font_size", 18);
         b.AddChild(box);
         body.AddChild(b);
         v.AddChild(body);
@@ -541,9 +559,9 @@ public partial class RaceHud : CanvasLayer
 
     private Button StepButton(string text)
     {
-        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 40), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 54), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         b.AddThemeFontOverride("font", _black);
-        b.AddThemeFontSizeOverride("font_size", 26);
+        b.AddThemeFontSizeOverride("font_size", 34);
         b.AddThemeStyleboxOverride("normal", Style(new Color(0.22f, 0.22f, 0.25f, 0.95f), 6, 0, 0));
         b.AddThemeStyleboxOverride("hover", Style(new Color(0.28f, 0.28f, 0.32f, 0.95f), 6, 0, 0));
         b.AddThemeStyleboxOverride("pressed", Style(F1Red, 6, 0, 0));
@@ -859,23 +877,23 @@ public partial class RaceHud : CanvasLayer
     {
         while (_rows.Count < count)
         {
-            var button = new Button { CustomMinimumSize = new Vector2(0, 28), FocusMode = Control.FocusModeEnum.None };
+            var button = new Button { CustomMinimumSize = new Vector2(0, 36), FocusMode = Control.FocusModeEnum.None, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
             var h = Fill(new HBoxContainer());
-            h.AddThemeConstantOverride("separation", 5);
+            h.AddThemeConstantOverride("separation", 8);
             var change = new ColorRect { CustomMinimumSize = new Vector2(3, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
-            var pos = Text("", _bold, 16, Colors.White);
-            pos.CustomMinimumSize = new Vector2(24, 0);
+            var pos = Text("", _bold, 19, Colors.White);
+            pos.CustomMinimumSize = new Vector2(28, 0);
             pos.HorizontalAlignment = HorizontalAlignment.Center;
-            var teamBar = new ColorRect { CustomMinimumSize = new Vector2(3, 17), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
-            var name = Text("", _bold, 16, Colors.White);
+            var teamBar = new ColorRect { CustomMinimumSize = new Vector2(4, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+            var name = Text("", _bold, 19, Colors.White);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             name.ClipText = true;
-            var badge = Text("", _black, 11, Colors.White);
-            var gap = Text("", _semi, 15, Colors.White);
-            gap.CustomMinimumSize = new Vector2(66, 0);
+            var badge = Text("", _black, 13, Colors.White);
+            var gap = Text("", _semi, 18, Colors.White);
+            gap.CustomMinimumSize = new Vector2(74, 0);
             gap.HorizontalAlignment = HorizontalAlignment.Right;
-            var tyre = Text("M", _black, 13, TyreMedium);
-            tyre.CustomMinimumSize = new Vector2(14, 0);
+            var tyre = Text("M", _black, 15, TyreMedium);
+            tyre.CustomMinimumSize = new Vector2(18, 0);
             tyre.HorizontalAlignment = HorizontalAlignment.Center;
             foreach (var c in new Control[] { change, pos, teamBar, name, badge, gap, tyre, new Control { CustomMinimumSize = new Vector2(2, 0), MouseFilter = Control.MouseFilterEnum.Ignore } })
                 h.AddChild(c);
@@ -957,7 +975,7 @@ public partial class RaceHud : CanvasLayer
             _cardsBox.AddChild(card.Panel);
             _cards.Add(card);
         }
-        _cardsBox.Visible = s.Status != RaceStatus.Finished;
+        _cardsBox.Visible = !_panelsHidden && s.Status != RaceStatus.Finished;
         for (int i = 0; i < _cards.Count; i++)
         {
             var card = _cards[i];
