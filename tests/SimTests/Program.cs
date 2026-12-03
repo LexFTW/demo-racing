@@ -447,5 +447,37 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         $"strategy options: {string.Join(" | ", opts.Select(o => $"{o.Sequence} {string.Join("/", o.Stops.Select(x => x.Lap))} {o.Seconds - opts[0].Seconds:+0.0}s"))}; starting tyre {tyre}");
 }
 
+{
+    // Traffic: a car caught behind another lifts progressively, it doesn't stop dead on the track.
+    int crawls = 0; double worst = 0; int samples = 0;
+    foreach (var id in new[] { "barcelona-circuit", "brasil-circuit" })
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(9, id, 20, "astonmartin"), TrackLibrary.Get(id));
+        e.SetSpeed(1); e.Start();
+        var last = new Dictionary<string, double>();
+        int t = 0;
+        while (!e.IsFinished && t++ < 400_000)
+        {
+            e.Tick();
+            var snap = e.LastSnapshot!;
+            bool green = snap.Status == RaceStatus.Racing;
+            foreach (var c in snap.Cars)
+            {
+                bool racing = green && c.Lap >= 2 && !c.PitLane && !c.Retired && c.Status == CarStatus.Racing && c.Mistake == MistakeKind.None;
+                if (racing && last.TryGetValue(c.CarId, out var prev))
+                {
+                    samples++;
+                    double drop = (prev - c.Speed) / (0.1 * 3.6); // m/s² over one 0.1 s tick
+                    if (drop > worst) worst = drop;
+                    if (prev > 120 && c.Speed < 60) crawls++; // brought nearly to a stop in a tenth of a second
+                }
+                last[c.CarId] = racing ? c.Speed : double.NaN;
+            }
+        }
+    }
+    // Before the progressive model there were ~64 of these in the same races.
+    Check(crawls <= 20, $"traffic slowdowns progressive: {crawls} sudden near-stops on track ({samples} car-ticks; hardest drop {worst / 9.81:0.0} g incl. braking zones)");
+}
+
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
 return failures == 0 ? 0 : 1;

@@ -35,14 +35,23 @@ public static class BattleModel
     /// <summary>Duration (simulated s), pace multiplier while it lasts, and extra tyre wear per mistake.</summary>
     public static (double Seconds, double Pace, double Wear) Effect(MistakeKind kind) => kind switch
     {
-        MistakeKind.LockUp => (1.0, 0.72, 0.015),
-        MistakeKind.RunWide => (1.6, 0.72, 0.004),
-        MistakeKind.OffTrack => (2.4, 0.55, 0.006),
+        MistakeKind.LockUp => (1.4, 0.72, 0.015),
+        MistakeKind.RunWide => (2.0, 0.72, 0.004),
+        MistakeKind.OffTrack => (2.8, 0.55, 0.006),
         _ => (0, 1, 0),
     };
 
     /// <summary>Pace multiplier for a car in the middle of a mistake.</summary>
-    public static double PaceFactor(RaceCarState car) => car.Mistake == MistakeKind.None ? 1 : Effect(car.Mistake).Pace;
+    public static double PaceFactor(RaceCarState car)
+    {
+        if (car.Mistake == MistakeKind.None) return 1;
+        var (seconds, pace, _) = Effect(car.Mistake);
+        // Ease in and out (a car doesn't lose half its speed in a tenth of a second, and the cars behind
+        // need to be able to react): full loss in the middle of the mistake.
+        double elapsed = seconds - car.MistakeTime;
+        double ramp = Math.Clamp(Math.Min(elapsed, car.MistakeTime) / 0.45, 0, 1);
+        return 1 - (1 - pace) * ramp;
+    }
 
     /// <param name="byPosition">Cars in race order (previous tick's positions).</param>
     /// <param name="heavyBraking">Whether a car is in a heavy-braking zone right now.</param>

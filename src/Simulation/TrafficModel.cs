@@ -17,6 +17,11 @@ public sealed class TrafficModel
     /// <summary>Car footprint in track units (10 units per metre): the 3D car is ~2.2 x 1.05 m, plus a visible margin.</summary>
     public const double CarLength = 24;
     public const double CarWidth = 13;
+    /// <summary>
+    /// Sideways overlap below which two cars are in line (one can only follow the other). Cars a bit further
+    /// apart are wheel to wheel: they sort themselves out sideways instead of the rear one stopping dead.
+    /// </summary>
+    public const double InLineWidth = CarWidth * 0.7;
     /// <summary>Minimum centre-to-centre distance behind a car you overlap sideways.</summary>
     public const double MinGap = 27;
     /// <summary>How far ahead a held-up car looks when deciding to pull out.</summary>
@@ -42,9 +47,18 @@ public sealed class TrafficModel
     /// <summary>Sideways room always left to a car alongside.</summary>
     private const double Room = CarWidth + 0.5;
     /// <summary>How far ahead (beyond this tick's advance) a car starts reacting to a slower car in its lane.</summary>
-    private const double FollowRange = MinGap * 4;
+    private const double FollowRange = MinGap * 10;
     /// <summary>Time (simulated s) a follower takes to close most of the excess gap: it lifts early instead of braking late.</summary>
     private const double FollowRelaxSeconds = 0.9;
+    /// <summary>
+    /// Hardest a car slows down because of traffic, in track units per second² (the map is drawn smaller than
+    /// the real circuit: at race pace a track unit is about 0.85 m, so this is roughly 3 g).
+    /// Lifting behind a slower car is progressive; the minimum gap gives way down to a car length plus a
+    /// little rather than stopping a car dead.
+    /// </summary>
+    private const double TrafficDecel = 35;
+    private const double PhysicalGap = CarLength + 1;
+    private readonly Dictionary<string, double> _lastRate = new();
 
     private readonly double _lapLength;
     private readonly double _lane;
@@ -168,6 +182,7 @@ public sealed class TrafficModel
                 car.Passing = car.Defending = false;
                 applied[car.CarId] = want;
                 car.Progress += want;
+                if (dt > 0) _lastRate[car.CarId] = Math.Max(0, want) / dt;
                 continue;
             }
 
@@ -177,7 +192,7 @@ public sealed class TrafficModel
             double blockerGap = double.MaxValue;
             foreach (var other in active)
             {
-                if (ReferenceEquals(other, car) || Math.Abs(other.Lateral - car.Lateral) >= CarWidth) continue;
+                if (ReferenceEquals(other, car) || Math.Abs(other.Lateral - car.Lateral) >= InLineWidth) continue;
                 double gap = Ahead(car, other);
                 if (gap > 0 && gap < blockerGap && gap <= wantUnits + FollowRange)
                 {
@@ -201,8 +216,23 @@ public sealed class TrafficModel
                 double relax = 1 - Math.Exp(-dt / FollowRelaxSeconds);
                 double gapBefore = Math.Max(0, blockerGap - leaderAdvance * _lapLength / Math.Max(scale, 1e-6));
                 double excessUnits = Math.Max(0, gapBefore - MinGap);
-                double soft = Math.Max(0, leaderAdvance) + relax * excessUnits * scale / _lapLength;
+                // Close the excess gap no faster than a car can shed that closing speed at a steady lift:
+                // closing speed sqrt(2 a d), so a faster car slows down progressively as it arrives.
+                double closing = Math.Min(relax * excessUnits / Math.Max(dt, 1e-6), Math.Sqrt(2 * TrafficDecel * 0.8 * excessUnits));
+                double soft = Math.Max(0, leaderAdvance) + closing * dt * scale / _lapLength;
                 double allowed = Math.Min(hard, soft);
+                // No slamming on the brakes: at most TrafficDecel slower than last tick, as long as the cars
+                // stay physically clear of each other.
+                if (_lastRate.TryGetValue(car.CarId, out var lastRate) && dt > 0)
+                {
+                    double floor = Math.Min(want, Math.Max(0, lastRate - TrafficDecel / _lapLength * dt) * dt);
+                    double physical = Math.Max(0, (blockerGap - PhysicalGap) * scale / _lapLength);
+                    if (allowed < floor) allowed = Math.Min(floor, Math.Max(allowed, physical));
+                    // Still too close to slow down in time (the other car has just come across): sidestep
+                    // to wheel-to-wheel distance if there is room, rather than stopping on the track.
+                    if (allowed < floor - 1e-9 && Sidestep(car, blocker, active))
+                        allowed = floor;
+                }
                 if (allowed < want)
                 {
                     advance = allowed;
@@ -215,6 +245,7 @@ public sealed class TrafficModel
 
             car.Progress += advance;
             applied[car.CarId] = advance;
+            if (dt > 0) _lastRate[car.CarId] = Math.Max(0, advance) / dt;
 
             UpdateIntent(car, active, held ? blocker : null, safetyCar);
             Steer(car, active, dt);
@@ -229,7 +260,7 @@ public sealed class TrafficModel
             foreach (var rear in active)
             foreach (var front in active)
             {
-                if (ReferenceEquals(front, rear) || Math.Abs(front.Lateral - rear.Lateral) >= CarWidth) continue;
+                if (ReferenceEquals(front, rear) || Math.Abs(front.Lateral - rear.Lateral) >= InLineWidth) continue;
                 double gap = Relative(rear, front);
                 if (gap <= 0 || gap >= CarLength) continue;
                 // Convert the lane distance back to centre-line progress for the push.
@@ -394,6 +425,30 @@ public sealed class TrafficModel
     }
 
     /// <summary>No car beside or just behind in that lane (cars ahead are handled by the gap rule).</summary>
+    /// <summary>Moves a car sideways just clear of <paramref name="blocker"/> if nothing else is there.</summary>
+    private bool Sidestep(RaceCarState car, RaceCarState blocker, List<RaceCarState> active)
+    {
+        double away = car.Lateral >= blocker.Lateral ? 1 : -1;
+        foreach (double side in new[] { away, -away })
+        {
+            double lat = blocker.Lateral + side * (InLineWidth + 0.2);
+            if (Math.Abs(lat) > _lane + 2) continue;
+            bool free = true;
+            foreach (var other in active)
+            {
+                if (ReferenceEquals(other, car) || ReferenceEquals(other, blocker)) continue;
+                if (Math.Abs(other.Lateral - lat) >= CarWidth) continue;
+                double rel = Relative(car, other);
+                if (rel > -CarLength - 2 && rel < CarLength + 2) { free = false; break; }
+            }
+            if (!free) continue;
+            car.Lateral = lat;
+            car.TargetLateral = lat;
+            return true;
+        }
+        return false;
+    }
+
     private bool LaneFreeBeside(RaceCarState car, List<RaceCarState> active, double lane)
     {
         foreach (var other in active)
@@ -453,7 +508,7 @@ public sealed class TrafficModel
         for (int i = 0; i < active.Count; i++)
         for (int j = i + 1; j < active.Count; j++)
         {
-            if (Math.Abs(active[i].Lateral - active[j].Lateral) >= CarWidth) continue;
+            if (Math.Abs(active[i].Lateral - active[j].Lateral) >= InLineWidth) continue;
             if (Math.Abs(Relative(active[i], active[j])) < CarLength) count++;
         }
         return count;
