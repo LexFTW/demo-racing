@@ -4,5 +4,4 @@
 
 [node name="Race" type="Node3D" unique_id=1345155367]
 script = ExtResource("1_race")
-TrackId = "brasil-circuit"
 PlayerTeamId = "ferrari"
