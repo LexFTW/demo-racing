@@ -79,7 +79,7 @@ public partial class GameAudio : Node
             int bus = AudioServer.BusCount - 1;
             AudioServer.SetBusName(bus, EngineBus);
             AudioServer.SetBusSend(bus, "Master");
-            AudioServer.AddBusEffect(bus, new AudioEffectLowPassFilter { CutoffHz = 2400, Resonance = 0.5f });
+            AudioServer.AddBusEffect(bus, new AudioEffectLowPassFilter { CutoffHz = 5500, Resonance = 0.5f });
             AudioServer.AddBusEffect(bus, new AudioEffectCompressor { Threshold = -14, Ratio = 3, AttackUs = 20000, ReleaseMs = 250 });
         }
         if (AudioServer.GetBusIndex(AmbientBus) < 0)
@@ -218,8 +218,8 @@ public partial class GameAudio : Node
             }
             low = high * 0.72f;
         }
-        // Kept low: ~0.7 (85 Hz at the loop's fundamental) on the grid up to ~1.75 at top speed; each upshift
-        // drops it back a little.
-        return 0.7f + 0.55f * frac + 0.5f * Mathf.Clamp(kmh / 340f, 0f, 1f);
+        // The loop is a real F1 engine near the top of its rev range (fundamental ~440 Hz): played at about
+        // half pitch on the grid, back to ~1.1 at top speed; each upshift drops it back a little.
+        return 0.55f + 0.35f * frac + 0.2f * Mathf.Clamp(kmh / 340f, 0f, 1f);
     }
 }

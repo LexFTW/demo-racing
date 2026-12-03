@@ -186,7 +186,9 @@ def light_beep():
     save("light_on", fade(x, 0.003, 0.03), 0.6)
 
 
-engine()
+# engine() is no longer used: assets/sounds/engine_loop.wav now comes from a real recording
+# (tools/make_engine_from_recording.py). Uncomment to go back to the synthesised engine.
+# engine()
 crowd_loop()
 crowd_cheer()
 pa_announcement()
