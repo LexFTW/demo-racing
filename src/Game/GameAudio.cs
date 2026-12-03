@@ -14,6 +14,8 @@ public partial class GameAudio : Node
     public const string Dir = "res://assets/sounds/";
     private const string PaBus = "PA";
     private const string AmbientBus = "Ambient";
+    /// <summary>Bus for the cars' engines: highs rolled off so 22 engines never turn into a shrill buzz.</summary>
+    public const string EngineBus = "Engines";
 
     /// <summary>Whether doppler is on (only at x1: fast-forward would bend the pitch wildly).</summary>
     public static bool Doppler { get; set; } = true;
@@ -70,6 +72,15 @@ public partial class GameAudio : Node
             AudioServer.SetBusName(bus, PaBus);
             AudioServer.SetBusSend(bus, "Master");
             AudioServer.AddBusEffect(bus, new AudioEffectReverb { RoomSize = 0.85f, Damping = 0.4f, Wet = 0.35f, Dry = 0.8f, Spread = 1f });
+        }
+        if (AudioServer.GetBusIndex(EngineBus) < 0)
+        {
+            AudioServer.AddBus();
+            int bus = AudioServer.BusCount - 1;
+            AudioServer.SetBusName(bus, EngineBus);
+            AudioServer.SetBusSend(bus, "Master");
+            AudioServer.AddBusEffect(bus, new AudioEffectLowPassFilter { CutoffHz = 2400, Resonance = 0.5f });
+            AudioServer.AddBusEffect(bus, new AudioEffectCompressor { Threshold = -14, Ratio = 3, AttackUs = 20000, ReleaseMs = 250 });
         }
         if (AudioServer.GetBusIndex(AmbientBus) < 0)
         {
@@ -194,18 +205,21 @@ public partial class GameAudio : Node
     /// </summary>
     public static float EnginePitch(float kmh)
     {
+        // Upper limit of each of the 8 gears (km/h); the next gear picks up at 72% of the previous top.
         float[] top = { 85, 125, 160, 195, 230, 265, 300, 345 };
         float low = 0;
+        float frac = 1;
         foreach (float high in top)
         {
             if (kmh <= high || high == top[^1])
             {
-                float frac = Mathf.Clamp((kmh - low) / (high - low), 0f, 1f);
-                float rpm = Mathf.Lerp(0.62f, 1.0f, frac);
-                return 0.6f + 1.45f * rpm * Mathf.Clamp(0.55f + kmh / 600f, 0.55f, 1.05f);
+                frac = Mathf.Clamp((kmh - low) / (high - low), 0f, 1f);
+                break;
             }
             low = high * 0.72f;
         }
-        return 1;
+        // Kept low: ~0.7 (85 Hz at the loop's fundamental) on the grid up to ~1.75 at top speed; each upshift
+        // drops it back a little.
+        return 0.7f + 0.55f * frac + 0.5f * Mathf.Clamp(kmh / 340f, 0f, 1f);
     }
 }

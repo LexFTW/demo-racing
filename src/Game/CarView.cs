@@ -98,8 +98,9 @@ void fragment() {
                 UnitSize = 3.5f,
                 MaxDistance = 80f,
                 VolumeDb = -4,
-                AttenuationFilterCutoffHz = 7000,
-                AttenuationFilterDb = -12,
+                AttenuationFilterCutoffHz = 4000,
+                AttenuationFilterDb = -18,
+                Bus = GameAudio.EngineBus,
                 PanningStrength = 0.8f,
             };
             Root.GetParent().AddChild(_engine);
