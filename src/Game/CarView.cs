@@ -77,7 +77,7 @@ void fragment() {
 
         if (ResourceLoader.Exists(F1Model))
         {
-            Root = BuildF1(team, HelmetAccent(driver), out _wheelRadius, out _tyreStripe);
+            Root = BuildF1(team, driver, HelmetAccent(driver), out _wheelRadius, out _tyreStripe);
             CollectF1Wheels(Root);
         }
         else
@@ -170,7 +170,7 @@ void fragment() {
         }
     }
 
-    private static Node3D BuildF1(Team teamInfo, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
+    private static Node3D BuildF1(Team teamInfo, Driver driver, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
     {
         var holder = ModelLibrary.Instance(F1Model, 1f);
         var model = (Node3D)holder.GetChild(0);
@@ -190,6 +190,7 @@ void fragment() {
 
         var livery = CarLivery.For(teamInfo);
         PaintLivery(model, model, livery);
+        CarDecals.Apply(model, teamInfo, driver, livery, CarDecals.TeamLogo(teamInfo));
         var team = livery.Main;
         var paint = new Dictionary<string, Color>
         {
