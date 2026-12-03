@@ -13,7 +13,7 @@ config_version=5
 config/name="demo-racing"
 run/main_scene="res://scenes/Race.tscn"
 config/features=PackedStringArray("4.7", "C#", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [display]
 

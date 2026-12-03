@@ -66,8 +66,14 @@ public sealed class CrowdBuilder
         // Fans: one MultiMesh per pose for every few neighbouring stands / modules (culled together).
         var batches = new Dictionary<string, Batch>();
         int grouped = 0;
+        var soundCentre = Vector3.Zero;
+        int soundCount = 0;
         foreach (var stand in _stands)
         {
+            // One crowd sound per group of stands, at their middle.
+            var standCentre = stand.Map is { } m0 ? m0(new Vector3(0, 4, 0)) : stand.Transform.Origin;
+            soundCentre += standCentre;
+            if (++soundCount == 6) { GameAudio.AddCrowd(root, soundCentre / soundCount, grouped); soundCentre = Vector3.Zero; soundCount = 0; }
             float spacing = stand.Spacing;                            // ~0.75 m between people
             for (int r = 0; r < stand.Heights.Length; r++)
                 for (float x = -stand.HalfWidth; x <= stand.HalfWidth; x += spacing)
@@ -95,6 +101,7 @@ public sealed class CrowdBuilder
             if (++grouped % 6 == 0) { Flush(root, batches, "Crowd"); batches = new Dictionary<string, Batch>(); }
         }
         Flush(root, batches, "Crowd");
+        if (soundCount > 0) GameAudio.AddCrowd(root, soundCentre / soundCount, grouped + 1);
 
         // Mechanics in team kit at the garage doors, marshals in orange by the track.
         var crew = new Dictionary<string, Batch>();
