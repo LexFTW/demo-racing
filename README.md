@@ -7,7 +7,7 @@ Port a Godot del simulador de carreras web (`MotorsportManagerRaceSimulatorDemo`
 
 Requisitos (una sola vez):
 
-1. **Godot 4.7.2 .NET** (la versión "Mono/.NET" del editor) y el **SDK de .NET 8**.
+1. **Godot 4.7.2 .NET** (la versión "Mono/.NET" del editor) y los **SDK de .NET 8 y .NET 9** (el juego compila con net8.0 en escritorio, pero la exportación Android de Godot exige net9.0; el `.csproj` lo cambia solo al exportar para Android).
 2. **Plantillas de exportación**: en Godot, *Editor → Gestionar plantillas de exportación → Descargar e instalar* (las de 4.7.2 .NET).
 3. **JDK 17** (por ejemplo Eclipse Temurin 17).
 4. **Android SDK**: lo más sencillo es instalar Android Studio y, en *SDK Manager*, marcar *Android SDK Platform 34/35*, *Build-Tools*, *Platform-Tools* y *Command-line Tools*.
