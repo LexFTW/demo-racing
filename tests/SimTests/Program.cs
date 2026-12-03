@@ -432,5 +432,20 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     Check(ok, $"player strategy followed: stops {string.Join(", ", pitLaps.Select(p => $"lap {p.Lap} {p.Tyre}"))} (suggested {suggested?.Count} stop)");
 }
 
+{
+    // Pre-race strategy screen: options use two compounds, quickest first; the starting tyre can be changed before the lights.
+    var opts = StrategyPlanner.Options(30);
+    bool twoCompounds = opts.All(o => new[] { o.Start }.Concat(o.Stops.Select(x => x.Compound)).Distinct().Count() >= 2);
+    bool sorted = opts.Zip(opts.Skip(1)).All(p => p.First.Seconds <= p.Second.Seconds);
+    var e = new RaceEngine(new RaceSimulationConfig(2, "barcelona-circuit", 30, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
+    var mine = e.PlayerCars();
+    bool set = e.SetStartingTyre(mine[0].CarId, TyreCompound.Hard);
+    e.Start();
+    bool after = e.SetStartingTyre(mine[0].CarId, TyreCompound.Soft);
+    var tyre = e.LastSnapshot!.Cars.First(c => c.CarId == mine[0].CarId).TyreCompound;
+    Check(opts.Count == 4 && twoCompounds && sorted && mine.Count == 2 && set && !after && tyre == TyreCompound.Hard,
+        $"strategy options: {string.Join(" | ", opts.Select(o => $"{o.Sequence} {string.Join("/", o.Stops.Select(x => x.Lap))} {o.Seconds - opts[0].Seconds:+0.0}s"))}; starting tyre {tyre}");
+}
+
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
 return failures == 0 ? 0 : 1;

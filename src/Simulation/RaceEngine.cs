@@ -227,6 +227,30 @@ public sealed class RaceEngine
 
 	public EnergyMode? PlayerEnergy(string carId) => _playerControllers.TryGetValue(carId, out var p) ? p.Energy : null;
 
+	/// <summary>Publishes the grid as it stands, before the start (cars shown on the grid behind the strategy screen).</summary>
+	public void PublishPreview()
+	{
+		if (!IsRunning) Publish();
+	}
+
+	/// <summary>The player's cars in grid order (available before the start).</summary>
+	public IReadOnlyList<RaceCarState> PlayerCars() =>
+		_cars.Where(c => _playerControllers.ContainsKey(c.CarId)).OrderBy(c => c.Position).Select(c => c.Clone()).ToList();
+
+	/// <summary>Pre-race strategy choices (quickest first) for this race distance.</summary>
+	public List<StrategyOption> StrategyOptions() => StrategyPlanner.Options(_config.TotalLaps);
+
+	/// <summary>Before the start lights: put a player car on a different starting tyre.</summary>
+	public bool SetStartingTyre(string carId, TyreCompound compound)
+	{
+		if (_session != null || IsRunning || _lightsTick >= 0 || !_playerControllers.ContainsKey(carId)) return false;
+		var car = _cars.FirstOrDefault(c => c.CarId == carId);
+		if (car == null) return false;
+		TyreModel.Fit(car, compound, TyreModel.GridOffset);
+		Publish();
+		return true;
+	}
+
 	/// <summary>Player's pit wall: the strategy for one car (planned stops in order; empty = no more stops).</summary>
 	public void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops)
 	{

@@ -108,6 +108,16 @@ public partial class RaceController : Node3D
         _hud.EnergyModeSelected += (id, mode) => _engine.SetEnergyMode(id, mode);
         _hud.StrategyProvider = id => _engine?.Strategy(id);
         _hud.StrategyChanged += (id, plan) => _engine.SetStrategy(id, plan);
+        _hud.StrategyConfirmed += picks =>
+        {
+            foreach (var (id, option) in picks)
+            {
+                _engine.SetStartingTyre(id, option.Start);
+                _engine.SetStrategy(id, option.Stops);
+            }
+            _engine.Start();
+            _hud.SetRunning(true, false);
+        };
         _hud.DriverModeSelected += (id, mode) =>
         {
             _engine.SetDriverMode(id, mode);
@@ -232,9 +242,21 @@ public partial class RaceController : Node3D
         _pausedForSetup = false;
         _hud.SetTrackName(track.Name);
         _hud.SetPodiumButton("NUEVO GRAN PREMIO");
-        _engine.Start();
         _hud.SetSpeed(_engine.Speed);
-        _hud.SetRunning(true, false);
+        if (session == SessionType.Race)
+        {
+            // Strategy screen first; the lights start once the player has chosen.
+            _engine.PublishPreview();
+            var mine = _engine.PlayerCars()
+                .Select(c => (c.CarId, Drivers.Get(c.DriverId), Teams.Get(c.TeamId))).ToList();
+            _hud.ShowStrategyPicker(mine, _engine.StrategyOptions(), TotalLaps);
+            _hud.SetRunning(false, false);
+        }
+        else
+        {
+            _engine.Start();
+            _hud.SetRunning(true, false);
+        }
 
         // Follow the player's best-placed car by default.
         Follow(_curr!.Cars.Where(c => c.TeamId == PlayerTeamId).OrderBy(c => c.Position).First().CarId);
@@ -521,6 +543,7 @@ public partial class RaceController : Node3D
     public void SimulateCurrentSession()
     {
         if (_engine.IsFinished) return;
+        _hud.ConfirmStrategyPicker();
         _engine.SimulateToEnd();
         _hud.SetRunning(false, true);
     }
@@ -546,6 +569,7 @@ public partial class RaceController : Node3D
     private void TogglePause()
     {
         if (_engine.IsFinished || _engine.InIntermission) return;
+        if (_hud.StrategyPickerOpen) { _hud.ConfirmStrategyPicker(); return; }
         if (_engine.IsRunning) _engine.Pause();
         else _engine.Resume();
         _hud.SetRunning(_engine.IsRunning, false);
