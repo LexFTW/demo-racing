@@ -11,3 +11,6 @@ tools/node_modules/
 build/
 *.apk
 *.aab
+
+# Android export side files
+*.idsig
