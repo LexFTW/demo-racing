@@ -379,7 +379,19 @@ void fragment() {
         Root.Position = pos;
         Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset, 0);
         UpdateTyreEffects(curr.Mistake, travelled);
+
+        // For the onboard camera: speed, how far up the kerb the car is, and whether it is in trouble.
+        SpeedKmh = (float)curr.Speed;
+        float kerbStart = _layout.HalfWidth + 0.15f;
+        Kerb = Mathf.Clamp((Mathf.Abs(_lateral) - kerbStart) / TrackLayout.KerbWidth, 0f, 1.5f);
+        Mistake = curr.Mistake;
     }
+
+    /// <summary>Speed from the simulation (km/h), for camera effects.</summary>
+    public float SpeedKmh { get; private set; }
+    /// <summary>0 on the asphalt, 1 across the kerb, more beyond it (grass).</summary>
+    public float Kerb { get; private set; }
+    public MistakeKind Mistake { get; private set; }
 
     // ---------- Lock-up smoke and skid marks ----------
 

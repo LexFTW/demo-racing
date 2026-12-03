@@ -396,7 +396,7 @@ public partial class RaceController : Node3D
 
         var followed = _views[_followedCarId];
         if (_camera.Mode == CameraMode.Onboard)
-            _camera.FollowOnboard(followed.Root.GlobalTransform, followed.OnboardEye, (float)delta);
+            _camera.FollowOnboard(followed.Root.GlobalTransform, followed.OnboardEye, (float)delta, followed.SpeedKmh, followed.Kerb, followed.Mistake != MistakeKind.None, _engine.IsRunning);
         else
             _camera.Follow(followed.Position, followed.Heading, (float)delta);
         UpdateFog();
