@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Builds demo-racing.apk on an Android phone, inside Termux + proot-distro Ubuntu (Godot needs glibc, so
+# it cannot run in plain Termux). One-time setup in Termux:
+#
+#   pkg update && pkg install -y proot-distro
+#   termux-setup-storage                 # lets the APK be copied to the phone's Download folder
+#   proot-distro install ubuntu
+#   proot-distro login ubuntu
+#
+# Then, inside Ubuntu:   bash build_apk_termux.sh
+# (the first run downloads ~1.5 GB: Godot, the export templates and .NET; later runs reuse them).
+set -euo pipefail
+
+GODOT_VER="4.7.2"
+WORK="$HOME/godot-build"
+REPO_URL="${REPO_URL:-https://github.com/LexFTW/demo-racing.git}"
+PROJECT="$WORK/demo-racing"
+GODOT_DIR="$WORK/Godot_v${GODOT_VER}-stable_mono_linux_arm64"
+GODOT="$GODOT_DIR/Godot_v${GODOT_VER}-stable_mono_linux.arm64"
+TEMPLATES="$HOME/.local/share/godot/export_templates/${GODOT_VER}.stable.mono"
+SDK="$WORK/android-sdk"
+KEYSTORE="$WORK/debug.keystore"
+RELEASES="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VER}-stable"
+
+# .NET under proot: these avoid the usual "Failed to create CoreCLR" / W^X mapping errors.
+export DOTNET_ROOT="$HOME/.dotnet"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_EnableWriteXorExecute=0
+export DOTNET_GCHeapHardLimit=0x60000000
+
+mkdir -p "$WORK"
+cd "$WORK"
+
+echo "=== Paquetes del sistema ==="
+if ! command -v apksigner >/dev/null || ! command -v keytool >/dev/null; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y openjdk-17-jdk-headless apksigner zipalign git unzip wget ca-certificates libicu-dev
+fi
+
+echo "=== .NET 9 SDK ==="
+if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
+    wget -q -O dotnet-install.sh https://dot.net/v1/dotnet-install.sh
+    bash dotnet-install.sh --channel 9.0 --install-dir "$DOTNET_ROOT"
+fi
+
+echo "=== Godot ${GODOT_VER} .NET (arm64) ==="
+if [ ! -x "$GODOT" ]; then
+    wget -q --show-progress -O godot.zip "$RELEASES/Godot_v${GODOT_VER}-stable_mono_linux_arm64.zip"
+    unzip -q -o godot.zip && rm godot.zip
+    chmod +x "$GODOT"
+fi
+
+echo "=== Plantillas de exportación (solo Android) ==="
+if [ ! -f "$TEMPLATES/android_debug.apk" ]; then
+    mkdir -p "$TEMPLATES"
+    wget -q --show-progress -O templates.tpz "$RELEASES/Godot_v${GODOT_VER}-stable_mono_export_templates.tpz"
+    unzip -q -o -j templates.tpz 'templates/android_debug.apk' 'templates/android_release.apk' 'templates/version.txt' -d "$TEMPLATES"
+    rm templates.tpz
+fi
+
+echo "=== Firma y SDK mínimo ==="
+# Godot only needs apksigner/zipalign from the Android SDK for a non-Gradle export.
+mkdir -p "$SDK/build-tools/35.0.0" "$SDK/platform-tools" "$SDK/cmdline-tools/latest/bin" "$SDK/platforms/android-35"
+ln -sf "$(command -v apksigner)" "$SDK/build-tools/35.0.0/apksigner"
+ln -sf "$(command -v zipalign)" "$SDK/build-tools/35.0.0/zipalign"
+printf '#!/bin/sh\necho "Android Debug Bridge version 1.0.41"\n' > "$SDK/platform-tools/adb"
+chmod +x "$SDK/platform-tools/adb"
+cp "$SDK/platform-tools/adb" "$SDK/cmdline-tools/latest/bin/sdkmanager"
+if [ ! -f "$KEYSTORE" ]; then
+    keytool -genkeypair -keystore "$KEYSTORE" -storepass android -alias androiddebugkey -keypass android \
+        -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+fi
+
+echo "=== Proyecto ==="
+if [ -d "$PROJECT/.git" ]; then
+    git -C "$PROJECT" pull --ff-only
+else
+    # Private repo: git asks for your GitHub user and a personal access token as the password.
+    git clone "$REPO_URL" "$PROJECT"
+fi
+cd "$PROJECT"
+
+echo "=== Ajustes del editor ==="
+# The first headless run creates the editor settings; then point them at the SDK, Java and keystore.
+"$GODOT" --headless --path . --quit >/dev/null 2>&1 || true
+SETTINGS=$(ls "$HOME"/.config/godot/editor_settings-4*.tres | head -n1)
+JAVA_HOME_DIR=$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")
+sed -i '/^export\/android\/\(android_sdk_path\|java_sdk_path\|debug_keystore\|debug_keystore_user\|debug_keystore_pass\) /d' "$SETTINGS"
+cat >> "$SETTINGS" <<EOF
+export/android/android_sdk_path = "$SDK"
+export/android/java_sdk_path = "$JAVA_HOME_DIR"
+export/android/debug_keystore = "$KEYSTORE"
+export/android/debug_keystore_user = "androiddebugkey"
+export/android/debug_keystore_pass = "android"
+EOF
+
+echo "=== Importando recursos (la primera vez tarda) ==="
+"$GODOT" --headless --path . --import
+
+echo "=== Exportando APK ==="
+rm -f demo-racing.apk
+"$GODOT" --headless --path . --export-debug "Android" demo-racing.apk 2>&1 | tee export.log
+if grep -q "Failed to build project" export.log || [ ! -f demo-racing.apk ]; then
+    echo "La exportación ha fallado (mira export.log)."
+    exit 1
+fi
+
+if [ -d /sdcard/Download ]; then
+    cp demo-racing.apk /sdcard/Download/demo-racing.apk
+    echo "APK lista: Descargas/demo-racing.apk (ábrela desde el gestor de archivos para instalarla)."
+else
+    echo "APK lista: $PROJECT/demo-racing.apk"
+fi

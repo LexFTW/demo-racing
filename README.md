@@ -443,6 +443,8 @@ node gen.mjs
 
 **Sin abrir el editor:** doble clic en `build_apk.bat` (Windows). Hace `git pull`, importa los recursos y exporta el preset `Android` en modo debug a `demo-racing.apk` con Godot en línea de comandos (`--headless --export-debug`). Busca Godot 4.7.2 .NET en Descargas; si está en otro sitio, edita la línea `set "GODOT="`.
 
+**Desde el móvil (Termux):** `tools/build_apk_termux.sh` hace lo mismo dentro de Ubuntu en `proot-distro` (Godot .NET arm64, .NET 9, plantillas Android, firma debug) y deja la APK en Descargas. Las instrucciones están al principio del script.
+
 > Godot para Android no sirve para este proyecto: el editor de Android no admite C#.
 
 1. En Godot, ve a **Editor → Manage Export Templates** y descarga las plantillas de 4.7.2 (mono).
