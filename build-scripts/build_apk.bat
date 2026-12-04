@@ -5,7 +5,8 @@ rem Si Godot no esta en Descargas, pon su ruta aqui (el .exe "_console" muestra 
 set "GODOT="
 
 setlocal
-cd /d "%~dp0"
+rem The project is the folder above build-scripts.
+cd /d "%~dp0.."
 
 if not defined GODOT (
     for /r "%USERPROFILE%\Downloads" %%f in (Godot_v4.7.2-stable_mono_win64_console.exe) do if exist "%%f" set "GODOT=%%f"
