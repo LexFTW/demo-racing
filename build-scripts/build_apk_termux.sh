@@ -55,11 +55,35 @@ if ! command -v apksigner >/dev/null || ! command -v keytool >/dev/null; then
 fi
 
 echo "=== .NET 9 SDK ==="
+# Downloaded straight from Microsoft with a progress bar (dotnet-install.sh prints nothing for minutes).
+DOTNET_FEED="https://builds.dotnet.microsoft.com/dotnet"
 if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
-    echo "Descargando .NET 9 (~200 MB). Puede estar varios minutos sin mostrar nada: no lo interrumpas."
-    wget -q -O dotnet-install.sh https://dot.net/v1/dotnet-install.sh
-    bash dotnet-install.sh --channel 9.0 --install-dir "$DOTNET_ROOT" --verbose 2>&1 | grep -E "Downloading|Extracting|Installed|installed|error|failed" || true
-    "$DOTNET_ROOT/dotnet" --list-sdks
+    echo "[1/4] Buscando la última versión del SDK 9..."
+    DOTNET_VER=$(wget -qO- "$DOTNET_FEED/Sdk/9.0/latest.version" | tr -d '\r' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n1 || true)
+    if [ -z "$DOTNET_VER" ]; then
+        echo "No se ha podido consultar $DOTNET_FEED. Pruebo con el .NET 10 de Ubuntu (también compila net9)..."
+        DEBIAN_FRONTEND=noninteractive apt-get install -y dotnet-sdk-10.0
+        export DOTNET_ROOT=/usr/lib/dotnet
+        export PATH="$DOTNET_ROOT:$PATH"
+    fi
+fi
+if [ -z "${DOTNET_VER-x}" ]; then :  # Ubuntu fallback used
+elif ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
+    echo "      SDK $DOTNET_VER"
+    echo "[2/4] Descargando (~210 MB)..."
+    wget --progress=bar:force:noscroll -O dotnet-sdk.tar.gz \
+        "$DOTNET_FEED/Sdk/$DOTNET_VER/dotnet-sdk-$DOTNET_VER-linux-arm64.tar.gz"
+    echo "[3/4] Descomprimiendo en $DOTNET_ROOT (un par de minutos)..."
+    mkdir -p "$DOTNET_ROOT"
+    tar -xzf dotnet-sdk.tar.gz -C "$DOTNET_ROOT" --checkpoint=2000 --checkpoint-action=dot
+    echo
+    rm -f dotnet-sdk.tar.gz
+    echo "[4/4] Comprobando..."
+fi
+if ! "$DOTNET_ROOT/dotnet" --list-sdks; then
+    echo "El SDK de .NET está descargado pero no arranca. Salida de 'dotnet --info':"
+    "$DOTNET_ROOT/dotnet" --info || true
+    exit 1
 fi
 
 echo "=== Godot ${GODOT_VER} .NET (arm64) ==="
