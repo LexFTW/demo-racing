@@ -37,6 +37,14 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_EnableWriteXorExecute=0
 export DOTNET_GCHeapHardLimit=0x60000000
 
+# Plain Termux has no glibc (Godot and .NET cannot run there) and its apt has none of these packages.
+if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == *com.termux* ]] || ! grep -qi ubuntu /etc/os-release 2>/dev/null; then
+    echo "Este script se ejecuta dentro de Ubuntu, no en Termux. Primero:"
+    echo "    proot-distro login ubuntu --termux-home"
+    echo "y luego vuelve a lanzar:  bash ~/demo-racing/build-scripts/build_apk_termux.sh"
+    exit 1
+fi
+
 mkdir -p "$WORK"
 cd "$WORK"
 
