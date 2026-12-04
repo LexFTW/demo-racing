@@ -56,8 +56,10 @@ fi
 
 echo "=== .NET 9 SDK ==="
 if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
+    echo "Descargando .NET 9 (~200 MB). Puede estar varios minutos sin mostrar nada: no lo interrumpas."
     wget -q -O dotnet-install.sh https://dot.net/v1/dotnet-install.sh
-    bash dotnet-install.sh --channel 9.0 --install-dir "$DOTNET_ROOT"
+    bash dotnet-install.sh --channel 9.0 --install-dir "$DOTNET_ROOT" --verbose 2>&1 | grep -E "Downloading|Extracting|Installed|installed|error|failed" || true
+    "$DOTNET_ROOT/dotnet" --list-sdks
 fi
 
 echo "=== Godot ${GODOT_VER} .NET (arm64) ==="
