@@ -73,6 +73,10 @@ public partial class RaceHud : CanvasLayer
     private PanelContainer _menu = null!;
     private Button _dofButton = null!;
     private Button _soundButton = null!;
+    private Button _qualityButton = null!;
+    private double _lastFill = -1;
+    private const double HudRefreshSeconds = 0.1;
+    private Button _fpsButton = null!;
     private PanelContainer _podium = null!;
     private VBoxContainer _podiumRows = null!;
     private Label _podiumTitle = null!;
@@ -110,6 +114,8 @@ public partial class RaceHud : CanvasLayer
     public event Action? TrackCycled;
     public event Action? DepthOfFieldToggled;
     public event Action? SoundToggled;
+    public event Action? QualityCycled;
+    public event Action? FpsCycled;
     public event Action? RestartRequested;
     /// <summary>Pit-wall order for one of the player's cars.</summary>
     public event Action<string, DriverMode>? DriverModeSelected;
@@ -248,7 +254,7 @@ public partial class RaceHud : CanvasLayer
         header.Pressed += () =>
         {
             _showLeaderGap = !_showLeaderGap;
-            if (_last != null) UpdateSnapshot(_last);
+            if (_last != null) UpdateSnapshot(_last, true);
         };
         var hv = Fill(new VBoxContainer(), false);
         hv.AddThemeConstantOverride("separation", -8);
@@ -398,6 +404,10 @@ public partial class RaceHud : CanvasLayer
         h.AddChild(_dofButton);
         _soundButton = Pill("SONIDO: SÍ", () => SoundToggled?.Invoke(), 190);
         h.AddChild(_soundButton);
+        _qualityButton = Pill("GRÁFICOS: ALTA", () => QualityCycled?.Invoke(), 220);
+        h.AddChild(_qualityButton);
+        _fpsButton = Pill("FPS: 60", () => FpsCycled?.Invoke(), 140);
+        h.AddChild(_fpsButton);
         h.AddChild(Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230));
         h.AddChild(Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170));
         menu.AddChild(h);
@@ -693,6 +703,12 @@ public partial class RaceHud : CanvasLayer
 
     public void SetTrackName(string name) => _trackName = name;
 
+    public void SetGraphics(string quality, string fps)
+    {
+        _qualityButton.Text = $"GRÁFICOS: {quality}";
+        _fpsButton.Text = fps;
+    }
+
     public void SetSound(bool on) => _soundButton.Text = on ? "SONIDO: SÍ" : "SONIDO: NO";
     public void SetDepthOfField(bool on) => _dofButton.Text = on ? "DESENFOQUE: SÍ" : "DESENFOQUE: NO";
 
@@ -724,9 +740,28 @@ public partial class RaceHud : CanvasLayer
         if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
     }
 
-    public void UpdateSnapshot(RaceSnapshot s)
+    public void UpdateSnapshot(RaceSnapshot s, bool forceRefresh = false)
     {
+        var previous = _last;
         _last = s;
+        if (s.StartLights >= 0)
+        {
+            _startLights.Visible = true;
+            _startLights.Lit = s.StartLights;
+            _startLights.QueueRedraw();
+        }
+        else if (_startLights.Visible && _startLights.Lit >= 0)
+        {
+            _startLights.Lit = -1;
+            _lightsOutAt = _time;
+            _startLights.QueueRedraw();
+        }
+        // Snapshots come 30 times a second; the tower, cards and panels refresh ten times a second, which
+        // looks the same and saves a few thousand label updates per second (CPU, garbage) on phones.
+        bool force = forceRefresh || previous == null || ReferenceEquals(previous, s) || previous.Status != s.Status || previous.Session?.Type != s.Session?.Type
+            || previous.Session?.Intermission != s.Session?.Intermission || previous.Session?.Segment != s.Session?.Segment;
+        if (!force && _time - _lastFill < HudRefreshSeconds) return;
+        _lastFill = _time;
         var session = s.Session;
         var ordered = s.Cars.OrderBy(c => c.Position).ToList();
         var leader = ordered.FirstOrDefault(c => !c.Retired);
@@ -765,18 +800,6 @@ public partial class RaceHud : CanvasLayer
         UpdateFlag(s.Status);
 
         UpdateSetupPanel(s);
-        if (s.StartLights >= 0)
-        {
-            _startLights.Visible = true;
-            _startLights.Lit = s.StartLights;
-            _startLights.QueueRedraw();
-        }
-        else if (_startLights.Visible && _startLights.Lit >= 0)
-        {
-            _startLights.Lit = -1;
-            _lightsOutAt = _time;
-            _startLights.QueueRedraw();
-        }
         bool timed = session is { IsTimed: true };
         _podium.Visible = s.Status == RaceStatus.Finished && !timed;
         if (_podium.Visible) FillPodium(ordered);

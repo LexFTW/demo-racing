@@ -92,6 +92,8 @@ public partial class RaceController : Node3D
         LoadRoster();
         _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
         AddChild(_sun);
+        GraphicsSettings.Load();
+        GraphicsSettings.Apply(GetViewport(), _sun);
         _environment = new WorldEnvironment();
         AddChild(_environment);
 
@@ -137,6 +139,17 @@ public partial class RaceController : Node3D
             GameAudio.Muted = !GameAudio.Muted;
             _hud.SetSound(!GameAudio.Muted);
         };
+        _hud.QualityCycled += () =>
+        {
+            GraphicsSettings.CycleQuality();
+            _hud.SetGraphics(GraphicsSettings.QualityLabel, GraphicsSettings.FpsLabel);
+        };
+        _hud.FpsCycled += () =>
+        {
+            GraphicsSettings.CycleFps();
+            _hud.SetGraphics(GraphicsSettings.QualityLabel, GraphicsSettings.FpsLabel);
+        };
+        _hud.SetGraphics(GraphicsSettings.QualityLabel, GraphicsSettings.FpsLabel);
         _hud.DepthOfFieldToggled += () =>
         {
             _camera.DepthOfField = !_camera.DepthOfField;
@@ -402,8 +415,11 @@ public partial class RaceController : Node3D
         }
     }
 
+    public override void _ExitTree() => GraphicsSettings.Detach();
+
     public override void _Process(double delta)
     {
+        GraphicsSettings.Update(delta);
         if (_engine.IsRunning)
         {
             _raceClock += delta;
@@ -528,7 +544,7 @@ public partial class RaceController : Node3D
         if (!_views.ContainsKey(carId)) return;
         _followedCarId = carId;
         _hud.FollowedCarId = carId;
-        if (_curr != null) _hud.UpdateSnapshot(_curr);
+        if (_curr != null) _hud.UpdateSnapshot(_curr, true);
         _hud.SetOrders(_engine.PlayerOrders(carId));
         if (_camera.Mode == CameraMode.Overview)
         {

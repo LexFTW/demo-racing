@@ -367,7 +367,9 @@ public static class TrackBuilder
             });
         }
 
-        return batch.Commit("Circuit");
+        var circuit = batch.Commit("Circuit");
+        circuit.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; // flat: it only receives shadows
+        return circuit;
     }
 
     /// <summary>
@@ -495,7 +497,9 @@ public static class TrackBuilder
                 return new Vector3(origin.X + (cx + u) * cell, hgt, origin.Z + (cz + t) * cell);
             });
         }
-        return batch.Commit("Ground");
+        var ground = batch.Commit("Ground");
+        ground.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        return ground;
     }
 
     // ---------- Props ----------
@@ -962,7 +966,7 @@ public static class TrackBuilder
         }
         st.SetMaterial(grass);
         var mesh = st.Commit();
-        return new MeshInstance3D { Mesh = mesh, Name = "Foundations" };
+        return new MeshInstance3D { Mesh = mesh, Name = "Foundations", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     }
 
     /// <summary>Squared distance from a point to the circuit's centre line (every sample).</summary>
@@ -1255,6 +1259,13 @@ public static class TrackBuilder
     private const string CityKit = "res://assets/kenney/city/Models/GLB format/";
 
     /// <summary>A scattered prop: model path, scale, relative weight, and how far from the track it may sit.</summary>
+    /// <summary>Size of the scenery grid cells (world units), see <see cref="AddScenery"/>.</summary>
+    private const float SceneryCell = 110f;
+
+    private static bool IsSmallProp(string name) =>
+        name.Contains("grass") || name.Contains("flower") || name.Contains("plant") || name.Contains("mushroom")
+        || name.Contains("stump") || name.Contains("log") || name.Contains("cactus_short") || name.Contains("crop");
+
     private sealed record Prop(string Path, float Scale, float Weight, float MinDistance = 0, float MaxDistance = float.MaxValue);
 
     /// <summary>(prop list, how many to scatter, whether to cluster them into woods) for one layer of scenery.</summary>
@@ -1387,13 +1398,33 @@ public static class TrackBuilder
             for (int m = 0; m < props.Length; m++)
             {
                 if (transforms[m].Count == 0) continue;
-                foreach (var (mesh, local) in ModelLibrary.ExtractMeshes(props[m].Path, props[m].Scale))
+                // One multimesh per prop and grid cell (not per prop for the whole map): cells off screen are
+                // culled, out of the shadow range they skip the shadow pass, and far ones use the mesh LODs.
+                var cells = new Dictionary<(int, int), List<Transform3D>>();
+                foreach (var t in transforms[m])
                 {
-                    var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh };
-                    mm.InstanceCount = transforms[m].Count;
-                    for (int t = 0; t < transforms[m].Count; t++) mm.SetInstanceTransform(t, transforms[m][t] * local);
-                    root.AddChild(new MultiMeshInstance3D { Multimesh = mm, Name = System.IO.Path.GetFileNameWithoutExtension(props[m].Path) });
+                    var key = ((int)Mathf.Floor(t.Origin.X / SceneryCell), (int)Mathf.Floor(t.Origin.Z / SceneryCell));
+                    if (!cells.TryGetValue(key, out var list)) cells[key] = list = new List<Transform3D>();
+                    list.Add(t);
                 }
+                string name = System.IO.Path.GetFileNameWithoutExtension(props[m].Path);
+                bool small = IsSmallProp(name);
+                foreach (var (mesh, local) in ModelLibrary.ExtractMeshes(props[m].Path, props[m].Scale))
+                    foreach (var list in cells.Values)
+                    {
+                        var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh };
+                        mm.InstanceCount = list.Count;
+                        for (int t = 0; t < list.Count; t++) mm.SetInstanceTransform(t, list[t] * local);
+                        root.AddChild(new MultiMeshInstance3D
+                        {
+                            Multimesh = mm,
+                            Name = name,
+                            // Grass, flowers and bushes: no shadows, and gone in the distance (they are a few pixels there).
+                            CastShadow = small ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
+                            VisibilityRangeEnd = small ? 150 : 0,
+                            VisibilityRangeEndMargin = small ? 20 : 0,
+                        });
+                    }
             }
         }
     }

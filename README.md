@@ -414,6 +414,14 @@ La línea de salida se adelanta automáticamente por la recta cuando el trazado 
 - **HUD de retransmisión**: torre de tiempos inspirada en la F1 TV, ficha del piloto seguido al estilo Motorsport Manager, banner de dirección de carrera, avisos de adelantamiento y controles segmentados. Usa la tipografía Titillium Web (licencia OFL, en `assets/fonts`). No incluye logos ni tipografías oficiales.
 - **Profundidad de campo**: viene desactivada, porque en el renderizador Mobile deja halos y dobles alrededor de los coches. Se activa con el botón **DESENFOQUE** del HUD. Cuando está activa, enfoca el coche seguido en las cámaras COCHE y TV, y da un efecto de maqueta en el MAPA.
 
+## Rendimiento en móvil (`GraphicsSettings`)
+
+- **Resolución 3D dinámica**: en el móvil el mundo 3D se dibuja por debajo de la resolución de la pantalla y se reescala con FSR; la interfaz se queda a resolución nativa. La escala se mueve sola según el tiempo de GPU medido (ALTA 70–95 %, MEDIA 60–80 %, BAJA 50–65 %).
+- **FPS**: Swappy (frame pacing de Android) activado; por defecto se piden 120 fps en pantallas de 120 Hz. Menú → `FPS: 30/60/90/120`.
+- **Calidad**: menú → `GRÁFICOS: ALTA/MEDIA/BAJA` (sombras, distancia de sombra, umbral de LOD). Se guarda en `user://settings.cfg`.
+- **Escena**: la vegetación va en multimeshes por celdas de 110 u (se descartan las que no se ven y usan los LOD de malla); hierba, flores y arbustos no proyectan sombra y desaparecen a 150 u; el asfalto y el terreno no proyectan sombra; sombras con 2 cascadas en móvil.
+- **HUD**: la torre y las tarjetas se refrescan 10 veces por segundo (las instantáneas llegan a 30); en móvil el lienzo del HUD se escala ×1,12 para que el texto se lea en una pantalla de 6,5".
+
 ## Tests
 
 ```
