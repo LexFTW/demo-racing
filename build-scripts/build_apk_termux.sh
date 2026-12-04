@@ -8,6 +8,11 @@
 #   proot-distro login ubuntu
 #
 # Then, inside Ubuntu:   bash build_apk_termux.sh
+#
+# If the repo is already cloned in Termux (~/demo-racing), log in with your Termux home and run the script
+# from the clone; it builds that copy instead of cloning again:
+#   proot-distro login ubuntu --termux-home
+#   bash ~/demo-racing/build-scripts/build_apk_termux.sh
 # (the first run downloads ~1.5 GB: Godot, the export templates and .NET; later runs reuse them).
 set -euo pipefail
 
@@ -15,6 +20,9 @@ GODOT_VER="4.7.2"
 WORK="$HOME/godot-build"
 REPO_URL="${REPO_URL:-https://github.com/LexFTW/demo-racing.git}"
 PROJECT="$WORK/demo-racing"
+# Run from inside a clone (build-scripts/ of the project): build that one.
+SCRIPT_PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
+if [ -f "$SCRIPT_PROJECT/project.godot" ]; then PROJECT="$SCRIPT_PROJECT"; fi
 GODOT_DIR="$WORK/Godot_v${GODOT_VER}-stable_mono_linux_arm64"
 GODOT="$GODOT_DIR/Godot_v${GODOT_VER}-stable_mono_linux.arm64"
 TEMPLATES="$HOME/.local/share/godot/export_templates/${GODOT_VER}.stable.mono"
@@ -74,7 +82,7 @@ fi
 
 echo "=== Proyecto ==="
 if [ -d "$PROJECT/.git" ]; then
-    git -C "$PROJECT" pull --ff-only
+    git -C "$PROJECT" pull --ff-only || echo "(git pull ha fallado; se compila lo que hay en la carpeta)"
 else
     # Private repo: git asks for your GitHub user and a personal access token as the password.
     git clone "$REPO_URL" "$PROJECT"
