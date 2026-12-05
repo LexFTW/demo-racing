@@ -36,17 +36,15 @@ public partial class RaceHud
 
     private void BuildSetupPanel()
     {
-        _setupPanel = new PanelContainer { Visible = false, Theme = _root.Theme, CustomMinimumSize = new Vector2(1180, 0) };
-        _setupPanel.SetAnchorsPreset(Control.LayoutPreset.Center);
-        _setupPanel.GrowHorizontal = Control.GrowDirection.Both;
-        _setupPanel.GrowVertical = Control.GrowDirection.Both;
-        _setupPanel.AddThemeStyleboxOverride("panel", Style(CarbonDeep with { A = 0.98f }, 10, 0, 0));
+        // Full screen: while it is open the timing tower and driver cards are hidden (see ShowSetup).
+        _setupPanel = new PanelContainer { Visible = false, Theme = _root.Theme };
+        _setupPanel.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _setupPanel.AddThemeStyleboxOverride("panel", Style(CarbonDeep with { A = 0.99f }, 0, 0, 0));
         var box = Box(new VBoxContainer(), 0);
         box.AddChild(new ColorRect { Color = F1Red, CustomMinimumSize = new Vector2(0, 6) });
 
-        var pad = new MarginContainer();
-        foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 28);
-        foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 18);
+        var pad = new MarginContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        _setupPad = pad;
         var inner = Box(new VBoxContainer(), 12);
 
         var head = Box(new HBoxContainer(), 12);
@@ -67,10 +65,10 @@ public partial class RaceHud
         _setupNote = Text("", _semi, 16, Amber);
         inner.AddChild(_setupNote);
 
-        var columns = Box(new HBoxContainer(), 28);
+        var columns = Box(new HBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill }, 48);
 
         // Left: the five adjustments.
-        var left = Box(new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(560, 0) }, 10);
+        var left = Box(new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.25f, CustomMinimumSize = new Vector2(560, 0) }, 10);
         left.AddChild(Text("AJUSTES", _black, 18, Colors.White));
         // Touch-sized controls: a thick track with a big grabber, and - / + buttons for single steps
         // (hold them to keep stepping), so a value can be set exactly without dragging on a phone.
@@ -166,6 +164,7 @@ public partial class RaceHud
         var rightScroll = new ScrollContainer
         {
             CustomMinimumSize = new Vector2(520, 0),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
         };
@@ -189,6 +188,18 @@ public partial class RaceHud
         box.AddChild(pad);
         _setupPanel.AddChild(box);
         AddChild(_setupPanel);
+    }
+
+    private MarginContainer _setupPad = null!;
+
+    /// <summary>Same margins as the HUD (safe area: notch, rounded corners), plus a little room.</summary>
+    private void ApplySetupMargins(int left, int top, int right, int bottom)
+    {
+        if (_setupPad == null) return;
+        _setupPad.AddThemeConstantOverride("margin_left", left + 16);
+        _setupPad.AddThemeConstantOverride("margin_top", Math.Max(12, top - 4));
+        _setupPad.AddThemeConstantOverride("margin_right", right + 16);
+        _setupPad.AddThemeConstantOverride("margin_bottom", bottom + 4);
     }
 
     private const float StepButtonSize = 66;
@@ -255,6 +266,10 @@ public partial class RaceHud
         bool was = _setupPanel.Visible;
         _setupCarId = carId;
         _setupPanel.Visible = open;
+        // Full-screen panel: hide the tower, cards and control bar underneath so nothing overlaps or
+        // catches touches meant for the sliders.
+        _root.Visible = !open;
+        if (!open) StopStepRepeat();
         _feedbackKey = "";
         if (open && _last?.Cars.FirstOrDefault(c => c.CarId == carId) is { } car)
         {

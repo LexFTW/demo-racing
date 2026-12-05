@@ -213,6 +213,7 @@ public partial class RaceHud : CanvasLayer
         BuildPodium();
         BuildResults();
         BuildSetupPanel();
+        ApplySafeArea();
     }
 
     public override void _Process(double delta)
@@ -697,6 +698,7 @@ public partial class RaceHud : CanvasLayer
         _root.AddThemeConstantOverride("margin_top", top);
         _root.AddThemeConstantOverride("margin_right", right);
         _root.AddThemeConstantOverride("margin_bottom", bottom);
+        ApplySetupMargins(left, top, right, bottom);
     }
 
     // ---------- Updates ----------
