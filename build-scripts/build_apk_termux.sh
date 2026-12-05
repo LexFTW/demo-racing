@@ -139,9 +139,20 @@ fi
 cd "$PROJECT"
 
 echo "=== Ajustes del editor ==="
-# The first headless run creates the editor settings; then point them at the SDK, Java and keystore.
-"$GODOT" --headless --path . --quit >/dev/null 2>&1 || true
-SETTINGS=$(ls "$HOME"/.config/godot/editor_settings-4*.tres | head -n1)
+echo -n "Godot: "
+if ! "$GODOT" --headless --version; then
+    echo "Godot no arranca dentro de Ubuntu. Salida completa:"
+    "$GODOT" --headless --verbose --version || true
+    exit 1
+fi
+# Godot only writes its editor settings when the editor itself runs, so create them if they do not exist
+# yet (same file name the editor uses: editor_settings-<major>.<minor>.tres).
+SETTINGS_DIR="$HOME/.config/godot"
+SETTINGS="$SETTINGS_DIR/editor_settings-${GODOT_VER%.*}.tres"
+mkdir -p "$SETTINGS_DIR"
+if [ ! -f "$SETTINGS" ]; then
+    printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n' > "$SETTINGS"
+fi
 JAVA_HOME_DIR=$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")
 sed -i '/^export\/android\/\(android_sdk_path\|java_sdk_path\|debug_keystore\|debug_keystore_user\|debug_keystore_pass\) /d' "$SETTINGS"
 cat >> "$SETTINGS" <<EOF
@@ -151,6 +162,7 @@ export/android/debug_keystore = "$KEYSTORE"
 export/android/debug_keystore_user = "androiddebugkey"
 export/android/debug_keystore_pass = "android"
 EOF
+echo "Ajustes: $SETTINGS (SDK $SDK, Java $JAVA_HOME_DIR)"
 
 echo "=== Importando recursos (la primera vez tarda) ==="
 "$GODOT" --headless --path . --import
@@ -160,6 +172,12 @@ rm -f demo-racing.apk
 "$GODOT" --headless --path . --export-debug "Android" demo-racing.apk 2>&1 | tee export.log
 if grep -q "Failed to build project" export.log || [ ! -f demo-racing.apk ]; then
     echo "La exportación ha fallado (mira export.log)."
+    if grep -q "Failed to build project" export.log; then
+        echo "Falló la compilación de C#. Errores de MSBuild:"
+        dotnet publish demo-racing.csproj -c ExportDebug -r android-arm64 --self-contained -p:GodotTargetPlatform=android 2>&1 \
+            | tee msbuild.log | grep -E "error|Error" | head -n 25 || true
+        echo "(completo en msbuild.log)"
+    fi
     exit 1
 fi
 
