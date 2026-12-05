@@ -72,48 +72,61 @@ public partial class RaceHud
         // Left: the five adjustments.
         var left = Box(new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(560, 0) }, 10);
         left.AddChild(Text("AJUSTES", _black, 18, Colors.White));
-        var grabber = Grabber(26, Colors.White);
-        var grabberHot = Grabber(30, F1Red);
+        // Touch-sized controls: a thick track with a big grabber, and - / + buttons for single steps
+        // (hold them to keep stepping), so a value can be set exactly without dragging on a phone.
+        var grabber = Grabber(46, Colors.White);
+        var grabberHot = Grabber(52, F1Red);
         foreach (var p in SetupModel.Params)
         {
-            var block = Box(new VBoxContainer(), 0);
+            var param = p;
+            var block = Box(new VBoxContainer(), 2);
             var top = Box(new HBoxContainer(), 8);
-            var name = Text(SetupModel.ParamName(p), _bold, 16, Colors.White);
+            var name = Text(SetupModel.ParamName(p), _bold, 18, Colors.White);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            name.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             top.AddChild(name);
-            var tested = Text("", _semi, 14, Muted);
+            var tested = Text("", _semi, 15, Muted);
+            tested.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             top.AddChild(tested);
-            var value = Text("50", _black, 18, Colors.White);
-            value.CustomMinimumSize = new Vector2(40, 0);
+            var value = Text("50", _black, 24, Colors.White);
+            value.CustomMinimumSize = new Vector2(52, 0);
             value.HorizontalAlignment = HorizontalAlignment.Right;
             top.AddChild(value);
             block.AddChild(top);
 
-            var slider = new HSlider { MinValue = 0, MaxValue = 100, Step = 1, CustomMinimumSize = new Vector2(0, 36), FocusMode = Control.FocusModeEnum.None };
-            slider.AddThemeStyleboxOverride("slider", Style(new Color(1, 1, 1, 0.16f), 4, 0, 4));
-            slider.AddThemeStyleboxOverride("grabber_area", Style(F1Red, 4, 0, 4));
-            slider.AddThemeStyleboxOverride("grabber_area_highlight", Style(F1Red.Lightened(0.15f), 4, 0, 4));
+            var line = Box(new HBoxContainer(), 10);
+            var slider = new HSlider { MinValue = 0, MaxValue = 100, Step = 1, CustomMinimumSize = new Vector2(0, 66), FocusMode = Control.FocusModeEnum.None, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            slider.AddThemeStyleboxOverride("slider", Style(new Color(1, 1, 1, 0.16f), 7, 0, 7));
+            slider.AddThemeStyleboxOverride("grabber_area", Style(F1Red, 7, 0, 7));
+            slider.AddThemeStyleboxOverride("grabber_area_highlight", Style(F1Red.Lightened(0.15f), 7, 0, 7));
             slider.AddThemeIconOverride("grabber", grabber);
             slider.AddThemeIconOverride("grabber_highlight", grabberHot);
-            slider.AddThemeIconOverride("grabber_disabled", Grabber(22, new Color(1, 1, 1, 0.3f)));
-            var param = p;
+            slider.AddThemeIconOverride("grabber_disabled", Grabber(40, new Color(1, 1, 1, 0.3f)));
             slider.ValueChanged += v => OnSlider(param, v);
-            block.AddChild(slider);
+            var minus = StepButton("−", () => slider.Value -= 1);
+            var plus = StepButton("+", () => slider.Value += 1);
+            line.AddChild(minus);
+            line.AddChild(slider);
+            line.AddChild(plus);
+            block.AddChild(line);
 
             var ends = Box(new HBoxContainer(), 0);
+            ends.AddChild(new Control { CustomMinimumSize = new Vector2(StepButtonSize + 10, 0) });
             var (low, high) = SetupModel.ParamEnds(p);
-            var l = Text("◀ " + low, _semi, 13, Muted);
+            var l = Text("◀ " + low, _semi, 14, Muted);
             l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             ends.AddChild(l);
-            ends.AddChild(Text(high + " ▶", _semi, 13, Muted));
+            ends.AddChild(Text(high + " ▶", _semi, 14, Muted));
+            ends.AddChild(new Control { CustomMinimumSize = new Vector2(StepButtonSize + 10, 0) });
             block.AddChild(ends);
             left.AddChild(block);
             _sliders[p] = (slider, value, tested);
+            _stepButtons[p] = (minus, plus);
         }
         columns.AddChild(left);
 
         // Right: what the driver said.
-        var right = Box(new VBoxContainer { CustomMinimumSize = new Vector2(500, 0) }, 10);
+        var right = Box(new VBoxContainer { CustomMinimumSize = new Vector2(500, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, 10);
         right.AddChild(Text("COMENTARIOS DEL PILOTO", _black, 18, Colors.White));
         _setupDriverLine = Text("", _semi, 15, Muted);
         _setupDriverLine.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -149,7 +162,15 @@ public partial class RaceHud
             right.AddChild(panel);
             _areaViews[area] = (rating, bars, comment, zone);
         }
-        columns.AddChild(right);
+        // The driver's comments scroll (drag with a finger) so the panel fits a phone screen.
+        var rightScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(520, 0),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+        };
+        rightScroll.AddChild(right);
+        columns.AddChild(rightScroll);
         inner.AddChild(columns);
 
         var buttons = Box(new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }, 14);
@@ -168,6 +189,49 @@ public partial class RaceHud
         box.AddChild(pad);
         _setupPanel.AddChild(box);
         AddChild(_setupPanel);
+    }
+
+    private const float StepButtonSize = 66;
+    private readonly Dictionary<SetupParam, (Button Minus, Button Plus)> _stepButtons = new();
+    private Timer? _stepRepeat;
+    private Action? _stepAction;
+
+    /// <summary>Square - / + button: one step per tap, and repeating steps while held down.</summary>
+    private Button StepButton(string text, Action step)
+    {
+        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(StepButtonSize, StepButtonSize) };
+        b.AddThemeFontSizeOverride("font_size", 34);
+        b.AddThemeStyleboxOverride("normal", Style(CarbonRow, 8, 0, 0, new Color(1, 1, 1, 0.18f)));
+        b.AddThemeStyleboxOverride("hover", Style(CarbonRow.Lightened(0.08f), 8, 0, 0, new Color(1, 1, 1, 0.3f)));
+        b.AddThemeStyleboxOverride("pressed", Style(F1Red, 8, 0, 0));
+        b.AddThemeStyleboxOverride("disabled", Style(CarbonRow with { A = 0.4f }, 8, 0, 0));
+        if (_stepRepeat == null)
+        {
+            _stepRepeat = new Timer { OneShot = false };
+            _stepRepeat.Timeout += () =>
+            {
+                _stepAction?.Invoke();
+                _stepRepeat.WaitTime = 0.06; // after the first pause, fast steps
+            };
+            AddChild(_stepRepeat);
+        }
+        b.ButtonDown += () =>
+        {
+            if (b.Disabled) return;
+            step();
+            _stepAction = step;
+            _stepRepeat.WaitTime = 0.4;
+            _stepRepeat.Start();
+        };
+        b.ButtonUp += StopStepRepeat;
+        b.MouseExited += StopStepRepeat;
+        return b;
+    }
+
+    private void StopStepRepeat()
+    {
+        _stepRepeat?.Stop();
+        _stepAction = null;
     }
 
     private static ImageTexture Grabber(int size, Color color)
@@ -244,6 +308,8 @@ public partial class RaceHud
             : "El coche está en pista: los ajustes solo se pueden cambiar en el garaje.";
         _setupNote.AddThemeColorOverride("font_color", garage ? Muted : Amber);
         foreach (var (_, (slider, _, _)) in _sliders) slider.Editable = garage;
+        foreach (var (_, (minus, plus)) in _stepButtons) minus.Disabled = plus.Disabled = !garage;
+        if (!garage) StopStepRepeat();
         if (!garage)
         {
             // On track the engineer may not touch it, but show what the car is running.
