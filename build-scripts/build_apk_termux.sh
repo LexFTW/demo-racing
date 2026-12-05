@@ -30,12 +30,22 @@ SDK="$WORK/android-sdk"
 KEYSTORE="$WORK/debug.keystore"
 RELEASES="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VER}-stable"
 
-# .NET under proot: these avoid the usual "Failed to create CoreCLR" / W^X mapping errors.
-export DOTNET_ROOT="$HOME/.dotnet"
+# .NET inside proot Ubuntu. Lessons from a real POCO X8 Pro run:
+# - with --termux-home, PATH still holds Termux's bin folder, whose own `dotnet` fails with
+#   "libhostfxr.so not found": drop every Termux entry so Ubuntu's .NET (and Godot) never pick it up;
+# - DOTNET_ROOT must be set explicitly or the host looks in Termux's folders;
+# - without a GC heap limit CoreCLR dies with "GC heap initialization failed 0x8007000E" (proot reports
+#   the memory oddly): 0x1C0000000 = 7 GiB is the value that worked.
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v 'com\.termux' | paste -sd: -)
+DOTNET_ROOT="/usr/local/share/dotnet"
+# An install from an older version of this script lives in ~/.dotnet: keep using it if it is there.
+if [ ! -x "$DOTNET_ROOT/dotnet" ] && [ -x "$HOME/.dotnet/dotnet" ]; then DOTNET_ROOT="$HOME/.dotnet"; fi
+export DOTNET_ROOT
 export PATH="$DOTNET_ROOT:$PATH"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_NOLOGO=1
 export DOTNET_EnableWriteXorExecute=0
-export DOTNET_GCHeapHardLimit=0x60000000
+export DOTNET_GCHeapHardLimit=1C0000000
 
 # Plain Termux has no glibc (Godot and .NET cannot run there) and its apt has none of these packages.
 if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == *com.termux* ]] || ! grep -qi ubuntu /etc/os-release 2>/dev/null; then
@@ -49,46 +59,49 @@ mkdir -p "$WORK"
 cd "$WORK"
 
 echo "=== Paquetes del sistema ==="
-if ! command -v apksigner >/dev/null || ! command -v keytool >/dev/null; then
+if ! command -v apksigner >/dev/null || ! command -v keytool >/dev/null || ! command -v curl >/dev/null || ! command -v zipalign >/dev/null; then
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y openjdk-17-jdk-headless apksigner zipalign git unzip wget ca-certificates libicu-dev
+    DEBIAN_FRONTEND=noninteractive apt-get install -y default-jdk-headless apksigner zipalign git unzip curl ca-certificates libicu-dev
+else
+    echo "Ya instalados."
 fi
 
 echo "=== .NET 9 SDK ==="
-# Downloaded straight from Microsoft with a progress bar (dotnet-install.sh prints nothing for minutes).
+# Straight tarball download with curl -4 (IPv6 can hang inside proot) and a progress bar.
 DOTNET_FEED="https://builds.dotnet.microsoft.com/dotnet"
-if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
+if "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
+    echo "Ya instalado en $DOTNET_ROOT."
+else
+    DOTNET_ROOT="/usr/local/share/dotnet"
+    export DOTNET_ROOT
+    export PATH="$DOTNET_ROOT:$PATH"
     echo "[1/4] Buscando la última versión del SDK 9..."
-    DOTNET_VER=$(wget -qO- "$DOTNET_FEED/Sdk/9.0/latest.version" | tr -d '\r' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n1 || true)
+    DOTNET_VER=$(curl -4fsSL "$DOTNET_FEED/Sdk/9.0/latest.version" | tr -d '\r' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n1 || true)
     if [ -z "$DOTNET_VER" ]; then
-        echo "No se ha podido consultar $DOTNET_FEED. Pruebo con el .NET 10 de Ubuntu (también compila net9)..."
-        DEBIAN_FRONTEND=noninteractive apt-get install -y dotnet-sdk-10.0
-        export DOTNET_ROOT=/usr/lib/dotnet
-        export PATH="$DOTNET_ROOT:$PATH"
+        echo "No se ha podido consultar $DOTNET_FEED (¿sin internet?)."
+        exit 1
     fi
-fi
-if [ -z "${DOTNET_VER-x}" ]; then :  # Ubuntu fallback used
-elif ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q '^9\.'; then
     echo "      SDK $DOTNET_VER"
     echo "[2/4] Descargando (~210 MB)..."
-    wget --progress=bar:force:noscroll -O dotnet-sdk.tar.gz \
-        "$DOTNET_FEED/Sdk/$DOTNET_VER/dotnet-sdk-$DOTNET_VER-linux-arm64.tar.gz"
+    curl -4fL --progress-bar -o dotnet-sdk.tar.gz "$DOTNET_FEED/Sdk/$DOTNET_VER/dotnet-sdk-$DOTNET_VER-linux-arm64.tar.gz"
     echo "[3/4] Descomprimiendo en $DOTNET_ROOT (un par de minutos)..."
     mkdir -p "$DOTNET_ROOT"
     tar -xzf dotnet-sdk.tar.gz -C "$DOTNET_ROOT" --checkpoint=2000 --checkpoint-action=dot
     echo
     rm -f dotnet-sdk.tar.gz
+    ln -sf "$DOTNET_ROOT/dotnet" /usr/local/bin/dotnet
     echo "[4/4] Comprobando..."
 fi
-if ! "$DOTNET_ROOT/dotnet" --list-sdks; then
-    echo "El SDK de .NET está descargado pero no arranca. Salida de 'dotnet --info':"
-    "$DOTNET_ROOT/dotnet" --info || true
+if ! dotnet --list-sdks; then
+    echo "El SDK de .NET está instalado pero no arranca. Salida de 'dotnet --info':"
+    dotnet --info || true
     exit 1
 fi
-
+echo "dotnet: $(command -v dotnet)"
 echo "=== Godot ${GODOT_VER} .NET (arm64) ==="
 if [ ! -x "$GODOT" ]; then
-    wget -q --show-progress -O godot.zip "$RELEASES/Godot_v${GODOT_VER}-stable_mono_linux_arm64.zip"
+    echo "Descargando Godot (~100 MB)..."
+    curl -4fL --progress-bar -o godot.zip "$RELEASES/Godot_v${GODOT_VER}-stable_mono_linux_arm64.zip"
     unzip -q -o godot.zip && rm godot.zip
     chmod +x "$GODOT"
 fi
@@ -96,7 +109,9 @@ fi
 echo "=== Plantillas de exportación (solo Android) ==="
 if [ ! -f "$TEMPLATES/android_debug.apk" ]; then
     mkdir -p "$TEMPLATES"
-    wget -q --show-progress -O templates.tpz "$RELEASES/Godot_v${GODOT_VER}-stable_mono_export_templates.tpz"
+    echo "Descargando plantillas (~1,2 GB, la descarga más larga; si se corta, se reanuda)..."
+    curl -4fL --progress-bar -C - -o templates.tpz "$RELEASES/Godot_v${GODOT_VER}-stable_mono_export_templates.tpz" \
+        || echo "(curl ha terminado con aviso; si el archivo está completo, se descomprime igual)"
     unzip -q -o -j templates.tpz 'templates/android_debug.apk' 'templates/android_release.apk' 'templates/version.txt' -d "$TEMPLATES"
     rm templates.tpz
 fi
