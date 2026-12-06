@@ -34,6 +34,8 @@ public sealed record Driver(string Id, string TeamId, string Name, int Number, d
 	public string Code { get; init; } = "";
 	/// <summary>Id in the roster file (used to find the driver's portrait); empty for generated drivers.</summary>
 	public string RosterId { get; init; } = "";
+	/// <summary>Stable identity across grids and leagues (roster id, or "gen-…" for a generated driver).</summary>
+	public string Key { get; init; } = "";
 }
 
 /// <summary>
@@ -142,7 +144,7 @@ public static class Drivers
 					Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
 					Abilities: r.ToAbilities(),
 					Country: r.CountryCode,
-					Overall: r.Overall) { RosterId = r.Id });
+					Overall: r.Overall) { RosterId = r.Id, Key = r.Id });
 			}
 			else
 			{
@@ -194,6 +196,37 @@ public static class Drivers
 		return drivers.Select(d => d with { Code = codes[d.Id] }).ToList();
 	}
 
+	/// <summary>Stable id of a driver across grids and leagues: the roster id, or the stand-in's name.</summary>
+	public static string KeyOf(Driver d) => d.Key.Length > 0 ? d.Key : d.RosterId.Length > 0 ? d.RosterId : "gen-" + d.Id;
+
+	/// <summary>
+	/// Seats the current grid by a league's lineup (team id → driver keys from <see cref="KeyOf"/>): car
+	/// ids stay "{team}-1/2" in lineup order. Drivers missing from the lineup fill any empty seat, so the
+	/// grid always has two per team.
+	/// </summary>
+	public static void UseLineup(IReadOnlyDictionary<string, List<string>> lineup)
+	{
+		var byKey = _all.ToDictionary(KeyOf);
+		var used = new HashSet<string>();
+		var seats = new List<(Team Team, int Seat, Driver? Driver)>();
+		foreach (var team in Teams.All)
+		{
+			var keys = lineup.TryGetValue(team.Id, out var k) ? k : new List<string>();
+			for (int seat = 0; seat < 2; seat++)
+			{
+				Driver? d = seat < keys.Count && byKey.TryGetValue(keys[seat], out var found) && used.Add(keys[seat]) ? found : null;
+				seats.Add((team, seat, d));
+			}
+		}
+		var spare = new Queue<Driver>(_all.Where(d => !used.Contains(KeyOf(d))));
+		var result = seats.Select(s =>
+		{
+			var d = s.Driver ?? spare.Dequeue();
+			return d with { Id = $"{s.Team.Id}-{s.Seat + 1}", TeamId = s.Team.Id };
+		}).ToList();
+		Set(result);
+	}
+
 	private static void Set(IReadOnlyList<Driver> drivers)
 	{
 		drivers = WithCodes(drivers);
@@ -223,7 +256,7 @@ public static class Drivers
 				Number: index + 1,
 				Skill: 0.97 + (index * 37 % 10) / 100.0 + (seat == 0 ? 0.015 : 0),
 				Riskiness: 0.2 + (index * 53 % 10) / 20.0,
-				Abilities: abilities);
+				Abilities: abilities) { Key = $"gen-{team.Id}-{seat + 1}" };
 		}))
 		.ToList();
 }

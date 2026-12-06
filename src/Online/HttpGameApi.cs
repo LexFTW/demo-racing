@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+namespace DemoRacing.Online;
+
+/// <summary>
+/// The real server (Fastify API): same routes and envelopes as the web client. Network failures and
+/// non-JSON answers come back as failed results, never as exceptions, so screens handle one path.
+/// </summary>
+public sealed class HttpGameApi : IGameApi
+{
+    private readonly HttpClient _http;
+
+    public HttpGameApi(string baseUrl, Func<string?>? accessToken = null)
+    {
+        _http = new HttpClient { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) };
+        AccessToken = accessToken;
+    }
+
+    /// <summary>Supabase session token for the Authorization header, once auth is online.</summary>
+    public Func<string?>? AccessToken { get; set; }
+
+    public bool IsLocal => false;
+
+    private static string E(string s) => Uri.EscapeDataString(s);
+
+    private async Task<ApiResult<T>> Send<T>(HttpMethod method, string path, object? body = null)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(method, path.TrimStart('/'));
+            if (AccessToken?.Invoke() is { Length: > 0 } token)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (body != null || method == HttpMethod.Post)
+                request.Content = new StringContent(JsonSerializer.Serialize(body ?? new { }, Json.Options), Encoding.UTF8, "application/json");
+            using var response = await _http.SendAsync(request).ConfigureAwait(false);
+            string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(text))
+                return ApiResult<T>.Fail("EmptyResponse", $"HTTP {(int)response.StatusCode}", (int)response.StatusCode);
+            var result = JsonSerializer.Deserialize<ApiResult<T>>(text, Json.Options);
+            if (result == null) return ApiResult<T>.Fail("InvalidResponse", "Respuesta vacía", (int)response.StatusCode);
+            return result.IsSuccess || result.Error != null
+                ? result
+                : ApiResult<T>.Fail("HttpError", $"HTTP {(int)response.StatusCode}", (int)response.StatusCode);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return ApiResult<T>.Fail("NetworkError", "No se puede conectar con el servidor: " + e.Message, 0);
+        }
+    }
+
+    public Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request) => Send<LeagueResponse>(HttpMethod.Post, "/leagues", request);
+    public Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId) =>
+        Send<List<LeagueResponse>>(HttpMethod.Get, playerId == null ? "/leagues" : $"/leagues?playerId={E(playerId)}");
+    public Task<ApiResult<LeagueResponse>> GetLeague(string leagueId) => Send<LeagueResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}");
+    public Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId) => Send<List<ParticipantResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/participants");
+    public Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req) => Send<LeagueResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/participants", req);
+    public Task<ApiResult<LeagueResponse>> StartLeague(string leagueId) => Send<LeagueResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/start");
+    public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId) => Send<List<LeagueDriverResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/drivers");
+
+    public Task<ApiResult<List<TeamResponse>>> GetTeams() => Send<List<TeamResponse>>(HttpMethod.Get, "/teams");
+    public Task<ApiResult<List<LeagueTeamResponse>>> GetLeagueTeams(string leagueId) => Send<List<LeagueTeamResponse>>(HttpMethod.Get, $"/league-teams/{E(leagueId)}");
+    public Task<ApiResult<LeagueTeamResponse>> AssignPlayer(string leagueId, string leagueTeamId, string playerId) =>
+        Send<LeagueTeamResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/assign-player", new { playerId });
+
+    public Task<ApiResult<List<LeagueStaffMarketItemResponse>>> GetStaffMarket(string leagueId) => Send<List<LeagueStaffMarketItemResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/staff");
+    public Task<ApiResult<List<LeagueStaffMarketItemResponse>>> GenerateStaff(string leagueId) => Send<List<LeagueStaffMarketItemResponse>>(HttpMethod.Post, $"/leagues/{E(leagueId)}/staff/generate");
+    public Task<ApiResult<List<StaffMemberResponse>>> GetStaffCatalog() => Send<List<StaffMemberResponse>>(HttpMethod.Get, "/staff");
+    public Task<ApiResult<StaffChangeResponse>> FireStaff(string leagueId, string leagueTeamId, string leagueStaffId) =>
+        Send<StaffChangeResponse>(HttpMethod.Delete, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/staff/{E(leagueStaffId)}");
+    public Task<ApiResult<StaffNegotiationResponse>> OpenNegotiation(string leagueId, string leagueTeamId, string leagueStaffId) =>
+        Send<StaffNegotiationResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/staff/{E(leagueStaffId)}/negotiations");
+    public Task<ApiResult<ProposalResponse>> Propose(string leagueId, string leagueTeamId, string negotiationId, ProposalRequest request) =>
+        Send<ProposalResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/negotiations/{E(negotiationId)}/proposals", request);
+
+    public Task<ApiResult<List<DriverAuctionResponse>>> GetDriverAuctions(string leagueId, string? leagueTeamId) =>
+        Send<List<DriverAuctionResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/driver-auctions" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
+    public Task<ApiResult<List<DriverAuctionResponse>>> GenerateDriverAuctions(string leagueId) => Send<List<DriverAuctionResponse>>(HttpMethod.Post, $"/leagues/{E(leagueId)}/driver-auctions/generate");
+    public Task<ApiResult<DriverAuctionResponse>> PlaceBid(string leagueId, string leagueTeamId, string auctionId, long amount) =>
+        Send<DriverAuctionResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/driver-auctions/{E(auctionId)}/bids",
+            new PlaceBidRequest { Amount = amount, IdempotencyKey = Guid.NewGuid().ToString() });
+}

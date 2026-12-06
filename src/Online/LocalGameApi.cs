@@ -1,0 +1,400 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using DemoRacing.Domain;
+
+namespace DemoRacing.Online;
+
+/// <summary>Where the on-device server keeps its state (a file under user:// in the game, memory in tests).</summary>
+public interface ILocalStore
+{
+    string? Load();
+    void Save(string json);
+}
+
+public sealed class MemoryStore : ILocalStore
+{
+    public string? Json;
+    public string? Load() => Json;
+    public void Save(string json) => Json = json;
+}
+
+/// <summary>
+/// The game server running on the phone while the online API is down. Same contracts and rules the
+/// screens expect from the real server, persisted as one JSON document. What other managers and the
+/// server clock would do online (filling seats, closing auction rounds, phase changes) is exposed through
+/// <see cref="ILocalServerControls"/>, and AI managers play the teams nobody picked.
+/// </summary>
+public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
+{
+    // ---------- Persisted state ----------
+
+    public sealed class Bid
+    {
+        public string LeagueTeamId { get; set; } = "";
+        public long Amount { get; set; }
+        public int Seq { get; set; }
+    }
+
+    public sealed class Auction
+    {
+        public string Id { get; set; } = "";
+        public string LeagueId { get; set; } = "";
+        public string DriverId { get; set; } = "";
+        public string MaskedCode { get; set; } = "";
+        public string Status { get; set; } = "OPEN";
+        public List<Bid> Bids { get; set; } = new();
+        public AuctionWinner? Winner { get; set; }
+    }
+
+    public sealed class LeagueExtra
+    {
+        public string LeagueId { get; set; } = "";
+        /// <summary>1..4 while the auction runs; 5 once resolved.</summary>
+        public int AuctionRound { get; set; }
+        public int BidSeq { get; set; }
+    }
+
+    public sealed class State
+    {
+        public int Version { get; set; } = 1;
+        public List<ParticipantResponse> Users { get; set; } = new();
+        public List<LeagueResponse> Leagues { get; set; } = new();
+        public List<LeagueExtra> Extras { get; set; } = new();
+        public List<LeagueTeamResponse> LeagueTeams { get; set; } = new();
+        public List<LeagueStaffMarketItemResponse> Staff { get; set; } = new();
+        public List<StaffNegotiationResponse> Negotiations { get; set; } = new();
+        public List<LeagueDriverResponse> Drivers { get; set; } = new();
+        public List<Auction> Auctions { get; set; } = new();
+    }
+
+    private readonly ILocalStore _store;
+    private State _s;
+
+    /// <summary>Raised for realtime messages (league id, message) — see <see cref="LocalRealtime"/>.</summary>
+    public event Action<string, RealtimeMessage>? Published;
+
+    public LocalGameApi(ILocalStore store)
+    {
+        _store = store;
+        _s = Read(store.Load());
+    }
+
+    private static State Read(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new State();
+        try { return JsonSerializer.Deserialize<State>(json, Json.Options) ?? new State(); }
+        catch (JsonException) { return new State(); }
+    }
+
+    private void Commit() => _store.Save(JsonSerializer.Serialize(_s, Json.Options));
+
+    public bool IsLocal => true;
+
+    public State Snapshot => _s;
+
+    // ---------- Rules (tuning) ----------
+
+    public const int AcceptanceScore = 80;
+    public const int NegotiationPatience = 3;
+    public const long MinRaise = 500_000;
+    public static readonly string[] PhaseNames = { "Descubrimiento", "Investigación", "Evaluación", "Resolución" };
+    public static readonly double[] PhaseMinBid = { 0.25, 0.4, 0.6, 0.8 };
+
+    public static int MaxSlots(string role) => role switch
+    {
+        StaffRole.RaceEngineer => 2,
+        StaffRole.DepartmentChief => 3,
+        _ => 1,
+    };
+
+    public static readonly Dictionary<string, string[]> StatOrder = new()
+    {
+        [StaffRole.RaceEngineer] = new[] { "strategy", "setup", "communication", "experience", "motivation" },
+        [StaffRole.DepartmentChief] = new[] { "design", "reliability", "innovation", "leadership" },
+        [StaffRole.PitCrew] = new[] { "speed", "consistency", "composure", "teamwork" },
+    };
+
+    private static readonly Dictionary<string, double[]> OverallWeights = new()
+    {
+        [StaffRole.RaceEngineer] = new[] { 0.30, 0.25, 0.20, 0.15, 0.10 },
+        [StaffRole.DepartmentChief] = new[] { 0.30, 0.25, 0.20, 0.25 },
+        [StaffRole.PitCrew] = new[] { 0.35, 0.25, 0.20, 0.20 },
+    };
+
+    /// <summary>Same weights as the web client's <c>getStaffOverall</c>.</summary>
+    public static int StaffOverall(string role, IReadOnlyDictionary<string, int> stats)
+    {
+        var keys = StatOrder[role];
+        var w = OverallWeights[role];
+        double total = 0;
+        for (int i = 0; i < keys.Length; i++) total += (stats.TryGetValue(keys[i], out var v) ? v : 0) * w[i];
+        return (int)Math.Round(total);
+    }
+
+    public static long SuggestedWeeklySalary(int overall) => overall * 1000L;
+
+    /// <summary>Deterministic 0..1 roll from text (FNV-1a): same league, same answers.</summary>
+    public static double Roll(string key)
+    {
+        uint h = 2166136261;
+        foreach (char c in key) { h ^= c; h *= 16777619; }
+        h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+        return (h & 0xFFFFFF) / (double)0x1000000;
+    }
+
+    private static string NewId() => Guid.NewGuid().ToString();
+    private static string Now() => DateTime.UtcNow.ToString("o");
+
+    private static ApiResult<T> NotFound<T>(string what) => ApiResult<T>.Fail("NotFound", $"{what} no encontrado", 404);
+    private static ApiResult<T> Conflict<T>(string message) => ApiResult<T>.Fail("Conflict", message, 409);
+    private static ApiResult<T> Invalid<T>(string message) => ApiResult<T>.Fail("ValidationError", message, 400);
+
+    private static Task<ApiResult<T>> Done<T>(ApiResult<T> r) => Task.FromResult(r);
+
+    private LeagueExtra Extra(string leagueId)
+    {
+        var e = _s.Extras.FirstOrDefault(x => x.LeagueId == leagueId);
+        if (e == null) { e = new LeagueExtra { LeagueId = leagueId }; _s.Extras.Add(e); }
+        return e;
+    }
+
+    private void Publish(string leagueId, string type, object payload)
+    {
+        var msg = new RealtimeMessage
+        {
+            Type = type,
+            EventId = NewId(),
+            Payload = JsonSerializer.SerializeToElement(payload, Json.Options),
+        };
+        Published?.Invoke(leagueId, msg);
+    }
+
+    // ---------- Users (local auth) ----------
+
+    public UserSession RegisterUser(string userId, string fullName)
+    {
+        var u = _s.Users.FirstOrDefault(x => x.Id == userId);
+        if (u == null) { u = new ParticipantResponse { Id = userId }; _s.Users.Add(u); }
+        u.FullName = fullName;
+        Commit();
+        return new UserSession { UserId = userId, FullName = fullName };
+    }
+
+    private ParticipantResponse User(string id) =>
+        _s.Users.FirstOrDefault(x => x.Id == id) ?? new ParticipantResponse { Id = id, FullName = "Manager" };
+
+    // ---------- Teams ----------
+
+    private static readonly Dictionary<string, (string Code, string Name)> TeamCountry = new()
+    {
+        ["astonmartin"] = ("GB", "Reino Unido"), ["redbull"] = ("AT", "Austria"), ["ferrari"] = ("IT", "Italia"),
+        ["mercedes"] = ("DE", "Alemania"), ["mclaren"] = ("GB", "Reino Unido"), ["alpine"] = ("FR", "Francia"),
+        ["williams"] = ("GB", "Reino Unido"), ["racingbulls"] = ("IT", "Italia"), ["haas"] = ("US", "Estados Unidos"),
+        ["audi"] = ("DE", "Alemania"), ["cadillac"] = ("US", "Estados Unidos"),
+    };
+
+    public static List<TeamResponse> TeamCatalog() => Teams.All.Select(t => new TeamResponse
+    {
+        Id = t.Id,
+        Name = t.Name,
+        Country = TeamCountry.TryGetValue(t.Id, out var c) ? new Country { Code = c.Code, Name = c.Name } : new Country(),
+        Branding = new TeamBranding { PrimaryColor = t.Color, SecondaryColor = "#15151e", Abbreviation = t.ShortName },
+    }).ToList();
+
+    /// <summary>Starting money by car rank (best car = smallest budget boost, as in the web seed's spirit).</summary>
+    public static TeamFinances StartingFinances(string teamId)
+    {
+        int rank = Teams.All.OrderByDescending(t => t.CarPerformance).ThenBy(t => t.Id, StringComparer.Ordinal)
+            .Select((t, i) => (t.Id, i)).First(x => x.Id == teamId).i;
+        return new TeamFinances
+        {
+            TransferBudget = 60_000_000 - rank * 3_000_000L,
+            DriverPayroll = new Payroll { Available = 40_000_000 - rank * 2_000_000L },
+            StaffPayroll = new Payroll { Available = 450_000 - rank * 15_000L },
+            DevelopmentBudget = 80_000_000 - rank * 4_000_000L,
+        };
+    }
+
+    public Task<ApiResult<List<TeamResponse>>> GetTeams() => Done(ApiResult<List<TeamResponse>>.Ok(TeamCatalog()));
+
+    public Task<ApiResult<List<LeagueTeamResponse>>> GetLeagueTeams(string leagueId) =>
+        Done(_s.Leagues.Any(l => l.Id == leagueId)
+            ? ApiResult<List<LeagueTeamResponse>>.Ok(_s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToList())
+            : NotFound<List<LeagueTeamResponse>>("Liga"));
+
+    public Task<ApiResult<LeagueTeamResponse>> AssignPlayer(string leagueId, string leagueTeamId, string playerId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<LeagueTeamResponse>("Liga"));
+        if (league.Status != LeagueStatus.Waiting) return Done(Conflict<LeagueTeamResponse>("La liga ya ha empezado"));
+        if (!league.Players.Contains(playerId)) return Done(Conflict<LeagueTeamResponse>("No participas en esta liga"));
+        var team = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId && t.LeagueId == leagueId);
+        if (team == null) return Done(NotFound<LeagueTeamResponse>("Equipo"));
+        if (team.AssignedPlayerId != null && team.AssignedPlayerId != playerId) return Done(Conflict<LeagueTeamResponse>("Ese equipo ya tiene manager"));
+        foreach (var other in _s.LeagueTeams.Where(t => t.LeagueId == leagueId && t.AssignedPlayerId == playerId)) other.AssignedPlayerId = null;
+        team.AssignedPlayerId = playerId;
+        Commit();
+        Publish(leagueId, "LeagueTeamAssigned", new { leagueTeamId, playerId });
+        return Done(ApiResult<LeagueTeamResponse>.Ok(team));
+    }
+
+    // ---------- Leagues ----------
+
+    private static string JoinCode(string seed)
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var r = new char[6];
+        for (int i = 0; i < 6; i++) r[i] = chars[(int)(Roll(seed + i) * chars.Length)];
+        return new string(r);
+    }
+
+    public Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request)
+    {
+        string name = (request.Name ?? "").Trim();
+        if (name.Length < 3) return Done(Invalid<LeagueResponse>("El nombre de la liga necesita al menos 3 caracteres"));
+        if (request.MaxPlayers is < 2 or > 10) return Done(Invalid<LeagueResponse>("El máximo de jugadores debe estar entre 2 y 10"));
+        if (string.IsNullOrEmpty(request.OwnerId)) return Done(Invalid<LeagueResponse>("Falta el propietario"));
+        string id = NewId();
+        var league = new LeagueResponse
+        {
+            Id = id,
+            Name = name,
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Status = LeagueStatus.Waiting,
+            Type = request.Type == "private" ? "private" : "public",
+            JoinCode = JoinCode(id),
+            MaxPlayers = request.MaxPlayers,
+            Players = new List<string> { request.OwnerId },
+            OwnerId = request.OwnerId,
+            CurrentSeasonId = NewId(),
+            CreatedAt = Now(),
+        };
+        _s.Leagues.Add(league);
+        foreach (var t in Teams.All)
+            _s.LeagueTeams.Add(new LeagueTeamResponse
+            {
+                Id = NewId(),
+                LeagueId = id,
+                TeamId = t.Id,
+                CarIds = new List<string> { $"{t.Id}-1", $"{t.Id}-2" },
+                Finances = StartingFinances(t.Id),
+            });
+        Commit();
+        return Done(ApiResult<LeagueResponse>.Ok(league));
+    }
+
+    public Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId) =>
+        Done(ApiResult<List<LeagueResponse>>.Ok(_s.Leagues
+            .Where(l => playerId == null || l.Players.Contains(playerId))
+            .OrderByDescending(l => l.CreatedAt, StringComparer.Ordinal).ToList()));
+
+    public Task<ApiResult<LeagueResponse>> GetLeague(string leagueId) =>
+        Done(_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is { } l ? ApiResult<LeagueResponse>.Ok(l) : NotFound<LeagueResponse>("Liga"));
+
+    public Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<List<ParticipantResponse>>("Liga"));
+        return Done(ApiResult<List<ParticipantResponse>>.Ok(league.Players.Select(User).ToList()));
+    }
+
+    public Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<LeagueResponse>("Liga"));
+        if (league.Players.Contains(req.PlayerId)) return Done(ApiResult<LeagueResponse>.Ok(league));
+        if (league.Status != LeagueStatus.Waiting) return Done(Conflict<LeagueResponse>("La liga ya ha empezado"));
+        if (league.Players.Count >= league.MaxPlayers) return Done(Conflict<LeagueResponse>("La liga está completa"));
+        if (league.Type == "private" && !string.Equals(req.JoinCode, league.JoinCode, StringComparison.OrdinalIgnoreCase))
+            return Done(ApiResult<LeagueResponse>.Fail("Forbidden", "Código de invitación incorrecto", 403));
+        league.Players.Add(req.PlayerId);
+        Commit();
+        Publish(leagueId, "ParticipantJoined", User(req.PlayerId));
+        return Done(ApiResult<LeagueResponse>.Ok(league));
+    }
+
+    /// <summary>Private leagues found by their invitation code (what the join link carries online).</summary>
+    public LeagueResponse? FindByJoinCode(string code) =>
+        _s.Leagues.FirstOrDefault(l => string.Equals(l.JoinCode, code?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public Task<ApiResult<LeagueResponse>> StartLeague(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<LeagueResponse>("Liga"));
+        if (league.Status != LeagueStatus.Waiting) return Done(Conflict<LeagueResponse>("La liga ya ha empezado"));
+        if (league.Players.Count < league.MaxPlayers)
+            return Done(Conflict<LeagueResponse>("No se puede iniciar la liga hasta que todos los jugadores se hayan unido"));
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToList();
+        if (league.Players.Any(p => teams.All(t => t.AssignedPlayerId != p)))
+            return Done(Conflict<LeagueResponse>("No se puede iniciar la liga hasta que todos los jugadores hayan elegido equipo"));
+        league.Status = LeagueStatus.DriverAuction;
+        SeedLeagueDrivers(league);
+        SeedLeagueStaff(league);
+        CreateAuctions(league);
+        Commit();
+        Publish(leagueId, "LeagueStarted", new { leagueId });
+        return Done(ApiResult<LeagueResponse>.Ok(league));
+    }
+
+    public Task<ApiResult<List<ParticipantResponse>>> FillWithBots(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<List<ParticipantResponse>>("Liga"));
+        if (league.Status != LeagueStatus.Waiting) return Done(Conflict<List<ParticipantResponse>>("La liga ya ha empezado"));
+        int n = 1;
+        while (league.Players.Count < league.MaxPlayers)
+        {
+            string botId = $"bot-{leagueId}-{n}";
+            if (!_s.Users.Any(u => u.Id == botId))
+                _s.Users.Add(new ParticipantResponse { Id = botId, FullName = BotName(leagueId, n), IsBot = true });
+            if (!league.Players.Contains(botId))
+            {
+                league.Players.Add(botId);
+                // A bot picks a free team at once (rolls by league so each league differs).
+                var free = _s.LeagueTeams.Where(t => t.LeagueId == leagueId && t.AssignedPlayerId == null).ToList();
+                if (free.Count > 0) free[(int)(Roll(botId) * free.Count)].AssignedPlayerId = botId;
+                Publish(leagueId, "ParticipantJoined", User(botId));
+            }
+            n++;
+        }
+        Commit();
+        return Done(ApiResult<List<ParticipantResponse>>.Ok(league.Players.Select(User).ToList()));
+    }
+
+    private static readonly string[] BotFirst = { "Toto", "Zak", "Fred", "Andrea", "James", "Laurent", "Ayao", "Jonathan", "Mattia", "Oliver", "Graeme", "Lucas" };
+    private static readonly string[] BotLast = { "Moreno", "Ruiz", "Lambert", "Becker", "Rossi", "Hall", "Ito", "Dubois", "Novak", "Silva", "Kerr", "Varga" };
+    private static string BotName(string leagueId, int n) =>
+        $"{BotFirst[(int)(Roll(leagueId + "f" + n) * BotFirst.Length)]} {BotLast[(int)(Roll(leagueId + "l" + n) * BotLast.Length)]} (IA)";
+
+    public Task<ApiResult<LeagueResponse>> AdvanceLeagueStage(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<LeagueResponse>("Liga"));
+        switch (league.Status)
+        {
+            case LeagueStatus.Waiting:
+                return Done(Conflict<LeagueResponse>("Inicia la liga desde la sala de espera"));
+            case LeagueStatus.DriverAuction:
+                while (league.Status == LeagueStatus.DriverAuction) AdvanceRound(league);
+                break;
+            case LeagueStatus.StaffNegotiations:
+                league.Status = LeagueStatus.Preseason;
+                break;
+            case LeagueStatus.Preseason:
+                league.Status = LeagueStatus.Season;
+                break;
+            default:
+                return Done(Conflict<LeagueResponse>("La liga no tiene más fases por ahora"));
+        }
+        Commit();
+        Publish(leagueId, "LeagueStageChanged", new { status = league.Status });
+        return Done(ApiResult<LeagueResponse>.Ok(league));
+    }
+
+    /// <summary>Whether a league team is run by the computer (no human manager).</summary>
+    public bool IsAiTeam(LeagueTeamResponse team) =>
+        team.AssignedPlayerId == null || _s.Users.FirstOrDefault(u => u.Id == team.AssignedPlayerId)?.IsBot == true;
+}

@@ -74,7 +74,7 @@ public partial class RaceController : Node3D
     /// <summary>Driver roster (real drivers and ratings). Optional: without it the generated grid is used.</summary>
     public const string RosterPath = "res://data/drivers.json";
 
-    private static void LoadRoster()
+    public static void LoadRoster()
     {
         if (!FileAccess.FileExists(RosterPath)) return;
         try
@@ -92,6 +92,10 @@ public partial class RaceController : Node3D
     public override void _Ready()
     {
         LoadRoster();
+        // A league weekend: the menus pass the player's team and the league's driver lineup.
+        if (Menu.GameSession.PlayerTeamId is { } team) PlayerTeamId = team;
+        if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup);
+        if (Menu.GameSession.TrackId is { } track) TrackId = track;
         _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
         AddChild(_sun);
         GraphicsSettings.Load();
@@ -176,6 +180,7 @@ public partial class RaceController : Node3D
             else if (!open && _pausedForSetup) { _pausedForSetup = false; _engine.Resume(); _hud.SetRunning(_engine.IsRunning, _engine.IsFinished); }
         };
         _hud.SimulateRequested += SimulateCurrentSession;
+        _hud.MainMenuRequested += () => GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene);
         _hud.SetCameraMode(_camera.Mode);
 
         StartRace();

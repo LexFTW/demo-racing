@@ -1,0 +1,309 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using DemoRacing.Online;
+using Godot;
+
+namespace DemoRacing.Game.Menu;
+
+/// <summary>A page of the menus. Rebuilt with <see cref="Refresh"/> whenever its data changes.</summary>
+public abstract partial class MenuScreen : VBoxContainer
+{
+    protected MainMenu Menu = null!;
+
+    public void Attach(MainMenu menu)
+    {
+        Menu = menu;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        AddThemeConstantOverride("separation", 18);
+    }
+
+    /// <summary>Loads data and (re)builds the page.</summary>
+    public abstract Task Refresh();
+
+    /// <summary>The league this page belongs to (for realtime), if any.</summary>
+    public virtual string? LeagueId => null;
+
+    public virtual void OnRealtime(RealtimeMessage message) { }
+
+    public virtual bool ShowHeader => true;
+}
+
+/// <summary>
+/// The front end (Inicio, Mis ligas, Crear liga, sala de espera and the league pages), ported from the
+/// web client. Root of scenes/Main.tscn; the race scene comes back here.
+/// </summary>
+public partial class MainMenu : Control
+{
+    private MarginContainer _root = null!;
+    private Control _header = null!;
+    private Label _serverLabel = null!;
+    private HBoxContainer _userBox = null!;
+    private MarginContainer _content = null!;
+    private Control _overlay = null!;
+    private VBoxContainer _toasts = null!;
+    private MenuScreen? _screen;
+    private readonly List<(Control Item, double Born)> _toastItems = new();
+    private double _time;
+    private string? _realtimeLeague;
+
+    public IGameApi Api => GameServices.Api;
+    public UserSession? User => GameServices.Auth.Current;
+
+    public override void _Ready()
+    {
+        GameServices.Init();
+        GraphicsSettings.Load();
+        if (GetViewport() is Window w && (OS.HasFeature("mobile") || Array.IndexOf(OS.GetCmdlineUserArgs(), "--mobile") >= 0))
+            w.ContentScaleFactor = GraphicsSettings.UiScale;
+        Engine.MaxFps = 60;
+
+        SetAnchorsPreset(LayoutPreset.FullRect);
+        Theme = Ui.BuildTheme();
+        AddChild(new Backdrop { AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore });
+
+        _root = new MarginContainer();
+        _root.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(_root);
+        var col = Ui.VBox(14, _root);
+        _header = BuildHeader();
+        col.AddChild(_header);
+        _content = new MarginContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        col.AddChild(_content);
+
+        _overlay = new Control { Visible = false };
+        _overlay.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(_overlay);
+
+        _toasts = Ui.VBox(10);
+        _toasts.MouseFilter = MouseFilterEnum.Ignore;
+        _toasts.SetAnchorsPreset(LayoutPreset.TopRight);
+        _toasts.GrowHorizontal = GrowDirection.Begin;
+        _toasts.Position = new Vector2(-40, 110);
+        AddChild(_toasts);
+
+        ApplySafeArea();
+        GetViewport().SizeChanged += ApplySafeArea;
+        GameServices.Realtime.MessageReceived += OnRealtime;
+
+        if (User == null) Go(new LoginScreen());
+        else if (GameSession.LeagueId is { } leagueId) { GameSession.Clear(); Go(new LeagueScreen(leagueId)); }
+        else { GameSession.Clear(); Go(new HomeScreen()); }
+    }
+
+    public override void _ExitTree()
+    {
+        GameServices.Realtime.MessageReceived -= OnRealtime;
+        // The race scene applies its own scale; hand it a clean window.
+        if (GetViewport() is Window w) w.ContentScaleFactor = 1f;
+    }
+
+    private void ApplySafeArea()
+    {
+        var safe = DisplayServer.GetDisplaySafeArea();
+        var screen = DisplayServer.ScreenGetSize();
+        var vp = GetViewportRect().Size;
+        float sx = screen.X > 0 ? vp.X / screen.X : 1, sy = screen.Y > 0 ? vp.Y / screen.Y : 1;
+        int left = 28, top = 18, right = 28, bottom = 18;
+        if (safe.Size.X > 0 && OS.HasFeature("mobile"))
+        {
+            left = Math.Max(left, (int)(safe.Position.X * sx) + 8);
+            top = Math.Max(top, (int)(safe.Position.Y * sy) + 4);
+            right = Math.Max(right, (int)((screen.X - safe.End.X) * sx) + 8);
+            bottom = Math.Max(bottom, (int)((screen.Y - safe.End.Y) * sy) + 4);
+        }
+        _root.AddThemeConstantOverride("margin_left", left);
+        _root.AddThemeConstantOverride("margin_top", top);
+        _root.AddThemeConstantOverride("margin_right", right);
+        _root.AddThemeConstantOverride("margin_bottom", bottom);
+    }
+
+    private Control BuildHeader()
+    {
+        var bar = Ui.HBox(18);
+        bar.CustomMinimumSize = new Vector2(0, 76);
+        var logoTex = GD.Load<Texture2D>("res://assets/ui/logo.png");
+        var logo = new TextureRect
+        {
+            Texture = logoTex,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            CustomMinimumSize = new Vector2(176, 76),
+        };
+        var logoButton = new Button { Flat = true, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(176, 76) };
+        logoButton.AddChild(logo);
+        logo.SetAnchorsPreset(LayoutPreset.FullRect);
+        logoButton.Pressed += () => { if (User != null) Go(new HomeScreen()); };
+        bar.AddChild(logoButton);
+        _serverLabel = Ui.Caption(GameServices.ServerLabel, 16);
+        bar.AddChild(_serverLabel);
+        bar.AddChild(Ui.Spacer());
+        _userBox = Ui.HBox(14, bar);
+        return bar;
+    }
+
+    private void UpdateHeader()
+    {
+        _header.Visible = _screen?.ShowHeader != false;
+        Ui.Clear(_userBox);
+        if (User is not { } u) return;
+        _userBox.AddChild(Ui.Badge(Ui.Initials(u.FullName), Ui.Secondary, 52));
+        _userBox.AddChild(Ui.Label(u.FullName, 22, Ui.Text, Ui.Bold));
+        _userBox.AddChild(Ui.Button("SALIR", () =>
+        {
+            GameServices.Auth.SignOut();
+            Go(new LoginScreen());
+        }, Ui.Variant.Ghost, 0, 52));
+    }
+
+    /// <summary>Shows a page (replacing the current one) and loads it.</summary>
+    public async void Go(MenuScreen screen)
+    {
+        CloseDialog();
+        if (_screen != null) { _content.RemoveChild(_screen); _screen.QueueFree(); }
+        _screen = screen;
+        screen.Attach(this);
+        _content.AddChild(screen);
+        UpdateHeader();
+        string? league = screen.LeagueId;
+        if (league != _realtimeLeague)
+        {
+            GameServices.Realtime.Disconnect();
+            if (league != null) GameServices.Realtime.Connect(league);
+            _realtimeLeague = league;
+        }
+        // A short slide-in, like the web's page transition.
+        screen.Modulate = new Color(1, 1, 1, 0);
+        var tween = CreateTween();
+        tween.TweenProperty(screen, "modulate:a", 1f, 0.25f);
+        await screen.Refresh();
+    }
+
+    public async Task RefreshScreen()
+    {
+        if (_screen != null) await _screen.Refresh();
+    }
+
+    private void OnRealtime(RealtimeMessage message) => _screen?.OnRealtime(message);
+
+    public override void _Process(double delta)
+    {
+        _time += delta;
+        GameServices.Realtime.Poll();
+        for (int i = _toastItems.Count - 1; i >= 0; i--)
+        {
+            var (item, born) = _toastItems[i];
+            double age = _time - born;
+            if (age > 4.5) { item.QueueFree(); _toastItems.RemoveAt(i); continue; }
+            item.Modulate = new Color(1, 1, 1, (float)Math.Clamp(Math.Min(age * 6, (4.5 - age) / 0.5), 0, 1));
+        }
+    }
+
+    // ---------- Feedback ----------
+
+    public enum ToastKind { Info, Success, Error }
+
+    public void Toast(string text, ToastKind kind = ToastKind.Info)
+    {
+        var color = kind switch { ToastKind.Success => Ui.Success, ToastKind.Error => Ui.Danger, _ => Ui.Secondary };
+        var card = Ui.Card(new Color(0.06f, 0.08f, 0.11f, 0.97f), color, 22, 14);
+        card.MouseFilter = MouseFilterEnum.Ignore;
+        card.CustomMinimumSize = new Vector2(520, 0);
+        var l = Ui.Paragraph(text, 21, Ui.Text);
+        card.AddChild(l);
+        _toasts.AddChild(card);
+        _toastItems.Add((card, _time));
+    }
+
+    /// <summary>Awaits an API call; on failure shows the error and returns null.</summary>
+    public async Task<T?> Call<T>(Task<ApiResult<T>> call, bool toastOnError = true) where T : class
+    {
+        var result = await call;
+        if (result.IsSuccess) return result.Value;
+        if (toastOnError) Toast(result.Error?.Message ?? "Ha ocurrido un error inesperado", ToastKind.Error);
+        return null;
+    }
+
+    // ---------- Dialogs ----------
+
+    /// <summary>Opens a modal card over a dimmed page. Tapping outside closes it.</summary>
+    public PanelContainer OpenDialog(Control content, float width = 1100, string? title = null)
+    {
+        CloseDialog();
+        _overlay.Visible = true;
+        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.7f) };
+        dim.SetAnchorsPreset(LayoutPreset.FullRect);
+        dim.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: false } or InputEventScreenTouch { Pressed: false }) CloseDialog();
+        };
+        _overlay.AddChild(dim);
+        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        _overlay.AddChild(center);
+        var card = Ui.Card(Ui.Background2, new Color(1, 1, 1, 0.12f), 30, 24);
+        float maxH = GetViewportRect().Size.Y - 60;
+        card.CustomMinimumSize = new Vector2(Math.Min(width, GetViewportRect().Size.X - 60), 0);
+        var col = Ui.VBox(16, card);
+        if (title != null)
+        {
+            var head = Ui.HBox(12, col);
+            head.AddChild(Ui.Expand(Ui.Title(title, 32)));
+            head.AddChild(Ui.Button("✕", CloseDialog, Ui.Variant.Ghost, 64, 56));
+        }
+        // Long dialogs scroll inside the screen height.
+        var scroll = Ui.Scroll(content);
+        scroll.CustomMinimumSize = new Vector2(0, Math.Min(content.GetCombinedMinimumSize().Y + 8, maxH - 140));
+        col.AddChild(scroll);
+        center.AddChild(card);
+        content.Resized += () => scroll.CustomMinimumSize = new Vector2(0, Math.Min(content.GetCombinedMinimumSize().Y + 8, maxH - 140));
+        return card;
+    }
+
+    public void CloseDialog()
+    {
+        if (_overlay == null) return;
+        Ui.Clear(_overlay);
+        _overlay.Visible = false;
+    }
+
+    // ---------- Scenes ----------
+
+    /// <summary>Opens the race scene for a league weekend (or a quick race when <paramref name="leagueId"/> is null).</summary>
+    public void LaunchRace(string? leagueId, string? playerTeamId, Dictionary<string, List<string>>? lineup)
+    {
+        GameSession.LeagueId = leagueId;
+        GameSession.PlayerTeamId = playerTeamId;
+        GameSession.Lineup = lineup;
+        GetTree().ChangeSceneToFile(GameSession.RaceScene);
+    }
+}
+
+/// <summary>Dark backdrop with a red speed stripe, drawn once.</summary>
+public partial class Backdrop : Control
+{
+    public override void _Draw()
+    {
+        var s = Size;
+        DrawRect(new Rect2(Vector2.Zero, s), Ui.Background);
+        // Soft vertical light toward the top.
+        for (int i = 0; i < 24; i++)
+        {
+            float t = i / 24f;
+            DrawRect(new Rect2(0, t * s.Y * 0.6f, s.X, s.Y * 0.6f / 24 + 1), new Color(0.12f, 0.16f, 0.22f, 0.35f * (1 - t)));
+        }
+        // Racing stripes in the corner.
+        var red = new Color(Ui.Primary, 0.16f);
+        for (int k = 0; k < 3; k++)
+        {
+            float x = s.X - 520 + k * 70;
+            DrawColoredPolygon(new[] { new Vector2(x, s.Y), new Vector2(x + 34, s.Y), new Vector2(x + 34 + 380, 0), new Vector2(x + 380, 0) }, new Color(red, red.A * (1 - k * 0.3f)));
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResized) QueueRedraw();
+    }
+}

@@ -1,0 +1,322 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using DemoRacing.Domain;
+
+namespace DemoRacing.Online;
+
+public sealed partial class LocalGameApi
+{
+    // ---------- League drivers (the game's grid: real roster + stand-ins) ----------
+
+    /// <summary>Roster-scale rating (≈70-97) from a simulation ability (50 = average F1 driver).</summary>
+    private static int RosterScale(int ability) => (int)Math.Round(Math.Clamp(RosterEntry.GridAverage + (ability - 50) / RosterEntry.Spread, 40, 99));
+
+    public static readonly string[] DriverStatKeys = { "pace", "braking", "racecraft", "defending", "consistency", "tyreManagement", "starts" };
+
+    public static LeagueDriverResponse ToLeagueDriver(Driver d, string leagueId)
+    {
+        var a = d.Abilities;
+        var stats = new Dictionary<string, int>
+        {
+            ["pace"] = RosterScale(a.Pace), ["braking"] = RosterScale(a.Braking), ["racecraft"] = RosterScale(a.Racecraft),
+            ["defending"] = RosterScale(a.Defending), ["consistency"] = RosterScale(a.Consistency),
+            ["tyreManagement"] = RosterScale(a.TyreManagement), ["starts"] = RosterScale(a.Starts),
+        };
+        int overall = d.Overall > 0 ? d.Overall : (int)Math.Round(stats["pace"] * 0.4 + stats.Values.Average() * 0.6);
+        string key = Drivers.KeyOf(d);
+        int age = 19 + (int)(Roll(key + "age") * 18);
+        var parts = d.Name.Split(' ', 2);
+        // Stand-in drivers have no nationality in the grid: give them one, stable per driver.
+        string[] fallback = { "ES", "IT", "GB", "DE", "FR", "BR", "JP", "AU", "NL", "US", "MX", "CA" };
+        string country = d.Country.Length > 0 ? d.Country : fallback[(int)(Roll(key + "country") * fallback.Length)];
+        return new LeagueDriverResponse
+        {
+            Id = $"{leagueId}:{key}",
+            DriverId = key,
+            LeagueId = leagueId,
+            Identity = new DriverIdentity
+            {
+                FirstName = parts[0],
+                LastName = parts.Length > 1 ? parts[1] : "",
+                Country = new Country { Code = country, Name = country },
+                DateOfBirth = $"{DateTime.UtcNow.Year - age}-06-01",
+            },
+            Stats = stats,
+            PotentialStats = stats.ToDictionary(kv => kv.Key, kv => Math.Min(99, kv.Value + (age < 25 ? 5 : age < 30 ? 2 : 0))),
+            Overall = overall,
+            Potential = Math.Min(99, overall + (age < 25 ? 5 : age < 30 ? 2 : 0)),
+            Form = stats.Keys.ToDictionary(k => k, _ => 0),
+            MarketValue = MarketValue(overall),
+        };
+    }
+
+    /// <summary>A 93 is worth ~16.8 M, a 75 ~6 M, stand-ins the 0.5 M floor.</summary>
+    public static long MarketValue(int overall) => Math.Max(500_000, (overall - 65) * 600_000L);
+
+    private void SeedLeagueDrivers(LeagueResponse league)
+    {
+        if (_s.Drivers.Any(d => d.LeagueId == league.Id)) return;
+        foreach (var d in Drivers.All) _s.Drivers.Add(ToLeagueDriver(d, league.Id));
+    }
+
+    public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId) =>
+        Done(_s.Leagues.Any(l => l.Id == leagueId)
+            ? ApiResult<List<LeagueDriverResponse>>.Ok(_s.Drivers.Where(d => d.LeagueId == leagueId).ToList())
+            : NotFound<List<LeagueDriverResponse>>("Liga"));
+
+    // ---------- Driver auctions: four rounds that reveal the driver bit by bit ----------
+
+    private void CreateAuctions(LeagueResponse league)
+    {
+        if (_s.Auctions.Any(a => a.LeagueId == league.Id)) return;
+        int i = 0;
+        foreach (var d in _s.Drivers.Where(d => d.LeagueId == league.Id).OrderBy(d => Roll(league.Id + d.DriverId)))
+        {
+            i++;
+            _s.Auctions.Add(new Auction
+            {
+                Id = NewId(),
+                LeagueId = league.Id,
+                DriverId = d.DriverId,
+                MaskedCode = $"{(char)('A' + i % 26)}{10 + (int)(Roll(league.Id + d.DriverId + "m") * 89)}",
+            });
+        }
+        Extra(league.Id).AuctionRound = 1;
+    }
+
+    public Task<ApiResult<List<DriverAuctionResponse>>> GetDriverAuctions(string leagueId, string? leagueTeamId)
+    {
+        if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<List<DriverAuctionResponse>>("Liga"));
+        return Done(ApiResult<List<DriverAuctionResponse>>.Ok(_s.Auctions.Where(a => a.LeagueId == leagueId).Select(a => View(a, leagueTeamId)).ToList()));
+    }
+
+    public Task<ApiResult<List<DriverAuctionResponse>>> GenerateDriverAuctions(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<List<DriverAuctionResponse>>("Liga"));
+        if (league.Status != LeagueStatus.DriverAuction) return Done(Conflict<List<DriverAuctionResponse>>("La liga no está en fase de subastas"));
+        SeedLeagueDrivers(league);
+        CreateAuctions(league);
+        Commit();
+        return GetDriverAuctions(leagueId, null);
+    }
+
+    private static long RoundTo(long value, long step) => (long)Math.Round(value / (double)step) * step;
+
+    private long MinBid(Auction a, int round)
+    {
+        var d = _s.Drivers.First(x => x.LeagueId == a.LeagueId && x.DriverId == a.DriverId);
+        return Math.Max(100_000, RoundTo((long)(d.MarketValue * PhaseMinBid[Math.Clamp(round, 1, 4) - 1]), 100_000));
+    }
+
+    private static string Interest(int bids) => bids switch { 0 => "NONE", <= 2 => "LOW", <= 4 => "MEDIUM", _ => "HIGH" };
+
+    /// <summary>The auction as one team sees it: what this round reveals, plus that team's own bid.</summary>
+    private DriverAuctionResponse View(Auction a, string? leagueTeamId)
+    {
+        int round = Math.Min(Extra(a.LeagueId).AuctionRound, 4);
+        var d = _s.Drivers.First(x => x.LeagueId == a.LeagueId && x.DriverId == a.DriverId);
+        bool closed = a.Status == "CLOSED";
+        int phase = closed ? 4 : round;
+        string key = a.Id;
+
+        StatReveal Range(int value, int spread, string salt)
+        {
+            int offset = (int)Math.Round((Roll(key + salt) - 0.5) * spread);
+            return new StatReveal { State = "range", Min = Math.Max(0, value - spread / 2 + offset), Max = Math.Min(99, value + spread / 2 + offset) };
+        }
+
+        var stats = new Dictionary<string, StatReveal>();
+        for (int i = 0; i < DriverStatKeys.Length; i++)
+        {
+            string k = DriverStatKeys[i];
+            int v = d.Stats[k];
+            stats[k] = phase switch
+            {
+                1 => new StatReveal { State = "hidden" },
+                2 => i < 3 ? Range(v, 12, k) : new StatReveal { State = "hidden" },
+                3 => Range(v, 6, k),
+                _ => new StatReveal { State = "exact", Value = v },
+            };
+        }
+        var overallState = phase switch
+        {
+            1 => new StatReveal { State = "hidden" },
+            2 => Range(d.Overall, 14, "ovr"),
+            3 => Range(d.Overall, 6, "ovr"),
+            _ => new StatReveal { State = "exact", Value = d.Overall },
+        };
+        int age = DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4]);
+        var mine = leagueTeamId == null ? null : a.Bids.Where(b => b.LeagueTeamId == leagueTeamId).OrderByDescending(b => b.Amount).FirstOrDefault();
+        bool revealed = phase >= 4;
+        return new DriverAuctionResponse
+        {
+            Id = a.Id,
+            LeagueId = a.LeagueId,
+            DriverId = revealed ? a.DriverId : "",
+            Status = a.Status,
+            CurrentPhase = phase,
+            PhaseName = PhaseNames[phase - 1],
+            MinBid = closed ? null : MinBid(a, phase),
+            MaskedCode = a.MaskedCode,
+            PublicInfo = new AuctionPublicInfo
+            {
+                Country = d.Identity.Country,
+                Age = phase >= 2 ? age : null,
+                OverallState = overallState,
+            },
+            IdentityRevealed = revealed,
+            DriverName = revealed ? $"{d.Identity.FirstName} {d.Identity.LastName}" : null,
+            Overall = revealed ? d.Overall : null,
+            Stats = stats,
+            BidCount = a.Bids.Count,
+            InterestLevel = Interest(a.Bids.Count),
+            YourBid = mine?.Amount,
+            Winner = a.Winner,
+        };
+    }
+
+    /// <summary>Money a team has promised in its highest bid on every open auction (excluding one).</summary>
+    private long Pledged(string leagueTeamId, string leagueId, string? exceptAuction = null) =>
+        _s.Auctions.Where(a => a.LeagueId == leagueId && a.Status == "OPEN" && a.Id != exceptAuction)
+            .Sum(a => a.Bids.Where(b => b.LeagueTeamId == leagueTeamId).Select(b => b.Amount).DefaultIfEmpty(0).Max());
+
+    public Task<ApiResult<DriverAuctionResponse>> PlaceBid(string leagueId, string leagueTeamId, string auctionId, long amount)
+    {
+        var r = PlaceBidCore(leagueId, leagueTeamId, auctionId, amount);
+        if (r.IsSuccess) Commit();
+        return Done(r);
+    }
+
+    private ApiResult<DriverAuctionResponse> PlaceBidCore(string leagueId, string leagueTeamId, string auctionId, long amount, bool publish = true)
+    {
+        var t = TeamOf(leagueId, leagueTeamId);
+        if (t.IsFailure) return ApiResult<DriverAuctionResponse>.Fail(t.Error!.Name, t.Error.Message, t.Error.HttpStatus);
+        var (league, team) = t.Value;
+        if (league.Status != LeagueStatus.DriverAuction) return Conflict<DriverAuctionResponse>("Las subastas están cerradas");
+        var a = _s.Auctions.FirstOrDefault(x => x.Id == auctionId && x.LeagueId == leagueId);
+        if (a == null) return NotFound<DriverAuctionResponse>("Subasta");
+        if (a.Status != "OPEN") return Conflict<DriverAuctionResponse>("La subasta está cerrada");
+        if (team.DriverIds.Count >= 2) return Conflict<DriverAuctionResponse>("Ya tienes dos pilotos");
+        int round = Extra(leagueId).AuctionRound;
+        long min = MinBid(a, round);
+        long yours = a.Bids.Where(b => b.LeagueTeamId == leagueTeamId).Select(b => b.Amount).DefaultIfEmpty(0).Max();
+        if (amount < min) return Invalid<DriverAuctionResponse>($"La puja mínima de esta ronda es {min:N0} $");
+        if (yours > 0 && amount < yours + MinRaise) return Invalid<DriverAuctionResponse>($"Debes subir al menos {MinRaise:N0} $ tu puja anterior");
+        if (Pledged(leagueTeamId, leagueId, auctionId) + amount > team.Finances.TransferBudget)
+            return Conflict<DriverAuctionResponse>("Tus pujas superarían el presupuesto de fichajes");
+        var extra = Extra(leagueId);
+        a.Bids.Add(new Bid { LeagueTeamId = leagueTeamId, Amount = amount, Seq = ++extra.BidSeq });
+        if (publish) Publish(leagueId, "DriverBidPlaced", new { auction = View(a, null), bidderTeamId = leagueTeamId });
+        return ApiResult<DriverAuctionResponse>.Ok(View(a, leagueTeamId));
+    }
+
+    public Task<ApiResult<List<DriverAuctionResponse>>> AdvanceAuctionRound(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<List<DriverAuctionResponse>>("Liga"));
+        if (league.Status != LeagueStatus.DriverAuction) return Done(Conflict<List<DriverAuctionResponse>>("La liga no está en fase de subastas"));
+        AdvanceRound(league);
+        Commit();
+        return GetDriverAuctions(leagueId, null);
+    }
+
+    /// <summary>Closes the current round: the AI teams bid with what they can see, then the next round
+    /// starts (or, after the fourth, every auction is resolved).</summary>
+    private void AdvanceRound(LeagueResponse league)
+    {
+        var extra = Extra(league.Id);
+        BotBids(league, extra.AuctionRound);
+        if (extra.AuctionRound < 4)
+        {
+            extra.AuctionRound++;
+            Publish(league.Id, "DriverAuctionRoundChanged", new { round = extra.AuctionRound });
+            return;
+        }
+        Resolve(league);
+        extra.AuctionRound = 5;
+        league.Status = LeagueStatus.StaffNegotiations;
+        Publish(league.Id, "DriverAuctionsResolved", new { leagueId = league.Id });
+    }
+
+    private void BotBids(LeagueResponse league, int round)
+    {
+        var open = _s.Auctions.Where(a => a.LeagueId == league.Id && a.Status == "OPEN").ToList();
+        foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)))
+        {
+            // Each AI team chases the drivers it values most for its budget, a few per round.
+            var targets = open
+                .Select(a => (a, d: _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId)))
+                .OrderByDescending(x => x.d.Overall + Roll(team.Id + x.a.Id + round) * 8)
+                .Take(2 + round)
+                .ToList();
+            foreach (var (a, d) in targets)
+            {
+                if (Roll(team.Id + a.Id + "go" + round) > 0.55) continue;
+                long top = a.Bids.Select(b => b.Amount).DefaultIfEmpty(0).Max();
+                long yours = a.Bids.Where(b => b.LeagueTeamId == team.Id).Select(b => b.Amount).DefaultIfEmpty(0).Max();
+                if (yours > 0 && yours == top) continue;
+                long ceiling = (long)(d.MarketValue * (0.9 + Roll(team.Id + a.Id + "c") * 0.5));
+                long amount = RoundTo(Math.Max(MinBid(a, round), Math.Max(top, yours) + MinRaise) + (long)(Roll(team.Id + a.Id + round) * 1_000_000), 100_000);
+                if (amount > ceiling) continue;
+                // AI bids land together at the end of the round: announced once, by the round change.
+                PlaceBidCore(league.Id, team.Id, a.Id, amount, publish: false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Highest bids first: each driver goes to the best bidder who still has a free seat and the money
+    /// (a team that loses a driver it bid on keeps that money). Seats still empty at the end get the
+    /// unsold drivers, best car first, at no cost.
+    /// </summary>
+    private void Resolve(LeagueResponse league)
+    {
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToDictionary(t => t.Id);
+        var auctions = _s.Auctions.Where(a => a.LeagueId == league.Id && a.Status == "OPEN")
+            .OrderByDescending(a => a.Bids.Select(b => b.Amount).DefaultIfEmpty(0).Max()).ToList();
+        foreach (var a in auctions)
+        {
+            var best = a.Bids
+                .GroupBy(b => b.LeagueTeamId)
+                .Select(g => g.OrderByDescending(b => b.Amount).ThenBy(b => b.Seq).First())
+                .OrderByDescending(b => b.Amount).ThenBy(b => b.Seq);
+            foreach (var bid in best)
+            {
+                var team = teams[bid.LeagueTeamId];
+                if (team.DriverIds.Count >= 2 || team.Finances.TransferBudget < bid.Amount) continue;
+                team.Finances.TransferBudget -= bid.Amount;
+                Seat(team, a.DriverId);
+                a.Winner = new AuctionWinner { TeamId = team.Id, Amount = bid.Amount };
+                break;
+            }
+            a.Status = "CLOSED";
+        }
+        var unsold = auctions.Where(a => a.Winner == null)
+            .Select(a => _s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == a.DriverId))
+            .OrderByDescending(d => d.Overall).ToList();
+        var byCar = teams.Values.OrderByDescending(t => Teams.Get(t.TeamId).CarPerformance).ToList();
+        foreach (var d in unsold)
+        {
+            var team = byCar.FirstOrDefault(t => t.DriverIds.Count < 2);
+            if (team == null) break;
+            Seat(team, d.DriverId);
+            var a = auctions.First(x => x.DriverId == d.DriverId);
+            a.Winner = new AuctionWinner { TeamId = team.Id, Amount = 0 };
+        }
+    }
+
+    private void Seat(LeagueTeamResponse team, string driverId)
+    {
+        team.DriverIds.Add(driverId);
+        var d = _s.Drivers.First(x => x.LeagueId == team.LeagueId && x.DriverId == driverId);
+        // Season salary: a fifth of the market value, from the driver payroll.
+        team.Finances.DriverPayroll.Committed += d.MarketValue / 5;
+    }
+
+    /// <summary>Each team's two drivers (league driver ids = <see cref="Drivers.KeyOf"/>) for the race.</summary>
+    public Dictionary<string, List<string>> Lineup(string leagueId) =>
+        _s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
+}

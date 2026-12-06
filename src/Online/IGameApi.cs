@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace DemoRacing.Online;
+
+/// <summary>
+/// The game server, as the screens see it. One method per endpoint of the web client
+/// (<c>src/shared/api</c>), with the same routes in <see cref="HttpGameApi"/>. Today the game runs on
+/// <see cref="LocalGameApi"/> (the same rules, on the phone); when the API is back online the screens
+/// switch to <see cref="HttpGameApi"/> without changes.
+/// </summary>
+public interface IGameApi
+{
+    /// <summary>True when the server lives on this device (no other managers can join).</summary>
+    bool IsLocal { get; }
+
+    // Leagues
+    Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request);                    // POST /leagues
+    Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId);                          // GET  /leagues?playerId=
+    Task<ApiResult<LeagueResponse>> GetLeague(string leagueId);                                  // GET  /leagues/{id}
+    Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId);                 // GET  /leagues/{id}/participants
+    Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req);  // POST /leagues/{id}/participants
+    Task<ApiResult<LeagueResponse>> StartLeague(string leagueId);                                // POST /leagues/{id}/start
+    Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId);               // GET  /leagues/{id}/drivers
+
+    // Teams
+    Task<ApiResult<List<TeamResponse>>> GetTeams();                                              // GET  /teams
+    Task<ApiResult<List<LeagueTeamResponse>>> GetLeagueTeams(string leagueId);                   // GET  /league-teams/{leagueId}
+    Task<ApiResult<LeagueTeamResponse>> AssignPlayer(string leagueId, string leagueTeamId, string playerId); // POST .../assign-player
+
+    // Staff
+    Task<ApiResult<List<LeagueStaffMarketItemResponse>>> GetStaffMarket(string leagueId);        // GET  /leagues/{id}/staff
+    Task<ApiResult<List<LeagueStaffMarketItemResponse>>> GenerateStaff(string leagueId);         // POST /leagues/{id}/staff/generate
+    Task<ApiResult<List<StaffMemberResponse>>> GetStaffCatalog();                                // GET  /staff
+    Task<ApiResult<StaffChangeResponse>> FireStaff(string leagueId, string leagueTeamId, string leagueStaffId); // DELETE .../staff/{id}
+    Task<ApiResult<StaffNegotiationResponse>> OpenNegotiation(string leagueId, string leagueTeamId, string leagueStaffId); // POST .../negotiations
+    Task<ApiResult<ProposalResponse>> Propose(string leagueId, string leagueTeamId, string negotiationId, ProposalRequest request); // POST .../proposals
+
+    // Driver auctions
+    Task<ApiResult<List<DriverAuctionResponse>>> GetDriverAuctions(string leagueId, string? leagueTeamId); // GET  /leagues/{id}/driver-auctions
+    Task<ApiResult<List<DriverAuctionResponse>>> GenerateDriverAuctions(string leagueId);        // POST /leagues/{id}/driver-auctions/generate
+    Task<ApiResult<DriverAuctionResponse>> PlaceBid(string leagueId, string leagueTeamId, string auctionId, long amount); // POST .../bids
+}
+
+/// <summary>Live league events (participants joining, bids, auction rounds). WebSocket <c>/ws/leagues/{id}</c> online.</summary>
+public interface ILeagueRealtime
+{
+    event Action<RealtimeMessage>? MessageReceived;
+    void Connect(string leagueId);
+    void Disconnect();
+    /// <summary>Called every frame by the client so socket implementations can poll.</summary>
+    void Poll() { }
+}
+
+/// <summary>
+/// What only the on-device server can do: the things other managers and the server clock do online
+/// (fill empty seats, end an auction round, move the league to its next phase).
+/// </summary>
+public interface ILocalServerControls
+{
+    Task<ApiResult<List<ParticipantResponse>>> FillWithBots(string leagueId);
+    Task<ApiResult<List<DriverAuctionResponse>>> AdvanceAuctionRound(string leagueId);
+    Task<ApiResult<LeagueResponse>> AdvanceLeagueStage(string leagueId);
+}
+
+/// <summary>The signed-in manager.</summary>
+public sealed class UserSession
+{
+    public string UserId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Avatar { get; set; } = "";
+}
+
+/// <summary>Sign-in. Local profile today; Supabase Auth (Google) when the project is back up.</summary>
+public interface IAuthService
+{
+    UserSession? Current { get; }
+    Task<ApiResult<UserSession>> SignIn(string displayName);
+    void SignOut();
+}

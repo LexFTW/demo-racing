@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../src/Simulation/**/*.cs" />
     <Compile Include="../../src/Domain/**/*.cs" />
+    <Compile Include="../../src/Online/**/*.cs" />
   </ItemGroup>
 </Project>

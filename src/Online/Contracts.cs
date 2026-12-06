@@ -1,0 +1,340 @@
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DemoRacing.Online;
+
+// Wire contracts shared with the web client (MotorsportManagerSimulatorv2/src/models) and the Fastify API.
+// Same JSON shape (camelCase, string enums), so the HTTP client can talk to the real server unchanged.
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}
+
+/// <summary>The API envelope: <c>{ isSuccess, isFailure, value }</c> or <c>{ ..., error }</c>.</summary>
+public sealed class ApiResult<T>
+{
+    public bool IsSuccess { get; init; }
+    public bool IsFailure => !IsSuccess;
+    public T? Value { get; init; }
+    public ApiError? Error { get; init; }
+
+    public static ApiResult<T> Ok(T value) => new() { IsSuccess = true, Value = value };
+    public static ApiResult<T> Fail(string name, string message, int httpStatus = 400) =>
+        new() { IsSuccess = false, Error = new ApiError { Name = name, Message = message, HttpStatus = httpStatus } };
+}
+
+public sealed class ApiError
+{
+    public string Name { get; init; } = "";
+    public string Message { get; init; } = "";
+    public int HttpStatus { get; init; }
+}
+
+public static class LeagueStatus
+{
+    public const string Waiting = "waiting";
+    public const string DriverAuction = "driver_auction";
+    public const string StaffNegotiations = "staff_negotiations";
+    public const string Preseason = "preseason";
+    public const string Season = "season";
+    public const string Closed = "closed";
+
+    public static readonly string[] Order = { Waiting, DriverAuction, StaffNegotiations, Preseason, Season, Closed };
+}
+
+public sealed class LeagueResponse
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string Status { get; set; } = LeagueStatus.Waiting;
+    /// <summary>"public" or "private".</summary>
+    public string Type { get; set; } = "public";
+    public string? JoinCode { get; set; }
+    public int MaxPlayers { get; set; }
+    public List<string> Players { get; set; } = new();
+    public string OwnerId { get; set; } = "";
+    public string CurrentSeasonId { get; set; } = "";
+    public string CreatedAt { get; set; } = "";
+}
+
+public sealed class CreateLeagueRequest
+{
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Type { get; set; } = "public";
+    public int MaxPlayers { get; set; } = 10;
+    public string OwnerId { get; set; } = "";
+}
+
+public sealed class AddParticipantRequest
+{
+    public string PlayerId { get; set; } = "";
+    public string? JoinCode { get; set; }
+}
+
+public sealed class ParticipantResponse
+{
+    public string Id { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Avatar { get; set; } = "";
+    /// <summary>Game client only: a computer-run manager filling a seat (local server).</summary>
+    public bool IsBot { get; set; }
+}
+
+public sealed class Country
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed class TeamBranding
+{
+    public string PrimaryColor { get; set; } = "#ffffff";
+    public string SecondaryColor { get; set; } = "#15151e";
+    public string Abbreviation { get; set; } = "";
+}
+
+public sealed class TeamResponse
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Country Country { get; set; } = new();
+    public TeamBranding Branding { get; set; } = new();
+}
+
+public sealed class Payroll
+{
+    public long Available { get; set; }
+    public long Committed { get; set; }
+    public long Remaining => Available - Committed;
+}
+
+public sealed class TeamFinances
+{
+    public long TransferBudget { get; set; }
+    public Payroll DriverPayroll { get; set; } = new();
+    public Payroll StaffPayroll { get; set; } = new();
+    public long DevelopmentBudget { get; set; }
+}
+
+public sealed class LeagueTeamResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    public List<string> DriverIds { get; set; } = new();
+    public List<string> CarIds { get; set; } = new();
+    public List<string> StaffIds { get; set; } = new();
+    public TeamFinances Finances { get; set; } = new();
+    public string? AssignedPlayerId { get; set; }
+}
+
+public static class StaffRole
+{
+    public const string RaceEngineer = "RACE_ENGINEER";
+    public const string DepartmentChief = "DEPARTMENT_CHIEF";
+    public const string PitCrew = "PIT_CREW";
+    public static readonly string[] All = { RaceEngineer, DepartmentChief, PitCrew };
+}
+
+public static class Department
+{
+    public const string Aero = "AERO";
+    public const string Chassis = "CHASSIS";
+    public const string Powertrain = "POWERTRAIN";
+    public static readonly string[] All = { Aero, Chassis, Powertrain };
+}
+
+/// <summary><c>{ kind: "driver", driverSlot }</c> or <c>{ kind: "department", department }</c>.</summary>
+public sealed class StaffAssignment
+{
+    public string Kind { get; set; } = "driver";
+    public int? DriverSlot { get; set; }
+    public string? Department { get; set; }
+
+    public static StaffAssignment ForDriver(int slot) => new() { Kind = "driver", DriverSlot = slot };
+    public static StaffAssignment ForDepartment(string department) => new() { Kind = "department", Department = department };
+    public bool SameSlot(StaffAssignment? other) =>
+        other != null && other.Kind == Kind && other.DriverSlot == DriverSlot && other.Department == Department;
+}
+
+public sealed class StaffContract
+{
+    public long Salary { get; set; }
+    public int Seasons { get; set; }
+}
+
+public sealed class StaffMemberResponse
+{
+    public string Id { get; set; } = "";
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public Country Country { get; set; } = new();
+    public string DateOfBirth { get; set; } = "";
+    public string Role { get; set; } = StaffRole.RaceEngineer;
+    public Dictionary<string, int> BaseStats { get; set; } = new();
+    public Dictionary<string, int> PotentialBaseStats { get; set; } = new();
+}
+
+public sealed class LeagueStaffMarketItemResponse
+{
+    public string Id { get; set; } = "";
+    public string StaffId { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public string Role { get; set; } = StaffRole.RaceEngineer;
+    public Dictionary<string, int> Stats { get; set; } = new();
+    public Dictionary<string, int> PotentialStats { get; set; } = new();
+    public Dictionary<string, int> Form { get; set; } = new();
+    public StaffContract? Contract { get; set; }
+    public StaffAssignment? Assignment { get; set; }
+    public string? LeagueTeamId { get; set; }
+}
+
+public sealed class HireStaffRequest
+{
+    public long Salary { get; set; }
+    public int Seasons { get; set; }
+    public StaffAssignment Assignment { get; set; } = new();
+}
+
+public sealed class StaffChangeResponse
+{
+    public LeagueStaffMarketItemResponse Staff { get; set; } = new();
+    public LeagueTeamResponse LeagueTeam { get; set; } = new();
+}
+
+public sealed class StaffExpectation
+{
+    public long BaseWeeklySalary { get; set; }
+    public int PreferredSeasons { get; set; }
+    public StaffAssignment? PreferredAssignment { get; set; }
+}
+
+public sealed class StaffNegotiationResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    public string LeagueStaffId { get; set; } = "";
+    /// <summary>OPEN, ACCEPTED or REJECTED.</summary>
+    public string Status { get; set; } = "OPEN";
+    public int Patience { get; set; }
+    public StaffExpectation Expectation { get; set; } = new();
+}
+
+public sealed class ProposalRequest
+{
+    public long Salary { get; set; }
+    public int Seasons { get; set; }
+    public StaffAssignment Assignment { get; set; } = new();
+}
+
+/// <summary>accepted (score, staff, leagueTeam) · countered (score, expectedWeeklySalary, patienceLeft) · broken.</summary>
+public sealed class ProposalOutcome
+{
+    public string Kind { get; set; } = "countered";
+    public int? Score { get; set; }
+    public long? ExpectedWeeklySalary { get; set; }
+    public int? PatienceLeft { get; set; }
+    public LeagueStaffMarketItemResponse? Staff { get; set; }
+    public LeagueTeamResponse? LeagueTeam { get; set; }
+}
+
+public sealed class ProposalResponse
+{
+    public StaffNegotiationResponse Negotiation { get; set; } = new();
+    public ProposalOutcome Outcome { get; set; } = new();
+}
+
+public sealed class DriverIdentity
+{
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public Country Country { get; set; } = new();
+    public string DateOfBirth { get; set; } = "";
+}
+
+public sealed class LeagueDriverResponse
+{
+    public string Id { get; set; } = "";
+    public string DriverId { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public DriverIdentity Identity { get; set; } = new();
+    public Dictionary<string, int> Stats { get; set; } = new();
+    public Dictionary<string, int> PotentialStats { get; set; } = new();
+    public int Overall { get; set; }
+    public int Potential { get; set; }
+    public Dictionary<string, int> Form { get; set; } = new();
+    public long MarketValue { get; set; }
+}
+
+/// <summary>hidden · range (min..max) · exact (value).</summary>
+public sealed class StatReveal
+{
+    public string State { get; set; } = "hidden";
+    public int? Min { get; set; }
+    public int? Max { get; set; }
+    public int? Value { get; set; }
+}
+
+public sealed class AuctionPublicInfo
+{
+    public Country Country { get; set; } = new();
+    public int? Age { get; set; }
+    public StatReveal? OverallState { get; set; }
+}
+
+public sealed class AuctionWinner
+{
+    public string TeamId { get; set; } = "";
+    public long Amount { get; set; }
+}
+
+public sealed class DriverAuctionResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public string DriverId { get; set; } = "";
+    /// <summary>OPEN or CLOSED.</summary>
+    public string Status { get; set; } = "OPEN";
+    public string StartsAt { get; set; } = "";
+    public string EndsAt { get; set; } = "";
+    public int? CurrentPhase { get; set; }
+    public string? PhaseName { get; set; }
+    public long? MinBid { get; set; }
+    public string? PhaseEndsAt { get; set; }
+    public string MaskedCode { get; set; } = "";
+    public AuctionPublicInfo PublicInfo { get; set; } = new();
+    public bool IdentityRevealed { get; set; }
+    public string? DriverName { get; set; }
+    public int? Overall { get; set; }
+    public Dictionary<string, StatReveal> Stats { get; set; } = new();
+    public int BidCount { get; set; }
+    /// <summary>NONE, LOW, MEDIUM or HIGH.</summary>
+    public string InterestLevel { get; set; } = "NONE";
+    public long? YourBid { get; set; }
+    public AuctionWinner? Winner { get; set; }
+}
+
+public sealed class PlaceBidRequest
+{
+    public long Amount { get; set; }
+    public string IdempotencyKey { get; set; } = "";
+}
+
+/// <summary>A realtime league message (<c>/ws/leagues/{id}</c>): type + raw payload.</summary>
+public sealed class RealtimeMessage
+{
+    public string Type { get; set; } = "";
+    public string? EventId { get; set; }
+    public JsonElement Payload { get; set; }
+}

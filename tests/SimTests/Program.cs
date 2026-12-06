@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using DemoRacing.Domain.Track;
 using DemoRacing.Simulation;
+using DemoRacing.Online;
 
 // Runs full races headlessly and checks the invariants the game relies on.
 int failures = 0;
@@ -13,6 +14,13 @@ void Check(bool ok, string what)
 {
     Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}");
     if (!ok) failures++;
+}
+
+OnlineChecks();
+if (args.Contains("online"))
+{
+    Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
+    return failures == 0 ? 0 : 1;
 }
 
 var overlapsByTrack = new Dictionary<string, int>();
@@ -546,3 +554,95 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
 return failures == 0 ? 0 : 1;
+
+// The on-device server: the league flow from the web client, start to season.
+void OnlineChecks()
+{
+    var store = new MemoryStore();
+    var api = new LocalGameApi(store);
+    var me = api.RegisterUser("user-1", "Alexis");
+    var bad = api.CreateLeague(new CreateLeagueRequest { Name = "X", MaxPlayers = 4, OwnerId = me.UserId }).Result;
+    Check(bad.IsFailure, "league validation: a 1-letter name is rejected");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Test", Type = "private", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
+    var teams = api.GetLeagueTeams(league.Id).Result.Value!;
+    Check(teams.Count == 11 && league.JoinCode!.Length == 6, $"league created with 11 teams and a join code ({league.JoinCode})");
+
+    var stranger = api.RegisterUser("user-2", "Edgar");
+    Check(api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = stranger.UserId, JoinCode = "NOPE00" }).Result.IsFailure,
+        "private league: a wrong join code is refused");
+    Check(api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = stranger.UserId, JoinCode = league.JoinCode }).Result.IsSuccess,
+        "private league: the join code lets a manager in");
+    Check(api.StartLeague(league.Id).Result.IsFailure, "a league can't start until every seat is filled");
+
+    var ferrari = teams.First(t => t.TeamId == "ferrari");
+    api.AssignPlayer(league.Id, ferrari.Id, me.UserId).Wait();
+    Check(api.AssignPlayer(league.Id, ferrari.Id, stranger.UserId).Result.IsFailure, "a team already taken can't be picked");
+    api.AssignPlayer(league.Id, teams.First(t => t.TeamId == "mclaren").Id, stranger.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    var started = api.StartLeague(league.Id).Result;
+    Check(started.IsSuccess && started.Value!.Status == LeagueStatus.DriverAuction, "league starts once full and every manager has a team");
+
+    var market = api.GetStaffMarket(league.Id).Result.Value!;
+    int aiStaff = market.Count(x => x.LeagueTeamId != null);
+    Check(market.Count == 3 * LocalGameApi.StaffPerRole && aiStaff > 0, $"staff market seeded ({market.Count}, {aiStaff} with AI teams)");
+
+    // Negotiation: a lowball is countered, the asking price is accepted.
+    var engineer = market.Where(x => x.Role == StaffRole.RaceEngineer && x.LeagueTeamId == null).OrderByDescending(x => LocalGameApi.StaffOverall(x.Role, x.Stats)).First();
+    var neg = api.OpenNegotiation(league.Id, ferrari.Id, engineer.Id).Result.Value!;
+    var e = neg.Expectation;
+    var low = api.Propose(league.Id, ferrari.Id, neg.Id, new ProposalRequest { Salary = e.BaseWeeklySalary / 2, Seasons = e.PreferredSeasons, Assignment = e.PreferredAssignment! }).Result.Value!;
+    Check(low.Outcome.Kind == "countered" && low.Outcome.PatienceLeft == LocalGameApi.NegotiationPatience - 1, "a lowball offer is countered and costs patience");
+    var fair = api.Propose(league.Id, ferrari.Id, neg.Id, new ProposalRequest { Salary = e.BaseWeeklySalary, Seasons = e.PreferredSeasons, Assignment = e.PreferredAssignment! }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id);
+    Check(fair.Outcome.Kind == "accepted" && team.StaffIds.Contains(engineer.Id) && team.Finances.StaffPayroll.Committed == e.BaseWeeklySalary,
+        $"the asking price is accepted (score {fair.Outcome.Score}) and charged to the staff payroll");
+    var other = market.First(x => x.Role == StaffRole.RaceEngineer && x.LeagueTeamId == null && x.Id != engineer.Id);
+    var neg2 = api.OpenNegotiation(league.Id, ferrari.Id, other.Id).Result.Value!;
+    var clash = api.Propose(league.Id, ferrari.Id, neg2.Id, new ProposalRequest { Salary = 999_000, Seasons = 1, Assignment = e.PreferredAssignment! }).Result;
+    Check(clash.IsFailure, "two engineers can't take the same driver's seat");
+    string broken = "";
+    for (int i = 0; i < 5 && broken != "broken"; i++)
+        broken = api.Propose(league.Id, ferrari.Id, neg2.Id, new ProposalRequest { Salary = 1000, Seasons = 1, Assignment = StaffAssignment.ForDriver(e.PreferredAssignment!.DriverSlot == 1 ? 2 : 1) }).Result.Value?.Outcome.Kind ?? "";
+    Check(broken == "broken" && api.OpenNegotiation(league.Id, ferrari.Id, other.Id).Result.IsFailure, "running out of patience breaks the negotiation for good");
+    Check(api.FireStaff(league.Id, ferrari.Id, engineer.Id).Result.IsSuccess
+        && api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.StaffPayroll.Committed == 0, "firing frees the payroll");
+
+    // Auctions: rounds reveal more, bids follow the rules, every team ends with two drivers.
+    var auctions = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!;
+    var first = auctions[0];
+    Check(auctions.Count == 22 && first.CurrentPhase == 1 && !first.IdentityRevealed && first.Stats.Values.All(s => s.State == "hidden"),
+        "22 masked auctions, round 1 hides every stat");
+    Check(api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value - 100_000).Result.IsFailure, "a bid below the round minimum is refused");
+    var bid = api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value).Result;
+    Check(bid.IsSuccess && bid.Value!.YourBid == first.MinBid && bid.Value.BidCount == 1, "a valid bid is stored as yours");
+    Check(api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value + 100_000).Result.IsFailure, "raising your own bid needs +500k");
+    api.AdvanceAuctionRound(league.Id).Wait();
+    var r2 = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.First(a => a.Id == first.Id);
+    Check(r2.CurrentPhase == 2 && r2.PublicInfo.OverallState!.State == "range" && r2.Stats.Values.Count(s => s.State == "range") == 3,
+        "round 2 shows the overall and three stats as ranges");
+    var target = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.OrderByDescending(a => a.BidCount).Last();
+    api.PlaceBid(league.Id, ferrari.Id, target.Id, 25_000_000).Wait();
+    api.AdvanceLeagueStage(league.Id).Wait(); // runs the remaining rounds
+    var after = api.GetLeague(league.Id).Result.Value!;
+    var finalTeams = api.GetLeagueTeams(league.Id).Result.Value!;
+    var lineup = api.Lineup(league.Id);
+    Check(after.Status == LeagueStatus.StaffNegotiations && finalTeams.All(t => t.DriverIds.Count == 2)
+        && lineup.Values.SelectMany(x => x).Distinct().Count() == 22, "after round 4 every team has two different drivers");
+    var mine = finalTeams.First(t => t.Id == ferrari.Id);
+    var won = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.First(a => a.Id == target.Id);
+    long paid = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.Where(a => a.Winner?.TeamId == ferrari.Id).Sum(a => a.Winner!.Amount);
+    Check(won.Winner?.TeamId == ferrari.Id && mine.Finances.TransferBudget == LocalGameApi.StartingFinances("ferrari").TransferBudget - paid,
+        $"the winning bid is paid from the transfer budget ({won.DriverName}, {won.Winner?.Amount:N0})");
+    Check(won.IdentityRevealed && won.Overall > 0, "closed auctions reveal the driver");
+
+    // Persistence and the race grid.
+    var reloaded = new LocalGameApi(store);
+    Check(reloaded.GetLeague(league.Id).Result.Value?.Status == LeagueStatus.StaffNegotiations
+        && reloaded.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).DriverIds.SequenceEqual(mine.DriverIds), "league state survives a restart");
+    Drivers.UseLineup(lineup);
+    var grid = Drivers.All.Where(d => d.TeamId == "ferrari").Select(Drivers.KeyOf).ToList();
+    Check(grid.SequenceEqual(mine.DriverIds) && Drivers.All.Count == 22, "the race grid follows the league lineup");
+    Drivers.UseGenerated();
+    api.AdvanceLeagueStage(league.Id).Wait();
+    Check(api.AdvanceLeagueStage(league.Id).Result.Value?.Status == LeagueStatus.Season, "the league moves on to preseason and season");
+}

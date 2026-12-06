@@ -449,11 +449,47 @@ La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `Session
 - **Escena**: la vegetación va en multimeshes por celdas de 110 u (se descartan las que no se ven y usan los LOD de malla); hierba, flores y arbustos no proyectan sombra y desaparecen a 150 u; el asfalto y el terreno no proyectan sombra; sombras con 2 cascadas en móvil.
 - **HUD**: la torre y las tarjetas se refrescan 10 veces por segundo (las instantáneas llegan a 30); en móvil el lienzo del HUD se escala ×1,12 para que el texto se lea en una pantalla de 6,5".
 
+## Menús y ligas (portado de la web `MotorsportManagerSimulatorv2`)
+
+El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga** con su barra inferior: Resumen, Personal, Mercado, Subastas y Finanzas. Calendario, Coches y Clasificación salen desactivados, igual que en la web. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
+
+Está preparado para ser online:
+
+- `src/Online/Contracts.cs`: los mismos DTO que `src/models` de la web (JSON en camelCase, envoltorio `{ isSuccess, value, error }`).
+- `IGameApi`: un método por endpoint de `src/shared/api` de la web. `HttpGameApi` usa exactamente esas rutas (`/leagues`, `/league-teams/{leagueId}/{leagueTeamId}/...`, `/leagues/{id}/driver-auctions`...).
+- `LocalGameApi`: el servidor dentro del móvil mientras Supabase está apagado. Aplica las mismas reglas y guarda todo en `user://league_server.json`. Lo que online harían el resto de managers y el reloj del servidor (rellenar plazas, cerrar rondas de subasta, pasar de fase) se hace con `ILocalServerControls`, que solo aparece con el servidor local.
+- `ILeagueRealtime`: eventos de la liga (`ParticipantJoined`, `DriverBidPlaced`, `DriverAuctionRoundChanged`...), los mismos que el WebSocket `/ws/leagues/{id}`.
+- `IAuthService`: perfil local por ahora. El id de usuario se guarda en `user://server.cfg` y será el mismo cuando entre Supabase Auth.
+- Para apuntar al servidor real, añade en `user://server.cfg` lo siguiente (la APK ya pide permiso de Internet):
+
+  ```
+  [server]
+  mode="online"
+  api_url="https://tu-api"
+  ```
+
+Reglas del servidor local: el repo de la API todavía no tiene personal ni subastas, así que estas reglas están aquí y habrá que llevarlas al backend.
+
+- **Equipos**: los 11 de la parrilla. El presupuesto depende del coche: fichajes de 60 a 30 M, nómina de pilotos de 40 a 20 M por temporada, nómina de personal de 450 a 300 K por semana y desarrollo de 80 a 40 M.
+- **Personal**: un catálogo fijo de 72 miembros (24 ingenieros de pista, 24 jefes de departamento y 24 de pit crew). La media se calcula con los mismos pesos que `getStaffOverall` de la web, y el salario sugerido es media × 1.000 por semana. Plazas: 2 ingenieros (uno por piloto), 3 jefes (Aero, Chasis y Motor) y 1 pit crew. Los equipos de la IA empiezan con un miembro de cada rol.
+- **Negociación**: el miembro espera entre el 95 y el 125 % del salario sugerido, un número de temporadas y un puesto concretos. La nota va sobre 100:
+  - Salario: hasta 70 puntos. Vale 0 si ofreces el 70 % de lo que espera o menos, y 70 si llegas al 100 %.
+  - Temporadas: 15 puntos si aciertas, 8 si te desvías en una.
+  - Puesto: 15 puntos si es el que prefiere, 5 si no.
+
+  Firma con 80 o más. Tiene 3 de paciencia: cada oferta rechazada le quita uno y, al llegar a cero, rompe las negociaciones contigo. Despedir a alguien libera su salario, pero ese miembro ya no vuelve a negociar contigo.
+- **Subastas**: los 22 pilotos de la parrilla salen a subasta anónimos, en 4 rondas (Descubrimiento, Investigación, Evaluación y Resolución). Cada ronda revela más: el país, luego la edad, una horquilla de la media y tres atributos, después todos los atributos en horquilla y, al final, el nombre.
+  - La puja mínima va del 25 % del valor de mercado en la primera ronda al 80 % en la última. Para subir tu propia puja tienes que añadir al menos 500 K, y la suma de tus pujas no puede pasar del presupuesto de fichajes.
+  - Al cerrar cada ronda pujan los equipos de la IA.
+  - Al resolver, cada piloto va a la puja más alta de un equipo que aún tenga plaza y dinero. El precio sale del presupuesto de fichajes y una quinta parte de su valor pasa a la nómina de pilotos. Los asientos que queden vacíos se cubren gratis con los pilotos no vendidos.
+- **Carrera**: `Drivers.UseLineup` sienta la parrilla según la liga, y `Drivers.KeyOf` es el id estable de cada piloto.
+
 ## Tests
 
 ```
 cd tests/SimTests
-dotnet run
+dotnet run            # todo (carreras + liga)
+dotnet run -- online  # solo el flujo de liga del servidor local
 ```
 
 Comprueban el determinismo (misma semilla, misma carrera), que la carrera llega a la bandera, el safety car, las paradas en boxes y las carreras cortas a x8 en los 8 circuitos.

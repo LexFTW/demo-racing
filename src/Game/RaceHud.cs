@@ -134,6 +134,8 @@ public partial class RaceHud : CanvasLayer
     public event Action? NextRequested;
     /// <summary>Menu: simulate the rest of the current session at once.</summary>
     public event Action? SimulateRequested;
+    /// <summary>Back to the menus (league or home).</summary>
+    public event Action? MainMenuRequested;
 
     public string? FollowedCarId { get; set; }
 
@@ -424,6 +426,7 @@ public partial class RaceHud : CanvasLayer
         h.AddChild(_fpsButton);
         h.AddChild(Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230));
         h.AddChild(Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170));
+        h.AddChild(Pill("MENÚ PRINCIPAL", () => { _menu.Visible = false; MainMenuRequested?.Invoke(); }, 230));
         menu.AddChild(h);
         return menu;
     }
