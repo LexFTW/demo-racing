@@ -80,6 +80,32 @@ public sealed class TrafficModel
 
     public double Lane => _lane;
 
+    /// <summary>Circuit's overtaking difficulty, 0..1 (see TrackDefinition.OvertakingDifficulty).</summary>
+    public double OvertakingDifficulty { get; init; } = 0.5;
+
+    /// <summary>Overtake Mode zones: always a chance to pull out there, whatever the difficulty.</summary>
+    public IReadOnlyList<DemoRacing.Domain.Track.DrsZone> OvertakeZones { get; init; } = Array.Empty<DemoRacing.Domain.Track.DrsZone>();
+
+    /// <summary>Stretches of the lap (40 per lap) a following car can try to pass in.</summary>
+    private const int PassWindows = 40;
+
+    /// <summary>
+    /// Whether a car stuck behind another may pull out here: always in an Overtake Mode zone, elsewhere in a
+    /// share of the lap's stretches that shrinks with the circuit's difficulty (deterministic per car, rival,
+    /// lap and stretch). At difficulty 0.5 about half the stretches; at Monaco (0.95) one or two per lap.
+    /// </summary>
+    private bool PassOpportunity(RaceCarState car, RaceCarState target)
+    {
+        // Lapping a backmarker (blue flags): always.
+        if (RaceDistance(car) - RaceDistance(target) > 0.5) return true;
+        foreach (var z in OvertakeZones)
+            if (ProgressInRange(car.Progress, z.Start, z.End)) return true;
+        double chance = Math.Clamp(1 - OvertakingDifficulty, 0, 1);
+        if (chance >= 1) return true;
+        int window = (int)(WrapProgress(car.Progress) * PassWindows);
+        return Roll(car.CarId, target.CarId, car.Lap * PassWindows + window) < chance * chance * 1.6;
+    }
+
     /// <summary>Racing-line lateral offset per centre-line sample (positive = inside of a left-curvature bend).</summary>
     public IReadOnlyList<double> RacingLine => _line;
 
@@ -192,7 +218,8 @@ public sealed class TrafficModel
             double blockerGap = double.MaxValue;
             foreach (var other in active)
             {
-                if (ReferenceEquals(other, car) || Math.Abs(other.Lateral - car.Lateral) >= InLineWidth) continue;
+                if (ReferenceEquals(other, car)) continue;
+                if (Math.Abs(other.Lateral - car.Lateral) >= InLineWidth) continue;
                 double gap = Ahead(car, other);
                 if (gap > 0 && gap < blockerGap && gap <= wantUnits + FollowRange)
                 {
@@ -230,7 +257,9 @@ public sealed class TrafficModel
                     if (allowed < floor) allowed = Math.Min(floor, Math.Max(allowed, physical));
                     // Still too close to slow down in time (the other car has just come across): sidestep
                     // to wheel-to-wheel distance if there is room, rather than stopping on the track.
-                    if (allowed < floor - 1e-9 && Sidestep(car, blocker, active))
+                    // (Only where an overtake is possible at all, or past a car crawling: elsewhere it lifts and queues.)
+                    bool crawling = _lastRate.TryGetValue(blocker.CarId, out var blockerRate) && blockerRate < lastRate * 0.6;
+                    if (allowed < floor - 1e-9 && (crawling || PassOpportunity(car, blocker)) && Sidestep(car, blocker, active))
                         allowed = floor;
                 }
                 if (allowed < want)
@@ -346,7 +375,7 @@ public sealed class TrafficModel
             else if (!Steering(car) && rel > CarLength * 0.8 && Math.Abs(target.Lateral - car.Lateral) < CarWidth)
                 PickPassingSide(car, target, active);
         }
-        if (!car.Passing && heldBy != null && PickPassingSide(car, heldBy, active))
+        if (!car.Passing && heldBy != null && PassOpportunity(car, heldBy) && PickPassingSide(car, heldBy, active))
         {
             car.Passing = true;
             car.PassTargetId = heldBy.CarId;

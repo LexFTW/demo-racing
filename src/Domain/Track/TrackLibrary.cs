@@ -34,6 +34,20 @@ public static class TrackLibrary
     /// </summary>
     private const double MinRadiusTrackUnits = 62;
 
+    /// <summary>Overtaking difficulty per circuit (see <see cref="TrackDefinition.OvertakingDifficulty"/>).</summary>
+    private static readonly Dictionary<string, double> OvertakingDifficulty = new()
+    {
+        ["monaco-circuit"] = 0.95,       // the hardest on the calendar: qualifying decides the race
+        ["barcelona-circuit"] = 0.70,    // dirty air through the long final sector
+        ["madring-circuit"] = 0.55,
+        ["summit-circuit"] = 0.50,
+        ["silverstone-circuit"] = 0.40,
+        ["austria-circuit"] = 0.35,
+        ["brasil-circuit"] = 0.30,
+        ["spa-circuit"] = 0.30,
+        ["bahrain-circuit"] = 0.25,      // long straights into heavy braking zones
+    };
+
     /// <summary>Circuits whose pit lane and DRS zone are set by hand (the automatic placement looks for the
     /// straightest stretch, which on Monaco's curved Boulevard Albert 1er finds nothing).</summary>
     private static readonly Dictionary<string, (PitLaneDefinition Pit, DrsZone[] Drs)> Fixed = new()
@@ -161,6 +175,7 @@ public static class TrackLibrary
             DrsZones = Fixed.TryGetValue(raw.Id, out var fixedDrs) ? fixedDrs.Drs : TrackGeometry.ComputeDrsZones(profile.Kmh),
             Biome = raw.Biome,
             TimeOfDay = raw.TimeOfDay,
+            OvertakingDifficulty = OvertakingDifficulty.TryGetValue(raw.Id, out var difficulty) ? difficulty : 0.5,
         };
     }
 }

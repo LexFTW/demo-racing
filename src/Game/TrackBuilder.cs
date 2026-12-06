@@ -657,13 +657,13 @@ public static partial class TrackBuilder
 
     /// <summary>Like <see cref="AddMulti"/> but in chunks of consecutive instances, so the parts of the
     /// circuit behind the camera are culled instead of drawing the whole lap every frame.</summary>
-    private static void AddMultiChunked(Node3D root, string path, float scale, List<Transform3D> transforms, int chunk = 40)
+    private static void AddMultiChunked(Node3D root, string path, float scale, List<Transform3D> transforms, int chunk = 40, bool castShadow = true)
     {
         for (int start = 0; start < transforms.Count; start += chunk)
-            AddMulti(root, path, scale, transforms.GetRange(start, Math.Min(chunk, transforms.Count - start)));
+            AddMulti(root, path, scale, transforms.GetRange(start, Math.Min(chunk, transforms.Count - start)), castShadow);
     }
 
-    private static void AddMulti(Node3D root, string path, float scale, List<Transform3D> transforms)
+    private static void AddMulti(Node3D root, string path, float scale, List<Transform3D> transforms, bool castShadow = true)
     {
         if (transforms.Count == 0) return;
         foreach (var (mesh, local) in ModelLibrary.ExtractMeshes(path, scale))
@@ -671,7 +671,12 @@ public static partial class TrackBuilder
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh };
             mm.InstanceCount = transforms.Count;
             for (int t = 0; t < transforms.Count; t++) mm.SetInstanceTransform(t, transforms[t] * local);
-            root.AddChild(new MultiMeshInstance3D { Multimesh = mm, Name = System.IO.Path.GetFileNameWithoutExtension(path) });
+            root.AddChild(new MultiMeshInstance3D
+            {
+                Multimesh = mm,
+                Name = System.IO.Path.GetFileNameWithoutExtension(path),
+                CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
+            });
         }
     }
 

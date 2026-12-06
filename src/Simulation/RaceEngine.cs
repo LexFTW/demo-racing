@@ -72,7 +72,11 @@ public sealed class RaceEngine
 				car.SetupProgress = setup;
 				car.SetupFactor = SetupModel.PaceFactor(setup);
 			}
-		Traffic = new TrafficModel(track.Length, track.TrackWidth, track.PitSide, track.Curvature);
+		Traffic = new TrafficModel(track.Length, track.TrackWidth, track.PitSide, track.Curvature)
+		{
+			OvertakingDifficulty = track.OvertakingDifficulty,
+			OvertakeZones = track.DrsZones,
+		};
 		Traffic.PlaceGrid(_cars);
 		Traffic.DefendChanceOf = id =>
 		{
@@ -497,6 +501,12 @@ public sealed class RaceEngine
 		}
 	}
 
+	/// <summary>Swaps waiting to be confirmed: pair key -> (car now ahead, car behind, when it happened).</summary>
+	private readonly Dictionary<string, (string Ahead, string Behind, double At)> _pendingPasses = new();
+
+	/// <summary>Seconds a new order must hold before it counts as an overtake (side-by-side fights don't).</summary>
+	private const double OvertakeConfirmSeconds = 2.5;
+
 	private void DetectOvertakes()
 	{
 		var sorted = _cars.OrderBy(c => c.Position).ToList();
@@ -505,18 +515,32 @@ public sealed class RaceEngine
 			var car = sorted[i];
 			var ahead = sorted[i - 1];
 			if (car.Retired || ahead.Retired) continue;
+			// Places won while a rival is in the pit lane are pit-stop shuffles, not overtakes.
+			if (car.PitLane || ahead.PitLane) continue;
 			if (_previousPositions[car.CarId] < _previousPositions[ahead.CarId])
 			{
 				string pairKey = string.CompareOrdinal(car.CarId, ahead.CarId) < 0 ? $"{car.CarId}|{ahead.CarId}" : $"{ahead.CarId}|{car.CarId}";
-				double lastAt = _lastOvertakeAt.TryGetValue(pairKey, out var t) ? t : double.NegativeInfinity;
-				if (_elapsed - lastAt < OvertakeCooldownSeconds) continue;
-				_lastOvertakeAt[pairKey] = _elapsed;
-				Emit(RaceEventType.Overtake,
-					$"{ShortName(car)} adelanta a {ShortName(ahead)} por la P{ahead.Position}",
-					car.CarId, ahead.CarId);
+				// A swap back cancels a pending one (still fighting side by side); otherwise wait to confirm.
+				if (_pendingPasses.TryGetValue(pairKey, out var pending) && pending.Ahead == car.CarId) _pendingPasses.Remove(pairKey);
+				else _pendingPasses[pairKey] = (ahead.CarId, car.CarId, _elapsed);
 			}
 		}
 		foreach (var car in _cars) _previousPositions[car.CarId] = car.Position;
+
+		foreach (var (key, p) in _pendingPasses.ToList())
+		{
+			if (_elapsed - p.At < OvertakeConfirmSeconds) continue;
+			_pendingPasses.Remove(key);
+			var winner = _cars.First(c => c.CarId == p.Ahead);
+			var loser = _cars.First(c => c.CarId == p.Behind);
+			if (winner.Retired || loser.Retired || winner.Position > loser.Position || loser.PitLane) continue;
+			double lastAt = _lastOvertakeAt.TryGetValue(key, out var t) ? t : double.NegativeInfinity;
+			if (_elapsed - lastAt < OvertakeCooldownSeconds) continue;
+			_lastOvertakeAt[key] = _elapsed;
+			Emit(RaceEventType.Overtake,
+				$"{ShortName(winner)} adelanta a {ShortName(loser)} por la P{winner.Position}",
+				winner.CarId, loser.CarId);
+		}
 	}
 
 	private static string ShortName(RaceCarState car) => Drivers.Get(car.DriverId).Name.Split(' ')[^1];

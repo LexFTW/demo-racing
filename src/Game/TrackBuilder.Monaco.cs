@@ -52,11 +52,98 @@ public static partial class TrackBuilder
     };
     private static readonly BuildingModel HotelParis = new("hotel_paris.glb", 24, 14, 30);
 
+    /// <summary>
+    /// Every footprint placed so far, as rotated rectangles on the ground (the circuit's own buildings and
+    /// stands included): a new model only goes where its rectangle overlaps none of them, so nothing ends up
+    /// inside anything else.
+    /// </summary>
+    private sealed class Footprints
+    {
+        private readonly List<(Vector2 C, Vector2 X, Vector2 Z, float Hw, float Hd)> _boxes = new();
+
+        private static (Vector2 C, Vector2 X, Vector2 Z, float Hw, float Hd) Box(Vector3 c, Vector3 axisX, float hw, float hd)
+        {
+            var x = new Vector2(axisX.X, axisX.Z).Normalized();
+            return (new Vector2(c.X, c.Z), x, new Vector2(-x.Y, x.X), hw, hd);
+        }
+
+        public void Add(Vector3 c, Vector3 axisX, float hw, float hd) => _boxes.Add(Box(c, axisX, hw, hd));
+
+        public void Add(Structure s) =>
+            _boxes.Add(Box(s.Position, new Vector3(Mathf.Cos(s.Yaw), 0, -Mathf.Sin(s.Yaw)), s.Size / 2, s.Size / 2));
+
+        /// <summary>Separating-axis test against every placed rectangle (with a small gap between them).</summary>
+        public bool Overlaps(Vector3 c, Vector3 axisX, float hw, float hd, float gap = 0.15f)
+        {
+            var a = Box(c, axisX, hw + gap, hd + gap);
+            foreach (var b in _boxes)
+            {
+                var d = b.C - a.C;
+                if (d.LengthSquared() > Mathf.Pow(a.Hw + a.Hd + b.Hw + b.Hd, 2)) continue;
+                bool separated = false;
+                foreach (var axis in new[] { a.X, a.Z, b.X, b.Z })
+                {
+                    float ra = a.Hw * Mathf.Abs(a.X.Dot(axis)) + a.Hd * Mathf.Abs(a.Z.Dot(axis));
+                    float rb = b.Hw * Mathf.Abs(b.X.Dot(axis)) + b.Hd * Mathf.Abs(b.Z.Dot(axis));
+                    if (Mathf.Abs(d.Dot(axis)) > ra + rb) { separated = true; break; }
+                }
+                if (!separated) return true;
+            }
+            return false;
+        }
+
+        public bool Contains(Vector3 p, float radius) => Overlaps(p, Vector3.Right, radius, radius, 0);
+    }
+
+    private static Footprints _fp = new();
+
+    /// <summary>
+    /// Whether a rectangle (centre, orientation, half sizes) is clear: off every road by <paramref name="clear"/>
+    /// (checked along its outline), on dry land if asked, and not overlapping anything placed.
+    /// </summary>
+    private static bool FitsAt(TrackLayout l, Vector3 pos, Basis basis, float hw, float hd, float clear, bool land = true)
+    {
+        if (_fp.Overlaps(pos, basis.X, hw, hd)) return false;
+        for (int a = -2; a <= 2; a++)
+        for (int b = -2; b <= 2; b++)
+        {
+            if (Math.Abs(a) != 2 && Math.Abs(b) != 2 && !(a == 0 && b == 0)) continue;   // outline and centre
+            var q = pos + basis.X * (hw * a / 2f) + basis.Z * (hd * b / 2f);
+            if (clear > 0 && l.DistanceSqToLine(q, 1) < clear * clear) return false;
+            if (land && l.HasWater && l.WaterDistance(q.X, q.Z) > -0.4f) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Lowest ground under a footprint (the models go 3 m into the ground for the slopes).</summary>
+    private static float GroundUnder(TrackLayout l, Vector3 pos, Basis basis, float hw, float hd)
+    {
+        float y = float.MaxValue;
+        foreach (var (a, b) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0) })
+        {
+            var q = pos + basis.X * (hw * a) + basis.Z * (hd * b);
+            y = Mathf.Min(y, l.TerrainHeight(q.X, q.Z));
+        }
+        return y;
+    }
+
+    private static Basis FacingRoad(Vector3 from, Vector3 roadPoint)
+    {
+        var z = (roadPoint - from).FlatY().Normalized();
+        return new Basis(Vector3.Up.Cross(z).Normalized(), Vector3.Up, z);
+    }
+
+    /// <summary>Models whose instances don't cast shadows (back rows, harbour, palms): half the shadow pass.</summary>
+    private static readonly Dictionary<string, List<Transform3D>> _noShadow = new();
+
     private static void BuildMonaco(Node3D root, TrackLayout l, List<Structure> structures)
     {
         if (!ResourceLoader.Exists(MonacoDir + "casino.glb")) return;
         var rng = new SeededRandom(0x30_4ac0);
         var batches = new Dictionary<string, List<Transform3D>>();
+        _noShadow.Clear();
+        _fp = new Footprints();
+        foreach (var st in structures) _fp.Add(st);
         if (l.HasWater) { AddWater(root, l); AddQuay(root, l); }
         var (tunnelFrom, tunnelTo) = AddTunnel(root, l, structures, batches);
         AddMonacoLandmarks(root, l, structures, batches);
@@ -65,6 +152,9 @@ public static partial class TrackBuilder
         AddYachts(root, l, structures, rng);
         AddPalms(root, l, structures, rng);
         foreach (var (file, list) in batches) AddMultiChunked(root, MonacoDir + file, MonacoScale, list, 24);
+        foreach (var (file, list) in _noShadow) AddMultiChunked(root, MonacoDir + file, MonacoScale, list, 24, castShadow: false);
+        _noShadow.Clear();
+        _fp = new Footprints();
     }
 
     // ---------- Water ----------
@@ -233,7 +323,8 @@ void fragment() {
         float s0 = l.ArcAt(a), s1 = l.ArcAt((a + count) % l.N);
         if (s1 < s0) s1 += l.LapLength;
         float mid = (s0 + s1) / 2;
-        for (float s = s0 + segment / 2; s + segment / 2 <= mid + segment * 0.4f; s += segment * 1.02f)
+        float hotelDepth = 28f * MonacoScale;
+        for (float s = s0 + segment / 2; s + segment / 2 <= mid + segment * 0.4f; s += 1.5f)
         {
             var (i, _) = l.AtArc(s % l.LapLength);
             var pos = l.Center[i] + l.Side[i] * (-l.PitSign * 1.2f);
@@ -241,19 +332,27 @@ void fragment() {
             // Model: long side along X, road side -Y in Blender (+Z): face it towards the land (inside).
             var z = l.Side[i] * -l.PitSign;
             var basis = new Basis(dir.Cross(Vector3.Up).Dot(z) > 0 ? dir : -dir, Vector3.Up, z).Orthonormalized();
+            // Over the tunnel on purpose: only checked against the other segments and buildings.
+            if (!FitsAt(l, pos, basis, segment / 2, hotelDepth / 2, 0, land: false)) continue;
             pos.Y = l.Center[i].Y - 0.1f;
             Batch(batches, "hotel_tunnel.glb", new Transform3D(basis, pos));
+            _fp.Add(pos, basis.X, segment / 2, hotelDepth / 2);
             structures.Add(new Structure(pos, 0, segment, 4f, false));
+            s += segment * 0.9f;
         }
-        for (float s = mid + 6f; s < s1 - 4f; s += 9f)
+        float towerW = 26f * MonacoScale, towerD = 15f * MonacoScale;
+        for (float s = mid + 4f; s < s1 - 4f; s += 1.5f)
         {
             var (i, _) = l.AtArc(s % l.LapLength);
             var z = l.Side[i] * -l.PitSign;
             var pos = l.Center[i] + l.Side[i] * (-l.PitSign * 3.2f);
-            pos.Y = l.Center[i].Y + height + roof - 0.2f;
             var basis = new Basis(Vector3.Up.Cross(z).Normalized(), Vector3.Up, z);
+            if (!FitsAt(l, pos, basis, towerW / 2, towerD / 2, 0, land: false)) continue;
+            pos.Y = l.Center[i].Y + height + roof - 0.2f;
             Batch(batches, "tower_cream.glb", new Transform3D(basis, pos));
+            _fp.Add(pos, basis.X, towerW / 2, towerD / 2);
             structures.Add(new Structure(pos, 0, 9f, 4f, false));
+            s += towerW * 0.8f;
         }
         return (from, to);
     }
@@ -283,27 +382,23 @@ void fragment() {
     private static void PlaceFacing(TrackLayout l, List<Structure> structures, Dictionary<string, List<Transform3D>> batches,
         string file, double progress, float side, float gap, float depthM, float widthM, float sink = 0)
     {
-        int i = l.IndexOf(progress);
         float depth = depthM * MonacoScale, width = widthM * MonacoScale;
-        float clear = l.HalfWidth + 0.5f;
-        for (float extra = 0; extra < 25f; extra += 0.5f)
+        float clear = l.HalfWidth + 0.6f;
+        // Try the given spot first, then a little before / after it along the street.
+        foreach (double shift in new[] { 0, 0.004, -0.004, 0.008, -0.008, 0.012, -0.012 })
         {
-            var pos = l.Center[i] + l.Side[i] * (side * (gap + extra + depth / 2));
-            var z = ((l.Center[i] - pos) with { Y = 0 }).Normalized();
-            var basis = new Basis(Vector3.Up.Cross(z).Normalized(), Vector3.Up, z);
-            bool ok = true;
-            for (int a = -2; a <= 2 && ok; a++)
-            for (int b = -2; b <= 2 && ok; b++)
+            int i = l.IndexOf(progress + shift);
+            for (float extra = 0; extra < 20f; extra += 0.5f)
             {
-                if (Math.Abs(a) != 2 && Math.Abs(b) != 2) continue;   // rectangle outline
-                var q = pos + basis.X * (width / 2 * a / 2f) + basis.Z * (depth / 2 * b / 2f);
-                if (l.DistanceSqToLine(q, 1) < clear * clear) ok = false;
+                var pos = l.Center[i] + l.Side[i] * (side * (gap + extra + depth / 2));
+                var basis = FacingRoad(pos, l.Center[i]);
+                if (!FitsAt(l, pos, basis, width / 2, depth / 2, clear, land: sink <= 0)) continue;
+                pos.Y = sink > 0 ? l.WaterLevel + sink : Mathf.Min(l.Center[i].Y, GroundUnder(l, pos, basis, width / 2, depth / 2)) - 0.05f;
+                Batch(batches, file, new Transform3D(basis, pos));
+                _fp.Add(pos, basis.X, width / 2, depth / 2);
+                structures.Add(new Structure(pos, 0, Mathf.Max(depth, width) * 0.85f, 4f, false));
+                return;
             }
-            if (!ok || structures.Any(o => o.Position.DistanceTo(pos) < (o.Size + Mathf.Max(depth, width)) * 0.42f)) continue;
-            pos.Y = sink > 0 ? l.WaterLevel + sink : Mathf.Min(l.Center[i].Y, l.TerrainHeight(pos.X, pos.Z)) - 0.05f;
-            Batch(batches, file, new Transform3D(basis, pos));
-            structures.Add(new Structure(pos, 0, Mathf.Max(depth, width) * 0.85f, 4f, false));
-            return;
         }
     }
 
@@ -328,17 +423,6 @@ void fragment() {
     {
         var pit = l.Def.PitLane;
         float kerbside = l.HalfWidth + 0.35f + 1.5f;   // barrier and pavement (room for the chase camera)
-        var placed = new List<(Vector3 P, float R)>();
-        foreach (var st in structures) placed.Add((st.Position, st.Size * 0.5f));
-
-        bool Free(Vector3 pos, float radius, float minTrack)
-        {
-            if (l.DistanceSqToLine(pos, 1) < minTrack * minTrack) return false;
-            if (l.HasWater && l.WaterDistance(pos.X, pos.Z) > -0.5f) return false;
-            foreach (var (p, r) in placed)
-                if (p.DistanceSquaredTo(pos) < (r + radius) * (r + radius)) return false;
-            return true;
-        }
 
         BuildingModel Pick(double progress, int row)
         {
@@ -362,22 +446,13 @@ void fragment() {
                 float w = model.Width * MonacoScale, d = model.Depth * MonacoScale;
                 float gap = kerbside + (pitSide ? l.PitLaneOffset + 3.4f - l.HalfWidth : 0) + row * (5.5f + (float)rng.Next() * 3f) + d / 2;
                 var pos = l.Center[i] + l.Side[i] * (side * gap);
-                float radius = Mathf.Max(w, d) * 0.5f;
-                if (!Free(pos, radius * 0.92f, kerbside + d / 2 - 0.1f)) { s += 2.5f; continue; }
-                var z = (l.Center[i] - pos) with { Y = 0 };
-                z = z.Normalized();
-                var basis = new Basis(Vector3.Up.Cross(z).Normalized(), Vector3.Up, z);
-                // Sit on the lowest corner of the footprint (the models go 3 m into the ground for the slope).
-                float y = float.MaxValue;
-                foreach (var c in new[] { new Vector2(-w, -d), new Vector2(w, -d), new Vector2(-w, d), new Vector2(w, d) })
-                {
-                    var q = pos + basis.X * (c.X / 2) + basis.Z * (c.Y / 2);
-                    y = Mathf.Min(y, l.TerrainHeight(q.X, q.Z));
-                }
-                pos.Y = Mathf.Min(y, l.Center[i].Y) - 0.05f;
-                Batch(batches, model.File, new Transform3D(basis, pos));
-                placed.Add((pos, radius * 0.92f));
-                structures.Add(new Structure(pos, 0, radius * 2, 4f, false));
+                var basis = FacingRoad(pos, l.Center[i]);
+                if (!FitsAt(l, pos, basis, w / 2, d / 2, kerbside - 0.2f)) { s += 2f; continue; }
+                pos.Y = Mathf.Min(GroundUnder(l, pos, basis, w / 2, d / 2), l.Center[i].Y) - 0.05f;
+                // The front row frames the track and casts shadows on it; the rows behind don't need to.
+                Batch(row == 0 ? batches : _noShadow, model.File, new Transform3D(basis, pos));
+                _fp.Add(pos, basis.X, w / 2, d / 2);
+                structures.Add(new Structure(pos, 0, Mathf.Max(w, d), 4f, false));
                 s += w + 0.25f + (float)rng.Next() * 0.6f;
             }
         }
@@ -389,16 +464,15 @@ void fragment() {
     /// </summary>
     private static void AddCityFill(TrackLayout l, List<Structure> structures, Dictionary<string, List<Transform3D>> batches, SeededRandom rng)
     {
-        var placed = structures.Select(st => (P: st.Position, R: st.Size * 0.5f)).ToList();
         var origin = l.TerrainOrigin;
         var grid = l.TerrainGrid;
         float w = grid.GetLength(0) * l.TerrainCellSize, h = grid.GetLength(1) * l.TerrainCellSize;
-        const float cell = 7.5f;
+        const float cell = 6f;
         for (float gx = 0; gx < w; gx += cell)
         for (float gz = 0; gz < h; gz += cell)
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            var pos = new Vector3(origin.X + gx + (float)rng.Next() * cell * 0.5f, 0, origin.Z + gz + (float)rng.Next() * cell * 0.5f);
-            // nearest sample of the circuit
+            var pos = new Vector3(origin.X + gx + (float)rng.Next() * cell, 0, origin.Z + gz + (float)rng.Next() * cell);
             int best = 0; float bestD = float.MaxValue;
             for (int i = 0; i < l.N; i += 3)
             {
@@ -406,25 +480,16 @@ void fragment() {
                 if (d < bestD) { bestD = d; best = i; }
             }
             float dist = Mathf.Sqrt(bestD);
-            if (dist < l.HalfWidth + 4f || dist > 50f) continue;
-            if (l.WaterDistance(pos.X, pos.Z) > -1.5f) continue;
+            if (dist < l.HalfWidth + 4f || dist > 50f) break;
             var model = dist > 30f && rng.Next() < 0.45 ? Towers[(int)(rng.Next() * Towers.Length) % Towers.Length]
                 : Classic[(int)(rng.Next() * Classic.Length) % Classic.Length];
             float bw = model.Width * MonacoScale, bd = model.Depth * MonacoScale;
-            float r = Mathf.Max(bw, bd) * 0.5f * 0.92f;
-            if (dist < l.HalfWidth + 1.3f + r) continue;
-            if (placed.Any(o => o.P.DistanceSquaredTo(pos) < (o.R + r) * (o.R + r))) continue;
-            var z = (l.Center[best] - pos).FlatY().Normalized();
-            var basis = new Basis(Vector3.Up.Cross(z).Normalized(), Vector3.Up, z);
-            float y = float.MaxValue;
-            foreach (var c in new[] { new Vector2(-bw, -bd), new Vector2(bw, -bd), new Vector2(-bw, bd), new Vector2(bw, bd) })
-            {
-                var q = pos + basis.X * (c.X / 2) + basis.Z * (c.Y / 2);
-                y = Mathf.Min(y, l.TerrainHeight(q.X, q.Z));
-            }
-            pos.Y = y - 0.05f;
-            Batch(batches, model.File, new Transform3D(basis, pos));
-            placed.Add((pos, r));
+            var basis = FacingRoad(pos, l.Center[best]);
+            if (!FitsAt(l, pos, basis, bw / 2, bd / 2, l.HalfWidth + 2.2f)) continue;
+            pos.Y = GroundUnder(l, pos, basis, bw / 2, bd / 2) - 0.05f;
+            Batch(_noShadow, model.File, new Transform3D(basis, pos));
+            _fp.Add(pos, basis.X, bw / 2, bd / 2);
+            break;
         }
     }
 
@@ -495,7 +560,7 @@ void fragment() {
             var bow = new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw));
             if (Try(pos, bow, models[(int)(rng.Next() * models.Length) % models.Length])) anchored++;
         }
-        foreach (var (file, list) in yachts) AddMultiChunked(yachtRoot, MonacoDir + file, YachtScale, list, 24);
+        foreach (var (file, list) in yachts) AddMultiChunked(yachtRoot, MonacoDir + file, YachtScale, list, 24, castShadow: false);
     }
 
     /// <summary>Palms along the quays and the boulevards.</summary>
@@ -514,7 +579,7 @@ void fragment() {
             float lateral = l.HalfWidth + 0.35f + (quay ? TrackLayout.QuayWidth * 0.7f : 0.95f);
             var pos = l.Center[i] + l.Side[i] * (side * lateral);
             if (l.DistanceSqToLine(pos, 1) < (lateral - 0.2f) * (lateral - 0.2f)) continue;
-            if (structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.5f)) continue;
+            if (_fp.Contains(pos, 0.35f)) continue;
             if (!quay && rng.Next() < 0.55) continue;      // boulevards: here and there
             if (!quay && l.HasWater && l.WaterDistance(pos.X, pos.Z) > -0.3f) continue;
             pos.Y = quay ? l.Center[i].Y - 0.04f : l.TerrainHeight(pos.X, pos.Z);
@@ -522,7 +587,7 @@ void fragment() {
             var t = new Transform3D(new Basis(Vector3.Up, yaw), pos);
             (rng.Next() < 0.6 ? tallList : shortList).Add(t);
         }
-        AddMultiChunked(root, tall, 2.5f, tallList);
-        AddMultiChunked(root, shortPalm, 2.3f, shortList);
+        AddMultiChunked(root, tall, 2.5f, tallList, castShadow: false);
+        AddMultiChunked(root, shortPalm, 2.3f, shortList, castShadow: false);
     }
 }

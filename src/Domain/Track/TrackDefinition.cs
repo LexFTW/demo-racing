@@ -54,6 +54,11 @@ public sealed class TrackDefinition
 	public required double PitSide { get; init; }
 	/// <summary>Height of the racing line at each centre-line sample, in metres of the 3D world.</summary>
 	public required double[] Elevation { get; init; }
+	/// <summary>
+	/// How hard it is to overtake (0 = easy, 1 = almost impossible), from the real circuit's reputation:
+	/// outside the Overtake Mode zones a car only pulls out to pass at that fraction of the braking zones.
+	/// </summary>
+	public double OvertakingDifficulty { get; init; } = 0.5;
 	public TrackBiome Biome { get; init; } = TrackBiome.Temperate;
 	public TimeOfDay TimeOfDay { get; init; } = TimeOfDay.Day;
 }

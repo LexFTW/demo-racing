@@ -422,7 +422,13 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 - **Altimetría real**: puerto ~2 m, Sainte Dévote 6 m, subida de Beau Rivage, Massenet 42 m, Casino 46 m (punto más alto), bajada por Mirabeau y la horquilla hasta Portier, túnel, chicane, Tabac y piscina (punto más bajo). Puntos de referencia en `MonacoLandmarks`.
 - **Circuito urbano** (`TrackBuilder.IsStreet`): aceras en lugar de hierba, escapatorias de asfalto, guardarraíles con bandas publicitarias y valla anti-escombros pegados a la calzada, curvas más cerradas (radio mínimo 28), velocidades con los radios reales (horquilla ~70 km/h).
 - **Escenario** (`TrackBuilder.Monaco.cs`, modelos en `assets/props/monaco`, generados con `tools/blender/make_monaco.py`): puerto y mar con agua animada y muelle de piedra, superyates amarrados de popa y fondeados, túnel con luces bajo el hotel del paseo marítimo, Casino de Monte-Carlo y Hôtel de Paris en la plaza, piscina Rainier III, palmeras en muelles y bulevares, edificios belle époque y torres llenando la ladera, y las montañas detrás.
+- **Sin solapes**: cada modelo ocupa un rectángulo girado en el suelo (también las gradas, boxes y vallas publicitarias del circuito) y solo se coloca donde no pisa ninguno, ni la calzada, ni el agua (test de ejes separados).
+- **Rendimiento**: solo la primera fila de edificios proyecta sombra (las filas de detrás, el relleno de la ciudad, yates y palmeras no), lo que reduce los triángulos por fotograma a la mitad (~0,5-0,6 M en onboard).
 - Gradas reales: T/X en el Boulevard Albert 1er, A en Sainte Dévote, B en el Casino y N/O/P en la piscina. Pit lane a lo largo de la recta y zona de adelantamiento en la recta de meta.
+
+## Dificultad de adelantamiento por circuito
+
+`TrackDefinition.OvertakingDifficulty` (0 = fácil, 1 = casi imposible, en `TrackLibrary`): Mónaco 0.95, Barcelona 0.70, Madring 0.55, Silverstone 0.40, Austria 0.35, Interlagos y Spa 0.30, Bahréin 0.25. En `TrafficModel.PassOpportunity`, un coche atascado detrás de otro solo se abre a adelantar en las zonas de Overtake Mode o en una parte de los 40 tramos de la vuelta que baja con la dificultad (en Mónaco, prácticamente solo en la recta). Al doblar siempre se puede. Además, un adelantamiento solo cuenta si la nueva posición se mantiene 2,5 s (las peleas rueda a rueda y los cambios por paradas en boxes ya no cuentan).
 
 ## Rendimiento en móvil (`GraphicsSettings`)
 
