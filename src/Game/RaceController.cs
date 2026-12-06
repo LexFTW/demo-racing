@@ -54,6 +54,8 @@ public partial class RaceController : Node3D
     private IReadOnlyList<string>? _grid;
     /// <summary>Set-up work done in practice, per car.</summary>
     private IReadOnlyDictionary<string, double>? _setup;
+    /// <summary>Tyre sets each car has left after qualifying (the race starts on them).</summary>
+    private IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? _tyreSets;
     private bool _pausedForSetup;
     private StartLightsGantry? _startLights;
     private MarshalFlags? _marshalFlags;
@@ -160,7 +162,10 @@ public partial class RaceController : Node3D
             Seed++;
             StartRace();
         };
-        _hud.SendOutRequested += (id, compound) => _engine.SendOut(id, compound);
+        _hud.SendOutRequested += (id, compound, newSet) => _engine.SendOut(id, compound, newSet);
+        _hud.TyreSetsProvider = id => _engine.TyreSets(id);
+        _hud.PrepProvider = id => _engine.OutLapPrep(id);
+        _hud.PrepChanged += (id, prep) => _engine.SetOutLapPrep(id, prep);
         _hud.CallInRequested += id => _engine.CallIn(id);
         _hud.NextRequested += NextSession;
         _hud.SetupChanged += (id, setup) => _engine.SetSetup(id, setup);
@@ -181,6 +186,7 @@ public partial class RaceController : Node3D
     {
         _grid = null;
         _setup = null;
+        _tyreSets = null;
         StartSession(SessionType.Practice);
     }
 
@@ -203,6 +209,7 @@ public partial class RaceController : Node3D
             case SessionType.Qualifying:
                 _grid = _engine.Classification();
                 _setup = _engine.SetupByCar();
+                _tyreSets = _engine.TyreSetsByCar();
                 StartSession(SessionType.Race);
                 break;
             default:
@@ -233,7 +240,7 @@ public partial class RaceController : Node3D
         SkidMarks.Active = new SkidMarks();
         _carsRoot.AddChild(SkidMarks.Active);
 
-        _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup), track);
+        _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup, session == SessionType.Race ? _tyreSets : null), track);
         _engine.SnapshotPublished += OnSnapshot;
         _engine.EventRaised += e =>
         {

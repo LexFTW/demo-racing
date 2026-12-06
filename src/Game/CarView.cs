@@ -322,6 +322,14 @@ void fragment() {
         if (curr.InGarage || Removed)
         {
             if (_engine?.Playing == true) _engine.Stop();
+            // Keep the (hidden) car at its pit box, so a camera following it looks at the pits, not at the map origin.
+            if (curr.InGarage)
+            {
+                double box = _layout.Def.PitLane.CenterProgress;
+                var (garagePos, garageHeading, _) = _layout.Pose(box, _layout.PitLateral(box), Lift);
+                Root.Position = garagePos;
+                Heading = garageHeading;
+            }
             return;
         }
         var (distance, distanceSlope) = Smooth(RaceMath.RaceDistance(before), RaceMath.RaceDistance(prev), RaceMath.RaceDistance(curr), RaceMath.RaceDistance(after), alpha);

@@ -48,6 +48,20 @@ public static class TrackLibrary
         ["bahrain-circuit"] = 0.25,      // long straights into heavy braking zones
     };
 
+    /// <summary>Tyre energy per circuit (see <see cref="TrackDefinition.TyreEnergy"/>).</summary>
+    private static readonly Dictionary<string, double> TyreEnergy = new()
+    {
+        ["monaco-circuit"] = -10,        // slow corners, smooth streets: hard to get the tyres working
+        ["madring-circuit"] = -5,
+        ["summit-circuit"] = -2,
+        ["brasil-circuit"] = 0,
+        ["austria-circuit"] = 1,
+        ["spa-circuit"] = 3,
+        ["bahrain-circuit"] = 4,         // abrasive, hot
+        ["barcelona-circuit"] = 6,       // long loaded corners (turn 3)
+        ["silverstone-circuit"] = 8,     // Maggots-Becketts: the tyres overheat
+    };
+
     /// <summary>Circuits whose pit lane and DRS zone are set by hand (the automatic placement looks for the
     /// straightest stretch, which on Monaco's curved Boulevard Albert 1er finds nothing).</summary>
     private static readonly Dictionary<string, (PitLaneDefinition Pit, DrsZone[] Drs)> Fixed = new()
@@ -176,6 +190,7 @@ public static class TrackLibrary
             Biome = raw.Biome,
             TimeOfDay = raw.TimeOfDay,
             OvertakingDifficulty = OvertakingDifficulty.TryGetValue(raw.Id, out var difficulty) ? difficulty : 0.5,
+            TyreEnergy = TyreEnergy.TryGetValue(raw.Id, out var energy) ? energy : 0,
         };
     }
 }

@@ -65,6 +65,7 @@ public partial class RaceHud : CanvasLayer
     private Label _raceControlText = null!;
     private VBoxContainer _toasts = null!;
     private VBoxContainer _cardsBox = null!;
+    private ScrollContainer _cardsScroll = null!;
     private Label _lapBar = null!;
     private ProgressBar _lapProgress = null!;
     private IconButton _pauseButton = null!;
@@ -121,7 +122,12 @@ public partial class RaceHud : CanvasLayer
     public event Action<string, DriverMode>? DriverModeSelected;
     public event Action<string>? PitToggled;
     /// <summary>Practice / qualifying: send a car out of the garage on the chosen compound.</summary>
-    public event Action<string, TyreCompound>? SendOutRequested;
+    /// <summary>Send a car out: compound, and whether on a new set (qualifying).</summary>
+    public event Action<string, TyreCompound, bool>? SendOutRequested;
+    /// <summary>Qualifying: the sets a car has left, and its out-lap preparation.</summary>
+    public Func<string, IReadOnlyList<TyreSet>>? TyreSetsProvider;
+    public Func<string, OutLapPrep>? PrepProvider;
+    public event Action<string, OutLapPrep>? PrepChanged;
     /// <summary>Practice / qualifying: call a car back to the garage.</summary>
     public event Action<string>? CallInRequested;
     /// <summary>Session-end panel: go to the next session (or the next qualifying segment).</summary>
@@ -181,6 +187,13 @@ public partial class RaceHud : CanvasLayer
         public required ProgressBar Battery;
         public required Label BatteryText;
         public required Button EnergyButton;
+        public required HBoxContainer QualiRow;
+        public required Button SetButton;
+        public required Button PrepButton;
+        public required HBoxContainer TempRow;
+        public required ProgressBar TempBar;
+        public required Label TempText;
+        public required Label Info;
         public EnergyMode? ShownEnergy;
         public string CarId = "";
         public string PortraitKey = "";
@@ -388,8 +401,8 @@ public partial class RaceHud : CanvasLayer
     {
         _panelsHidden = !_panelsHidden;
         _towerList.Visible = !_panelsHidden;
-        if (_last != null) _cardsBox.Visible = !_panelsHidden && _last.Status != RaceStatus.Finished;
-        else _cardsBox.Visible = !_panelsHidden;
+        if (_last != null) _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden && _last.Status != RaceStatus.Finished;
+        else _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden;
         _panelsButton.Kind = _panelsHidden ? IconKind.PanelsShow : IconKind.Panels;
         _panelsButton.QueueRedraw();
     }
@@ -420,7 +433,19 @@ public partial class RaceHud : CanvasLayer
     private Control BuildCards()
     {
         _cardsBox = Box(new VBoxContainer { CustomMinimumSize = new Vector2(330, 0), MouseFilter = Control.MouseFilterEnum.Ignore }, 12);
-        return _cardsBox;
+        // Two qualifying cards are taller than a landscape phone: scroll them instead of stretching the HUD
+        // (an over-tall column pushed the timing tower and the control bar off the bottom of the screen).
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
+            CustomMinimumSize = new Vector2(330, 0),
+            MouseFilter = Control.MouseFilterEnum.Pass,
+            ScrollDeadzone = 12,
+        };
+        scroll.AddChild(_cardsBox);
+        _cardsScroll = scroll;
+        return scroll;
     }
 
     private DriverCard CreateCard()
@@ -547,6 +572,42 @@ public partial class RaceHud : CanvasLayer
         energyRow.AddChild(energyButton);
         b.AddChild(energyRow);
 
+        // Qualifying: which set (new / used) and how to prepare it on the out-lap; tyre temperature on track.
+        var qualiRow = Box(new HBoxContainer { Visible = false }, 8);
+        Button QualiButton(string text)
+        {
+            var q = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 46), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            q.AddThemeFontSizeOverride("font_size", 15);
+            q.AddThemeStyleboxOverride("normal", Style(new Color("#26303d"), 6, 6, 4));
+            q.AddThemeStyleboxOverride("hover", Style(new Color("#303c4c"), 6, 6, 4));
+            q.AddThemeStyleboxOverride("pressed", Style(new Color("#1d2530"), 6, 6, 4));
+            q.AddThemeStyleboxOverride("disabled", Style(new Color("#20262e"), 6, 6, 4));
+            q.AddThemeColorOverride("font_disabled_color", new Color(1, 1, 1, 0.3f));
+            return q;
+        }
+        var setButton = QualiButton("NUEVO ×4");
+        var prepButton = QualiButton("SALIDA: NORMAL");
+        qualiRow.AddChild(setButton);
+        qualiRow.AddChild(prepButton);
+        b.AddChild(qualiRow);
+        var tempRow = Box(new HBoxContainer { Visible = false }, 8);
+        var tempCaption = Text("TEMP.", _bold, 15, Muted);
+        tempCaption.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        tempRow.AddChild(tempCaption);
+        var tempBar = new ProgressBar { MinValue = 0, MaxValue = 60, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 12), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        tempBar.AddThemeStyleboxOverride("background", Style(new Color(1, 1, 1, 0.14f), 4, 0, 0));
+        tempRow.AddChild(tempBar);
+        var tempText = Text("--°", _bold, 15, Colors.White);
+        tempText.CustomMinimumSize = new Vector2(52, 0);
+        tempText.HorizontalAlignment = HorizontalAlignment.Right;
+        tempText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        tempRow.AddChild(tempText);
+        b.AddChild(tempRow);
+        var qualiInfo = Text("", _semi, 13, Muted);
+        qualiInfo.HorizontalAlignment = HorizontalAlignment.Center;
+        qualiInfo.Visible = false;
+        b.AddChild(qualiInfo);
+
         var box = new Button { Text = "LLAMAR A BOX", ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 50) };
         box.AddThemeFontSizeOverride("font_size", 18);
         b.AddChild(box);
@@ -562,7 +623,10 @@ public partial class RaceHud : CanvasLayer
             Title = title, AheadCaption = aheadCaption, BehindCaption = behindCaption, ModeCaption = modeCaption,
             SetupButton = setupButton,
             EnergyRow = energyRow, Battery = battery, BatteryText = batteryText, EnergyButton = energyButton,
+            QualiRow = qualiRow, SetButton = setButton, PrepButton = prepButton, TempRow = tempRow, TempBar = tempBar, TempText = tempText, Info = qualiInfo,
         };
+        setButton.Pressed += () => ToggleSet(card);
+        prepButton.Pressed += () => CyclePrep(card);
         energyButton.Pressed += () => CycleEnergy(card);
         setupButton.Pressed += () => ShowSetup(card.CarId);
         header.Pressed += () => CarSelected?.Invoke(card.CarId);
@@ -607,13 +671,91 @@ public partial class RaceHud : CanvasLayer
     private TyreCompound ChosenCompound(string carId) =>
         _compoundChoice.TryGetValue(carId, out var c) ? c : _last?.Session?.Type == SessionType.Practice ? TyreCompound.Medium : TyreCompound.Soft;
 
+    private readonly Dictionary<string, bool> _newSetChoice = new();
+
+    private bool WantsNew(string carId) => !_newSetChoice.TryGetValue(carId, out var n) || n;
+
+    /// <summary>Qualifying: new set or the least worn used one (of the chosen compound).</summary>
+    private void ToggleSet(DriverCard card)
+    {
+        _newSetChoice[card.CarId] = !WantsNew(card.CarId);
+        if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
+    }
+
+    private static readonly OutLapPrep[] PrepCycle = { OutLapPrep.Gentle, OutLapPrep.Normal, OutLapPrep.Aggressive };
+
+    private void CyclePrep(DriverCard card)
+    {
+        var current = PrepProvider?.Invoke(card.CarId) ?? OutLapPrep.Normal;
+        PrepChanged?.Invoke(card.CarId, PrepCycle[(Array.IndexOf(PrepCycle, current) + 1) % PrepCycle.Length]);
+        if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
+    }
+
+    /// <summary>
+    /// Qualifying controls on a driver card: the set for the next run (new ×N / used with its wear), the
+    /// out-lap preparation, the tyre temperature against its window while on track, and what the session
+    /// offers right now (track still to gain, cars out there, runs left).
+    /// </summary>
+    private void FillQualifying(DriverCard card, RaceCarState car, SessionInfo session, bool canAct)
+    {
+        bool quali = session.Type == SessionType.Qualifying && !car.Eliminated;
+        card.QualiRow.Visible = quali;
+        card.Info.Visible = quali && car.InGarage;
+        card.TempRow.Visible = quali && !car.InGarage;
+        if (!quali) return;
+
+        var sets = TyreSetsProvider?.Invoke(car.CarId) ?? Array.Empty<TyreSet>();
+        var compound = ChosenCompound(car.CarId);
+        int fresh = QualifyingTyres.NewCount(sets, compound);
+        var used = QualifyingTyres.BestUsed(sets, compound);
+        bool wantNew = WantsNew(car.CarId);
+        if (wantNew && fresh == 0 && used != null) wantNew = false;
+        if (!wantNew && used == null && fresh > 0) wantNew = true;
+        _newSetChoice[car.CarId] = wantNew;
+        if (car.InGarage)
+        {
+            card.SetButton.Text = fresh == 0 && used == null ? "SIN JUEGOS"
+                : wantNew ? $"NUEVO ×{fresh}" : $"USADO {used!.Wear * 100:0}%";
+            card.SetButton.Disabled = !canAct || fresh == 0 || used == null;
+            if (fresh == 0 && used == null) card.Box.Disabled = true;
+        }
+        else
+        {
+            card.SetButton.Text = car.TyreHeatCycles == 0 ? "JUEGO NUEVO" : $"USADO {car.TyreWear * 100:0}%";
+            card.SetButton.Disabled = true;
+        }
+        var prep = PrepProvider?.Invoke(car.CarId) ?? OutLapPrep.Normal;
+        card.PrepButton.Text = $"SALIDA: {QualifyingTyres.Name(prep)}";
+        card.PrepButton.Disabled = !canAct || !(car.InGarage || car.Run == RunPhase.OutLap);
+
+        if (!car.InGarage)
+        {
+            var spec = TyreModel.Spec(car.TyreCompound);
+            double rel = car.TyreTemp - (spec.WindowCentre - 30);
+            card.TempBar.Value = Math.Clamp(rel, 0, 60);
+            var colour = car.TyreTemp < spec.WindowLow ? Cyan : car.TyreTemp > spec.WindowHigh ? Loss : new Color("#3ddc84");
+            card.TempBar.AddThemeStyleboxOverride("fill", Style(colour, 4, 0, 0));
+            card.TempText.Text = $"{car.TyreTemp:0}°";
+            card.TempText.AddThemeColorOverride("font_color", colour);
+        }
+        else
+        {
+            double lap = session.BestLap > 0 ? session.BestLap : RaceOrderCalculator.BaseLapSeconds;
+            int onTrack = _last?.Cars.Count(c => !c.InGarage && !c.Eliminated) ?? 0;
+            int runs = (int)(session.TimeRemaining / (3.1 * lap));
+            card.Info.Text = session.TimeRemaining < 1.05 * lap
+                ? "NO DA TIEMPO A OTRA VUELTA"
+                : $"PISTA +{session.TrackGainLeft:0.00} s AL FINAL · {onTrack} EN PISTA · {Math.Max(runs, 1)} {(runs > 1 ? "INTENTOS" : "INTENTO")}";
+        }
+    }
+
     /// <summary>Big button: box call in the race; out of / back to the garage in timed sessions.</summary>
     private void BoxPressed(DriverCard card)
     {
         if (!Timed) { PitToggled?.Invoke(card.CarId); return; }
         var car = _last?.Cars.FirstOrDefault(c => c.CarId == card.CarId);
         if (car == null) return;
-        if (car.InGarage) SendOutRequested?.Invoke(card.CarId, ChosenCompound(card.CarId));
+        if (car.InGarage) SendOutRequested?.Invoke(card.CarId, ChosenCompound(card.CarId), WantsNew(card.CarId));
         else CallInRequested?.Invoke(card.CarId);
     }
 
@@ -1006,7 +1148,7 @@ public partial class RaceHud : CanvasLayer
             _cardsBox.AddChild(card.Panel);
             _cards.Add(card);
         }
-        _cardsBox.Visible = !_panelsHidden && s.Status != RaceStatus.Finished;
+        _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden && s.Status != RaceStatus.Finished;
         for (int i = 0; i < _cards.Count; i++)
         {
             var card = _cards[i];
@@ -1159,6 +1301,7 @@ public partial class RaceHud : CanvasLayer
             : ("VOLVER AL GARAJE", !canAct || car.PitLane);
         card.Box.Text = text;
         card.Box.Disabled = disabled;
+        FillQualifying(card, car, session, canAct);
         if (!cutOk && !car.Eliminated) card.Position.AddThemeColorOverride("font_color", Loss);
         else card.Position.AddThemeColorOverride("font_color", Colors.White);
     }

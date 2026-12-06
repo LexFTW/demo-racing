@@ -46,6 +46,8 @@ public sealed class CarSimulator
 
 	/// <summary>Grip of the surface (track evolution), multiplies every car's pace.</summary>
 	public double TrackGrip { get; set; } = 1;
+	/// <summary>How slowly tyre temperatures move (qualifying: slower, so the out-lap preparation matters).</summary>
+	public double TyreRelaxScale { get; set; } = 1;
 
 	/// <summary>Practice / qualifying: no scripted incident, cars may pit on their out lap.</summary>
 	public bool TimedSession { get; set; }
@@ -201,7 +203,7 @@ public sealed class CarSimulator
 			bool overridden = false;
 
 			if (!car.PitLane)
-				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, dt / RaceOrderCalculator.BaseLapSeconds * trackFactor, totalLaps, ability.TyreManagement);
+				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, dt / RaceOrderCalculator.BaseLapSeconds * trackFactor, totalLaps, ability.TyreManagement, TyreRelaxScale);
 
 			if (UpdatePitTest(car, dt, progressDelta, speed) is { } pit)
 			{

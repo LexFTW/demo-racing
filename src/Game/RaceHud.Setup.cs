@@ -178,7 +178,7 @@ public partial class RaceHud
         {
             string id = _setupCarId;
             ShowSetup("");
-            SendOutRequested?.Invoke(id, ChosenCompound(id));
+            SendOutRequested?.Invoke(id, ChosenCompound(id), WantsNew(id));
         }, 300);
         _setupGo.AddThemeStyleboxOverride("normal", Style(F1Red, 6, 14, 8));
         buttons.AddChild(_setupGo);

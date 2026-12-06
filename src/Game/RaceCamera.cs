@@ -111,7 +111,10 @@ public partial class RaceCamera : Camera3D
         // Exponential smoothing: same feel at 30, 60 or 120 fps (a plain delta*k lerp is frame-rate dependent).
         _smoothedTarget = _smoothedTarget.Lerp(target, 1f - Mathf.Exp(-delta * 6f));
         var trackForward = TrackLayout.DirectionOf(heading);
-        _smoothedForward = _smoothedForward == Vector3.Zero ? trackForward : _smoothedForward.Slerp(trackForward, 1f - Mathf.Exp(-delta * 5f)).Normalized();
+        // (Slerp has no axis for opposite vectors: a car put back in the garage facing the other way snaps.)
+        _smoothedForward = _smoothedForward == Vector3.Zero || _smoothedForward.Dot(trackForward) < -0.995f
+            ? trackForward
+            : _smoothedForward.Normalized().Slerp(trackForward, 1f - Mathf.Exp(-delta * 5f)).Normalized();
 
         Vector3 desired;
         Vector3 lookAt;

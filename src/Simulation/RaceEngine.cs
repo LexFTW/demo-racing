@@ -92,7 +92,7 @@ public sealed class RaceEngine
 				_controllers[car.CarId] = player;
 			}
 			else _controllers[car.CarId] = new AiDriverController();
-			TyreModel.Fit(car, StartingCompound(car), TyreModel.GridOffset);
+			FitStartingSet(car, StartingCompound(car));
 			car.NextCompound = TyreModel.ChooseFor(config.TotalLaps / 2, config.TotalLaps);
 			_previousStops[car.CarId] = 0;
 		}
@@ -102,6 +102,7 @@ public sealed class RaceEngine
 			// Nobody fights for position in practice or qualifying: let the faster car by.
 			Traffic.DefendChanceOf = _ => 0;
 			_carSimulator.TimedSession = true;
+			if (config.Session == SessionType.Qualifying) _carSimulator.TyreRelaxScale = QualifyingTyres.RelaxScale;
 			_session = new SessionDirector(config.Session, _cars, _carSimulator, config.Seed,
 				id => _playerControllers.ContainsKey(id), config.Setup, track);
 			_session.Begin();
@@ -135,12 +136,28 @@ public sealed class RaceEngine
 	public IReadOnlyDictionary<string, double> SetupByCar() => _cars.ToDictionary(c => c.CarId, c => c.SetupProgress);
 
 	/// <summary>Timed sessions: send one of the player's cars out of the garage on <paramref name="compound"/>.</summary>
-	public bool SendOut(string carId, TyreCompound compound)
+	public bool SendOut(string carId, TyreCompound compound, bool newSet = true)
 	{
 		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
-		bool ok = _session.SendOut(_cars.First(c => c.CarId == carId), compound);
+		bool ok = _session.SendOut(_cars.First(c => c.CarId == carId), compound, newSet);
 		Publish();
 		return ok;
+	}
+
+	/// <summary>Qualifying: the sets a car has left.</summary>
+	public IReadOnlyList<TyreSet> TyreSets(string carId) => _session?.Sets(carId) ?? Array.Empty<TyreSet>();
+
+	/// <summary>After qualifying: every car's sets, to start the race on.</summary>
+	public IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSetsByCar() => _session?.TyreSetsByCar();
+
+	public OutLapPrep OutLapPrep(string carId) => _session?.Prep(carId) ?? Simulation.OutLapPrep.Normal;
+
+	/// <summary>Qualifying: how one of the player's cars prepares its tyres on the out-lap.</summary>
+	public void SetOutLapPrep(string carId, OutLapPrep prep)
+	{
+		if (_session == null || !_playerControllers.ContainsKey(carId)) return;
+		_session.SetPrep(carId, prep);
+		Publish();
 	}
 
 	/// <summary>Timed sessions: call one of the player's cars back to the garage.</summary>
@@ -250,10 +267,27 @@ public sealed class RaceEngine
 		if (_session != null || IsRunning || _lightsTick >= 0 || !_playerControllers.ContainsKey(carId)) return false;
 		var car = _cars.FirstOrDefault(c => c.CarId == carId);
 		if (car == null) return false;
-		TyreModel.Fit(car, compound, TyreModel.GridOffset);
+		FitStartingSet(car, compound);
 		Publish();
 		return true;
 	}
+
+	/// <summary>
+	/// Race start: the car starts on the best set of that compound it has left after qualifying (a new one if
+	/// it saved one, otherwise its least worn used set, wear and heat cycles included).
+	/// </summary>
+	private void FitStartingSet(RaceCarState car, TyreCompound compound)
+	{
+		if (_config.TyreSets != null && _config.TyreSets.TryGetValue(car.CarId, out var sets)
+			&& QualifyingTyres.Pick(sets.ToList(), compound, preferNew: true) is { } set)
+			QualifyingTyres.Fit(car, set, TyreModel.GridOffset);
+		else TyreModel.Fit(car, compound, TyreModel.GridOffset);
+	}
+
+	/// <summary>Wear of the set a car would start the race on with this compound (0 = new).</summary>
+	public double StartingSetWear(string carId, TyreCompound compound) =>
+		_config.TyreSets != null && _config.TyreSets.TryGetValue(carId, out var sets)
+			&& QualifyingTyres.Pick(sets.ToList(), compound, preferNew: true) is { } set ? set.Wear : 0;
 
 	/// <summary>Player's pit wall: the strategy for one car (planned stops in order; empty = no more stops).</summary>
 	public void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops)
@@ -566,6 +600,8 @@ public sealed class RaceEngine
 			info = new SessionInfo(_config.Session, _session.SegmentName, _session.TimeRemaining, best?.BestLap ?? 0, best?.CarId, _session.CutOff)
 			{
 				Intermission = _session.Intermission,
+				TrackGainLeft = _session.TrackGainLeft,
+				SegmentLength = _session.SegmentLength,
 			};
 		}
 		else info = new SessionInfo(SessionType.Race, "", 0, 0, null, 0);

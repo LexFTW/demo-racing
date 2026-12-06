@@ -59,6 +59,12 @@ public sealed class TrackDefinition
 	/// outside the Overtake Mode zones a car only pulls out to pass at that fraction of the braking zones.
 	/// </summary>
 	public double OvertakingDifficulty { get; init; } = 0.5;
+	/// <summary>
+	/// How much energy the circuit puts into the tyres (°C on the temperature target): fast, loaded corners
+	/// heat them (Silverstone), slow street corners leave them cold (Monaco). Decides the best out-lap
+	/// preparation in qualifying.
+	/// </summary>
+	public double TyreEnergy { get; init; }
 	public TrackBiome Biome { get; init; } = TrackBiome.Temperate;
 	public TimeOfDay TimeOfDay { get; init; } = TimeOfDay.Day;
 }

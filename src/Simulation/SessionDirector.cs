@@ -42,6 +42,12 @@ public sealed class SessionDirector
         /// <summary>The player has touched this car's set-up: the team engineer stops adjusting it.</summary>
         public bool ManualSetup;
         public CarSetup Ideal = CarSetup.Neutral;
+        /// <summary>Qualifying: the set on the car this run, whether the team wants a new one, how to prepare it.</summary>
+        public TyreSet? Set;
+        public bool UseNew = true;
+        public OutLapPrep Prep = OutLapPrep.Normal;
+        /// <summary>Seconds of the current flying lap spent with the tyres below / above their window.</summary>
+        public double ColdSeconds, HotSeconds;
     }
 
     private readonly SessionType _type;
@@ -53,11 +59,14 @@ public sealed class SessionDirector
     private readonly List<string> _gridOrder = new();
     private readonly uint _seed;
     private double _segmentElapsed;
+    private readonly Domain.Track.TrackDefinition _track;
+    private readonly Dictionary<string, List<TyreSet>> _sets = new();
 
     public SessionDirector(SessionType type, List<RaceCarState> cars, CarSimulator sim, uint seed, Func<string, bool> isPlayer,
         IReadOnlyDictionary<string, double>? setup, Domain.Track.TrackDefinition track)
     {
         _type = type;
+        _track = track;
         _cars = cars;
         _sim = sim;
         _seed = seed;
@@ -78,8 +87,29 @@ public sealed class SessionDirector
                 car.SetupFactor = SetupModel.PaceFactor(car.SetupProgress);
             }
             _gridOrder.Add(car.CarId);
+            if (type == SessionType.Qualifying) _sets[car.CarId] = QualifyingTyres.Allocation();
         }
     }
+
+    // ---------------------------------------------------------------- qualifying tyres
+
+    /// <summary>Qualifying: the sets a car has left (empty in practice, where tyres are unlimited).</summary>
+    public IReadOnlyList<TyreSet> Sets(string carId) => _sets.TryGetValue(carId, out var list) ? list : Array.Empty<TyreSet>();
+
+    /// <summary>Every car's sets after qualifying (copies), for the race start.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<TyreSet>> TyreSetsByCar() =>
+        _sets.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<TyreSet>)kv.Value.Select(s => s.Clone()).ToList());
+
+    public OutLapPrep Prep(string carId) => _runs[carId].Prep;
+
+    /// <summary>How the driver warms the tyres on the out-lap (can be changed until the flying lap starts).</summary>
+    public void SetPrep(string carId, OutLapPrep prep) => _runs[carId].Prep = prep;
+
+    /// <summary>Whether the next run of a car goes out on a new set (if one is left).</summary>
+    public bool WantsNew(string carId) => _runs[carId].UseNew;
+
+    /// <summary>The preparation that suits this circuit: slow, cold circuits need the tyres pushed hard on the out-lap.</summary>
+    private OutLapPrep IdealPrep => _track.TyreEnergy <= -4 ? OutLapPrep.Aggressive : _track.TyreEnergy >= 5 ? OutLapPrep.Gentle : OutLapPrep.Normal;
 
     public int SegmentIndex { get; private set; }
     public string SegmentName => _type == SessionType.Qualifying ? QualifyingSegments[SegmentIndex].Name : "";
@@ -167,18 +197,28 @@ public sealed class SessionDirector
             run.NextRelease = _segmentElapsed + 4 + Hash(car.CarId, 20 + SegmentIndex * 5 + run.RunsDone) % (int)spread;
             run.Target = 2;
             run.Compound = TyreCompound.Soft;
+            // New softs are saved for when they count: Q3, and the last run of Q1 / Q2 (the first one on a used set).
+            // A used set only for a first run that leaves time for a second one on new tyres.
+            bool secondRunLikely = len - run.NextRelease > 2 * 4.2 * lap;
+            run.UseNew = SegmentIndex == QualifyingSegments.Length - 1 || !first || !secondRunLikely
+                || QualifyingTyres.BestUsed(Sets(car.CarId), TyreCompound.Soft) == null;
+            // Most drivers prepare the tyres the way the circuit asks; a few get it wrong.
+            if (!_isPlayer(car.CarId) || AutoPlayers)
+                run.Prep = Hash(car.CarId, 70 + SegmentIndex * 3 + run.RunsDone) % 100 < 75 ? IdealPrep : (OutLapPrep)(Hash(car.CarId, 90 + run.RunsDone) % 3);
         }
     }
 
     // ---------------------------------------------------------------- player orders
 
     /// <summary>Sends a car out of the garage on <paramref name="compound"/>. The player's car then stays out until called in.</summary>
-    public bool SendOut(RaceCarState car, TyreCompound compound)
+    public bool SendOut(RaceCarState car, TyreCompound compound, bool newSet = true)
     {
         if (!car.InGarage || car.Eliminated || FlagOut || Finished || Intermission) return false;
+        if (_type == SessionType.Qualifying && QualifyingTyres.Pick(_sets[car.CarId], compound, newSet) == null) return false;
         var run = _runs[car.CarId];
         run.Manual = true;
         run.Compound = compound;
+        run.UseNew = newSet;
         Release(car, run);
         return true;
     }
@@ -218,7 +258,12 @@ public sealed class SessionDirector
     /// </summary>
     public double TrackGrip => _type == SessionType.Practice
         ? 0.992 + 0.008 * Math.Min(1, _runs.Values.Sum(r => r.Laps) / (12.0 * Math.Max(1, _runs.Count)))
-        : 1.006 + 0.002 * SegmentIndex;
+        : 1.006 + 0.002 * SegmentIndex + 0.003 * Math.Min(1, _segmentElapsed / SegmentLength);
+
+    /// <summary>Qualifying: lap time the track still gains by the end of the segment (about 0.3 s over a segment).</summary>
+    public double TrackGainLeft => _type == SessionType.Qualifying
+        ? RaceOrderCalculator.BaseLapSeconds * 0.003 * Math.Max(0, 1 - _segmentElapsed / SegmentLength)
+        : 0;
 
     /// <summary>Practice: the player changes a car's set-up (parc fermé rules: only in the garage).</summary>
     public bool SetSetup(RaceCarState car, CarSetup setup)
@@ -254,6 +299,12 @@ public sealed class SessionDirector
     {
         _sim.ReleaseFromGarage(car, run.Compound);
         car.Battery = 1; // charged in the garage
+        run.Set = null;
+        if (_type == SessionType.Qualifying && QualifyingTyres.Pick(_sets[car.CarId], run.Compound, run.UseNew) is { } set)
+        {
+            QualifyingTyres.Fit(car, set, TyreModel.ColdOffset + 10);
+            run.Set = set;
+        }
         run.LapsThisRun = 0;
         run.RunLaps = 0;
         run.HasStart = false;
@@ -281,7 +332,16 @@ public sealed class SessionDirector
             {
                 RunPhase.Flying => DriverMode.Push,
                 RunPhase.Garage => DriverMode.Normal,
+                RunPhase.OutLap when _type == SessionType.Qualifying && run.Prep == OutLapPrep.Aggressive => DriverMode.Normal,
                 _ => DriverMode.Conserve,
+            };
+            // Qualifying tyre temperatures: the out-lap preparation, then the flying lap's heat, both shifted by
+            // how much energy the circuit puts into the tyres.
+            car.TyreHeatBias = _type != SessionType.Qualifying ? 0 : car.Run switch
+            {
+                RunPhase.OutLap => QualifyingTyres.OutLapBias(run.Prep) + _track.TyreEnergy,
+                RunPhase.Flying => QualifyingTyres.FlyingBias + _track.TyreEnergy,
+                _ => 0,
             };
             // Battery: charge on the out lap, everything on the flying lap (practice: balanced long runs).
             car.Energy = car.Run switch
@@ -308,9 +368,17 @@ public sealed class SessionDirector
         foreach (var car in _cars)
         {
             var run = _runs[car.CarId];
+            if (_type == SessionType.Qualifying && car.Run == RunPhase.Flying)
+            {
+                var spec = TyreModel.Spec(car.TyreCompound);
+                if (car.TyreTemp < spec.WindowLow - 2) run.ColdSeconds += dt;
+                else if (car.TyreTemp > spec.WindowHigh + 2) run.HotSeconds += dt;
+            }
             if (car.CrossedLine && !car.InGarage)
             {
                 bool timed = run.HasStart && run.Clean && !car.PitLane;
+                if (timed && _type == SessionType.Qualifying && _isPlayer(car.CarId)) news.Add((TyreRadio(car, run), car.CarId));
+                run.ColdSeconds = run.HotSeconds = 0;
                 if (timed)
                 {
                     double lap = car.LapCrossedAt - run.LapStart;
@@ -369,6 +437,13 @@ public sealed class SessionDirector
             // A car that came back in: plan its next run.
             if (car.InGarage && car.Run != RunPhase.Garage)
             {
+                if (run.Set != null)
+                {
+                    // The set goes back on the rack as a used set.
+                    run.Set.Wear = car.TyreWear;
+                    run.Set.HeatCycles++;
+                    run.Set = null;
+                }
                 run.RunsDone++;
                 Debrief(car, run, news);
                 if (!run.Manual && !FlagOut) PlanNextRun(car, run, first: false);
@@ -431,6 +506,17 @@ public sealed class SessionDirector
             .ToList();
         ordered.AddRange(_eliminatedOrder);
         return ordered;
+    }
+
+    /// <summary>The driver's radio after a qualifying lap: how the tyres felt.</summary>
+    private static string TyreRadio(RaceCarState car, Run run)
+    {
+        string who = Surname(car);
+        double lap = Math.Max(1, RaceOrderCalculator.BaseLapSeconds);
+        if (run.ColdSeconds > lap * 0.18) return $"{who}: \"Neumáticos fríos, sin agarre en el primer sector\"";
+        if (run.HotSeconds > lap * 0.18) return $"{who}: \"Se me han pasado de temperatura al final de la vuelta\"";
+        if (car.TyreHeatCycles > 0) return $"{who}: \"Buena vuelta, aunque el juego usado no da más\"";
+        return $"{who}: \"Neumáticos en su punto, vuelta limpia\"";
     }
 
     private static string Surname(RaceCarState car) => Drivers.Get(car.DriverId).Name.Split(' ')[^1];

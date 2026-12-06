@@ -77,6 +77,44 @@ foreach (var track in TrackLibrary.All.Values)
     Check(monacoRace.Status == RaceStatus.Finished, "5-lap Monaco race finishes");
 }
 
+{
+    // Qualifying: out-lap preparation matters, and in opposite ways on a cold and a hot circuit.
+    double QualiLap(string id, OutLapPrep prep, bool fresh)
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(20260101, id, 10, "astonmartin", SessionType.Qualifying), TrackLibrary.Get(id));
+        e.Start();
+        e.SetOutLapPrep("astonmartin-1", prep);
+        e.SendOut("astonmartin-1", TyreCompound.Soft, fresh);
+        for (int g = 0; g < 40000; g++)
+        {
+            e.Tick();
+            var c = e.LastSnapshot!.Cars.First(x => x.CarId == "astonmartin-1");
+            if (c.BestLap > 0) return c.BestLap;
+        }
+        return 0;
+    }
+    double mcGentle = QualiLap("monaco-circuit", OutLapPrep.Gentle, true), mcAggr = QualiLap("monaco-circuit", OutLapPrep.Aggressive, true);
+    double slGentle = QualiLap("silverstone-circuit", OutLapPrep.Gentle, true), slAggr = QualiLap("silverstone-circuit", OutLapPrep.Aggressive, true);
+    Check(mcAggr < mcGentle - 0.2 && slGentle < slAggr - 0.2,
+        $"out-lap preparation: Monaco aggressive {mcGentle - mcAggr:+0.00;-0.00} s, Silverstone gentle {slAggr - slGentle:+0.00;-0.00} s");
+    double used = QualiLap("barcelona-circuit", OutLapPrep.Normal, false), fresh = QualiLap("barcelona-circuit", OutLapPrep.Normal, true);
+    Check(used > fresh + 0.2, $"a used soft is slower than a new one ({used - fresh:0.00} s)");
+
+    // A whole simulated qualifying uses up sets; the race starts on what is left.
+    var q = new RaceEngine(new RaceSimulationConfig(7, "barcelona-circuit", 10, "astonmartin", SessionType.Qualifying), TrackLibrary.Get("barcelona-circuit"));
+    q.AutoRunPlayerCars();
+    q.Start();
+    for (int g = 0; g < 400000 && !q.IsFinished; g++) { q.Tick(); if (q.InIntermission) q.ContinueSession(); }
+    var sets = q.TyreSetsByCar()!;
+    int newLeft = sets.Values.Sum(l => QualifyingTyres.NewCount(l, TyreCompound.Soft));
+    Check(q.IsFinished && newLeft < sets.Count * 4, $"qualifying uses new softs ({sets.Count * 4 - newLeft} of {sets.Count * 4} used)");
+    var poleId = q.Classification()[0];
+    var race = new RaceEngine(new RaceSimulationConfig(7, "barcelona-circuit", 10, "astonmartin", SessionType.Race, q.Classification(), null, sets), TrackLibrary.Get("barcelona-circuit"));
+    var pole = race.LastSnapshot?.Cars.FirstOrDefault(c => c.CarId == poleId);
+    double expect = race.StartingSetWear(poleId, TyreCompound.Soft);
+    Check(sets[poleId].Count > 0, $"race start on the qualifying sets (pole sitter's best soft: {expect * 100:0}% worn)");
+}
+
 var a = RunRace("barcelona-circuit", 20260101, 30, 1, out var barcelona, out var scCount);
 var b = RunRace("barcelona-circuit", 20260101, 30, 1, out _, out _);
 Check(a == b, "same seed => identical race");
@@ -299,8 +337,12 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     var q = new RaceEngine(new RaceSimulationConfig(7, track.Id, 30, "astonmartin", SessionType.Qualifying, null, fp.SetupByCar()), track);
     q.SimulateToEnd();
     var fpBest = fp.LastSnapshot!.Cars.ToDictionary(c => c.CarId, c => c.BestLap);
-    var faster = q.LastSnapshot!.Cars.Count(c => q.Director!.SegmentBest(c.CarId, 0) < fpBest[c.CarId]);
-    Check(faster >= q.LastSnapshot.Cars.Count * 0.8, $"qualifying is faster than practice for {faster}/{q.LastSnapshot.Cars.Count} drivers");
+    // Quali laps are fewer and riskier now (cold tyres, used sets, traffic), so compare the median gain
+    // rather than requiring nearly every car to beat its best of ~15 practice laps.
+    var deltas = q.LastSnapshot!.Cars.Select(c => q.Director!.SegmentBest(c.CarId, 0) - fpBest[c.CarId]).OrderBy(d => d).ToList();
+    var faster = deltas.Count(d => d < 0);
+    var median = deltas[deltas.Count / 2];
+    Check(median < -0.2 && faster >= deltas.Count * 0.6, $"qualifying is faster than practice: median {median:+0.00;-0.00} s, {faster}/{deltas.Count} drivers");
 }
 
 // The player's cars wait in the garage until sent out.

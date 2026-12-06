@@ -26,6 +26,10 @@ public sealed record SessionInfo(SessionType Type, string Segment, double TimeRe
 {
     /// <summary>Qualifying: the segment is over, waiting for the next one to start.</summary>
     public bool Intermission { get; init; }
+    /// <summary>Qualifying: lap time (s) the track will still gain by the end of the segment (rubbering in).</summary>
+    public double TrackGainLeft { get; init; }
+    /// <summary>Length of the current segment (s).</summary>
+    public double SegmentLength { get; init; }
     public bool IsTimed => Type != SessionType.Race;
 }
 
@@ -59,6 +63,10 @@ public sealed class RaceCarState
     public TyreCompound TyreCompound { get; set; } = TyreCompound.Medium;
     public double TyreAge { get; set; }
     public double TyreWear { get; set; }
+    /// <summary>Times this set has been heated and cooled (used sets lose a little peak grip each cycle).</summary>
+    public int TyreHeatCycles { get; set; }
+    /// <summary>Extra temperature target (°C) set by the session (qualifying out-lap preparation, flying laps).</summary>
+    public double TyreHeatBias { get; set; }
     /// <summary>Tyre surface temperature (°C); grip falls off outside the compound's window.</summary>
     public double TyreTemp { get; set; } = 90;
     /// <summary>Driving mode chosen by the driver controller this tick.</summary>
@@ -174,7 +182,8 @@ public sealed record SafetyCarState(
 public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLaps, string PlayerTeamId,
     SessionType Session = SessionType.Race,
     IReadOnlyList<string>? StartingGrid = null,
-    IReadOnlyDictionary<string, double>? Setup = null);
+    IReadOnlyDictionary<string, double>? Setup = null,
+    IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSets = null);
 
 /// <summary>
 /// Immutable snapshot published by <see cref="RaceEngine"/> on every tick: the single contract

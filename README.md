@@ -430,6 +430,17 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 
 `TrackDefinition.OvertakingDifficulty` (0 = fácil, 1 = casi imposible, en `TrackLibrary`): Mónaco 0.95, Barcelona 0.70, Madring 0.55, Silverstone 0.40, Austria 0.35, Interlagos y Spa 0.30, Bahréin 0.25. En `TrafficModel.PassOpportunity`, un coche atascado detrás de otro solo se abre a adelantar en las zonas de Overtake Mode o en una parte de los 40 tramos de la vuelta que baja con la dificultad (en Mónaco, prácticamente solo en la recta). Al doblar siempre se puede. Además, un adelantamiento solo cuenta si la nueva posición se mantiene 2,5 s (las peleas rueda a rueda y los cambios por paradas en boxes ya no cuentan).
 
+## Clasificación: juegos de neumáticos y vuelta de preparación
+
+La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `SessionDirector`):
+
+- **Juegos limitados por coche**: 4 blandos nuevos, 2 blandos usados (de los libres), 1 medio nuevo + 1 usado y 1 duro. Cada intento gasta el juego que montas. Un blando usado es ~0,45 s más lento, y cada ciclo de calor (salir y volver a boxes) le quita un poco de agarre. En la tarjeta del piloto, **NUEVO ×N / USADO** elige qué juego montar.
+- **Vuelta de preparación** (botón **SALIDA**): *suave*, *normal* o *agresiva*. Cambia la temperatura con la que llegas a la vuelta lanzada, y la ventana buena depende del circuito (`TrackDefinition.TyreEnergy`). En circuitos fríos como Mónaco hay que calentar fuerte (agresiva ~0,8 s mejor). En los que castigan la goma como Silverstone conviene ir suave (~0,5 s), porque si no, el neumático se pasa de temperatura en la vuelta lanzada.
+- **Barra de temperatura** en directo durante la tanda, y avisos por radio si las gomas van frías o se pasan.
+- **La pista mejora** a lo largo de cada Q. La tarjeta indica cuánto se ganará al final ("PISTA +0,26 s AL FINAL"), cuántos coches hay en pista y cuántos intentos caben, para decidir cuándo salir: tarde se gana agarre, pero hay más tráfico y menos margen.
+- La IA reparte sus juegos: si le da tiempo a dos tandas, hace la primera con un blando usado, y elige la preparación correcta el 75 % de las veces.
+- **La carrera arranca con los juegos que quedaron** tras la clasificación, con su desgaste.
+
 ## Rendimiento en móvil (`GraphicsSettings`)
 
 - **Resolución 3D dinámica**: en el móvil el mundo 3D se dibuja por debajo de la resolución de la pantalla y se reescala con FSR; la interfaz se queda a resolución nativa. La escala se mueve sola según el tiempo de GPU medido (ALTA 70–95 %, MEDIA 60–80 %, BAJA 50–65 %).

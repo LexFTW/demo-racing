@@ -42,19 +42,21 @@ public static class TyreModel
         car.TyreWear = 0;
         car.TyreAge = 0;
         car.TyreTemp = Spec(compound).WindowCentre + tempOffset;
+        car.TyreHeatCycles = 0;
     }
 
     /// <summary>Advances temperature and wear by <paramref name="dt"/> simulated seconds.</summary>
     /// <param name="dirtyAir">0..1: how deep in another car's wake (overheats the tyres).</param>
     /// <param name="paceShare">Fraction of a lap covered this tick at reference pace (wear follows distance).</param>
-    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement)
+    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement, double relaxScale = 1)
     {
         var spec = Spec(car.TyreCompound);
         double target = spec.WindowCentre
             + mode switch { DriverMode.Push => 12, DriverMode.Conserve => -9, _ => 0 }
             + dirtyAir * 13
-            + (caution ? -16 : 0);
-        car.TyreTemp += (target - car.TyreTemp) * (1 - Math.Exp(-dt / RelaxSeconds));
+            + (caution ? -16 : 0)
+            + car.TyreHeatBias;
+        car.TyreTemp += (target - car.TyreTemp) * (1 - Math.Exp(-dt / (RelaxSeconds * relaxScale)));
 
         double overheat = Math.Max(0, car.TyreTemp - spec.WindowHigh);
         double modeWear = mode switch { DriverMode.Push => 1.55, DriverMode.Conserve => 0.62, _ => 1.0 };
@@ -73,7 +75,8 @@ public static class TyreModel
         double temperature = 1 - Math.Min(0.045, 0.00013 * outside * outside);
         double cliff = Math.Max(0, car.TyreWear - StopThreshold) / (1 - StopThreshold);
         double wear = 1 - 0.014 * car.TyreWear - 0.06 * cliff * cliff;
-        return spec.Grip * temperature * wear;
+        double cycles = 1 - QualifyingTyres.HeatCycleGripLoss * Math.Min(car.TyreHeatCycles, 4);
+        return spec.Grip * temperature * wear * cycles;
     }
 
     /// <summary>Compound for the remaining laps: soft for a short sprint, hard for a long stint.</summary>
