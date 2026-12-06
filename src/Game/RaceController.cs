@@ -197,6 +197,7 @@ public partial class RaceController : Node3D
         {
             _engine.ContinueSession();
             _hud.SetRunning(true, false);
+            ShowCircuitAtSessionStart();
             return;
         }
         if (!_engine.IsFinished) return;
@@ -282,7 +283,14 @@ public partial class RaceController : Node3D
         Follow(_curr!.Cars.Where(c => c.TeamId == PlayerTeamId).OrderBy(c => c.Position).First().CarId);
         _camera.TrackCenter = layout.MidPoint;
         _camera.TrackSize = layout.Size;
+        if (session != SessionType.Race) ShowCircuitAtSessionStart();
     }
+
+    /// <summary>
+    /// Practice and each qualifying segment start with every car in the garage, where the chase/TV cameras
+    /// have nothing to follow: open on the circuit view. Picking a car (card or tower) switches back to TV.
+    /// </summary>
+    private void ShowCircuitAtSessionStart() => SetCameraMode(CameraMode.Overview);
 
     private TrackLayout BuildWorld(TrackDefinition track)
     {
