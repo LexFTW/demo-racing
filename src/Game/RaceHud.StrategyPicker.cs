@@ -42,7 +42,7 @@ public partial class RaceHud
         foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 26);
         foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 18);
         var inner = Box(new VBoxContainer(), 12);
-        var title = Text("ESTRATEGIA DE CARRERA", _black, 34, Colors.White);
+        var title = Text("ESTRATEGIA DE CARRERA", _wide, 26, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(title);
         var subtitle = Text($"{totalLaps} vueltas · elige neumático de salida y paradas para cada piloto", _bold, 16, Muted);

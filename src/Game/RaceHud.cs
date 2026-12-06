@@ -49,7 +49,7 @@ public partial class RaceHud : CanvasLayer
 
     private static readonly CameraMode[] CameraCycle = { CameraMode.Chase, CameraMode.Onboard, CameraMode.Tv, CameraMode.Overview };
 
-    private FontFile _regular = null!, _semi = null!, _bold = null!, _black = null!;
+    private FontFile _regular = null!, _semi = null!, _bold = null!, _black = null!, _wide = null!;
 
     private MarginContainer _root = null!;
     private Label _sessionLabel = null!;
@@ -207,10 +207,14 @@ public partial class RaceHud : CanvasLayer
     public override void _Ready()
     {
         Layer = 10;
-        _regular = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-Regular.ttf");
-        _semi = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-SemiBold.ttf");
-        _bold = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-Bold.ttf");
-        _black = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-Black.ttf");
+        // The web client's racing fonts, as in the menus: Formula1 Regular/Bold for text and figures,
+        // Formula1 Wide for the big titles. Titillium stays as the fallback.
+        static FontFile Load(string path, string fallback) => GD.Load<FontFile>(path) ?? GD.Load<FontFile>(fallback);
+        _regular = Load("res://assets/fonts/f1/Formula1-Regular.ttf", "res://assets/fonts/TitilliumWeb-Regular.ttf");
+        _semi = _regular;
+        _bold = Load("res://assets/fonts/f1/Formula1-Bold.ttf", "res://assets/fonts/TitilliumWeb-Bold.ttf");
+        _black = _bold;
+        _wide = Load("res://assets/fonts/f1/Formula1-Wide.ttf", "res://assets/fonts/TitilliumWeb-Black.ttf");
 
         _root = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Theme = BuildTheme() };
         _root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -260,7 +264,7 @@ public partial class RaceHud : CanvasLayer
 
     private Control BuildTower()
     {
-        var tower = Box(new VBoxContainer { CustomMinimumSize = new Vector2(330, 0) }, 4);
+        var tower = Box(new VBoxContainer { CustomMinimumSize = new Vector2(360, 0) }, 4);
         tower.MouseFilter = Control.MouseFilterEnum.Ignore;
 
         // Session header: tap to switch interval / gap to leader.
@@ -273,8 +277,8 @@ public partial class RaceHud : CanvasLayer
             if (_last != null) UpdateSnapshot(_last, true);
         };
         var hv = Fill(new VBoxContainer(), false);
-        hv.AddThemeConstantOverride("separation", -8);
-        _sessionLabel = Text("CARRERA", _black, 30, Colors.White);
+        hv.AddThemeConstantOverride("separation", -2);
+        _sessionLabel = Text("CARRERA", _bold, 24, Colors.White);
         header.AddThemeStyleboxOverride("normal", Style(CarbonDeep, 6, 16, 6, null, F1Red));
         _sessionLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _lapSmall = Text("Vuelta 1/30", _semi, 18, Muted);
@@ -807,7 +811,7 @@ public partial class RaceHud : CanvasLayer
         var pad = new MarginContainer();
         foreach (var side in new[] { "left", "right", "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 28);
         var inner = Box(new VBoxContainer(), 10);
-        var title = Text("BANDERA A CUADROS", _black, 40, Colors.White);
+        var title = Text("BANDERA A CUADROS", _wide, 30, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         _podiumTitle = title;
         inner.AddChild(title);
@@ -1057,18 +1061,19 @@ public partial class RaceHud : CanvasLayer
             var h = Fill(new HBoxContainer());
             h.AddThemeConstantOverride("separation", 8);
             var change = new ColorRect { CustomMinimumSize = new Vector2(3, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
-            var pos = Text("", _bold, 19, Colors.White);
+            // Formula1 runs wider than Titillium: a point smaller so surnames and gaps still fit.
+            var pos = Text("", _bold, 17, Colors.White);
             pos.CustomMinimumSize = new Vector2(28, 0);
             pos.HorizontalAlignment = HorizontalAlignment.Center;
             var teamBar = new ColorRect { CustomMinimumSize = new Vector2(4, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
-            var name = Text("", _bold, 19, Colors.White);
+            var name = Text("", _bold, 16, Colors.White);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             name.ClipText = true;
-            var badge = Text("", _black, 13, Colors.White);
-            var gap = Text("", _semi, 18, Colors.White);
-            gap.CustomMinimumSize = new Vector2(74, 0);
+            var badge = Text("", _black, 11, Colors.White);
+            var gap = Text("", _semi, 15, Colors.White);
+            gap.CustomMinimumSize = new Vector2(86, 0);
             gap.HorizontalAlignment = HorizontalAlignment.Right;
-            var tyre = Text("M", _black, 15, TyreMedium);
+            var tyre = Text("M", _black, 14, TyreMedium);
             tyre.CustomMinimumSize = new Vector2(18, 0);
             tyre.HorizontalAlignment = HorizontalAlignment.Center;
             foreach (var c in new Control[] { change, pos, teamBar, name, badge, gap, tyre, new Control { CustomMinimumSize = new Vector2(2, 0), MouseFilter = Control.MouseFilterEnum.Ignore } })
@@ -1324,7 +1329,7 @@ public partial class RaceHud : CanvasLayer
         foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 24);
         foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 16);
         var inner = Box(new VBoxContainer(), 8);
-        _resultsTitle = Text("", _black, 34, Colors.White);
+        _resultsTitle = Text("", _wide, 26, Colors.White);
         _resultsTitle.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_resultsTitle);
         _resultsSubtitle = Text("", _bold, 16, Muted);

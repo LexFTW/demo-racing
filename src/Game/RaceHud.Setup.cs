@@ -48,7 +48,7 @@ public partial class RaceHud
         var inner = Box(new VBoxContainer(), 12);
 
         var head = Box(new HBoxContainer(), 12);
-        _setupTitle = Text("REGLAJE", _black, 34, Colors.White);
+        _setupTitle = Text("REGLAJE", _wide, 26, Colors.White);
         _setupTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         head.AddChild(_setupTitle);
         var satBox = Box(new VBoxContainer { CustomMinimumSize = new Vector2(300, 0) }, 2);

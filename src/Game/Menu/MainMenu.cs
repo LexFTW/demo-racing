@@ -250,7 +250,7 @@ public partial class MainMenu : Control
         {
             var head = Ui.HBox(12, col);
             head.AddChild(Ui.Expand(Ui.Title(title, 32)));
-            head.AddChild(Ui.Button("✕", CloseDialog, Ui.Variant.Ghost, 64, 56));
+            head.AddChild(Ui.Button("×", CloseDialog, Ui.Variant.Ghost, 64, 56));
         }
         // Long dialogs scroll inside the screen height.
         var scroll = Ui.Scroll(content);

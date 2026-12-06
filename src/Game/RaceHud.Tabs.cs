@@ -206,7 +206,7 @@ public partial class RaceHud
                 p[index] = p[index] with { Compound = DryOrder[(k + 1 + DryOrder.Length) % DryOrder.Length] };
             });
             row.AddChild(tyre);
-            var remove = SmallButton("✕", 40);
+            var remove = SmallButton("×", 40);
             remove.Pressed += () => EditStrategy(car.CarId, p => p.RemoveAt(index));
             row.AddChild(remove);
             tabs.StopRows.AddChild(row);

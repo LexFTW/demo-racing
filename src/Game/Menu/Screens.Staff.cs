@@ -110,7 +110,7 @@ public partial class LeagueScreen
                 info.AddChild(Ui.Label($"{AssignmentLabel(m.Assignment)} · {StaffAge(m)} años · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 16, Ui.TextMuted));
                 h.AddChild(Ui.Label(ovr.ToString(), 26, Ui.Tone(ovr), Ui.Black));
                 var member = m;
-                h.AddChild(Ui.Button("✕", () => ConfirmFire(member), Ui.Variant.Danger, 56, 52));
+                h.AddChild(Ui.Button("×", () => ConfirmFire(member), Ui.Variant.Danger, 56, 52));
                 v.AddChild(r);
             }
             if (members.Count < LocalGameApi.MaxSlots(dep.Role))
