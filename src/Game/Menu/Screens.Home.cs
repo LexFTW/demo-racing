@@ -16,9 +16,12 @@ public partial class LoginScreen : MenuScreen
         var row = Ui.HBox(40, this);
         row.SizeFlagsVertical = SizeFlags.ExpandFill;
 
+        // Card and photo share the width (more for the card), so narrower 16:9 phones keep both readable.
         var card = Ui.Card(Ui.Panel, null, 46, 40);
-        card.CustomMinimumSize = new Vector2(1000, 0);
+        card.CustomMinimumSize = new Vector2(760, 0);
         card.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.2f;
         row.AddChild(card);
         var col = Ui.VBox(22, card);
 
@@ -30,7 +33,10 @@ public partial class LoginScreen : MenuScreen
             CustomMinimumSize = new Vector2(380, 166),
         };
         col.AddChild(logo);
-        col.AddChild(Ui.Title("Motorsport Manager Simulator 2026", 36));
+        var appTitle = Ui.Title("Motorsport Manager Simulator 2026", 36);
+        appTitle.AutowrapMode = TextServer.AutowrapMode.Word;
+        appTitle.CustomMinimumSize = new Vector2(300, 0);
+        col.AddChild(appTitle);
         col.AddChild(Ui.Paragraph("Elige tu nombre de manager para empezar. Cuando el servidor online vuelva, entrarás con tu cuenta de Google y tus ligas se jugarán con otros managers."));
 
         var name = new LineEdit { PlaceholderText = "Nombre de manager", CustomMinimumSize = new Vector2(0, 72), MaxLength = 32 };
@@ -58,8 +64,8 @@ public partial class LoginScreen : MenuScreen
         row.AddChild(hero);
         var hv = Ui.VBox(10, heroContent);
         hv.Alignment = BoxContainer.AlignmentMode.End;
-        var heroTitle = Ui.Title("Build your legacy", 50);
-        heroTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        var heroTitle = Ui.Title("Build your legacy", 46);
+        heroTitle.AutowrapMode = TextServer.AutowrapMode.Word;
         heroTitle.CustomMinimumSize = new Vector2(200, 0);
         hv.AddChild(heroTitle);
         hv.AddChild(Ui.Paragraph("Dirige tu escudería, ficha a tus pilotos y compite contra tus amigos.", 22, Ui.Text));
@@ -295,9 +301,9 @@ public partial class CreateLeagueScreen : MenuScreen
 
     private static Control Section(string title, string subtitle)
     {
-        var v = Ui.VBox(2);
+        var v = Ui.VBox(6);
         v.AddChild(Ui.Label(title, 24, Ui.Text, Ui.Bold));
-        v.AddChild(Ui.Caption(subtitle, 16));
+        v.AddChild(Ui.Caption(subtitle, 15));
         v.AddChild(new ColorRect { Color = Ui.Surface, CustomMinimumSize = new Vector2(0, 2) });
         return v;
     }

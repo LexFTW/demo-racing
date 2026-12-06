@@ -19,6 +19,8 @@ public partial class LobbyScreen : MenuScreen
     private List<TeamResponse> _teams = new();
     private bool _pickerShown;
 
+    private const float TeamColumn = 330;
+
     public LobbyScreen(string leagueId) => _leagueId = leagueId;
     public override string? LeagueId => _leagueId;
 
@@ -52,7 +54,9 @@ public partial class LobbyScreen : MenuScreen
 
         // League card.
         var card = Ui.Card(Ui.Panel, null, 28, 24);
-        card.CustomMinimumSize = new Vector2(700, 0);
+        card.CustomMinimumSize = new Vector2(540, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.75f;
         row.AddChild(card);
         var col = Ui.VBox(16, card);
         col.AddChild(HomeScreen.StatusPill(league.Status));
@@ -111,8 +115,8 @@ public partial class LobbyScreen : MenuScreen
         head.AddChild(Ui.Label($"{_participants.Count} / {league.MaxPlayers}", 26, Ui.TextSecondary, Ui.Bold));
         var cols = Ui.HBox(12, lv);
         cols.AddChild(Ui.Expand(Ui.Caption("Nombre", 15)));
-        var tc = Ui.Caption("Equipo", 15); tc.CustomMinimumSize = new Vector2(420, 0); cols.AddChild(tc);
-        var rc = Ui.Caption("Rol", 15); rc.CustomMinimumSize = new Vector2(140, 0); cols.AddChild(rc);
+        var tc = Ui.Caption("Equipo", 15); tc.CustomMinimumSize = new Vector2(TeamColumn, 0); cols.AddChild(tc);
+        var rc = Ui.Caption("Rol", 15); rc.CustomMinimumSize = new Vector2(110, 0); cols.AddChild(rc);
         var rows = Ui.VBox(8);
         lv.AddChild(Ui.Scroll(rows));
         foreach (var p in _participants)
@@ -120,19 +124,23 @@ public partial class LobbyScreen : MenuScreen
             var r = Ui.Card(p.Id == Menu.User?.UserId ? new Color(Ui.Secondary, 0.1f) : Ui.Surface, null, 16, 10);
             var h = Ui.HBox(14, r);
             h.AddChild(Ui.Badge(Ui.Initials(p.FullName), p.IsBot ? Ui.TextMuted : Ui.Secondary, 50));
-            h.AddChild(Ui.Expand(Ui.Label(p.FullName, 23, Ui.Text, Ui.Bold)));
+            var nameLabel = Ui.Expand(Ui.Label(p.FullName, 22, Ui.Text, Ui.Bold));
+            nameLabel.ClipText = true;
+            nameLabel.CustomMinimumSize = new Vector2(120, 0);
+            h.AddChild(nameLabel);
             var teamCell = Ui.HBox(0);
-            teamCell.CustomMinimumSize = new Vector2(420, 50);
+            teamCell.CustomMinimumSize = new Vector2(TeamColumn, 50);
+            teamCell.ClipContents = true;
             var assigned = _leagueTeams.FirstOrDefault(lt => lt.AssignedPlayerId == p.Id);
             if (assigned != null && Team(assigned.TeamId) is { } at)
             {
-                var tag = Ui.TeamTag(at.Branding.Abbreviation, at.Branding.PrimaryColor, at.Name, 21);
+                var tag = Ui.TeamTag(at.Branding.Abbreviation, at.Branding.PrimaryColor, at.Name, 20);
                 tag.SizeFlagsVertical = SizeFlags.ShrinkCenter;
                 teamCell.AddChild(tag);
             }
             h.AddChild(teamCell);
             var role = Ui.Label(league.OwnerId == p.Id ? "OWNER" : p.IsBot ? "IA" : "", 18, Ui.Warning, Ui.Bold);
-            role.CustomMinimumSize = new Vector2(140, 0);
+            role.CustomMinimumSize = new Vector2(110, 0);
             h.AddChild(role);
             rows.AddChild(r);
         }

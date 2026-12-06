@@ -277,7 +277,7 @@ public partial class RaceHud : CanvasLayer
             if (_last != null) UpdateSnapshot(_last, true);
         };
         var hv = Fill(new VBoxContainer(), false);
-        hv.AddThemeConstantOverride("separation", -2);
+        hv.AddThemeConstantOverride("separation", 0);
         _sessionLabel = Text("CARRERA", _bold, 24, Colors.White);
         header.AddThemeStyleboxOverride("normal", Style(CarbonDeep, 6, 16, 6, null, F1Red));
         _sessionLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -287,7 +287,7 @@ public partial class RaceHud : CanvasLayer
         hv.AddChild(_lapSmall);
         header.AddChild(hv);
         hv.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        header.CustomMinimumSize = new Vector2(160, 72);
+        header.CustomMinimumSize = new Vector2(200, 72);
         tower.AddChild(header);
 
         _flagBanner = new PanelContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -339,7 +339,7 @@ public partial class RaceHud : CanvasLayer
         rcPad.AddThemeConstantOverride("margin_top", 4);
         rcPad.AddThemeConstantOverride("margin_bottom", 6);
         var rcText = new VBoxContainer();
-        rcText.AddThemeConstantOverride("separation", -6);
+        rcText.AddThemeConstantOverride("separation", 0);
         rcText.AddChild(Text("DIRECCIÓN DE CARRERA", _bold, 13, Muted));
         _raceControlText = Text("", _bold, 24, Colors.White);
         rcText.AddChild(_raceControlText);
@@ -995,7 +995,8 @@ public partial class RaceHud : CanvasLayer
     private PanelContainer Toast(string teamId, params (string Text, Font Font, int Size, Color Color)[] parts)
     {
         var toast = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
-        toast.AddThemeStyleboxOverride("panel", Style(CarbonDeep, 6, 0, 0));
+        // Formula1 has a tighter line height than Titillium: pad the toast so stacked ones don't touch.
+        toast.AddThemeStyleboxOverride("panel", Style(CarbonDeep, 6, 0, 3));
         var h = Box(new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 10);
         h.AddChild(new ColorRect { Color = new Color(Teams.Get(teamId).Color), CustomMinimumSize = new Vector2(5, 0) });
         foreach (var (text, font, size, color) in parts) h.AddChild(Text(text, font, size, color));
