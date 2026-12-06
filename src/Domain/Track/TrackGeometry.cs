@@ -256,7 +256,7 @@ public static class TrackGeometry
     /// light pass to remove tracing noise, and it is periodically resampled at even arc length. The result is
     /// "inspired by" the real layout rather than identical, but every kit piece joins cleanly.
     /// </summary>
-    public static List<TrackPoint> SmoothToMinRadius(IReadOnlyList<TrackPoint> line, double minRadius, int maxIterations = 400, bool allowScale = true)
+    public static List<TrackPoint> SmoothToMinRadius(IReadOnlyList<TrackPoint> line, double minRadius, int maxIterations = 400, bool allowScale = true, int jitterPasses = 3)
     {
         int n = line.Count;
         var p = line.ToArray();
@@ -270,7 +270,7 @@ public static class TrackGeometry
         }
 
         // Light global pass: remove the jitter of the traced SVG.
-        for (int pass = 0; pass < 3; pass++) p = Relax(p, _ => 0.35);
+        for (int pass = 0; pass < jitterPasses; pass++) p = Relax(p, _ => 0.35);
 
         for (int it = 0; it < maxIterations; it++)
         {
@@ -308,7 +308,7 @@ public static class TrackGeometry
             double scale = Math.Min(2.2, minRadius / Math.Max(achieved, 1));
             double cx = p.Average(q => q.X), cy = p.Average(q => q.Y);
             var scaled = p.Select(q => new TrackPoint(cx + (q.X - cx) * scale, cy + (q.Y - cy) * scale)).ToList();
-            return SmoothToMinRadius(scaled, minRadius, maxIterations, allowScale: false);
+            return SmoothToMinRadius(scaled, minRadius, maxIterations, allowScale: false, jitterPasses);
         }
         return p.ToList();
     }

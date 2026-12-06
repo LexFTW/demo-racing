@@ -104,6 +104,59 @@ public sealed class TrackLayout
     }
 
     public TrackDefinition Def { get; }
+
+    // ---------- Water (Monaco: the harbour and the sea) ----------
+
+    /// <summary>True for circuits beside the sea (the ground drops to a seabed there and water is drawn).</summary>
+    public bool HasWater => Def.Id == "monaco-circuit";
+
+    /// <summary>Height of the water surface: a little below the lowest quay.</summary>
+    public float WaterLevel
+    {
+        get
+        {
+            float min = float.MaxValue;
+            foreach (float h in _heights) min = Mathf.Min(min, h);
+            return min - 0.55f;
+        }
+    }
+
+    /// <summary>Width (world units) of the quay between the barrier and the water.</summary>
+    public const float QuayWidth = 1.6f;
+
+    /// <summary>
+    /// Monaco: water lies on the outside of the circuit from Portier (the tunnel runs along the shore)
+    /// round the harbour to La Rascasse, beyond a quay; everything else is town.
+    /// </summary>
+    public bool IsWater(float x, float z) => WaterDistance(x, z) > 0;
+
+    /// <summary>How far (world units) a point lies out over the water, beyond the quay edge; negative on land
+    /// (-1000 away from the waterfront).</summary>
+    public float WaterDistance(float x, float z)
+    {
+        if (!HasWater) return -1000;
+        int best = 0;
+        float bestD = float.MaxValue;
+        for (int i = 0; i < N; i += 2)
+        {
+            float dx = Center[i].X - x, dz = Center[i].Z - z;
+            float d = dx * dx + dz * dz;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        for (int i = best - 2; i <= best + 2; i++)
+        {
+            int k = ((i % N) + N) % N;
+            float dx = Center[k].X - x, dz = Center[k].Z - z;
+            float d = dx * dx + dz * dz;
+            if (d < bestD) { bestD = d; best = k; }
+        }
+        double p = (double)best / N;
+        if (!RaceMath.ProgressInRange(p, MonacoLandmarks.SeaStart, MonacoLandmarks.HarbourEnd)) return -1000;
+        var c = Center[best];
+        float lateral = (x - c.X) * Side[best].X + (z - c.Z) * Side[best].Z;
+        if (Mathf.Sign(lateral) != PitSign) return -1000;
+        return Mathf.Abs(lateral) - (HalfWidth + QuayWidth);
+    }
     public int N { get; }
     /// <summary>Centre-line points in world space, including elevation.</summary>
     public Vector3[] Center { get; }
@@ -357,6 +410,15 @@ public sealed class TrackLayout
             // Far from the circuit the land relaxes towards the average height.
             float far = Mathf.Clamp(((float)Math.Sqrt(nearest) - 25f) / 60f, 0f, 1f);
             _terrain[gx, gz] = Mathf.Lerp(idw, avg, far * 0.6f) - 0.12f + Dunes(x, z, (float)Math.Sqrt(nearest));
+            // Harbour and sea: the ground drops away to a seabed under the water.
+            if (HasWater)
+            {
+                // (A little short of the quay edge too: the quay itself is built as a wall, see TrackBuilder.Monaco,
+                // so the ground never shows a jagged slope at the water's edge.)
+                if (WaterDistance(x, z) > -TerrainCell * 0.8f) _terrain[gx, gz] = WaterLevel - 1.8f;
+                // Behind the town the land climbs steeply to the limestone mountains above Monaco.
+                else _terrain[gx, gz] += Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Sqrt(nearest) - 40f) / 170f, 0, 1)) * 30f;
+            }
         }
     }
 }

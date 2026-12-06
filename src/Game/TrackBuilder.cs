@@ -20,7 +20,7 @@ namespace DemoRacing.Game;
 /// </list>
 /// Nothing is drawn procedurally: geometry and materials all come from the kits.
 /// </summary>
-public static class TrackBuilder
+public static partial class TrackBuilder
 {
     /// <summary>Kit pieces are 0.02 units thick; scaled so the verge sits at 0, asphalt at 0.05 and raised edges at 0.10 m.</summary>
     private const float Thickness = 5f;
@@ -45,6 +45,7 @@ public static class TrackBuilder
 
     public static Node3D Build(TrackLayout layout)
     {
+        _street = IsStreet(layout.Def);
         var root = new Node3D { Name = "Track" };
         root.AddChild(BuildGround(layout));
         root.AddChild(BuildCircuit(layout));
@@ -64,7 +65,8 @@ public static class TrackBuilder
         if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout);
         // Braking boards, LED flag panels and Overtake Mode boards.
         TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
-        AddScenery(root, layout, structures);
+        if (_street) BuildMonaco(root, layout, structures);
+        else AddScenery(root, layout, structures);
         var posts = AddMarshals(layout, structures, crowd);
         // LED flag panels beside the marshal posts, behind the barriers.
         TracksideSigns.AddFlagPanels(root, layout, posts);
@@ -82,17 +84,19 @@ public static class TrackBuilder
 
     private static List<Surface> PieceAt(string path)
     {
-        if (PieceCache.TryGetValue(path, out var cached)) return cached;
+        string key = _street ? path + "#street" : path;
+        if (PieceCache.TryGetValue(key, out var cached)) return cached;
         var list = new List<Surface>();
-        foreach (var (arrays, material) in ModelLibrary.RawSurfaces(path))
+        foreach (var (arrays, rawMaterial) in ModelLibrary.RawSurfaces(path))
         {
+            var material = _street ? StreetMaterial(rawMaterial) : rawMaterial;
             var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var idxVariant = arrays[(int)Mesh.ArrayType.Index];
             int[] indices = idxVariant.VariantType == Variant.Type.Nil ? Array.Empty<int>() : idxVariant.AsInt32Array();
             if (indices.Length == 0) indices = Enumerable.Range(0, verts.Length).ToArray();
             list.Add(new Surface(verts, indices, material));
         }
-        PieceCache[path] = list;
+        PieceCache[key] = list;
         return list;
     }
 
@@ -484,12 +488,25 @@ public static class TrackBuilder
         float cell = layout.TerrainCellSize;
         int w = grid.GetLength(0), h = grid.GetLength(1);
 
+        // Street circuit: pavement in town, then scrub-covered limestone on the hills behind it.
+        var hillSurfaces = tileSurfaces;
+        if (_street)
+        {
+            var scrub = new StandardMaterial3D { AlbedoColor = new Color("#8a8a6a"), Roughness = 1f };
+            hillSurfaces = tileSurfaces.Select(s => s with { Material = scrub }).ToList();
+        }
         var batch = new MeshBatch();
         for (int x = 0; x < w - 1; x++)
         for (int z = 0; z < h - 1; z++)
         {
             int cx = x, cz = z;
-            batch.Add(tileSurfaces, v =>
+            var surfaces = tileSurfaces;
+            if (_street)
+            {
+                var centre = new Vector3(origin.X + (cx + 0.5f) * cell, 0, origin.Z + (cz + 0.5f) * cell);
+                if (layout.DistanceSqToLine(centre, 3) > 62f * 62f) surfaces = hillSurfaces;
+            }
+            batch.Add(surfaces, v =>
             {
                 float u = (v.X - minX) / Mathf.Max(maxX - minX, 1e-6f);
                 float t = (v.Z - minZ) / Mathf.Max(maxZ - minZ, 1e-6f);
@@ -586,6 +603,8 @@ public static class TrackBuilder
     private static bool AddTrackWalls(Node3D root, TrackLayout layout, List<Structure> structures)
     {
         string red = PropsDir + "tyre_wall_red.glb", white = PropsDir + "tyre_wall_white.glb";
+        // Street circuit: steel guardrail with advertising bands right at the edge of the road (no verge).
+        if (_street) { red = MonacoDir + "armco_green.glb"; white = MonacoDir + "armco_white.glb"; }
         if (!ResourceLoader.Exists(red) || !ResourceLoader.Exists(white)) return false;
         const float scale = 0.42f, bay = 4f * scale;
         var def = layout.Def;
@@ -606,7 +625,9 @@ public static class TrackBuilder
                 if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025)) { last = null; continue; }
                 bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && layout.EscapeSign(z) == side);
                 var probe = layout.Center[i] + layout.Side[i] * (side * roadEdge);
-                float dist = Mathf.Max(escape ? SandOuter(layout) + 0.6f : roadEdge + 0.9f, reach(probe + layout.Side[i] * side * 0.5f) + 0.4f);
+                float dist = _street
+                    ? (escape ? SandOuter(layout) + 0.3f : roadEdge + 0.32f)
+                    : Mathf.Max(escape ? SandOuter(layout) + 0.6f : roadEdge + 0.9f, reach(probe + layout.Side[i] * side * 0.5f) + 0.4f);
                 var pos = layout.Center[i] + layout.Side[i] * (side * dist);
                 bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
                     || structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.5f);
@@ -623,7 +644,9 @@ public static class TrackBuilder
                 var z = (toward - along * toward.Dot(along)).Normalized();
                 var x = Vector3.Up.Cross(z).Normalized();
                 var basis = new Basis(x * (length / bay), Vector3.Up, z);
-                (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(basis, mid));
+                // Tyre walls alternate every bay; the guardrail's advertising runs in blocks of three.
+                bool first = _street ? (count++ / 3) % 2 == 0 : count++ % 2 == 0;
+                (first ? bays : baysWhite).Add(new Transform3D(basis, mid));
                 last = pos;
             }
         }
@@ -699,6 +722,13 @@ public static class TrackBuilder
     /// </summary>
     private static readonly Dictionary<string, StandBlock[]> RealStands = new()
     {
+        ["monaco-circuit"] = new StandBlock[]
+        {
+            new(0.925, 0.995, StandSide.OppositePits, 0, Covered, 5.5f),                          // T and X stands, Boulevard Albert 1er
+            new(0.040, 0.062, StandSide.Outside, MonacoLandmarks.SainteDevote, Open, 5.0f),       // A, Sainte Devote
+            new(0.226, 0.250, StandSide.Outside, MonacoLandmarks.Casino, Open, 4.5f),             // B, Casino Square
+            new(0.712, 0.785, StandSide.OppositePits, 0, Open, 4.5f),                             // N, O, P along the swimming pool (pits side)
+        },
         ["barcelona-circuit"] = new StandBlock[]
         {
             new(0.850, 0.955, StandSide.OppositePits, 0, Covered, 6.5f), // Tribuna Principal

@@ -42,9 +42,19 @@ public static class TrackElevation
         ["summit-circuit"] = 2.0,
     };
 
+    /// <summary>Monaco: real metres to world metres. Its layout is drawn at a larger scale than the others
+    /// (see tools/monaco/make_monaco.py), so less exaggeration keeps the Beau Rivage climb believable.</summary>
+    private const double MonacoRealToWorld = 0.3;
+
     public static double[] Build(string trackId, int samples)
     {
         var heights = new double[samples];
+        if (trackId == "monaco-circuit")
+        {
+            // Real profile: harbour ~2 m, Casino Square ~46 m (lowest point at the swimming pool).
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MonacoLandmarks.Heights, (double)i / samples) * MonacoRealToWorld;
+            return heights;
+        }
         if (trackId == "barcelona-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(Barcelona, (double)i / samples) * RealToWorld;

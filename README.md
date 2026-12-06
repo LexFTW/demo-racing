@@ -414,6 +414,16 @@ La línea de salida se adelanta automáticamente por la recta cuando el trazado 
 - **HUD de retransmisión**: torre de tiempos inspirada en la F1 TV, ficha del piloto seguido al estilo Motorsport Manager, banner de dirección de carrera, avisos de adelantamiento y controles segmentados. Usa la tipografía Titillium Web (licencia OFL, en `assets/fonts`). No incluye logos ni tipografías oficiales.
 - **Profundidad de campo**: viene desactivada, porque en el renderizador Mobile deja halos y dobles alrededor de los coches. Se activa con el botón **DESENFOQUE** del HUD. Cuando está activa, enfoca el coche seguido en las cámaras COCHE y TV, y da un efecto de maqueta en el MAPA.
 
+## Circuit de Monaco (`monaco-circuit`)
+
+Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
+
+- **Trazado**: línea central real de 3,337 km (GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT, trazado de OpenStreetMap), sentido horario, 720 muestras a 2,2 unidades/m. Las dos rectas de la horquilla del Grand Hotel (Mirabeau Haute → horquilla → Mirabeau Bas) se separan unos metros porque nuestra calzada es más ancha que la real respecto a los coches.
+- **Altimetría real**: puerto ~2 m, Sainte Dévote 6 m, subida de Beau Rivage, Massenet 42 m, Casino 46 m (punto más alto), bajada por Mirabeau y la horquilla hasta Portier, túnel, chicane, Tabac y piscina (punto más bajo). Puntos de referencia en `MonacoLandmarks`.
+- **Circuito urbano** (`TrackBuilder.IsStreet`): aceras en lugar de hierba, escapatorias de asfalto, guardarraíles con bandas publicitarias y valla anti-escombros pegados a la calzada, curvas más cerradas (radio mínimo 28), velocidades con los radios reales (horquilla ~70 km/h).
+- **Escenario** (`TrackBuilder.Monaco.cs`, modelos en `assets/props/monaco`, generados con `tools/blender/make_monaco.py`): puerto y mar con agua animada y muelle de piedra, superyates amarrados de popa y fondeados, túnel con luces bajo el hotel del paseo marítimo, Casino de Monte-Carlo y Hôtel de Paris en la plaza, piscina Rainier III, palmeras en muelles y bulevares, edificios belle époque y torres llenando la ladera, y las montañas detrás.
+- Gradas reales: T/X en el Boulevard Albert 1er, A en Sainte Dévote, B en el Casino y N/O/P en la piscina. Pit lane a lo largo de la recta y zona de adelantamiento en la recta de meta.
+
 ## Rendimiento en móvil (`GraphicsSettings`)
 
 - **Resolución 3D dinámica**: en el móvil el mundo 3D se dibuja por debajo de la resolución de la pantalla y se reescala con FSR; la interfaz se queda a resolución nativa. La escala se mueve sola según el tiempo de GPU medido (ALTA 70–95 %, MEDIA 60–80 %, BAJA 50–65 %).

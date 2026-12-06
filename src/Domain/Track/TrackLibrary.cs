@@ -21,6 +21,7 @@ public static class TrackLibrary
         ["spa-circuit"] = 7004,
         ["austria-circuit"] = 4318,
         ["summit-circuit"] = 3500,
+        ["monaco-circuit"] = 3337,
     };
 
     public static IReadOnlyDictionary<string, TrackDefinition> All => _tracks ??= TrackData.All.Select(Build).ToDictionary(t => t.Id);
@@ -32,6 +33,20 @@ public static class TrackLibrary
     /// centre line, so anything tighter than ~6 m would squash the kit pieces.
     /// </summary>
     private const double MinRadiusTrackUnits = 62;
+
+    /// <summary>Circuits whose pit lane and DRS zone are set by hand (the automatic placement looks for the
+    /// straightest stretch, which on Monaco's curved Boulevard Albert 1er finds nothing).</summary>
+    private static readonly Dictionary<string, (PitLaneDefinition Pit, DrsZone[] Drs)> Fixed = new()
+    {
+        // Pit lane alongside the start straight: in after Anthony Noghes, out past Sainte Devote.
+        ["monaco-circuit"] = (new PitLaneDefinition(0.905, 0.045, 0.975), new[] { new DrsZone(0.905, 0.025) }),
+    };
+
+    /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
+    private static readonly Dictionary<string, double> MinRadiusFor = new()
+    {
+        ["monaco-circuit"] = 28,
+    };
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>
     private const double GridLengthTrackUnits = 22 * 26 + 80; // up to 22 cars (11 teams)
@@ -95,10 +110,15 @@ public static class TrackLibrary
         // The drawn layout is a smoothed version of the traced SVG whose bends are never tighter than the
         // kit's road pieces can follow cleanly. Speeds and braking are computed on that same layout, so
         // cars slow down exactly where the bends you see are.
-        var drawable = TrackGeometry.SmoothToMinRadius(rawLine, MinRadiusTrackUnits);
+        // Circuits traced from real GPS data (Monaco) are already clean: no jitter passes, which would also
+        // pull narrow hairpins (Mirabeau - Grand Hotel) together.
+        bool surveyed = MinRadiusFor.ContainsKey(raw.Id);
+        var drawable = TrackGeometry.SmoothToMinRadius(rawLine, surveyed ? MinRadiusFor[raw.Id] : MinRadiusTrackUnits,
+            allowScale: !surveyed, jitterPasses: surveyed ? 0 : 3);
         var (line, width, height) = TrackGeometry.PadTrackBounds(drawable);
         double[] headings = TrackGeometry.ComputeHeadings(line);
-        var pitLane = raw.PitForwardBias is { } bias
+        var pitLane = Fixed.TryGetValue(raw.Id, out var fixedParts) ? fixedParts.Pit
+            : raw.PitForwardBias is { } bias
             ? TrackGeometry.ComputePitZone(headings, bias)
             : TrackGeometry.ComputePitZone(headings);
 
@@ -117,7 +137,9 @@ public static class TrackLibrary
             interior += -System.Math.Sin(headings[i]) * (cx - p.X) + System.Math.Cos(headings[i]) * (cy - p.Y);
         }
 
-        var profile = TrackGeometry.ComputeSpeedProfile(line, headings, SpeedMetresPerUnit);
+        // Surveyed circuits are drawn to a known scale, so their bends get their real radius.
+        double metresPerUnit = surveyed && RealLapMetres.TryGetValue(raw.Id, out var real) ? real / System.Math.Max(length, 1) : SpeedMetresPerUnit;
+        var profile = TrackGeometry.ComputeSpeedProfile(line, headings, metresPerUnit);
 
         return new TrackDefinition
         {
@@ -136,7 +158,7 @@ public static class TrackLibrary
             SpeedKmh = profile.Kmh,
             PitLane = pitLane,
             EscapeZones = TrackGeometry.ComputeEscapeZones(headings, pitLane),
-            DrsZones = TrackGeometry.ComputeDrsZones(profile.Kmh),
+            DrsZones = Fixed.TryGetValue(raw.Id, out var fixedDrs) ? fixedDrs.Drs : TrackGeometry.ComputeDrsZones(profile.Kmh),
             Biome = raw.Biome,
             TimeOfDay = raw.TimeOfDay,
         };

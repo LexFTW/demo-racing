@@ -22,7 +22,7 @@ public partial class RaceController : Node3D
     private static readonly string[] TrackOrder =
     {
         "barcelona-circuit", "bahrain-circuit", "silverstone-circuit", "spa-circuit",
-        "austria-circuit", "brasil-circuit", "madring-circuit", "summit-circuit",
+        "austria-circuit", "brasil-circuit", "madring-circuit", "summit-circuit", "monaco-circuit",
     };
 
     private RaceEngine _engine = null!;

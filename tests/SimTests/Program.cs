@@ -54,6 +54,29 @@ foreach (var track in TrackLibrary.All.Values)
     Check(track.DrsZones.Count >= 1, $"{track.Id}: has Overtake Mode zones ({track.DrsZones.Count})");
 }
 
+{
+    // Monaco: real layout, real height profile, and the Mirabeau - Grand Hotel hairpin legs kept apart.
+    var mc = TrackLibrary.Get("monaco-circuit");
+    Check(mc.Id == "monaco-circuit", "Monaco is in the library");
+    double climb = mc.Elevation.Max() - mc.Elevation.Min();
+    int top = Array.IndexOf(mc.Elevation, mc.Elevation.Max());
+    Check(climb > 10 && Math.Abs((double)top / mc.CenterLine.Count - MonacoLandmarks.Casino) < 0.08,
+        $"Monaco climbs {climb:0.0} m to Casino Square (highest at {(double)top / mc.CenterLine.Count:0.000})");
+    int n = mc.CenterLine.Count;
+    double closest = double.MaxValue;
+    for (int i = 0; i < n; i++)
+    for (int j = i + 40; j < n; j++)
+    {
+        if (n - (j - i) < 40) continue;
+        var p = mc.CenterLine[i]; var q = mc.CenterLine[j];
+        closest = Math.Min(closest, Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)));
+    }
+    Check(closest > mc.TrackWidth * 1.3, $"Monaco: separate stretches never overlap (closest {closest:0} units, road {mc.TrackWidth})");
+    Check(mc.SpeedKmh.Min() < 90, $"Monaco: slow hairpin ({mc.SpeedKmh.Min():0} km/h)");
+    RunRace("monaco-circuit", 7, 5, 1, out var monacoRace, out _);
+    Check(monacoRace.Status == RaceStatus.Finished, "5-lap Monaco race finishes");
+}
+
 var a = RunRace("barcelona-circuit", 20260101, 30, 1, out var barcelona, out var scCount);
 var b = RunRace("barcelona-circuit", 20260101, 30, 1, out _, out _);
 Check(a == b, "same seed => identical race");
