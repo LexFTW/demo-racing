@@ -9,6 +9,19 @@ public enum TrackBiome { Temperate, Desert, Urban }
 
 public enum TimeOfDay { Day, Evening, Night }
 
+/// <summary>
+/// A circuit's climate for its race weekend, from the real venue's weather record.
+/// </summary>
+/// <param name="RainChance">Probability (0..1) that a session sees rain.</param>
+/// <param name="HeavyShare">Of the showers, the share that are heavy (full wets) rather than light (intermediates).</param>
+/// <param name="Changeability">0..1: how often a wet session changes (several showers, starting dry and turning wet).</param>
+/// <param name="AirTemp">Typical air temperature (°C) at the session's time of day.</param>
+public sealed record WeatherProfile(double RainChance, double HeavyShare, double Changeability, double AirTemp)
+{
+    public static readonly WeatherProfile Dry = new(0, 0, 0, 25);
+    public static readonly WeatherProfile Default = new(0.2, 0.3, 0.5, 22);
+}
+
 /// <param name="EntryProgress">Progress along the circuit where cars diverge into the pit lane.</param>
 /// <param name="ExitProgress">Progress where cars rejoin.</param>
 /// <param name="CenterProgress">Where the pit boxes are centred and a pitting car stops.</param>
@@ -67,4 +80,6 @@ public sealed class TrackDefinition
 	public double TyreEnergy { get; init; }
 	public TrackBiome Biome { get; init; } = TrackBiome.Temperate;
 	public TimeOfDay TimeOfDay { get; init; } = TimeOfDay.Day;
+	/// <summary>Climate probabilities of the weekend (rain chance, showers' intensity, changeability, temperature).</summary>
+	public WeatherProfile Weather { get; init; } = WeatherProfile.Default;
 }

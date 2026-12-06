@@ -89,7 +89,7 @@ public partial class RaceHud : CanvasLayer
     private Button _resultsButton = null!;
     private string _resultsKey = "";
     private readonly Dictionary<string, TyreCompound> _compoundChoice = new();
-    private static readonly TyreCompound[] DryCompounds = { TyreCompound.Soft, TyreCompound.Medium, TyreCompound.Hard };
+    private static readonly TyreCompound[] AllCompounds = { TyreCompound.Soft, TyreCompound.Medium, TyreCompound.Hard, TyreCompound.Intermediate, TyreCompound.Wet };
 
     private StartLightsView _startLights = null!;
     private double _lightsOutAt = -100;
@@ -136,6 +136,17 @@ public partial class RaceHud : CanvasLayer
     public event Action? SimulateRequested;
     /// <summary>Back to the menus (league or home).</summary>
     public event Action? MainMenuRequested;
+    /// <summary>Cycle the weekend's weather: the circuit's climate, dry, wet (restarts the weekend).</summary>
+    public event Action? ClimateCycled;
+    private Button _climateButton = null!;
+
+    public void SetClimate(RaceController.ClimateMode mode, Domain.Track.WeatherProfile climate) =>
+        _climateButton.Text = mode switch
+        {
+            RaceController.ClimateMode.Dry => "CLIMA: SECO",
+            RaceController.ClimateMode.Wet => "CLIMA: LLUVIA",
+            _ => $"CLIMA: CIRCUITO ({climate.RainChance * 100:0}% LLUVIA)",
+        };
 
     public string? FollowedCarId { get; set; }
 
@@ -287,8 +298,12 @@ public partial class RaceHud : CanvasLayer
         hv.AddChild(_lapSmall);
         header.AddChild(hv);
         hv.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        header.CustomMinimumSize = new Vector2(200, 72);
-        tower.AddChild(header);
+        header.CustomMinimumSize = new Vector2(190, 72);
+        var headerRow = Box(new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 6);
+        headerRow.AddChild(header);
+        headerRow.AddChild(BuildWeatherBadge());
+        tower.AddChild(headerRow);
+        tower.AddChild(BuildForecastPanel());
 
         _flagBanner = new PanelContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _flagLabel = Text("", _black, 20, Colors.Black);
@@ -418,7 +433,10 @@ public partial class RaceHud : CanvasLayer
     {
         var menu = new PanelContainer { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
         menu.AddThemeStyleboxOverride("panel", Style(CarbonDeep, 10, 10, 10));
-        var h = Box(new HBoxContainer(), 8);
+        // Wraps onto a second row on narrower screens instead of running off the edge.
+        var h = new HFlowContainer { CustomMinimumSize = new Vector2(860, 0), Alignment = FlowContainer.AlignmentMode.Center };
+        h.AddThemeConstantOverride("h_separation", 8);
+        h.AddThemeConstantOverride("v_separation", 8);
         h.AddChild(Pill("CIRCUITO  ›", () => { _menu.Visible = false; TrackCycled?.Invoke(); }, 200));
         _dofButton = Pill("DESENFOQUE: NO", () => DepthOfFieldToggled?.Invoke(), 230);
         h.AddChild(_dofButton);
@@ -431,6 +449,8 @@ public partial class RaceHud : CanvasLayer
         h.AddChild(Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230));
         h.AddChild(Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170));
         h.AddChild(Pill("MENÚ PRINCIPAL", () => { _menu.Visible = false; MainMenuRequested?.Invoke(); }, 230));
+        _climateButton = Pill("CLIMA: SEGÚN CIRCUITO", () => { _menu.Visible = false; ClimateCycled?.Invoke(); }, 300);
+        h.AddChild(_climateButton);
         menu.AddChild(h);
         return menu;
     }
@@ -543,7 +563,8 @@ public partial class RaceHud : CanvasLayer
         var modeCaption = lastCaption;
 
         var dots = Box(new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }, 10);
-        for (int i = 0; i < 3; i++)
+        // Three driving modes in the race; five compounds (with the rain tyres) in practice and qualifying.
+        for (int i = 0; i < 5; i++)
             dots.AddChild(new ColorRect { CustomMinimumSize = new Vector2(10, 10), MouseFilter = Control.MouseFilterEnum.Ignore });
         b.AddChild(dots);
 
@@ -667,8 +688,8 @@ public partial class RaceHud : CanvasLayer
         if (Timed)
         {
             var current = ChosenCompound(card.CarId);
-            int i = Math.Clamp(Array.IndexOf(DryCompounds, current) + step, 0, DryCompounds.Length - 1);
-            _compoundChoice[card.CarId] = DryCompounds[i];
+            int i = Math.Clamp(Array.IndexOf(AllCompounds, current) + step, 0, AllCompounds.Length - 1);
+            _compoundChoice[card.CarId] = AllCompounds[i];
             if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
             return;
         }
@@ -676,7 +697,9 @@ public partial class RaceHud : CanvasLayer
     }
 
     private TyreCompound ChosenCompound(string carId) =>
-        _compoundChoice.TryGetValue(carId, out var c) ? c : _last?.Session?.Type == SessionType.Practice ? TyreCompound.Medium : TyreCompound.Soft;
+        _compoundChoice.TryGetValue(carId, out var c) ? c
+        : _weather.Calls is { } wet ? wet // the conditions' tyre until the player picks one
+        : _last?.Session?.Type == SessionType.Practice ? TyreCompound.Medium : TyreCompound.Soft;
 
     private readonly Dictionary<string, bool> _newSetChoice = new();
 
@@ -893,6 +916,7 @@ public partial class RaceHud : CanvasLayer
 
     public void UpdateSnapshot(RaceSnapshot s, bool forceRefresh = false)
     {
+        UpdateWeather(s.Weather);
         var previous = _last;
         _last = s;
         if (s.StartLights >= 0)
@@ -1225,7 +1249,11 @@ public partial class RaceHud : CanvasLayer
         card.ModeValue.Text = car.OvertakeActive ? "OVERTAKE" : mode switch { DriverMode.Push => "ATACAR", DriverMode.Conserve => "CONSERVAR", _ => "NORMAL" };
         card.ModeValue.AddThemeColorOverride("font_color", car.OvertakeActive ? Drs : mode switch { DriverMode.Push => Loss, DriverMode.Conserve => Cyan, _ => Colors.White });
         for (int i = 0; i < card.ModeDots.GetChildCount(); i++)
-            ((ColorRect)card.ModeDots.GetChild(i)).Color = i == modeIndex ? F1Red : new Color(1, 1, 1, 0.25f);
+        {
+            var dot = (ColorRect)card.ModeDots.GetChild(i);
+            dot.Visible = i < 3;
+            dot.Color = i == modeIndex ? F1Red : new Color(1, 1, 1, 0.25f);
+        }
         bool active = !car.Retired && orders != null && _last?.Status != RaceStatus.Finished;
         card.Minus.Disabled = !active || modeIndex <= 0;
         card.Plus.Disabled = !active || modeIndex >= Modes.Length - 1;
@@ -1294,14 +1322,18 @@ public partial class RaceHud : CanvasLayer
             card.ModeValue.AddThemeColorOverride("font_color", car.Run == RunPhase.Flying ? Loss : Cyan);
         }
         if (car.InGarage) { card.Tyre.Text = "EN EL GARAJE"; card.Tyre.AddThemeColorOverride("font_color", Muted); card.TyreState.Text = ""; }
-        int choiceIndex = Array.IndexOf(DryCompounds, choice);
+        int choiceIndex = Array.IndexOf(AllCompounds, choice);
         for (int i = 0; i < card.ModeDots.GetChildCount(); i++)
-            ((ColorRect)card.ModeDots.GetChild(i)).Color = i == choiceIndex ? TyreColor(DryCompounds[i]) : new Color(1, 1, 1, 0.2f);
+        {
+            var dot = (ColorRect)card.ModeDots.GetChild(i);
+            dot.Visible = i < AllCompounds.Length;
+            dot.Color = i == choiceIndex ? TyreColor(AllCompounds[i]) : new Color(1, 1, 1, 0.2f);
+        }
 
         bool over = session.TimeRemaining <= 0 || session.Intermission || _last?.Status == RaceStatus.Finished;
         bool canAct = !car.Eliminated && !over;
         card.Minus.Disabled = !canAct || !car.InGarage || choiceIndex <= 0;
-        card.Plus.Disabled = !canAct || !car.InGarage || choiceIndex >= DryCompounds.Length - 1;
+        card.Plus.Disabled = !canAct || !car.InGarage || choiceIndex >= AllCompounds.Length - 1;
         bool returning = !car.Eliminated && !car.InGarage && (car.ReturnToGarage || car.Run == RunPhase.InLap);
         if (card.Box.ButtonPressed != returning) card.Box.SetPressedNoSignal(returning);
         (string text, bool disabled) = car.Eliminated ? ("ELIMINADO", true)

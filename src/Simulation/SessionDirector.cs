@@ -295,8 +295,13 @@ public sealed class SessionDirector
     }
     public TyreCompound PlannedCompound(string carId) => _runs[carId].Compound;
 
+    /// <summary>Water on the track (set by the engine every tick from the session's weather).</summary>
+    public double Wetness { get; set; }
+
     private void Release(RaceCarState car, Run run)
     {
+        // The team's own runs go out on the tyre the conditions call for (the player picks his).
+        if (!run.Manual && WeatherModel.WetCompoundFor(Wetness) is { } wet) run.Compound = wet;
         _sim.ReleaseFromGarage(car, run.Compound);
         car.Battery = 1; // charged in the garage
         run.Set = null;
@@ -433,6 +438,15 @@ public sealed class SessionDirector
                 }
             }
             if (car.PitLane) run.Clean = false;
+
+            // Caught out by the weather on the wrong tyre: the team brings the car in (the player decides his own).
+            if (!run.Manual && !car.InGarage && !car.ReturnToGarage && !car.PitLane
+                && WeatherModel.GainPerLap(car.TyreCompound, WeatherModel.Best(Wetness, TyreCompound.Soft), Wetness) > 3)
+            {
+                car.ReturnToGarage = true;
+                car.PitRequested = true;
+                run.HasStart = false;
+            }
 
             // A car that came back in: plan its next run.
             if (car.InGarage && car.Run != RunPhase.Garage)

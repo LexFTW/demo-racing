@@ -430,6 +430,29 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 
 `TrackDefinition.OvertakingDifficulty` (0 = fácil, 1 = casi imposible, en `TrackLibrary`): Mónaco 0.95, Barcelona 0.70, Madring 0.55, Silverstone 0.40, Austria 0.35, Interlagos y Spa 0.30, Bahréin 0.25. En `TrafficModel.PassOpportunity`, un coche atascado detrás de otro solo se abre a adelantar en las zonas de Overtake Mode o en una parte de los 40 tramos de la vuelta que baja con la dificultad (en Mónaco, prácticamente solo en la recta). Al doblar siempre se puede. Además, un adelantamiento solo cuenta si la nueva posición se mantiene 2,5 s (las peleas rueda a rueda y los cambios por paradas en boxes ya no cuentan).
 
+## Clima por circuito
+
+Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefinition.Weather`, en `TrackLibrary.Climate`). Se define con cuatro valores: la probabilidad de lluvia en cada sesión, qué parte de los chubascos son fuertes, lo cambiante que es el tiempo y la temperatura del aire.
+
+| Circuito | Lluvia por sesión | Chubascos fuertes | Cambiante | Aire |
+|---|---|---|---|---|
+| Bahrain (noche) | 3 % | 20 % | baja | 27 °C |
+| Madring | 10 % | 35 % | media | 28 °C |
+| Barcelona | 15 % | 25 % | media | 24 °C |
+| Mónaco | 15 % | 40 % | media | 22 °C |
+| Summit | 25 % | 30 % | media | 18 °C |
+| Austria | 32 % | 50 % | alta | 23 °C |
+| Silverstone | 38 % | 30 % | alta | 19 °C |
+| Interlagos | 45 % | 50 % | muy alta | 21 °C |
+| Spa | 52 % | 40 % | muy alta | 17 °C |
+
+- **Sorteo** (`SessionWeather`): cada sesión sortea con la semilla del GP si llueve y, si llueve, cuántos chubascos hay, cuándo empiezan y con qué fuerza. Puede empezar en mojado. La pista se moja rápido (unos 100 s) y se seca despacio, más deprisa con coches rodando y calor.
+- **Efecto en pista** (`WeatherModel`): en mojado todos van más lentos (hasta un 10 %), y cada compuesto tiene su rango. El seco sirve hasta que la pista está húmeda, el intermedio desde un 17 % de agua y el de lluvia extrema desde un 68 %. Con el neumático equivocado se pierden segundos por vuelta, la goma se enfría (o se quema si es de lluvia en una pista que se seca) y hay más errores, también sin rival cerca.
+- **Estrategia**: la IA para cuando el cambio compensa la parada, mirando el pronóstico si la pista se moja y el estado actual si se seca; cada piloto arriesga más o menos. Con tu coche, el ingeniero solo lo mete en boxes si va claramente con el neumático equivocado; el resto de decisiones son tuyas. En carrera mojada no hace falta usar dos compuestos de seco. Si la salida es en mojado, todos salen con lluvia y la pantalla de estrategia lo ofrece.
+- **HUD**: junto a la cabecera de la sesión hay un indicador con el icono del tiempo, la temperatura del aire y de la pista, y si llueve o cuánto agua hay. Al pulsarlo se abre el pronóstico de los próximos 30 minutos en tramos de 5, con la probabilidad del circuito. En libres y clasificación puedes montar intermedios o de lluvia (cada coche tiene juegos de lluvia).
+- **3D** (`WeatherEffects`): gotas alrededor de la cámara según la intensidad, cielo y luz grises y una imagen más apagada con la pista mojada.
+- **Menú de carrera**: "CLIMA" alterna entre el clima del circuito, siempre seco o fin de semana de lluvia.
+
 ## Clasificación: juegos de neumáticos y vuelta de preparación
 
 La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `SessionDirector`):
@@ -492,6 +515,7 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
 cd tests/SimTests
 dotnet run            # todo (carreras + liga)
 dotnet run -- online  # solo el flujo de liga del servidor local
+dotnet run -- weather # liga + clima (sin la batería de carreras)
 ```
 
 Comprueban el determinismo (misma semilla, misma carrera), que la carrera llega a la bandera, el safety car, las paradas en boxes y las carreras cortas a x8 en los 8 circuitos.

@@ -15,7 +15,14 @@ public sealed record DriverContext(
 	double GapBehind,
 	int LapsRemaining,
 	int TotalLaps,
-	bool Caution);
+	bool Caution)
+{
+	/// <summary>Water on the track now, and expected in about a lap and a half (forecast).</summary>
+	public double Wetness { get; init; }
+	public double WetnessSoon { get; init; }
+	/// <summary>Rain has fallen this race: the two dry compounds rule no longer applies.</summary>
+	public bool WetRace { get; init; }
+}
 
 /// <summary>A driver's decisions for the next tick.</summary>
 public readonly record struct DriverDecision(DriverMode Mode, bool Pit, TyreCompound NextCompound, EnergyMode Energy = EnergyMode.Balanced);
@@ -69,19 +76,63 @@ public sealed class AiDriverController : IDriverController
 	/// <summary>Laps before the end by which a car that hasn't stopped yet must do so (two dry compounds rule).</summary>
 	public const int MandatoryStopBy = 4;
 
-	/// <summary>Compound for the next stint; the first stop must switch compound (two dry compounds rule).</summary>
+	/// <summary>
+	/// The wetness a driver plans for: a track getting wetter is judged on the forecast (box before it's
+	/// too late), a drying one on what it is now (slicks only once there is a dry line).
+	/// </summary>
+	public static double PlanningWetness(DriverContext c) =>
+		c.WetnessSoon > c.Wetness ? Math.Max(c.Wetness, c.WetnessSoon) : Math.Max(c.WetnessSoon, c.Wetness * 0.9);
+
+	/// <summary>The tyre the conditions call for (the dry choice when slicks are quicker).</summary>
+	public static TyreCompound WeatherTarget(DriverContext c) =>
+		WeatherModel.Best(PlanningWetness(c), WeatherModel.IsWetTyre(c.Car.TyreCompound) || c.WetRace
+			? TyreModel.ChooseFor(c.LapsRemaining, c.TotalLaps)
+			: c.Car.TyreCompound);
+
+	/// <summary>
+	/// Is the car on the wrong tyre for the conditions badly enough to stop? The time a lap gained over the
+	/// next few laps must pay for the stop; <paramref name="boldness"/> scales that bar (gamblers stay out longer).
+	/// </summary>
+	public static bool WeatherStopDue(DriverContext c, double boldness = 1)
+	{
+		if (c.LapsRemaining <= 1) return false;
+		var target = WeatherTarget(c);
+		var current = c.Car.TyreCompound;
+		if (target == current) return false;
+		// Between dry compounds the weather has no say (that's the normal strategy).
+		if (!WeatherModel.IsWetTyre(target) && !WeatherModel.IsWetTyre(current)) return false;
+		double gain = WeatherModel.GainPerLap(current, target, PlanningWetness(c));
+		double laps = Math.Min(c.LapsRemaining - 1, 6);
+		return gain * laps > StrategyPlanner.PitLossSeconds * boldness;
+	}
+
+	/// <summary>Per-driver appetite for staying out on the wrong tyre (0.6 = boxes early, 2 = gambles a few laps).</summary>
+	public static double Boldness(DriverContext c)
+	{
+		int h = 0;
+		foreach (char ch in c.Car.DriverId) h = h * 31 + ch;
+		return 0.6 + (Math.Abs(h) % 100) / 100.0 * 1.4;
+	}
+
+	/// <summary>Compound for the next stint: the rain tyre if the conditions want one; otherwise the dry
+	/// choice, and the first stop must switch compound (two dry compounds rule, waived in a wet race).</summary>
 	public static TyreCompound NextCompound(DriverContext c)
 	{
+		var weather = WeatherModel.WetCompoundFor(PlanningWetness(c));
+		if (weather is { } wet) return wet;
 		var next = TyreModel.ChooseFor(c.LapsRemaining, c.TotalLaps);
-		if (c.Car.PitStopCount == 0 && next == c.Car.TyreCompound)
+		if (!c.WetRace && !c.Car.UsedWetTyres && c.Car.PitStopCount == 0 && next == c.Car.TyreCompound)
 			next = next == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
 		return next;
 	}
 
-	/// <summary>Pit on wear; pit early for a cheap stop under caution; the mandatory stop before the end; never in the last two laps.</summary>
+	/// <summary>Pit for the conditions; on wear; early for a cheap stop under caution; the mandatory stop before
+	/// the end (dry races only); never in the last two laps for tyres alone.</summary>
 	public static bool WantsPit(DriverContext c)
 	{
-		if (c.Car.PitStopCount == 0 && c.LapsRemaining <= MandatoryStopBy && c.LapsRemaining > 1) return true;
+		if (WeatherStopDue(c, Boldness(c))) return true;
+		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
+		if (dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= MandatoryStopBy && c.LapsRemaining > 1) return true;
 		if (c.LapsRemaining <= 2) return false;
 		double wear = c.Car.TyreWear;
 		// Near the end, stay out if the tyres will last (worn but not over the cliff) to the flag.
@@ -110,15 +161,23 @@ public sealed class PlayerDriverController : IDriverController
 
 	public DriverDecision Decide(DriverContext c)
 	{
-		bool mandatory = c.Car.PitStopCount == 0 && c.LapsRemaining <= AiDriverController.MandatoryStopBy - 1 && c.LapsRemaining > 1;
+		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
+		bool mandatory = dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= AiDriverController.MandatoryStopBy - 1 && c.LapsRemaining > 1;
 		PlannedStop? planned = Plan != null && c.Car.PitStopCount < Plan.Count ? Plan[c.Car.PitStopCount] : null;
 		bool planDue = planned != null && c.Car.Lap >= planned.Lap && c.LapsRemaining > 1;
 		bool rescue = c.Car.TyreWear >= 0.93 && c.LapsRemaining > 2;
+		// The engineer calls the car in himself only when it is clearly on the wrong tyre for the conditions
+		// (twice the bar the AI uses); closer calls are the player's.
+		bool weather = AiDriverController.WeatherStopDue(c, 2.0);
 		bool pit = Plan != null
-			? PitRequested || planDue || rescue || (mandatory && planned == null)
-			: PitRequested || mandatory || AiDriverController.WantsPit(c);
+			? PitRequested || planDue || rescue || weather || (mandatory && planned == null)
+			: PitRequested || mandatory || weather || AiDriverController.WantsPit(c);
 		var compound = RequestedCompound ?? (planDue && planned != null ? planned.Compound : AiDriverController.NextCompound(c));
-		if (c.Car.PitStopCount == 0 && compound == c.Car.TyreCompound) compound = compound == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
+		// A planned dry tyre on a wet track (or a rain tyre once it's dry) follows the conditions instead.
+		if (RequestedCompound == null && WeatherModel.IsWetTyre(compound) != (WeatherModel.WetCompoundFor(AiDriverController.PlanningWetness(c)) != null))
+			compound = AiDriverController.NextCompound(c);
+		if (dryRule && !WeatherModel.IsWetTyre(compound) && c.Car.PitStopCount == 0 && compound == c.Car.TyreCompound)
+			compound = compound == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
 		return new DriverDecision(c.Caution ? DriverMode.Normal : Mode, pit, compound, c.Caution ? EnergyMode.Harvest : Energy);
 	}
 

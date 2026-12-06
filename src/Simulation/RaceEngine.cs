@@ -45,6 +45,7 @@ public sealed class RaceEngine
 	public const int DrsFromLap = 3;
 
 	private readonly SessionDirector? _session;
+	private readonly SessionWeather _weather;
 	private double _elapsed;
 	private int _eventSeq;
 	/// <summary>Race start: ticks since the light sequence began (-1 = not in the sequence).</summary>
@@ -63,6 +64,16 @@ public sealed class RaceEngine
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
 		_cars = RaceGrid.Create(_rng, GridSlotTrackUnits / track.Length, config.StartingGrid);
+		var climate = config.Climate ?? track.Weather;
+		double length = config.Session switch
+		{
+			SessionType.Practice => SessionDirector.PracticeSeconds,
+			SessionType.Qualifying => SessionDirector.QualifyingSegments.Sum(q => q.Seconds),
+			_ => config.TotalLaps * RaceOrderCalculator.BaseLapSeconds * 1.04,
+		};
+		_weather = config.Showers != null
+			? new SessionWeather(climate, length, config.Showers)
+			: new SessionWeather(climate, config.Seed, config.Session, length);
 		// Practice set-up work pays off from qualifying on.
 		if (config.Session != SessionType.Practice)
 			foreach (var car in _cars)
@@ -92,11 +103,15 @@ public sealed class RaceEngine
 				_controllers[car.CarId] = player;
 			}
 			else _controllers[car.CarId] = new AiDriverController();
-			FitStartingSet(car, StartingCompound(car));
-			car.NextCompound = TyreModel.ChooseFor(config.TotalLaps / 2, config.TotalLaps);
+			// A wet start: everyone lines up on the rain tyre the track asks for.
+			FitStartingSet(car, WeatherModel.WetCompoundFor(_weather.Wetness) ?? StartingCompound(car));
+			car.NextCompound = TyreModel.ChooseFor(config.TotalLaps / 2, config.TotalLaps, _weather.Wetness);
 			_previousStops[car.CarId] = 0;
 		}
-		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones);
+		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones)
+		{
+			TrackWetness = _weather.Wetness,
+		};
 		if (IsTimed)
 		{
 			// Nobody fights for position in practice or qualifying: let the faster car by.
@@ -104,7 +119,10 @@ public sealed class RaceEngine
 			_carSimulator.TimedSession = true;
 			if (config.Session == SessionType.Qualifying) _carSimulator.TyreRelaxScale = QualifyingTyres.RelaxScale;
 			_session = new SessionDirector(config.Session, _cars, _carSimulator, config.Seed,
-				id => _playerControllers.ContainsKey(id), config.Setup, track);
+				id => _playerControllers.ContainsKey(id), config.Setup, track)
+			{
+				Wetness = _weather.Wetness,
+			};
 			_session.Begin();
 		}
 		_order.Recompute(_cars);
@@ -127,6 +145,8 @@ public sealed class RaceEngine
 	/// <summary>Qualifying: between two segments, waiting for <see cref="ContinueSession"/>.</summary>
 	public bool InIntermission => _session?.Intermission == true;
 	public SessionDirector? Director => _session;
+	/// <summary>This session's weather (rain, wetness, forecast).</summary>
+	public SessionWeather Weather => _weather;
 
 	/// <summary>Final (or current) classification: timed sessions by lap time, the race by position.</summary>
 	public IReadOnlyList<string> Classification() =>
@@ -259,7 +279,7 @@ public sealed class RaceEngine
 		_cars.Where(c => _playerControllers.ContainsKey(c.CarId)).OrderBy(c => c.Position).Select(c => c.Clone()).ToList();
 
 	/// <summary>Pre-race strategy choices (quickest first) for this race distance.</summary>
-	public List<StrategyOption> StrategyOptions() => StrategyPlanner.Options(_config.TotalLaps);
+	public List<StrategyOption> StrategyOptions() => StrategyPlanner.Options(_config.TotalLaps, _weather.Wetness);
 
 	/// <summary>Before the start lights: put a player car on a different starting tyre.</summary>
 	public bool SetStartingTyre(string carId, TyreCompound compound)
@@ -372,6 +392,7 @@ public sealed class RaceEngine
 		var conditions = new RaceConditions(
 			DrsEnabled: _status.Status == RaceStatus.Racing && lapNow >= DrsFromLap,
 			Caution: scActive || _status.Status == RaceStatus.Vsc);
+		StepWeather(dt);
 		DecideDrivers(conditions.Caution);
 		_carSimulator.Update(_cars, dt, _config.TotalLaps, scActive ? _safetyCar.Control : null, conditions);
 		_order.Recompute(_cars);
@@ -392,6 +413,14 @@ public sealed class RaceEngine
 		Publish(leaderLap);
 	}
 
+	/// <summary>Advances the session's weather and hands the track's wetness to the cars.</summary>
+	private void StepWeather(double dt)
+	{
+		int running = _cars.Count(c => !c.Retired && !c.InGarage && !c.PitLane && c.Status == CarStatus.Racing);
+		if (_weather.Update(dt, running) is { } news) Emit(RaceEventType.StatusChanged, news);
+		_carSimulator.TrackWetness = _weather.Wetness;
+	}
+
 	/// <summary>Red lights on the gantry right now (0-5), or -1 once they are out.</summary>
 	public int StartLights => _status.Status != RaceStatus.Formation ? -1 : _lightsTick < 0 ? 0 : Math.Min(5, _lightsTick / LightIntervalTicks);
 
@@ -407,7 +436,9 @@ public sealed class RaceEngine
 	{
 		double dt = BaseDtSeconds * Speed;
 		_elapsed += dt;
-		_session!.BeforeUpdate(dt);
+		StepWeather(dt);
+		_session!.Wetness = _weather.Wetness;
+		_session.BeforeUpdate(dt);
 		_carSimulator.TrackGrip = _session.TrackGrip;
 		_carSimulator.Update(_cars, dt, _config.TotalLaps, null, new RaceConditions(DrsEnabled: true, Caution: false));
 		_order.Recompute(_cars);
@@ -503,7 +534,12 @@ public sealed class RaceEngine
 				GapBehind: behind?.GapToCarAhead ?? double.PositiveInfinity,
 				LapsRemaining: Math.Max(0, _config.TotalLaps - car.Lap + 1),
 				TotalLaps: _config.TotalLaps,
-				Caution: caution);
+				Caution: caution)
+			{
+				Wetness = _weather.Wetness,
+				WetnessSoon = _weather.WetnessIn(1.5 * RaceOrderCalculator.BaseLapSeconds),
+				WetRace = _weather.EverWet,
+			};
 			var decision = _controllers[car.CarId].Decide(context);
 			car.Mode = decision.Mode;
 			car.Energy = decision.Energy;
@@ -616,6 +652,7 @@ public sealed class RaceEngine
 			_config.PlayerTeamId,
 			info)
 		{
+			Weather = _weather.Info(Track.TimeOfDay),
 			StartLights = StartLights,
 		};
 		SnapshotPublished?.Invoke(LastSnapshot);

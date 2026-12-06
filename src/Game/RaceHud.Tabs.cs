@@ -144,7 +144,8 @@ public partial class RaceHud
         if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
     }
 
-    private static readonly TyreCompound[] DryOrder = { TyreCompound.Soft, TyreCompound.Medium, TyreCompound.Hard };
+    /// <summary>Compounds a planned stop cycles through (rain tyres included, for a wet race).</summary>
+    private static readonly TyreCompound[] DryOrder = { TyreCompound.Soft, TyreCompound.Medium, TyreCompound.Hard, TyreCompound.Intermediate, TyreCompound.Wet };
 
     private void FillStrategy(CardTabs tabs, RaceCarState car)
     {
@@ -363,7 +364,11 @@ public partial class StintBar : Control
         bounds.Add((from, _total, tyre));
         foreach (var (a, b, t) in bounds)
         {
-            var color = t switch { TyreCompound.Soft => new Color("#ff3b30"), TyreCompound.Hard => new Color("#f2f2f2"), _ => new Color("#ffd400") };
+            var color = t switch
+            {
+                TyreCompound.Soft => new Color("#ff3b30"), TyreCompound.Hard => new Color("#f2f2f2"),
+                TyreCompound.Intermediate => new Color("#43b02a"), TyreCompound.Wet => new Color("#3d8bff"), _ => new Color("#ffd400"),
+            };
             float x0 = X(a) + (a > 0 ? 2 : 0), x1 = X(b) - (b < _total ? 2 : 0);
             if (x1 <= x0) continue;
             DrawRect(new Rect2(x0, top, x1 - x0, h), color.Darkened(0.55f));
@@ -371,7 +376,7 @@ public partial class StintBar : Control
             if (doneTo > x0) DrawRect(new Rect2(x0, top, doneTo - x0, h), color.Darkened(0.15f));
             if (Font != null)
             {
-                string letter = t switch { TyreCompound.Soft => "S", TyreCompound.Hard => "H", _ => "M" };
+                string letter = StrategyOption.Letter(t);
                 var size = Font.GetStringSize(letter, HorizontalAlignment.Left, -1, 14);
                 if (x1 - x0 > size.X + 4)
                     DrawString(Font, new Vector2((x0 + x1 - size.X) / 2, top + h - 5), letter, HorizontalAlignment.Left, -1, 14, Colors.Black);

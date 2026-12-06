@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DemoRacing.Domain.Track;
 
 namespace DemoRacing.Simulation;
 
@@ -65,6 +66,8 @@ public sealed class RaceCarState
     public double TyreWear { get; set; }
     /// <summary>Times this set has been heated and cooled (used sets lose a little peak grip each cycle).</summary>
     public int TyreHeatCycles { get; set; }
+    /// <summary>Has run intermediates or full wets this race (waives the two dry compounds rule).</summary>
+    public bool UsedWetTyres { get; set; }
     /// <summary>Extra temperature target (°C) set by the session (qualifying out-lap preparation, flying laps).</summary>
     public double TyreHeatBias { get; set; }
     /// <summary>Tyre surface temperature (°C); grip falls off outside the compound's window.</summary>
@@ -179,11 +182,15 @@ public sealed record SafetyCarState(
 /// <param name="Session">Which session of the weekend this engine runs.</param>
 /// <param name="StartingGrid">Race only: car ids in grid order (from qualifying). Null = seeded shuffle.</param>
 /// <param name="Setup">Set-up progress per car id (0-100) carried over from practice.</param>
+/// <param name="Climate">Overrides the circuit's climate (null = the track's own <see cref="TrackDefinition.Weather"/>).</param>
+/// <param name="Showers">Forces this session's weather (tests, chosen conditions); null = drawn from the climate.</param>
 public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLaps, string PlayerTeamId,
     SessionType Session = SessionType.Race,
     IReadOnlyList<string>? StartingGrid = null,
     IReadOnlyDictionary<string, double>? Setup = null,
-    IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSets = null);
+    IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSets = null,
+    WeatherProfile? Climate = null,
+    IReadOnlyList<Shower>? Showers = null);
 
 /// <summary>
 /// Immutable snapshot published by <see cref="RaceEngine"/> on every tick: the single contract
@@ -202,4 +209,6 @@ public sealed record RaceSnapshot(
 {
     /// <summary>Race start: red lights lit on the gantry (0-5) while the cars wait on the grid; -1 once they are out.</summary>
     public int StartLights { get; init; } = -1;
+    /// <summary>Rain, track wetness, temperatures and the forecast.</summary>
+    public WeatherInfo Weather { get; init; } = WeatherInfo.Dry;
 }

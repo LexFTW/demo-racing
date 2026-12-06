@@ -10,7 +10,10 @@ public sealed record StrategyOption(string Name, TyreCompound Start, IReadOnlyLi
     /// <summary>Compounds in order, e.g. "M-H".</summary>
     public string Sequence => string.Join("-", new[] { Start }.Concat(Stops.Select(s => s.Compound)).Select(Letter));
 
-    public static string Letter(TyreCompound c) => c switch { TyreCompound.Soft => "S", TyreCompound.Hard => "H", _ => "M" };
+    public static string Letter(TyreCompound c) => c switch
+    {
+        TyreCompound.Soft => "S", TyreCompound.Hard => "H", TyreCompound.Intermediate => "I", TyreCompound.Wet => "W", _ => "M",
+    };
 }
 
 /// <summary>
@@ -24,6 +27,21 @@ public static class StrategyPlanner
     /// <summary>Time lost per stop: pit-lane speed limit plus the stop itself (seconds).</summary>
     public const double PitLossSeconds = 21;
     private static readonly TyreCompound[] Dry = { TyreCompound.Soft, TyreCompound.Medium, TyreCompound.Hard };
+
+    /// <summary>
+    /// Options for a race that starts this wet: the rain tyre first (no planned stop, the team switches to
+    /// slicks when the track dries), then the dry plans with what a few laps on slicks in the wet would cost.
+    /// </summary>
+    public static List<StrategyOption> Options(int totalLaps, double wetness, int count = 4)
+    {
+        var dry = Options(totalLaps, count);
+        if (WeatherModel.WetCompoundFor(wetness) is not { } wet || dry.Count == 0) return dry;
+        double best = dry[0].Seconds;
+        var options = new List<StrategyOption> { new(wet == TyreCompound.Wet ? "LLUVIA" : "INTERMEDIOS", wet, Array.Empty<PlannedStop>(), best) };
+        foreach (var o in dry.Take(count - 1))
+            options.Add(o with { Seconds = o.Seconds + WeatherModel.GainPerLap(o.Start, wet, wetness) * Math.Min(8, totalLaps) });
+        return options;
+    }
 
     public static List<StrategyOption> Options(int totalLaps, int count = 4)
     {

@@ -25,6 +25,8 @@ public static class BattleModel
     public const double PressureRange = 1.0;
     /// <summary>Gap (s) within which an attacker risks a mistake against the car ahead.</summary>
     public const double AttackRiskRange = 0.6;
+    /// <summary>Per-corner solo mistake chance in the wet, per unit of <see cref="WeatherModel.MistakeFactor"/> above 1.</summary>
+    public const double WetBase = 0.006;
     /// <summary>Per-corner mistake chance at full pressure for an average-consistency defender.</summary>
     public const double DefenderBase = 0.016;
     /// <summary>Per-corner mistake chance for an average attacker against an average defender.</summary>
@@ -56,9 +58,12 @@ public static class BattleModel
     /// <param name="byPosition">Cars in race order (previous tick's positions).</param>
     /// <param name="heavyBraking">Whether a car is in a heavy-braking zone right now.</param>
     /// <param name="calm">Safety car / caution / timed session: no battles, pressure fades.</param>
+    /// <param name="wetness">Water on the track: drivers make mistakes on their own too (more on the wrong tyre).</param>
+    /// <param name="soloMistakes">Wet solo mistakes allowed (not behind the safety car).</param>
     public static void Update(IReadOnlyList<RaceCarState> byPosition, IReadOnlyDictionary<string, DriverAbilities> abilities,
-        Func<RaceCarState, bool> heavyBraking, double dt, bool calm)
+        Func<RaceCarState, bool> heavyBraking, double dt, bool calm, double wetness = 0, bool soloMistakes = false)
     {
+        bool rain = soloMistakes && wetness > 0.05;
         for (int i = 0; i < byPosition.Count; i++)
         {
             var car = byPosition[i];
@@ -91,22 +96,24 @@ public static class BattleModel
             bool braking = heavyBraking(car);
             bool entry = braking && !car.InBrakingZone;
             car.InBrakingZone = braking;
-            if (!entry || calm) continue;
+            if (!entry || (calm && !rain)) continue;
             car.CornerEntry++;
             if (car.Mistake != MistakeKind.None || car.MistakeCooldown > 0) continue;
 
             var me = abilities[car.CarId];
             double chance = 0;
             bool attacking = false;
+            // Rain: anyone can slide off on their own, more so on the wrong tyre and with less consistency.
+            if (rain) chance += WetBase * (WeatherModel.MistakeFactor(car.TyreCompound, wetness) - 1) * (1.5 - me.Consistency / 100.0);
             // Defending: under pressure from the car behind (more so while it is alongside).
-            if (car.Pressure > 0.05)
+            if (!calm && car.Pressure > 0.05)
             {
                 double attackerAlongside = behind != null && behind.Passing && behind.PassTargetId == car.CarId ? 1.3 : 1;
                 chance += DefenderBase * car.Pressure * (1.5 - me.Consistency / 100.0) * attackerAlongside;
             }
             // Attacking: right behind a car that defends well.
             var ahead = i > 0 ? byPosition[i - 1] : null;
-            if (ahead != null && Racing(ahead) && !car.BlueFlag && car.GapToCarAhead < AttackRiskRange)
+            if (!calm && ahead != null && Racing(ahead) && !car.BlueFlag && car.GapToCarAhead < AttackRiskRange)
             {
                 var d = abilities[ahead.CarId];
                 double covering = ahead.Defending ? 1.6 : 1;

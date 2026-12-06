@@ -33,6 +33,9 @@ public static class TyreModel
     {
         TyreCompound.Soft => new(compound, 1.010, 100, 0.40),
         TyreCompound.Hard => new(compound, 0.991, 88, 0.85),
+        // Rain tyres: their window sits low (water cools them); grip in the wet comes from WeatherModel.
+        TyreCompound.Intermediate => new(compound, 1.000, 70, 0.75),
+        TyreCompound.Wet => new(compound, 1.000, 58, 0.90),
         _ => new(TyreCompound.Medium, 1.000, 94, 0.60),
     };
 
@@ -43,19 +46,22 @@ public static class TyreModel
         car.TyreAge = 0;
         car.TyreTemp = Spec(compound).WindowCentre + tempOffset;
         car.TyreHeatCycles = 0;
+        if (WeatherModel.IsWetTyre(compound)) car.UsedWetTyres = true;
     }
 
     /// <summary>Advances temperature and wear by <paramref name="dt"/> simulated seconds.</summary>
     /// <param name="dirtyAir">0..1: how deep in another car's wake (overheats the tyres).</param>
     /// <param name="paceShare">Fraction of a lap covered this tick at reference pace (wear follows distance).</param>
-    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement, double relaxScale = 1)
+    /// <param name="wetness">Water on the track (cools every tyre; rain tyres overheat when it dries).</param>
+    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement, double relaxScale = 1, double wetness = 0)
     {
         var spec = Spec(car.TyreCompound);
         double target = spec.WindowCentre
             + mode switch { DriverMode.Push => 12, DriverMode.Conserve => -9, _ => 0 }
             + dirtyAir * 13
             + (caution ? -16 : 0)
-            + car.TyreHeatBias;
+            + car.TyreHeatBias
+            + WeatherModel.TemperatureOffset(car.TyreCompound, wetness);
         car.TyreTemp += (target - car.TyreTemp) * (1 - Math.Exp(-dt / (RelaxSeconds * relaxScale)));
 
         double overheat = Math.Max(0, car.TyreTemp - spec.WindowHigh);
@@ -63,12 +69,14 @@ public static class TyreModel
         double management = 1.22 - 0.44 * tyreManagement / 100.0;
         double perLap = StopThreshold / Math.Max(1, spec.LifeShare * totalLaps);
         double cautionWear = caution ? 0.35 : 1;
-        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * (1 + overheat * 0.03));
+        double weather = WeatherModel.WearFactor(car.TyreCompound, wetness);
+        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * weather * (1 + overheat * 0.03));
         car.TyreAge += paceShare;
     }
 
-    /// <summary>Pace multiplier from compound, temperature window and wear (with a cliff past the stop threshold).</summary>
-    public static double Grip(RaceCarState car)
+    /// <summary>Pace multiplier from compound, temperature window, wear (with a cliff past the stop threshold)
+    /// and the water on the track.</summary>
+    public static double Grip(RaceCarState car, double wetness = 0)
     {
         var spec = Spec(car.TyreCompound);
         double outside = Math.Max(0, Math.Max(spec.WindowLow - car.TyreTemp, car.TyreTemp - spec.WindowHigh));
@@ -76,10 +84,16 @@ public static class TyreModel
         double cliff = Math.Max(0, car.TyreWear - StopThreshold) / (1 - StopThreshold);
         double wear = 1 - 0.014 * car.TyreWear - 0.06 * cliff * cliff;
         double cycles = 1 - QualifyingTyres.HeatCycleGripLoss * Math.Min(car.TyreHeatCycles, 4);
-        return spec.Grip * temperature * wear * cycles;
+        return spec.Grip * temperature * wear * cycles * WeatherModel.Grip(car.TyreCompound, wetness);
     }
 
     /// <summary>Compound for the remaining laps: soft for a short sprint, hard for a long stint.</summary>
+    /// <param name="wetness">Water on the track: the rain tyre it asks for wins over the dry choice.</param>
+    public static TyreCompound ChooseFor(int lapsRemaining, int totalLaps, double wetness)
+    {
+        return WeatherModel.WetCompoundFor(wetness) ?? ChooseFor(lapsRemaining, totalLaps);
+    }
+
     public static TyreCompound ChooseFor(int lapsRemaining, int totalLaps)
     {
         double share = (double)lapsRemaining / Math.Max(1, totalLaps);

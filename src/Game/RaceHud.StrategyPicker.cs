@@ -137,6 +137,8 @@ public partial class RaceHud
         v.AddChild(top);
 
         string laps = string.Join(" · ", option.Stops.Select(s => $"box V.{s.Lap} → {TyreName(s.Compound).ToLowerInvariant()}"));
+        if (option.Stops.Count == 0)
+            laps = WeatherModel.IsWetTyre(option.Start) ? "cambio a seco cuando se seque la pista" : "sin paradas";
         var detail = Text($"Sale con {TyreName(option.Start).ToLowerInvariant()} · {laps}", _semi, 14, Muted);
         detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         v.AddChild(detail);

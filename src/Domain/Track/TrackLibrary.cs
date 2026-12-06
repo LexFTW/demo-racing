@@ -62,6 +62,23 @@ public static class TrackLibrary
         ["silverstone-circuit"] = 8,     // Maggots-Becketts: the tyres overheat
     };
 
+    /// <summary>
+    /// Climate per circuit at its calendar date and session time (chance of rain in a session, heavy share,
+    /// changeability, air temperature), from each venue's weather record on race weekends.
+    /// </summary>
+    private static readonly Dictionary<string, WeatherProfile> Climate = new()
+    {
+        ["bahrain-circuit"] = new(0.03, 0.20, 0.15, 27),     // desert at night: rain is a once-a-decade event
+        ["madring-circuit"] = new(0.10, 0.35, 0.35, 28),     // Madrid in September: dry, the odd storm
+        ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
+        ["monaco-circuit"] = new(0.15, 0.40, 0.40, 22),      // rare, but when it rains it pours (2016, 2024 qualifying)
+        ["summit-circuit"] = new(0.25, 0.30, 0.55, 18),      // mountain weather
+        ["austria-circuit"] = new(0.32, 0.50, 0.65, 23),     // afternoon thunderstorms in the Styrian hills
+        ["silverstone-circuit"] = new(0.38, 0.30, 0.65, 19), // British summer: light rain that comes and goes
+        ["brasil-circuit"] = new(0.45, 0.50, 0.75, 21),      // Interlagos in November: tropical downpours
+        ["spa-circuit"] = new(0.52, 0.40, 0.85, 17),         // the Ardennes: wet on one side of the lap, dry on the other
+    };
+
     /// <summary>Circuits whose pit lane and DRS zone are set by hand (the automatic placement looks for the
     /// straightest stretch, which on Monaco's curved Boulevard Albert 1er finds nothing).</summary>
     private static readonly Dictionary<string, (PitLaneDefinition Pit, DrsZone[] Drs)> Fixed = new()
@@ -191,6 +208,7 @@ public static class TrackLibrary
             TimeOfDay = raw.TimeOfDay,
             OvertakingDifficulty = OvertakingDifficulty.TryGetValue(raw.Id, out var difficulty) ? difficulty : 0.5,
             TyreEnergy = TyreEnergy.TryGetValue(raw.Id, out var energy) ? energy : 0,
+            Weather = Climate.TryGetValue(raw.Id, out var climate) ? climate : WeatherProfile.Default,
         };
     }
 }

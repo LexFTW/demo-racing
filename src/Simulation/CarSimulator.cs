@@ -44,6 +44,8 @@ public sealed class CarSimulator
 		public bool FromGarage;
 	}
 
+	/// <summary>Water on the track (0 dry .. 1 soaked), from the session's weather.</summary>
+	public double TrackWetness { get; set; }
 	/// <summary>Grip of the surface (track evolution), multiplies every car's pace.</summary>
 	public double TrackGrip { get; set; } = 1;
 	/// <summary>How slowly tyre temperatures move (qualifying: slower, so the out-lap preparation matters).</summary>
@@ -174,7 +176,7 @@ public sealed class CarSimulator
 		UpdateBlueFlags(cars, caution, TimedSession);
 		_roadGap = RoadGaps(cars);
 		// Battles: pressure from the car behind, and the lock-ups / running wide it causes.
-		BattleModel.Update(byPosition, _abilities, HeavyBraking, dt, caution || TimedSession);
+		BattleModel.Update(byPosition, _abilities, HeavyBraking, dt, caution || TimedSession, TrackWetness, !caution);
 
 		var desired = new Dictionary<string, double>(cars.Count);
 		var reference = new Dictionary<string, (double Advance, double Kmh)>(cars.Count);
@@ -203,7 +205,7 @@ public sealed class CarSimulator
 			bool overridden = false;
 
 			if (!car.PitLane)
-				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, dt / RaceOrderCalculator.BaseLapSeconds * trackFactor, totalLaps, ability.TyreManagement, TyreRelaxScale);
+				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, dt / RaceOrderCalculator.BaseLapSeconds * trackFactor, totalLaps, ability.TyreManagement, TyreRelaxScale, TrackWetness);
 
 			if (UpdatePitTest(car, dt, progressDelta, speed) is { } pit)
 			{
@@ -318,7 +320,7 @@ public sealed class CarSimulator
 	/// </summary>
 	private double PerformanceFactor(RaceCarState car, DriverAbilities ability, List<RaceCarState> byPosition, double refKmh, RaceConditions conditions, bool caution, double dt)
 	{
-		double f = TyreModel.Grip(car);
+		double f = TyreModel.Grip(car, TrackWetness);
 		f *= car.Mode switch { DriverMode.Push => 1.007, DriverMode.Conserve => 0.991, _ => 1.0 };
 		f *= car.SetupFactor * TrackGrip;
 

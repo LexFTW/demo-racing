@@ -38,6 +38,9 @@ public static class QualifyingTyres
         new(TyreCompound.Soft, 0.10, 1), new(TyreCompound.Soft, 0.16, 1),
         new(TyreCompound.Medium), new(TyreCompound.Medium, 0.12, 1),
         new(TyreCompound.Hard),
+        // Rain tyres: unused unless it rains.
+        new(TyreCompound.Intermediate), new(TyreCompound.Intermediate), new(TyreCompound.Intermediate), new(TyreCompound.Intermediate),
+        new(TyreCompound.Wet), new(TyreCompound.Wet), new(TyreCompound.Wet),
     };
 
     /// <summary>Peak grip lost per heat cycle (a used set never comes back to its first-run grip).</summary>

@@ -32,6 +32,13 @@ public partial class RaceController : Node3D
     private RaceCamera _camera = null!;
     private RaceHud _hud = null!;
     private DirectionalLight3D _sun = null!;
+    private WeatherEffects _weatherFx = null!;
+
+    /// <summary>Weekend weather: the circuit's own climate, always dry, or a wet weekend (to try the rain).</summary>
+    public enum ClimateMode { Circuit, Dry, Wet }
+    public static ClimateMode Climate { get; set; } = ClimateMode.Circuit;
+    /// <summary>Development: force every session's showers (null = drawn from the climate).</summary>
+    public static IReadOnlyList<Shower>? ForcedShowers { get; set; }
     private WorldEnvironment _environment = null!;
     private SafetyCarView? _safetyCarView;
 
@@ -97,6 +104,8 @@ public partial class RaceController : Node3D
         if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup);
         if (Menu.GameSession.TrackId is { } track) TrackId = track;
         _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
+        _weatherFx = new WeatherEffects { Name = "Weather" };
+        AddChild(_weatherFx);
         AddChild(_sun);
         GraphicsSettings.Load();
         GraphicsSettings.Apply(GetViewport(), _sun);
@@ -180,6 +189,11 @@ public partial class RaceController : Node3D
             else if (!open && _pausedForSetup) { _pausedForSetup = false; _engine.Resume(); _hud.SetRunning(_engine.IsRunning, _engine.IsFinished); }
         };
         _hud.SimulateRequested += SimulateCurrentSession;
+        _hud.ClimateCycled += () =>
+        {
+            Climate = (ClimateMode)(((int)Climate + 1) % 3);
+            StartRace();
+        };
         _hud.MainMenuRequested += () => GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene);
         _hud.SetCameraMode(_camera.Mode);
 
@@ -246,7 +260,16 @@ public partial class RaceController : Node3D
         SkidMarks.Active = new SkidMarks();
         _carsRoot.AddChild(SkidMarks.Active);
 
-        _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup, session == SessionType.Race ? _tyreSets : null), track);
+        var climate = Climate switch
+        {
+            ClimateMode.Dry => WeatherProfile.Dry,
+            ClimateMode.Wet => track.Weather with { RainChance = 1, HeavyShare = System.Math.Max(0.45, track.Weather.HeavyShare) },
+            _ => null,
+        };
+        _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
+            session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers), track);
+        _hud.SetTimeOfDay(track.TimeOfDay);
+        _hud.SetClimate(Climate, track.Weather);
         _engine.SnapshotPublished += OnSnapshot;
         _engine.EventRaised += e =>
         {
@@ -382,6 +405,7 @@ public partial class RaceController : Node3D
         }
         _environment.Environment = env;
         AddHorizonPlane(sky.SkyHorizonColor);
+        _weatherFx.Configure(env, _sun);
     }
 
     /// <summary>
@@ -492,6 +516,7 @@ public partial class RaceController : Node3D
         else
             _camera.Follow(followed.Position, followed.Heading, (float)delta);
         UpdateFog();
+        if (_curr != null) _weatherFx.UpdateWeather(_curr.Weather, _camera, delta);
     }
 
     private void OnSnapshot(RaceSnapshot snapshot)

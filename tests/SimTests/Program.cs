@@ -17,7 +17,8 @@ void Check(bool ok, string what)
 }
 
 OnlineChecks();
-if (args.Contains("online"))
+WeatherChecks();
+if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
     return failures == 0 ? 0 : 1;
@@ -645,4 +646,52 @@ void OnlineChecks()
     Drivers.UseGenerated();
     api.AdvanceLeagueStage(league.Id).Wait();
     Check(api.AdvanceLeagueStage(league.Id).Result.Value?.Status == LeagueStatus.Season, "the league moves on to preseason and season");
+}
+
+// Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+void WeatherChecks()
+{
+    var spa = TrackLibrary.Get("spa-circuit").Weather;
+    var bahrain = TrackLibrary.Get("bahrain-circuit").Weather;
+    Check(spa.RainChance > 0.4 && bahrain.RainChance < 0.05 && TrackLibrary.All.Values.All(t => t.Weather.RainChance is >= 0 and <= 1),
+        $"every circuit has its climate (Spa {spa.RainChance:P0} rain, Bahrain {bahrain.RainChance:P0})");
+    int RainySessions(WeatherProfile p) => Enumerable.Range(0, 400).Count(i => new SessionWeather(p, (uint)(1000 + i), SessionType.Race, 2800).Showers.Count > 0);
+    int spaWet = RainySessions(spa), bahrainWet = RainySessions(bahrain);
+    Check(Math.Abs(spaWet / 400.0 - spa.RainChance) < 0.07 && bahrainWet < 30, $"rain follows the climate: {spaWet}/400 wet races at Spa, {bahrainWet}/400 in Bahrain");
+    var again = new SessionWeather(spa, 1234, SessionType.Race, 2800);
+    Check(new SessionWeather(spa, 1234, SessionType.Race, 2800).Showers.SequenceEqual(again.Showers), "the weather is the same for the same weekend seed");
+
+    double Best(double w) => new[] { TyreCompound.Medium, TyreCompound.Intermediate, TyreCompound.Wet }.Select(c => WeatherModel.Grip(c, w)).Max();
+    TyreCompound Fastest(double w) => new[] { TyreCompound.Medium, TyreCompound.Intermediate, TyreCompound.Wet }.OrderByDescending(c => WeatherModel.Grip(c, w)).First();
+    Check(Fastest(0) == TyreCompound.Medium && Fastest(0.4) == TyreCompound.Intermediate && Fastest(0.9) == TyreCompound.Wet
+        && Best(0.9) < Best(0.4) && Best(0.4) < Best(0), "slicks dry, intermediates damp, full wets soaked (and a wet track is slower)");
+
+    var track = TrackLibrary.Get("silverstone-circuit");
+    RaceSnapshot RunRace(Shower[] showers, out RaceEngine engine, out List<string> stops)
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari", Showers: showers), track);
+        var list = new List<string>();
+        e.EventRaised += ev => { if (ev.Type == RaceEventType.PitStop) list.Add(ev.Message); };
+        e.SimulateToEnd();
+        engine = e;
+        stops = list;
+        return e.LastSnapshot!;
+    }
+    var dry = RunRace(Array.Empty<Shower>(), out var dryEngine, out _);
+    var wet = RunRace(new[] { new Shower(900, 1700, 0.6) }, out var wetEngine, out var wetStops);
+    int toInters = wetStops.Count(m => m.Contains("intermedio"));
+    Check(toInters >= 15, $"rain mid-race: the field boxes for intermediates ({toInters} stops)");
+    Check(wet.Cars.Where(c => !c.Retired).All(c => !WeatherModel.IsWetTyre(c.TyreCompound)), "and back onto slicks once it dries");
+    Check(wet.ElapsedSeconds > dry.ElapsedSeconds + 60, $"a wet race is slower ({wet.ElapsedSeconds - dry.ElapsedSeconds:+0} s)");
+    Check(wet.Cars.Count(c => c.Status == CarStatus.Finished) >= 18, "the field still finishes in the wet");
+
+    var startWet = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari", Showers: new[] { new Shower(-600, 900, 0.9) }), track);
+    Check(startWet.LastSnapshot == null && startWet.PlayerCars().All(c => c.TyreCompound == TyreCompound.Wet)
+        && startWet.StrategyOptions().First().Start == TyreCompound.Wet, "a soaked start lines everyone up on full wets (and the strategy screen offers them)");
+
+    var quali = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari", SessionType.Qualifying, Showers: new[] { new Shower(-300, 4000, 0.4) }), track);
+    int interLaps = 0;
+    quali.SnapshotPublished += snap => interLaps += snap.Cars.Count(c => !c.InGarage && c.TyreCompound == TyreCompound.Intermediate);
+    quali.SimulateToEnd();
+    Check(interLaps > 0 && quali.Classification().Count == 22, "wet qualifying: the teams run intermediates");
 }
