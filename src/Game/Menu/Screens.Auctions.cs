@@ -65,7 +65,11 @@ public partial class LeagueScreen
             _ => open != null ? "Resolución: se revela quién es cada piloto. Última oportunidad de pujar." : "Cada piloto fue para la puja más alta con plaza libre y presupuesto.",
         }, 18, Ui.TextMuted));
 
-        var cols = Ui.HBox(12, _body);
+        var colsPad = new MarginContainer();
+        colsPad.AddThemeConstantOverride("margin_left", 18);
+        colsPad.AddThemeConstantOverride("margin_right", 18);
+        _body.AddChild(colsPad);
+        var cols = Ui.HBox(12, colsPad);
         void Col(string text, float w, bool expand = false)
         {
             var l = Ui.Caption(text, 15);

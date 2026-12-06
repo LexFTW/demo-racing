@@ -28,26 +28,32 @@ public static class Ui
 
     public static FontFile Regular = null!, Semi = null!, Bold = null!, Black = null!;
 
+    /// <summary>Wide display face for titles (the web's --font-racing-wide).</summary>
+    public static FontFile Wide = null!;
+
+    /// <summary>The web client's racing fonts (Formula1 Regular/Bold/Wide); Titillium as a fallback.</summary>
     public static void LoadFonts()
     {
         if (Regular != null) return;
-        Regular = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-Regular.ttf") ?? GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-SemiBold.ttf");
-        Semi = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-SemiBold.ttf");
-        Bold = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-Bold.ttf");
-        Black = GD.Load<FontFile>("res://assets/fonts/TitilliumWeb-Black.ttf");
+        FontFile Load(string path, string fallback) => GD.Load<FontFile>(path) ?? GD.Load<FontFile>(fallback);
+        Regular = Load("res://assets/fonts/f1/Formula1-Regular.ttf", "res://assets/fonts/TitilliumWeb-SemiBold.ttf");
+        Semi = Regular;
+        Bold = Load("res://assets/fonts/f1/Formula1-Bold.ttf", "res://assets/fonts/TitilliumWeb-Bold.ttf");
+        Black = Bold;
+        Wide = Load("res://assets/fonts/f1/Formula1-Wide.ttf", "res://assets/fonts/TitilliumWeb-Black.ttf");
     }
 
     public static Theme BuildTheme()
     {
         LoadFonts();
-        var t = new Theme { DefaultFont = Semi, DefaultFontSize = 22 };
+        var t = new Theme { DefaultFont = Semi, DefaultFontSize = 20 };
         t.SetStylebox("panel", "PanelContainer", Box(Panel, 10, 18, 14, Border));
         t.SetColor("font_color", "Label", Text);
         foreach (var (state, color) in new[] { ("normal", Surface), ("hover", SurfaceHover), ("pressed", SurfaceLight), ("hover_pressed", SurfaceLight), ("disabled", new Color(0.1f, 0.13f, 0.18f, 0.8f)) })
             t.SetStylebox(state, "Button", Box(color, 8, 20, 10));
         t.SetStylebox("focus", "Button", new StyleBoxEmpty());
         t.SetFont("font", "Button", Bold);
-        t.SetFontSize("font_size", "Button", 22);
+        t.SetFontSize("font_size", "Button", 20);
         t.SetColor("font_color", "Button", Text);
         t.SetColor("font_hover_color", "Button", Text);
         t.SetColor("font_pressed_color", "Button", Text);
@@ -95,7 +101,8 @@ public static class Ui
         return l;
     }
 
-    public static Label Title(string text, int size = 40) => Label(text.ToUpperInvariant(), size, Text, Black);
+    /// <summary>Formula1 Wide runs about 30% wider than the body face, so titles are set smaller.</summary>
+    public static Label Title(string text, int size = 40) => Label(text.ToUpperInvariant(), (int)(size * 0.72f), Text, Wide);
     public static Label Caption(string text, int size = 18) => Label(text.ToUpperInvariant(), size, TextMuted, Bold);
 
     public static Label Paragraph(string text, int size = 21, Color? color = null)
@@ -160,6 +167,26 @@ public static class Ui
         var p = new PanelContainer();
         p.AddThemeStyleboxOverride("panel", Box(color ?? Panel, 10, padX, padY, border ?? Border));
         return p;
+    }
+
+    /// <summary>A card with a photo behind its content (darkened so text stays readable), clipped to the rounded card.</summary>
+    public static (PanelContainer Card, MarginContainer Content) ImageCard(string texturePath, Color tint, Color border, int pad = 26)
+    {
+        var card = new PanelContainer { ClipChildren = CanvasItem.ClipChildrenMode.AndDraw };
+        card.AddThemeStyleboxOverride("panel", Box(Panel, 12, 0, 0, border));
+        if (GD.Load<Texture2D>(texturePath) is { } tex)
+            card.AddChild(new TextureRect
+            {
+                Texture = tex,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            });
+        card.AddChild(new GradientShade { Tint = tint, MouseFilter = Control.MouseFilterEnum.Ignore });
+        var content = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+        foreach (var side in new[] { "left", "top", "right", "bottom" }) content.AddThemeConstantOverride("margin_" + side, pad);
+        card.AddChild(content);
+        return (card, content);
     }
 
     public static VBoxContainer VBox(int separation = 12, Node? into = null)
@@ -307,5 +334,26 @@ public partial class StarsView : Control
             DrawColoredPolygon(pts, new Color(1, 1, 1, 0.14f));
             if (fill >= 0.5f) DrawColoredPolygon(pts, Ui.Warning);
         }
+    }
+}
+
+/// <summary>Left-to-right darkening over a photo: solid where the text sits, clear on the far side.</summary>
+public partial class GradientShade : Control
+{
+    public Color Tint = new(0.043f, 0.063f, 0.09f);
+
+    public override void _Draw()
+    {
+        var grad = new Gradient();
+        grad.SetColor(0, new Color(Tint, 0.96f));
+        grad.SetColor(1, new Color(Tint, 0.25f));
+        grad.AddPoint(0.55f, new Color(Tint, 0.75f));
+        var tex = new GradientTexture2D { Gradient = grad, Width = 256, Height = 4 };
+        DrawTextureRect(tex, new Rect2(Vector2.Zero, Size), false);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResized) QueueRedraw();
     }
 }

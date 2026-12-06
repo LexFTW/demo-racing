@@ -17,7 +17,7 @@ public partial class LoginScreen : MenuScreen
         row.SizeFlagsVertical = SizeFlags.ExpandFill;
 
         var card = Ui.Card(Ui.Panel, null, 46, 40);
-        card.CustomMinimumSize = new Vector2(1060, 0);
+        card.CustomMinimumSize = new Vector2(1000, 0);
         card.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         row.AddChild(card);
         var col = Ui.VBox(22, card);
@@ -53,7 +53,16 @@ public partial class LoginScreen : MenuScreen
         features.AddChild(Feature("MERCADO", "Puja por pilotos y negocia con ingenieros y mecánicos."));
         features.AddChild(Feature("CARRERAS", "Dirige a tus pilotos en directo, vuelta a vuelta."));
 
-        row.AddChild(Ui.Spacer());
+        var (hero, heroContent) = Ui.ImageCard("res://assets/ui/home/search-leagues.jpg", Ui.Background, Ui.Border, 40);
+        hero.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(hero);
+        var hv = Ui.VBox(10, heroContent);
+        hv.Alignment = BoxContainer.AlignmentMode.End;
+        var heroTitle = Ui.Title("Build your legacy", 50);
+        heroTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        heroTitle.CustomMinimumSize = new Vector2(200, 0);
+        hv.AddChild(heroTitle);
+        hv.AddChild(Ui.Paragraph("Dirige tu escudería, ficha a tus pilotos y compite contra tus amigos.", 22, Ui.Text));
         return Task.CompletedTask;
     }
 
@@ -98,9 +107,9 @@ public partial class HomeScreen : MenuScreen
         var actions = Ui.VBox(18, row);
         actions.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         actions.AddChild(ActionCard("Crear una liga", "Crea tu propia competición, invita a tus amigos y dirige tu propio campeonato.",
-            "CREAR LIGA", Ui.Primary, () => Menu.Go(new CreateLeagueScreen())));
+            "CREAR LIGA", Ui.Primary, () => Menu.Go(new CreateLeagueScreen()), "res://assets/ui/home/create-league.jpg"));
         actions.AddChild(ActionCard("Unirse a una liga", "¿Te han pasado un código? Entra en su liga y elige escudería.",
-            "INTRODUCIR CÓDIGO", Ui.Secondary, OpenJoin));
+            "INTRODUCIR CÓDIGO", Ui.Secondary, OpenJoin, "res://assets/ui/home/search-leagues.jpg"));
         actions.AddChild(ActionCard("Carrera rápida", "Un Gran Premio suelto: libres, clasificación y carrera.",
             "CORRER", Ui.Warning, () => Menu.LaunchRace(null, null, null)));
     }
@@ -150,17 +159,32 @@ public partial class HomeScreen : MenuScreen
     private void Open(LeagueResponse league) =>
         Menu.Go(league.Status == LeagueStatus.Waiting ? new LobbyScreen(league.Id) : new LeagueScreen(league.Id));
 
-    private static Control ActionCard(string title, string text, string action, Color accent, System.Action onPressed)
+    private static Control ActionCard(string title, string text, string action, Color accent, System.Action onPressed, string? image = null)
     {
-        var card = Ui.Card(Ui.Panel, new Color(accent, 0.45f), 26, 22);
+        Control card;
+        HBoxContainer h;
+        if (image != null)
+        {
+            var (ic, content) = Ui.ImageCard(image, Ui.Background, new Color(accent, 0.45f));
+            card = ic;
+            h = Ui.HBox(20, content);
+        }
+        else
+        {
+            var pc = Ui.Card(Ui.Panel, new Color(accent, 0.45f), 26, 22);
+            card = pc;
+            h = Ui.HBox(20, pc);
+        }
         card.SizeFlagsVertical = SizeFlags.ExpandFill;
-        var h = Ui.HBox(20, card);
         var stripe = new ColorRect { Color = accent, CustomMinimumSize = new Vector2(6, 0) };
         h.AddChild(stripe);
         var v = Ui.VBox(8, h);
         v.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        v.AddChild(Ui.Title(title, 28));
-        v.AddChild(Ui.Paragraph(text, 19));
+        v.AddChild(Ui.Title(title, 30));
+        var p = Ui.Paragraph(text, 18, Ui.Text);
+        p.CustomMinimumSize = new Vector2(420, 0);
+        p.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        v.AddChild(p);
         var b = Ui.Button(action + "  ›", onPressed, Ui.Variant.Ghost, 0, 58);
         b.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         v.AddChild(b);

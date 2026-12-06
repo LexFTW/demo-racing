@@ -453,6 +453,8 @@ La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `Session
 
 El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga** con su barra inferior: Resumen, Personal, Mercado, Subastas y Finanzas. Calendario, Coches y Clasificación salen desactivados, igual que en la web. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
 
+Usa los recursos de la web: las fuentes Formula1 (Regular/Bold para el texto y Wide para los títulos; si faltan, se usa Titillium), el logo y las fotos de las tarjetas de inicio, en `assets/fonts/f1` y `assets/ui`.
+
 Está preparado para ser online:
 
 - `src/Online/Contracts.cs`: los mismos DTO que `src/models` de la web (JSON en camelCase, envoltorio `{ isSuccess, value, error }`).

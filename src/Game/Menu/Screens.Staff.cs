@@ -186,7 +186,11 @@ public partial class LeagueScreen
             head.AddChild(Ui.Chip(label, _marketFilter == id, () => { _marketFilter = f; Build(); }, 140));
         }
 
-        var cols = Ui.HBox(12, _body);
+        var colsPad = new MarginContainer();
+        colsPad.AddThemeConstantOverride("margin_left", 18);
+        colsPad.AddThemeConstantOverride("margin_right", 18);
+        _body.AddChild(colsPad);
+        var cols = Ui.HBox(12, colsPad);
         void Col(string text, float w, bool expand = false)
         {
             var l = Ui.Caption(text, 15);
