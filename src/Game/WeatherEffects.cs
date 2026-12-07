@@ -16,7 +16,10 @@ public partial class WeatherEffects : Node3D
     private ProceduralSkyMaterial? _sky;
     private float _baseSun, _baseAmbient, _baseFogEnergy;
     private Color _baseTop, _baseHorizon, _baseFogColor;
-    private float _rainNow, _cloudNow, _wetNow;
+    private float _rainNow, _cloudNow, _wetNow, _lightsNow;
+    private StandardMaterial3D? _lamps;
+    private Domain.Track.TimeOfDay _timeOfDay;
+    private static readonly Color LampOn = new("#fff4d6"), LampOff = new("#3a3d42");
 
     public override void _Ready()
     {
@@ -58,8 +61,11 @@ public partial class WeatherEffects : Node3D
     }
 
     /// <summary>Captures the session's lighting as the dry baseline (call after the lighting is built).</summary>
-    public void Configure(Godot.Environment env, DirectionalLight3D sun)
+    public void Configure(Godot.Environment env, DirectionalLight3D sun, Domain.Track.TimeOfDay timeOfDay, StandardMaterial3D? lamps)
     {
+        _timeOfDay = timeOfDay;
+        _lamps = lamps;
+        _lightsNow = -1;
         _env = env;
         _sun = sun;
         _sky = env.Sky?.SkyMaterial as ProceduralSkyMaterial;
@@ -104,9 +110,24 @@ public partial class WeatherEffects : Node3D
             _sky.SkyTopColor = _baseTop.Lerp(grey.Darkened(0.25f), _cloudNow * 0.8f);
             _sky.SkyHorizonColor = _baseHorizon.Lerp(grey, _cloudNow * 0.75f);
         }
+        // Floodlights: always on at night, half-up at dusk, and switched on when it clouds over or rains.
+        // Lit, they give back part of the light the clouds take (a floodlit wet track is not a dark one).
+        float wantLights = _timeOfDay == Domain.Track.TimeOfDay.Night ? 1
+            : Mathf.Max(_timeOfDay == Domain.Track.TimeOfDay.Evening ? 0.6f : 0, Mathf.Clamp((_cloudNow - 0.3f) / 0.4f, 0, 1));
+        _lightsNow = _lightsNow < 0 ? wantLights : Mathf.MoveToward(_lightsNow, wantLights, (float)delta * 0.5f);
+        if (_lamps != null)
+        {
+            _lamps.EmissionEnergyMultiplier = 4f * _lightsNow;
+            _lamps.AlbedoColor = LampOff.Lerp(LampOn, _lightsNow);
+        }
+        if (_timeOfDay != Domain.Track.TimeOfDay.Night)
+        {
+            _sun.LightEnergy += _baseSun * 0.3f * _lightsNow * _cloudNow;
+            _env.AmbientLightEnergy += _baseAmbient * 0.2f * _lightsNow;
+        }
         // A wet day looks duller and darker.
         _env.AdjustmentSaturation = 1 - 0.28f * Mathf.Max(_cloudNow, _wetNow);
-        _env.AdjustmentBrightness = 1 - 0.1f * Mathf.Max(_cloudNow, _wetNow);
+        _env.AdjustmentBrightness = 1 - 0.1f * Mathf.Max(_cloudNow, _wetNow) * (1 - 0.5f * _lightsNow);
         _env.AdjustmentContrast = 1 - 0.05f * _cloudNow;
     }
 }

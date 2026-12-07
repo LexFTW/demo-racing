@@ -60,7 +60,8 @@ public static partial class TrackBuilder
         root.AddChild(BuildFoundations(layout, structures));
         AddStartGantry(root, layout);
         AddBillboards(root, layout, structures);
-        if (layout.Def.TimeOfDay == TimeOfDay.Night) AddFloodlights(root, layout, structures);
+        // Every circuit has floodlights: on for night races, and switched on by the weather when it clouds over or rains.
+        AddFloodlights(root, layout, structures);
         // Tyre barriers made in Blender line the whole circuit (the kit's barrier blocks are the fallback).
         if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout);
         // Braking boards, LED flag panels and Overtake Mode boards.
@@ -1261,13 +1262,19 @@ public static partial class TrackBuilder
     }
 
     /// <summary>
-    /// Night races: floodlight masts all round the lap (alternating sides, beyond the run-off) with glowing
-    /// lamp heads, so the circuit reads as lit against the dark desert.
+    /// Floodlight masts all round the lap (alternating sides, beyond the run-off), each turned so its lamp
+    /// bank faces the nearest point of the track. Night circuits get them close together; the rest, fewer
+    /// (they light up only in bad weather). The lamps share one material, <see cref="FloodlightMaterial"/>,
+    /// which <see cref="WeatherEffects"/> switches on and off.
     /// </summary>
     private static void AddFloodlights(Node3D root, TrackLayout layout, List<Structure> structures)
     {
         var reach = SurfaceReach(layout);
-        const float spacing = 26f, height = 9f;
+        bool night = layout.Def.TimeOfDay == TimeOfDay.Night;
+        float spacing = night ? 26f : 42f, height = night ? 9f : 10f;
+        bool own = ResourceLoader.Exists(PropsDir + "floodlight_mast.glb");
+        var holder = new Node3D { Name = "Floodlights" };
+        root.AddChild(holder);
         int k = 0;
         for (float s = 0; s < layout.LapLength; s += spacing, k++)
         {
@@ -1278,15 +1285,24 @@ public static partial class TrackBuilder
             var pos = layout.Center[i] + layout.Side[i] * (side * dist);
             if (layout.DistanceSqToLine(pos, 1) < (dist - 0.5f) * (dist - 0.5f)) continue; // another part of the track is closer
             if (structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.75f)) continue;
+            if (layout.WaterDistance(pos.X, pos.Z) is > -2f and < 4f) continue; // not on the harbour edge
             pos.Y = Mathf.Min(pos.Y, layout.TerrainHeight(pos.X, pos.Z) + 0.05f);
-            bool own = ResourceLoader.Exists(PropsDir + "floodlight_mast.glb");
             var mast = own ? ModelLibrary.Instance(PropsDir + "floodlight_mast.glb", height / 22.4f)
                 : ModelLibrary.Instance(ModelLibrary.RacingKit + "lightPostLarge.glb", height);
-            // The lamp head leans towards the track.
-            Place(root, mast, pos, layout.Def.Headings[i], side > 0 ? -Mathf.Pi / 2 : Mathf.Pi / 2);
+            // The model's lamp bank faces local -X: yaw it so -X points at the track (y-rotation maps -X to (-cos, 0, sin)).
+            var target = layout.Center[i];
+            float yaw = Mathf.Atan2(target.Z - pos.Z, -(target.X - pos.X));
+            mast.Position = pos;
+            mast.Rotation = new Vector3(0, yaw, 0);
+            holder.AddChild(mast);
             ModelLibrary.MakeEmissive(mast, "pylon", new Color("#fff4d6"), 4f);
+            structures.Add(new Structure(pos, 0, 1.2f, 1.2f, false));
         }
+        FloodlightMaterial = ModelLibrary.EmissiveMaterial("pylon", new Color("#fff4d6"), 4f);
     }
+
+    /// <summary>The lamp heads' shared glowing material (null if the circuit has none).</summary>
+    public static StandardMaterial3D? FloodlightMaterial { get; private set; }
 
     private const string NatureKit = "res://assets/kenney/nature/Models/GLTF format/";
     /// <summary>Props made in Blender for this game (tools/blender/make_circuit_props.py).</summary>

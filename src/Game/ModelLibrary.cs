@@ -71,6 +71,10 @@ public static class ModelLibrary
         }
     }
 
+    /// <summary>The shared glowing copy made by <see cref="MakeEmissive"/> for these arguments, if any.</summary>
+    public static StandardMaterial3D? EmissiveMaterial(string materialName, Color glow, float energy) =>
+        EmissiveCache.TryGetValue($"{materialName}|{glow.ToHtml()}|{energy}", out var m) ? m : null;
+
     /// <summary>Bounding box of every mesh under <paramref name="node"/>, expressed in the space <paramref name="xf"/> maps into.</summary>
     public static Aabb? ComputeAabb(Node node, Transform3D xf)
     {

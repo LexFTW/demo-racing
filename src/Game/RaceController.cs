@@ -405,7 +405,7 @@ public partial class RaceController : Node3D
         }
         _environment.Environment = env;
         AddHorizonPlane(sky.SkyHorizonColor);
-        _weatherFx.Configure(env, _sun);
+        _weatherFx.Configure(env, _sun, timeOfDay, TrackBuilder.FloodlightMaterial);
     }
 
     /// <summary>
