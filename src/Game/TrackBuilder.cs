@@ -1273,6 +1273,7 @@ public static partial class TrackBuilder
         bool night = layout.Def.TimeOfDay == TimeOfDay.Night;
         float spacing = night ? 26f : 42f, height = night ? 9f : 10f;
         bool own = ResourceLoader.Exists(PropsDir + "floodlight_mast.glb");
+        LightSources.Clear();
         var holder = new Node3D { Name = "Floodlights" };
         root.AddChild(holder);
         int k = 0;
@@ -1284,22 +1285,72 @@ public static partial class TrackBuilder
             float dist = reach(edge + layout.Side[i] * side * 0.5f) + 1.0f;
             var pos = layout.Center[i] + layout.Side[i] * (side * dist);
             if (layout.DistanceSqToLine(pos, 1) < (dist - 0.5f) * (dist - 0.5f)) continue; // another part of the track is closer
-            if (structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.75f)) continue;
+            var target = layout.Center[i];
+            var towards = new Vector3(target.X - pos.X, 0, target.Z - pos.Z).Normalized();
+            if (structures.FirstOrDefault(o => o.Position.DistanceTo(pos) < o.Size * 0.75f) is { } building)
+            {
+                // A building (pits, a grandstand) where the mast would go: its roof carries the lamps instead.
+                var roof = pos + towards * 3f + Vector3.Up * Mathf.Max(height * 0.8f, building.Height + 2f);
+                LightSources.Add(new Vector4(roof.X, roof.Y, roof.Z, spacing * 0.95f));
+                continue;
+            }
             if (layout.WaterDistance(pos.X, pos.Z) is > -2f and < 4f) continue; // not on the harbour edge
             pos.Y = Mathf.Min(pos.Y, layout.TerrainHeight(pos.X, pos.Z) + 0.05f);
             var mast = own ? ModelLibrary.Instance(PropsDir + "floodlight_mast.glb", height / 22.4f)
                 : ModelLibrary.Instance(ModelLibrary.RacingKit + "lightPostLarge.glb", height);
             // The model's lamp bank faces local -X: yaw it so -X points at the track (y-rotation maps -X to (-cos, 0, sin)).
-            var target = layout.Center[i];
             float yaw = Mathf.Atan2(target.Z - pos.Z, -(target.X - pos.X));
             mast.Position = pos;
             mast.Rotation = new Vector3(0, yaw, 0);
             holder.AddChild(mast);
             ModelLibrary.MakeEmissive(mast, "pylon", new Color("#fff4d6"), 4f);
             structures.Add(new Structure(pos, 0, 1.2f, 1.2f, false));
+            // The pool of light it throws: in front of the lamp bank, over the track.
+            var lamp = pos + towards * 3f + Vector3.Up * (height * 0.8f);
+            LightSources.Add(new Vector4(lamp.X, lamp.Y, lamp.Z, spacing * 0.95f));
         }
         FloodlightMaterial = ModelLibrary.EmissiveMaterial("pylon", new Color("#fff4d6"), 4f);
+        AddStandLights(holder, layout, structures);
     }
+
+    /// <summary>
+    /// Grandstand lighting: a lamp bar along the front of the roof every few metres (sharing the floodlights'
+    /// material, so it switches with them) and a light source above it that lights the seats and the crowd.
+    /// </summary>
+    private static void AddStandLights(Node3D holder, TrackLayout layout, List<Structure> structures)
+    {
+        if (FloodlightMaterial == null) return;
+        var bar = new BoxMesh { Size = new Vector3(2.6f, 0.22f, 0.3f), Material = FloodlightMaterial };
+        var placed = new List<Vector3>();
+        foreach (var st in structures.Where(o => o.Berm))
+        {
+            if (placed.Any(p => p.DistanceTo(st.Position) < 7f)) continue;
+            placed.Add(st.Position);
+            // Nearest point of the track: the stand faces it.
+            Vector3 near = layout.Center[0];
+            float best = float.MaxValue;
+            foreach (var c in layout.Center)
+            {
+                float d = (c.X - st.Position.X) * (c.X - st.Position.X) + (c.Z - st.Position.Z) * (c.Z - st.Position.Z);
+                if (d < best) { best = d; near = c; }
+            }
+            var towards = new Vector3(near.X - st.Position.X, 0, near.Z - st.Position.Z).Normalized();
+            float depth = Mathf.Min(st.Size, 8f);
+            var front = st.Position + towards * (depth * 0.35f) + Vector3.Up * (st.Height + 0.2f);
+            holder.AddChild(new MeshInstance3D
+            {
+                Mesh = bar,
+                Position = front,
+                Rotation = new Vector3(0, Mathf.Atan2(towards.X, towards.Z), 0),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+            var light = front + towards * 2.5f + Vector3.Up * 1.5f;
+            LightSources.Add(new Vector4(light.X, light.Y, light.Z, Mathf.Max(11f, st.Height * 2.2f)));
+        }
+    }
+
+    /// <summary>Floodlit spots (xyz) and their reach (w): masts and grandstand lamps, see <see cref="FloodlightPools"/>.</summary>
+    public static readonly List<Vector4> LightSources = new();
 
     /// <summary>The lamp heads' shared glowing material (null if the circuit has none).</summary>
     public static StandardMaterial3D? FloodlightMaterial { get; private set; }

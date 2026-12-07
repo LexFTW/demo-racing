@@ -18,6 +18,16 @@ public partial class WeatherEffects : Node3D
     private Color _baseTop, _baseHorizon, _baseFogColor;
     private float _rainNow, _cloudNow, _wetNow, _lightsNow;
     private StandardMaterial3D? _lamps;
+
+    /// <summary>How far the floodlights are up (0..1).</summary>
+    public float LightsLevel => Mathf.Max(0, _lightsNow);
+    /// <summary>How strongly their pools show: plain at night, softer at dusk or under a grey day sky.</summary>
+    public float PoolStrength => _timeOfDay switch
+    {
+        Domain.Track.TimeOfDay.Night => 0.42f,
+        Domain.Track.TimeOfDay.Evening => 0.35f,
+        _ => 0.32f,
+    };
     private Domain.Track.TimeOfDay _timeOfDay;
     private static readonly Color LampOn = new("#fff4d6"), LampOff = new("#3a3d42");
 

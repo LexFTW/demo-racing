@@ -33,6 +33,7 @@ public partial class RaceController : Node3D
     private RaceHud _hud = null!;
     private DirectionalLight3D _sun = null!;
     private WeatherEffects _weatherFx = null!;
+    private FloodlightPools _pools = null!;
 
     /// <summary>Weekend weather: the circuit's own climate, always dry, or a wet weekend (to try the rain).</summary>
     public enum ClimateMode { Circuit, Dry, Wet }
@@ -106,6 +107,8 @@ public partial class RaceController : Node3D
         _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
         _weatherFx = new WeatherEffects { Name = "Weather" };
         AddChild(_weatherFx);
+        _pools = new FloodlightPools { Name = "FloodlightPools" };
+        AddChild(_pools);
         AddChild(_sun);
         GraphicsSettings.Load();
         GraphicsSettings.Apply(GetViewport(), _sun);
@@ -282,6 +285,9 @@ public partial class RaceController : Node3D
         foreach (var driver in Drivers.All)
             _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId));
         _safetyCarView = new SafetyCarView(_carsRoot, layout);
+        _pools.Clear();
+        if (_world != null) _pools.Register(_world);
+        _pools.Register(_carsRoot);
 
         _curr = null;
         _history.Clear();
@@ -517,6 +523,7 @@ public partial class RaceController : Node3D
             _camera.Follow(followed.Position, followed.Heading, (float)delta);
         UpdateFog();
         if (_curr != null) _weatherFx.UpdateWeather(_curr.Weather, _camera, delta);
+        _pools.UpdateLights(GetViewport().GetCamera3D(), _weatherFx.LightsLevel, _weatherFx.PoolStrength, delta);
     }
 
     private void OnSnapshot(RaceSnapshot snapshot)
