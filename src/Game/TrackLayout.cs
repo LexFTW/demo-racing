@@ -434,5 +434,56 @@ public sealed class TrackLayout
                 else _terrain[gx, gz] += Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Sqrt(nearest) - 40f) / 170f, 0, 1)) * 30f;
             }
         }
+        KeepGroundUnderSurfaces();
+    }
+
+    /// <summary>
+    /// The ground never rises over the circuit's own surfaces: where two stretches at different heights run
+    /// close together (Barcelona's main straight and pit lane beside T6-T7, T2 under Repsol), the height
+    /// blend between them lifted the grass over the lower road's verge, kerbs and pit lane (cars seemed to
+    /// drive on grass, kerbs sank into it). Around every surface the ground is kept just below it and may
+    /// only climb away from it at an embankment slope.
+    /// </summary>
+    private void KeepGroundUnderSurfaces()
+    {
+        var grid = _terrain!;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        const float slope = 0.6f, below = 0.12f;
+        float road = TrackBuilder.RoadUnit(this) * 0.5f + 0.6f;
+        float sand = TrackBuilder.SandOuter(this) + 0.6f;
+        float pitHalf = TrackBuilder.PitPieceWidth(this) * 0.5f + 0.6f;
+        var escape = new bool[N];
+        foreach (var zone in Def.EscapeZones)
+            for (int i = 0; i < N; i++)
+                if (RaceMath.ProgressInRange((double)i / N, zone.EntryProgress - 0.01, zone.ExitProgress + 0.01)) escape[i] = true;
+
+        void Clamp(float x, float z, float height, float reach)
+        {
+            float limitReach = reach + TerrainCell * 0.75f;
+            float extent = limitReach + 6f / slope;
+            int x0 = Math.Max(0, (int)((x - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((x + extent - _terrainOrigin.X) / TerrainCell) + 1);
+            int z0 = Math.Max(0, (int)((z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
+            for (int gx = x0; gx <= x1; gx++)
+            for (int gz = z0; gz <= z1; gz++)
+            {
+                float dx = _terrainOrigin.X + gx * TerrainCell - x, dz = _terrainOrigin.Z + gz * TerrainCell - z;
+                float d = Mathf.Sqrt(dx * dx + dz * dz);
+                if (d > extent) continue;
+                float limit = height - below + Mathf.Max(0, d - limitReach) * slope;
+                if (grid[gx, gz] > limit) grid[gx, gz] = limit;
+            }
+        }
+
+        for (int i = 0; i < N; i++)
+        {
+            var c = Center[i];
+            Clamp(c.X, c.Z, c.Y, escape[i] ? sand : road);
+            float pit = PitLateral((double)i / N);
+            if (Mathf.Abs(pit) > 0.01f)
+            {
+                var q = c + Side[i] * pit;
+                Clamp(q.X, q.Z, c.Y, pitHalf);
+            }
+        }
     }
 }
