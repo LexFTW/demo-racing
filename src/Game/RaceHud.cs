@@ -211,6 +211,11 @@ public partial class RaceHud : CanvasLayer
         public string CarId = "";
         public string PortraitKey = "";
         public bool Followed;
+        /// <summary>Main action (send out / call in / box) shown alone when the card is collapsed.</summary>
+        public Button CompactBox = null!;
+        public bool Collapsed;
+        /// <summary>Height of the card when expanded (measured while it is).</summary>
+        public float FullHeight;
     }
 
     public static string Code(Driver d) => d.Code;
@@ -662,11 +667,22 @@ public partial class RaceHud : CanvasLayer
             EnergyRow = energyRow, Battery = battery, BatteryText = batteryText, EnergyButton = energyButton,
             QualiRow = qualiRow, SetButton = setButton, PrepButton = prepButton, TempRow = tempRow, TempBar = tempBar, TempText = tempText, Info = qualiInfo,
         };
+        // Collapsed card (two cards taller than the screen): only the header and the main action.
+        var compact = new Button { ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 50), Visible = false };
+        compact.AddThemeFontSizeOverride("font_size", 18);
+        compact.Pressed += () => BoxPressed(card);
+        v.AddChild(compact);
+        card.CompactBox = compact;
         setButton.Pressed += () => ToggleSet(card);
         prepButton.Pressed += () => CyclePrep(card);
         energyButton.Pressed += () => CycleEnergy(card);
         setupButton.Pressed += () => ShowSetup(card.CarId);
-        header.Pressed += () => CarSelected?.Invoke(card.CarId);
+        header.Pressed += () =>
+        {
+            _expandedCarId = card.CarId;
+            CarSelected?.Invoke(card.CarId);
+            if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
+        };
         minus.Pressed += () => Step(card, -1);
         plus.Pressed += () => Step(card, +1);
         box.Pressed += () => BoxPressed(card);
@@ -1196,6 +1212,56 @@ public partial class RaceHud : CanvasLayer
             var card = _cards[i];
             card.Panel.Visible = i < mine.Count;
             if (i < mine.Count) FillCard(card, mine[i], ordered);
+        }
+        FitCards(mine.Count);
+    }
+
+    /// <summary>Card the player last opened (by tapping its header), expanded when only one fits.</summary>
+    private string _expandedCarId = "";
+    private string? _lastFollowed;
+
+    /// <summary>
+    /// When both cards don't fit the height of the screen (qualifying cards on a landscape phone), only one
+    /// stays open: the followed car's, or the one last tapped. The other collapses to its header and its
+    /// main action (send out / call in / box), so every driver can always be sent out without scrolling.
+    /// Tapping a collapsed header opens it and collapses the other.
+    /// </summary>
+    private void FitCards(int count)
+    {
+        float available = _cardsScroll.Size.Y;
+        if (count == 0 || available <= 0) return;
+        foreach (var c in _cards.Take(count))
+            if (!c.Collapsed) c.FullHeight = c.Panel.GetCombinedMinimumSize().Y;
+        float separation = _cardsBox.GetThemeConstant("separation");
+        float needed = _cards.Take(count).Sum(c => c.FullHeight) + separation * (count - 1);
+        bool compact = count > 1 && needed > available + 1;
+        // Following one of the player's cars (from the tower or the camera) opens its card too.
+        if (FollowedCarId != _lastFollowed)
+        {
+            _lastFollowed = FollowedCarId;
+            if (_cards.Take(count).Any(c => c.CarId == FollowedCarId)) _expandedCarId = FollowedCarId!;
+        }
+        string open = _cards.Take(count).Any(c => c.CarId == _expandedCarId) ? _expandedCarId : _cards[0].CarId;
+        foreach (var c in _cards.Take(count))
+        {
+            bool collapse = compact && c.CarId != open;
+            var tabs = _tabs[c];
+            if (collapse)
+            {
+                if (tabs.Strip.Visible) tabs.Strip.Visible = false;
+                foreach (var page in tabs.Pages) if (page.Visible) page.Visible = false;
+                c.CompactBox.Visible = true;
+                c.CompactBox.Text = c.Box.Text;
+                c.CompactBox.Disabled = c.Box.Disabled;
+                if (c.CompactBox.ButtonPressed != c.Box.ButtonPressed) c.CompactBox.SetPressedNoSignal(c.Box.ButtonPressed);
+            }
+            else if (c.Collapsed)
+            {
+                tabs.Strip.Visible = true;
+                ShowTab(tabs);
+                c.CompactBox.Visible = false;
+            }
+            c.Collapsed = collapse;
         }
     }
 
