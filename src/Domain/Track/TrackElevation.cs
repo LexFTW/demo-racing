@@ -25,7 +25,6 @@ public static class TrackElevation
         ["spa-circuit"] = 5.5,          // the real one has >100 m of elevation change
         ["austria-circuit"] = 4.5,
         ["brasil-circuit"] = 3.5,
-        ["bahrain-circuit"] = 0.8,
         ["madring-circuit"] = 1.0,
         ["summit-circuit"] = 2.0,
     };
@@ -33,6 +32,9 @@ public static class TrackElevation
     /// <summary>Monaco: real metres to world metres. Its layout is drawn at a larger scale than the others
     /// (see tools/monaco/make_monaco.py), so less exaggeration keeps the Beau Rivage climb believable.</summary>
     private const double MonacoRealToWorld = 0.3;
+
+    /// <summary>Bahrain: like Silverstone, a little exaggerated so its gentle slopes show.</summary>
+    private const double BahrainRealToWorld = 0.2;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -56,6 +58,12 @@ public static class TrackElevation
         if (trackId == "barcelona-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BarcelonaLandmarks.Heights, (double)i / samples) * RealToWorld;
+            return heights;
+        }
+        if (trackId == "bahrain-circuit")
+        {
+            // Real profile: ~18 m from Turn 1 (lowest) up to Turns 9-10 (highest).
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BahrainLandmarks.Heights, (double)i / samples) * BahrainRealToWorld;
             return heights;
         }
 

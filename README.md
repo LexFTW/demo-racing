@@ -455,6 +455,18 @@ Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`S
   - Si se acumulan más de 4, se descarta la charla más antigua y se conservan las preguntas.
 - **Sonido**: un pitido de radio con estática (generado en código) al abrir el canal.
 
+## Bahrain International Circuit (`bahrain-circuit`)
+
+Rehecho desde cero con el trazado real (`tools/bahrain/make_bahrain.py`), con el mismo método que Barcelona y Silverstone:
+
+- **Trazado**: línea central real del Grand Prix (5,412 km), del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales (radio mínimo 32 m, para no deformar las horquillas). La meta está 290 m antes de la T1. Las más lentas son las horquillas de T1, T8 y T10 (100-106 km/h).
+- **Altimetría real** (unos 18 m): lo más bajo está en la frenada de la T1; se sube por la recta hacia la T4, por las eses T5-T7 y hasta la T10 (lo más alto); luego se baja por la recta de atrás hacia la T11 y por T13-T14 hasta la recta de meta. Las curvas T1-T15 están en `BahrainLandmarks`.
+- **Boxes**: pit lane en el interior de la recta principal, con el paddock dentro del circuito. Entra en la T15 y sale antes de la T1. Tres zonas de adelantamiento (recta principal, recta hacia la T4 y recta de atrás). Escapatorias en T1, T4, T8, T10, T11, T13 y T14. Gradas: Principal (con toldos de vela), T1, University (hacia la T4), la horquilla de la T8 y Victory (T13-T14).
+- **Escenario** (`TrackBuilder.Bahrain.cs`, modelos en `assets/props/bahrain`, generados con `tools/blender/make_bahrain.py`):
+  - El **edificio de boxes** en módulos y tonos arena, con una celosía tipo mashrabiya en la planta acristalada (mismo `PitBuildingSpec` / `AddPitChain` que Barcelona y Silverstone).
+  - **Jaimas** de hospitalidad a rayas detrás de la tribuna principal.
+  - El **campo petrolífero de Sakhir**: grupos de bombas de varilla (pumpjacks) por las dunas, además de las palmeras, los cactus y las rocas del bioma de desierto y los focos de la carrera nocturna.
+
 ## Circuit de Barcelona-Catalunya (`barcelona-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/barcelona/make_barcelona.py`), con el mismo método que Silverstone:

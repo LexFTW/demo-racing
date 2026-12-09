@@ -69,6 +69,7 @@ public static partial class TrackBuilder
         if (_street) BuildMonaco(root, layout, structures);
         else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
         else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
+        else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
         else AddScenery(root, layout, structures);
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
@@ -838,13 +839,13 @@ public static partial class TrackBuilder
 
     private static readonly StandBlock[] BahrainStands =
     {
-        new(0.000, 0.110, StandSide.OppositePits, 0, Sails, 6.5f),     // Main (incl. Batelco, opposite the pit exit), tent roof
-        new(0.112, 0.134, StandSide.OppositePits, 0, Sails, 6.0f),     // Turn 1 grandstand, end of the main straight
-        new(0.150, 0.172, StandSide.Outside, 0.140, Open, 5.0f),       // University 1 (T1 exit, T2-T3)
-        new(0.178, 0.196, StandSide.Outside, 0.140, Open, 5.0f),       // University 2
-        new(0.202, 0.220, StandSide.Outside, 0.140, Open, 5.0f),       // University 3 (towards T4)
-        new(0.852, 0.872, StandSide.Outside, 0.903, Awning, 5.5f),     // Victory 1 (back straight)
-        new(0.878, 0.898, StandSide.Outside, 0.903, Awning, 5.5f),     // Victory 2 (outside the last corners)
+        new(BahrainLandmarks.LastCornerExit + 0.012, BahrainLandmarks.T1 - 0.026, StandSide.OppositePits, 0, Sails, 6.5f), // Main (incl. Batelco), tent roofs
+        new(BahrainLandmarks.T1 - 0.020, BahrainLandmarks.T1 + 0.004, StandSide.Outside, BahrainLandmarks.T1, Sails, 6.0f),  // Turn 1, end of the main straight
+        new(BahrainLandmarks.Straight2Start + 0.004, BahrainLandmarks.Straight2Start + 0.020, StandSide.Outside, BahrainLandmarks.T4, Open, 5.0f), // University 1 (T3 exit)
+        new(BahrainLandmarks.Straight2Start + 0.024, BahrainLandmarks.Straight2End - 0.008, StandSide.Outside, BahrainLandmarks.T4, Open, 5.0f),   // University 2 (towards T4)
+        new(BahrainLandmarks.T8 - 0.018, BahrainLandmarks.T8 + 0.006, StandSide.Outside, BahrainLandmarks.T8, Open, 5.0f),   // T8 hairpin
+        new(BahrainLandmarks.T13 - 0.016, BahrainLandmarks.T13 + 0.010, StandSide.Outside, BahrainLandmarks.T13, Awning, 5.5f), // Victory 1 (T13)
+        new(BahrainLandmarks.T14 - 0.024, BahrainLandmarks.T14 + 0.004, StandSide.Outside, BahrainLandmarks.T14, Awning, 5.5f), // Victory 2 (braking for T14)
     };
 
     /// <summary>Generic layout for circuits without a seating plan: the main straight plus the slow corners.</summary>

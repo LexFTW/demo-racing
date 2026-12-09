@@ -121,6 +121,26 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Bahrain: real GPS layout, lowest by Turn 1, highest around Turn 10, pits in the infield, slowest at T1 / T8.
+    var bh = TrackLibrary.Get("bahrain-circuit");
+    double metres = bh.Length / 1.3;
+    int n = bh.CenterLine.Count;
+    double top = (double)Array.IndexOf(bh.Elevation, bh.Elevation.Max()) / n, low = (double)Array.IndexOf(bh.Elevation, bh.Elevation.Min()) / n;
+    Check(Math.Abs(metres - 5412) < 150, $"Bahrain: real lap length ({metres:0} m drawn, 5412 m real)");
+    Check(Math.Abs(top - BahrainLandmarks.T10) < 0.04 && Math.Abs(low - BahrainLandmarks.T1) < 0.04,
+        $"Bahrain: highest around Turn 10 ({top:0.000}), lowest by Turn 1 ({low:0.000})");
+    int slow = Array.IndexOf(bh.SpeedKmh, bh.SpeedKmh.Min());
+    double sp = (double)slow / n;
+    Check(Math.Abs(sp - BahrainLandmarks.T1) < 0.02 || Math.Abs(sp - BahrainLandmarks.T8) < 0.02 || Math.Abs(sp - BahrainLandmarks.T10) < 0.02,
+        $"Bahrain: slowest at one of the hairpins (T1 / T8 / T10, at {sp:0.000})");
+    int pi = (int)(bh.PitLane.CenterProgress * n);
+    double cx = bh.CenterLine.Average(c => c.X), cy = bh.CenterLine.Average(c => c.Y);
+    var pp = bh.CenterLine[pi];
+    double towardsInfield = -Math.Sin(bh.Headings[pi]) * (cx - pp.X) + Math.Cos(bh.Headings[pi]) * (cy - pp.Y);
+    Check(Math.Sign(towardsInfield) == Math.Sign(bh.PitSide), "Bahrain: the pit building is on the infield side of the main straight");
+}
+
+{
     // Silverstone: the real GPS layout at the other circuits' scale, the Wing in the infield, slowest at the Loop.
     var gb = TrackLibrary.Get("silverstone-circuit");
     double metres = gb.Length / 1.3;

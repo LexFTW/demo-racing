@@ -74,6 +74,17 @@ public static class TrackLibrary
             new EscapeZoneDefinition(MonacoLandmarks.SainteDevote, MonacoLandmarks.SainteDevote - 0.008, MonacoLandmarks.SainteDevote + 0.008),
             new EscapeZoneDefinition(MonacoLandmarks.Chicane, MonacoLandmarks.Chicane - 0.01, MonacoLandmarks.Chicane + 0.008),
         },
+        // Bahrain: the big asphalt run-offs at the heavy braking points and the fast corners.
+        ["bahrain-circuit"] = new[]
+        {
+            Escape(BahrainLandmarks.T1, 0.010, 0.008),
+            Escape(BahrainLandmarks.T4, 0.010, 0.008),
+            Escape(BahrainLandmarks.T8, 0.010, 0.008),
+            Escape(BahrainLandmarks.T10, 0.008, 0.008),
+            Escape(BahrainLandmarks.T11, 0.010, 0.010),
+            Escape(BahrainLandmarks.T13, 0.010, 0.010),
+            Escape(BahrainLandmarks.T14, 0.008, 0.006),
+        },
         // Barcelona: gravel and tarmac run-offs at T1, T3, Repsol, Seat, Campsa, La Caixa, T12 and the final corner.
         ["barcelona-circuit"] = new[]
         {
@@ -126,6 +137,16 @@ public static class TrackLibrary
     {
         // Pit lane alongside the start straight: in after Anthony Noghes, out past Sainte Devote.
         ["monaco-circuit"] = (new PitLaneDefinition(0.905, 0.045, 0.975), new[] { new DrsZone(0.905, 0.025) }),
+        // Bahrain: pit lane along the main straight on the infield side (paddock and Sakhir tower behind),
+        // in after Turn 15, out before Turn 1. Overtaking on the main straight, to Turn 4 and to Turn 11.
+        ["bahrain-circuit"] = (
+            new PitLaneDefinition(BahrainLandmarks.PitEntry, BahrainLandmarks.PitExit, (BahrainLandmarks.PitEntry + 1 + BahrainLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(BahrainLandmarks.LastCornerExit + 0.008, BahrainLandmarks.T1 - 0.02),
+                new DrsZone(BahrainLandmarks.Straight2Start + 0.004, BahrainLandmarks.Straight2End - 0.004),
+                new DrsZone(BahrainLandmarks.Straight3Start + 0.008, BahrainLandmarks.Straight3End - 0.006),
+            }),
         // Barcelona: pit lane along the main straight on the infield side, in at the final corner, out before T1.
         // Overtaking on the main straight and the back straight down to La Caixa.
         ["barcelona-circuit"] = (
@@ -147,7 +168,7 @@ public static class TrackLibrary
     };
 
     /// <summary>Circuits whose pit building stands in the infield (Silverstone's Wing, inside the Hamilton Straight).</summary>
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
@@ -155,6 +176,7 @@ public static class TrackLibrary
         ["monaco-circuit"] = 28,
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
+        ["bahrain-circuit"] = 32,       // real GPS layout
     };
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>
