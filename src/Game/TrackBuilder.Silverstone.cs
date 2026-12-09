@@ -25,15 +25,27 @@ public static partial class TrackBuilder
 
     private static bool SilverstoneModels => ResourceLoader.Exists(SilverstoneDir + "wing_bay.glb");
 
-    // The Wing's dimensions in make_silverstone.py (m): 12 m bays, garage doors 13 m in front of the
-    // model origin, paddock wall 15 m behind it.
-    private const float WingBayM = 12f, WingFrontM = 13f, WingBackM = 15f;
+    /// <summary>
+    /// A circuit's own pit building, made of bays chained along the pit lane with an end piece at each end:
+    /// models in metres, garage doors <paramref name="FrontM"/> in front of the model origin, paddock wall
+    /// <paramref name="BackM"/> behind it. EndA has its end on its -X side, EndB on +X.
+    /// </summary>
+    private sealed record PitBuildingSpec(string Dir, float Scale, float BayM, float FrontM, float BackM, string Bay, string EndA, string EndB, float HeightM);
+
+    private static readonly PitBuildingSpec Wing = new(SilverstoneDir, SilverstoneScale, 12f, 13f, 15f, "wing_bay.glb", "wing_end_a.glb", "wing_end_b.glb", 20f);
+
+    private static PitBuildingSpec? PitBuildingFor(TrackDefinition def)
+    {
+        var spec = def.Id switch { "silverstone-circuit" => Wing, "barcelona-circuit" => BarcelonaPits, _ => null };
+        return spec != null && ResourceLoader.Exists(spec.Dir + spec.Bay) ? spec : null;
+    }
 
     /// <summary>Depth of the pit building behind the garage doors (the paddock goes behind it).</summary>
     private static float PitGarageDepth(TrackLayout l) =>
-        IsSilverstone(l.Def) && SilverstoneModels ? (WingFrontM + WingBackM) * SilverstoneScale : 3.2f;
+        PitBuildingFor(l.Def) is { } spec ? (spec.FrontM + spec.BackM) * spec.Scale : 3.2f;
 
-    private static readonly Dictionary<string, List<Transform3D>> _silver = new();
+    /// <summary>Instanced models waiting to be added, by (model path, scale).</summary>
+    private static readonly Dictionary<(string Path, float Scale), List<Transform3D>> _silver = new();
 
     /// <summary>World units of the models' walls below their base (2 m, for sloping ground).</summary>
     private const float Buried = 2f * SilverstoneScale;
@@ -42,24 +54,27 @@ public static partial class TrackBuilder
     /// Instance transform for a model authored around its own origin (front = +Z towards the track), placed
     /// with that origin at <paramref name="origin"/>: compensates the re-centring done by ExtractMeshes.
     /// </summary>
-    private static Transform3D Anchored(string file, Basis basis, Vector3 origin, float scale = SilverstoneScale)
+    private static Transform3D Anchored(string path, Basis basis, Vector3 origin, float scale)
     {
-        var anchor = ModelLibrary.ExtractAnchor(SilverstoneDir + file) * scale;
+        var anchor = ModelLibrary.ExtractAnchor(path) * scale;
         return new Transform3D(basis, origin + basis * anchor);
     }
 
-    private static void SilverBatch(string file, Transform3D t)
+    private static void SilverBatch(string file, Transform3D t) => PropBatch(SilverstoneDir + file, SilverstoneScale, t);
+
+    private static void PropBatch(string path, float scale, Transform3D t)
     {
-        if (!_silver.TryGetValue(file, out var list)) _silver[file] = list = new List<Transform3D>();
+        if (!_silver.TryGetValue((path, scale), out var list)) _silver[(path, scale)] = list = new List<Transform3D>();
         list.Add(t);
     }
 
     private static void FlushSilverstone(Node3D root)
     {
-        foreach (var (file, list) in _silver)
+        foreach (var ((path, scale), list) in _silver)
         {
+            string file = System.IO.Path.GetFileName(path);
             bool small = file.StartsWith("tent") || file.StartsWith("hedge");
-            AddMultiChunked(root, SilverstoneDir + file, SilverstoneScale, list, small ? 120 : 24, castShadow: !small);
+            AddMultiChunked(root, path, scale, list, small ? 120 : 24, castShadow: !small);
         }
         _silver.Clear();
     }
@@ -71,15 +86,15 @@ public static partial class TrackBuilder
         return new Basis(Vector3.Up.Cross(z).Normalized(), Vector3.Up, z);
     }
 
-    // ---------- The Wing ----------
+    // ---------- The circuit's own pit building ----------
 
     /// <summary>
-    /// The Wing along the pit straight: 12 m bays chained shoulder to shoulder over the whole pit lane, with
-    /// the pointed end pieces at both ends. Returns false (kit garages instead) if the models are missing.
+    /// The pit building along the pit straight: bays chained shoulder to shoulder over the whole pit lane,
+    /// with the end pieces at both ends. Returns false (kit garages instead) if the circuit has none.
     /// </summary>
-    private static bool AddWing(Node3D root, TrackLayout l, List<Structure> structures, CrowdBuilder crowd)
+    private static bool AddPitChain(Node3D root, TrackLayout l, List<Structure> structures, CrowdBuilder crowd)
     {
-        if (!SilverstoneModels) return false;
+        if (PitBuildingFor(l.Def) is not { } spec) return false;
         var pit = l.Def.PitLane;
         int n = l.N, start = l.IndexOf(pit.EntryProgress);
         int count = (int)(RaceMath.ForwardProgressDistance(pit.EntryProgress, pit.ExitProgress) * n);
@@ -95,7 +110,7 @@ public static partial class TrackBuilder
         float lap = l.LapLength;
         float sA = l.ArcAt(start + first), sB = l.ArcAt(start + last);
         if (sB < sA) sB += lap;
-        float bay = WingBayM * SilverstoneScale;
+        float bay = spec.BayM * spec.Scale;
         int bays = (int)((sB - sA) / bay);
         if (bays < 3) return false;
         float s0 = sA + ((sB - sA) - bays * bay) / 2;
@@ -108,20 +123,19 @@ public static partial class TrackBuilder
             var ahead = l.PointAt(((s + 2) % lap + lap) % lap, 0, raw: true) - l.PointAt(((s - 2) % lap + lap) % lap, 0, raw: true);
             var away = l.Side[i] * l.PitSign;                          // from the track towards the paddock
             var basis = Facing(-away);
-            var origin = centre + away * (frontLine + WingFrontM * SilverstoneScale);
+            var origin = centre + away * (frontLine + spec.FrontM * spec.Scale);
             origin.Y = centre.Y - 0.03f;
-            // End pieces: wing_end_a has its point on its -X side, wing_end_b on +X.
             bool xForward = basis.X.Dot(ahead) > 0;
-            string file = k == 0 ? (xForward ? "wing_end_a.glb" : "wing_end_b.glb")
-                : k == bays - 1 ? (xForward ? "wing_end_b.glb" : "wing_end_a.glb")
-                : "wing_bay.glb";
-            SilverBatch(file, Anchored(file, basis, origin));
-            var core = origin + away * ((WingBackM - WingFrontM) / 2 * SilverstoneScale);
-            structures.Add(new Structure(core, TrackLayout.YawOf(l.Def.Headings[i]), (WingFrontM + WingBackM) * SilverstoneScale, 7f, false));
+            string file = k == 0 ? (xForward ? spec.EndA : spec.EndB)
+                : k == bays - 1 ? (xForward ? spec.EndB : spec.EndA)
+                : spec.Bay;
+            PropBatch(spec.Dir + file, spec.Scale, Anchored(spec.Dir + file, basis, origin, spec.Scale));
+            var core = origin + away * ((spec.BackM - spec.FrontM) / 2 * spec.Scale);
+            structures.Add(new Structure(core, TrackLayout.YawOf(l.Def.Headings[i]), (spec.FrontM + spec.BackM) * spec.Scale, spec.HeightM * spec.Scale, false));
             // Crews in front of the two garages of each bay.
             foreach (float dx in new[] { -3f, 3f })
             {
-                var door = origin + basis.X * (dx * SilverstoneScale) + basis.Z * (WingFrontM * SilverstoneScale - 1.2f);
+                var door = origin + basis.X * (dx * spec.Scale) + basis.Z * (spec.FrontM * spec.Scale - 1.2f);
                 crowd.AddGarage(new Node3D { Transform = new Transform3D(basis, door) }, 2.4f);
             }
         }
@@ -351,14 +365,31 @@ public static partial class TrackBuilder
 
     private enum Plot { None, Field, Camp, Wood }
 
+    /// <param name="Palette">Colours of the sown / mown plots.</param>
+    /// <param name="CampChance">Share of plots near the track that are campsites.</param>
+    /// <param name="WoodChance">Share of plots left to the generic trees.</param>
+    /// <param name="Hedges">Hedgerows (with oaks) around the plots.</param>
+    /// <param name="Plot">Called for every crop plot (corners: centre, axes, size) to dress it (farmhouses, tree rows).</param>
+    private sealed record FieldStyle(Color[] Palette, double CampChance, double WoodChance, bool Hedges,
+        Action<Vector3, Vector3, Vector3, float, SeededRandom>? Plot = null);
+
+    // July in Northamptonshire: pasture, wheat and barley ripening, a cut hay field, bare earth.
+    private static readonly FieldStyle EnglishFields = new(new[]
+    {
+        new Color("#6f9a48"), new Color("#7da653"), new Color("#5f8a3f"),
+        new Color("#c8b467"), new Color("#d6c47d"), new Color("#b8b066"),
+        new Color("#a6a25b"), new Color("#8a7350"),
+    }, 0.22, 0.16, true);
+
     /// <summary>
     /// The countryside outside the circuit, on a slightly turned grid of plots: crop fields and pasture
     /// (mown in stripes) behind hedgerows with the odd oak, copses of trees, and the campsites close to the
     /// track full of fans' tents. Returns a test for where the generic tree scatter must not go.
     /// </summary>
     private static Func<Vector3, bool> AddFields(Node3D root, TrackLayout l, SeededRandom rng, Func<Vector3, bool> inside,
-        Func<Vector3, float> clearance, Func<Vector3, float, bool> nearStructure)
+        Func<Vector3, float> clearance, Func<Vector3, float, bool> nearStructure, FieldStyle? style = null)
     {
+        style ??= EnglishFields;
         const float cell = 46f;
         float angle = 0.21f;
         var ax = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
@@ -371,13 +402,7 @@ public static partial class TrackBuilder
 
         Vector3 Corner(int gx, int gz, float fx, float fz) => centre + ax * ((gx + fx) * cell) + az * ((gz + fz) * cell);
 
-        // Colours of the patchwork in July: pasture, wheat and barley ripening, a cut hay field, bare earth.
-        var palette = new[]
-        {
-            new Color("#6f9a48"), new Color("#7da653"), new Color("#5f8a3f"),   // pasture
-            new Color("#c8b467"), new Color("#d6c47d"), new Color("#b8b066"),   // wheat, barley
-            new Color("#a6a25b"), new Color("#8a7350"),                         // hay, ploughed
-        };
+        var palette = style.Palette;
         var st = new SurfaceTool(); st.Begin(Mesh.PrimitiveType.Triangles);
         var hedges = new HashSet<(int, int, int)>();
 
@@ -395,7 +420,7 @@ public static partial class TrackBuilder
             if (!clear) continue;
             float distance = Mathf.Sqrt(l.DistanceSqToLine(c, 4));
             double roll = rng.Next();
-            Plot kind = distance < 110 && roll < 0.22 ? Plot.Camp : roll < 0.38 ? Plot.Wood : Plot.Field;
+            Plot kind = distance < 110 && roll < style.CampChance ? Plot.Camp : roll < style.CampChance + style.WoodChance ? Plot.Wood : Plot.Field;
             plots[(gx, gz)] = kind;
             if (kind == Plot.Wood) continue;
 
@@ -424,8 +449,12 @@ public static partial class TrackBuilder
                 }
             }
             // Hedgerows on the four sides (shared sides only once).
-            hedges.Add((gx, gz, 0)); hedges.Add((gx, gz + 1, 0));
-            hedges.Add((gx, gz, 1)); hedges.Add((gx + 1, gz, 1));
+            if (style.Hedges)
+            {
+                hedges.Add((gx, gz, 0)); hedges.Add((gx, gz + 1, 0));
+                hedges.Add((gx, gz, 1)); hedges.Add((gx + 1, gz, 1));
+            }
+            if (kind == Plot.Field) style.Plot?.Invoke(Corner(gx, gz, 0, 0), ax, az, cell, rng);
 
             if (kind == Plot.Camp)
             {

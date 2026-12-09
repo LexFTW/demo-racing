@@ -384,6 +384,20 @@ public sealed class TrackLayout
         return hills * fade;
     }
 
+    /// <summary>
+    /// Barcelona: the circuit lies in the Vallès, a wide valley between wooded ranges. Beyond the fields
+    /// (from ~110 m out) the land rises into rolling hills. Other circuits: none.
+    /// </summary>
+    private float ValleyHills(float x, float z, float distanceToTrack)
+    {
+        if (Def.Id != "barcelona-circuit") return 0;
+        float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp((distanceToTrack - 110f) / 120f, 0, 1));
+        if (fade <= 0) return 0;
+        float ridge = 0.55f + 0.3f * Mathf.Sin(x * 0.013f + 1.3f) * Mathf.Cos(z * 0.011f + 0.4f)
+            + 0.15f * Mathf.Sin((x - z) * 0.031f + 2.1f);
+        return ridge * 22f * fade;
+    }
+
     private void EnsureTerrain()
     {
         if (_terrain != null) return;
@@ -409,7 +423,7 @@ public sealed class TrackLayout
             float idw = (float)(sum / weights);
             // Far from the circuit the land relaxes towards the average height.
             float far = Mathf.Clamp(((float)Math.Sqrt(nearest) - 25f) / 60f, 0f, 1f);
-            _terrain[gx, gz] = Mathf.Lerp(idw, avg, far * 0.6f) - 0.12f + Dunes(x, z, (float)Math.Sqrt(nearest));
+            _terrain[gx, gz] = Mathf.Lerp(idw, avg, far * 0.6f) - 0.12f + Dunes(x, z, (float)Math.Sqrt(nearest)) + ValleyHills(x, z, (float)Math.Sqrt(nearest));
             // Harbour and sea: the ground drops away to a seabed under the water.
             if (HasWater)
             {

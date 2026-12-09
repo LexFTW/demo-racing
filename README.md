@@ -85,7 +85,7 @@ Los huecos se miden por el carril de cada coche, teniendo en cuenta la curvatura
 
 ### Alturas
 
-Montmeló sigue su perfil real (unos 30 m): la recta principal baja hacia la T1, se sube por la T3 hasta Repsol, se baja a Seat, se sube hasta Campsa (el punto más alto) y se cae por la recta de atrás hasta La Caixa (el más bajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). El resto de circuitos tiene colinas suaves según su carácter (Spa y Austria más montañosos). El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
+Montmeló sigue su perfil real (unos 30 m, ver abajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). El resto de circuitos tiene colinas suaves según su carácter (Spa y Austria más montañosos). El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
 
 ### Cambios respecto a la web
 
@@ -454,6 +454,19 @@ Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`S
   - Los mensajes van en cola, de uno en uno. Uno sin pregunta dura 7 s (3,5 s si hay otros esperando) y se cierra al tocarlo. Uno con pregunta espera 14 s la respuesta.
   - Si se acumulan más de 4, se descarta la charla más antigua y se conservan las preguntas.
 - **Sonido**: un pitido de radio con estática (generado en código) al abrir el canal.
+
+## Circuit de Barcelona-Catalunya (`barcelona-circuit`)
+
+Rehecho desde cero con el trazado real (`tools/barcelona/make_barcelona.py`), con el mismo método que Silverstone:
+
+- **Trazado**: línea central real de 4,657 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Es el trazado actual, sin la chicane final desde 2023. Spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales. La meta está en la recta principal, a 530 m de la última curva, para que quepa la parrilla.
+- **Altimetría real** (unos 30 m): la recta baja hacia T1-T2, la T3 sube hasta Repsol, se baja a Seat, se sube por T7-T8 hasta Campsa (el punto más alto) y la recta de atrás se hunde hasta La Caixa (el más bajo). Las curvas T1-T14 están en `BarcelonaLandmarks`.
+- **Boxes**: pit lane en el interior de la recta principal (el paddock real está dentro del circuito). Entra en la última curva y sale antes de la T1. Zonas de adelantamiento en la recta principal y en la de atrás. Escapatorias en T1, T3, Repsol, Seat, Campsa, La Caixa, T12 y la última curva. Gradas reales: Principal, J, K/E/F, A, L, M, S, N, B, G, C y H.
+- **Escenario** (`TrackBuilder.Barcelona.cs`, modelos en `assets/props/barcelona`, generados con `tools/blender/make_barcelona.py`):
+  - El **edificio de boxes** en módulos (garajes, planta acristalada con lamas y tejado volado sobre el pit lane, torres de escalera en los extremos).
+  - La **torre del marcador** junto a la salida de boxes.
+  - El **Vallès** alrededor: campos secos de cebada y rastrojo, olivares, masías, zonas de acampada, pinos, el pueblo (Montmeló) con tejados de terracota, un polígono industrial y las colinas del valle detrás.
+- El edificio de boxes por módulos es común con el Wing de Silverstone (`PitBuildingSpec` / `AddPitChain`), igual que los campos (`FieldStyle`).
 
 ## Silverstone (`silverstone-circuit`)
 

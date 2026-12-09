@@ -87,6 +87,22 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Barcelona: real GPS layout, highest at Campsa, lowest at La Caixa, pits in the infield.
+    var es = TrackLibrary.Get("barcelona-circuit");
+    double metres = es.Length / 1.3;
+    int n = es.CenterLine.Count;
+    double top = (double)Array.IndexOf(es.Elevation, es.Elevation.Max()) / n, low = (double)Array.IndexOf(es.Elevation, es.Elevation.Min()) / n;
+    Check(Math.Abs(metres - 4657) < 150, $"Barcelona: real lap length ({metres:0} m drawn, 4657 m real)");
+    Check(Math.Abs(top - BarcelonaLandmarks.T9) < 0.03 && Math.Abs(low - BarcelonaLandmarks.T10) < 0.03,
+        $"Barcelona: highest at Campsa ({top:0.000}), lowest at La Caixa ({low:0.000})");
+    int pi = (int)(es.PitLane.CenterProgress * n);
+    double cx = es.CenterLine.Average(c => c.X), cy = es.CenterLine.Average(c => c.Y);
+    var pp = es.CenterLine[pi];
+    double towardsInfield = -Math.Sin(es.Headings[pi]) * (cx - pp.X) + Math.Cos(es.Headings[pi]) * (cy - pp.Y);
+    Check(Math.Sign(towardsInfield) == Math.Sign(es.PitSide), "Barcelona: the pit building is on the infield side of the main straight");
+}
+
+{
     // Silverstone: the real GPS layout at the other circuits' scale, the Wing in the infield, slowest at the Loop.
     var gb = TrackLibrary.Get("silverstone-circuit");
     double metres = gb.Length / 1.3;

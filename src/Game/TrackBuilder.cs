@@ -68,6 +68,7 @@ public static partial class TrackBuilder
         TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
         if (_street) BuildMonaco(root, layout, structures);
         else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
+        else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
         else AddScenery(root, layout, structures);
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
@@ -767,8 +768,8 @@ public static partial class TrackBuilder
 
     private static void AddPitBuildings(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
     {
-        // Silverstone: the Wing instead of a row of kit garages.
-        if (IsSilverstone(layout.Def) && AddWing(root, layout, structures, crowd)) return;
+        // Silverstone's Wing, Barcelona's pit building... instead of a row of kit garages.
+        if (AddPitChain(root, layout, structures, crowd)) return;
         var pit = layout.Def.PitLane;
         int n = layout.N;
         int start = layout.IndexOf(pit.EntryProgress);
@@ -820,18 +821,18 @@ public static partial class TrackBuilder
         },
         ["barcelona-circuit"] = new StandBlock[]
         {
-            new(0.850, 0.955, StandSide.OppositePits, 0, Covered, 6.5f), // Tribuna Principal
-            new(0.958, 1.012, StandSide.OppositePits, 0, Open, 6.0f),    // J
-            new(0.012, 0.046, StandSide.Outside, 0.051, Open, 5.5f),      // K, E, F (T1 braking)
-            new(0.052, 0.074, StandSide.Outside, 0.051, Covered, 5.5f),   // A (T1-T2)
-            new(0.090, 0.118, StandSide.Inside, 0.124, Covered, 5.5f),    // L (infield, T2-T3)
-            new(0.270, 0.312, StandSide.Inside, 0.263, Covered, 5.5f),    // M (T4 exit to T5)
-            new(0.520, 0.545, StandSide.Outside, 0.497, Covered, 5.0f),   // S (T8 exit / T9)
-            new(0.548, 0.585, StandSide.Outside, 0.497, Open, 5.0f),      // N
-            new(0.600, 0.628, StandSide.Outside, 0.629, Open, 5.5f),      // B (La Caixa)
-            new(0.640, 0.690, StandSide.Outside, 0.669, Open, 6.5f),      // G, the biggest (T11-T12)
-            new(0.695, 0.728, StandSide.Outside, 0.713, Open, 5.5f),      // C (T13)
-            new(0.750, 0.800, StandSide.Outside, 0.783, Awning, 5.5f),    // H (final corner)
+            new(BarcelonaLandmarks.LastCornerExit + 0.012, 0.072, StandSide.OppositePits, 0, Covered, 6.5f),          // Tribuna Principal
+            new(0.074, BarcelonaLandmarks.T1 - 0.018, StandSide.OppositePits, 0, Open, 6.0f),                         // J (opposite the pit exit)
+            new(BarcelonaLandmarks.T1 - 0.016, BarcelonaLandmarks.T1 - 0.002, StandSide.Outside, BarcelonaLandmarks.T1, Open, 5.5f),   // K, E, F (T1 braking)
+            new(BarcelonaLandmarks.T2 - 0.004, BarcelonaLandmarks.T2 + 0.014, StandSide.Outside, BarcelonaLandmarks.T1, Covered, 5.5f), // A (outside T2-T3)
+            new(BarcelonaLandmarks.T3 - 0.010, BarcelonaLandmarks.T3 + 0.020, StandSide.Inside, BarcelonaLandmarks.T3, Covered, 5.5f),  // L (infield, T3)
+            new(BarcelonaLandmarks.T4 + 0.012, BarcelonaLandmarks.T5 - 0.022, StandSide.Inside, BarcelonaLandmarks.T4, Covered, 5.5f),  // M (Repsol exit to Seat)
+            new(BarcelonaLandmarks.T8 - 0.004, BarcelonaLandmarks.T8 + 0.016, StandSide.Outside, BarcelonaLandmarks.T9, Covered, 5.0f), // S (T8 / climb to Campsa)
+            new(BarcelonaLandmarks.T9 - 0.012, BarcelonaLandmarks.T9 + 0.010, StandSide.Outside, BarcelonaLandmarks.T9, Open, 5.0f),    // N (Campsa)
+            new(BarcelonaLandmarks.T10 - 0.020, BarcelonaLandmarks.T10 - 0.004, StandSide.Outside, BarcelonaLandmarks.T10, Open, 5.5f), // B (La Caixa braking)
+            new(BarcelonaLandmarks.T11 - 0.008, BarcelonaLandmarks.T12 + 0.010, StandSide.Outside, BarcelonaLandmarks.T12, Open, 6.5f), // G, the biggest (T11-T12)
+            new(BarcelonaLandmarks.T13 - 0.012, BarcelonaLandmarks.T13 + 0.012, StandSide.Outside, BarcelonaLandmarks.T13, Open, 5.5f), // C (T13)
+            new(BarcelonaLandmarks.T14 - 0.012, BarcelonaLandmarks.T14 + 0.010, StandSide.Outside, BarcelonaLandmarks.T14, Awning, 5.5f), // H (final corner)
         },
     };
 
@@ -1239,6 +1240,7 @@ public static partial class TrackBuilder
     private static void AddLandmarks(Node3D root, TrackLayout layout, List<Structure> structures)
     {
         if (IsSilverstone(layout.Def)) { AddSilverstoneLandmarks(root, layout, structures); return; }
+        if (IsBarcelona(layout.Def)) { AddBarcelonaLandmarks(root, layout, structures); return; }
         if (layout.Def.Id != "bahrain-circuit") return;
         var pit = layout.Def.PitLane;
         int i = layout.IndexOf(pit.CenterProgress);

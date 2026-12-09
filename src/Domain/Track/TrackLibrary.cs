@@ -74,6 +74,18 @@ public static class TrackLibrary
             new EscapeZoneDefinition(MonacoLandmarks.SainteDevote, MonacoLandmarks.SainteDevote - 0.008, MonacoLandmarks.SainteDevote + 0.008),
             new EscapeZoneDefinition(MonacoLandmarks.Chicane, MonacoLandmarks.Chicane - 0.01, MonacoLandmarks.Chicane + 0.008),
         },
+        // Barcelona: gravel and tarmac run-offs at T1, T3, Repsol, Seat, Campsa, La Caixa, T12 and the final corner.
+        ["barcelona-circuit"] = new[]
+        {
+            Escape(BarcelonaLandmarks.T1, 0.010, 0.008),
+            Escape(BarcelonaLandmarks.T3, 0.014, 0.014),
+            Escape(BarcelonaLandmarks.T4, 0.012, 0.010),
+            Escape(BarcelonaLandmarks.T5, 0.010, 0.008),
+            Escape(BarcelonaLandmarks.T9, 0.010, 0.010),
+            Escape(BarcelonaLandmarks.T10, 0.010, 0.008),
+            Escape(BarcelonaLandmarks.T12, 0.010, 0.010),
+            Escape(BarcelonaLandmarks.T14, 0.010, 0.008),
+        },
         // Silverstone: the big run-offs of the airfield, one per corner (wide tarmac at Village, the Loop,
         // Brooklands, Luffield, Copse, Stowe, Vale and Club).
         ["silverstone-circuit"] = new[]
@@ -114,6 +126,15 @@ public static class TrackLibrary
     {
         // Pit lane alongside the start straight: in after Anthony Noghes, out past Sainte Devote.
         ["monaco-circuit"] = (new PitLaneDefinition(0.905, 0.045, 0.975), new[] { new DrsZone(0.905, 0.025) }),
+        // Barcelona: pit lane along the main straight on the infield side, in at the final corner, out before T1.
+        // Overtaking on the main straight and the back straight down to La Caixa.
+        ["barcelona-circuit"] = (
+            new PitLaneDefinition(BarcelonaLandmarks.PitEntry, BarcelonaLandmarks.PitExit, (BarcelonaLandmarks.PitEntry + 1 + BarcelonaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(BarcelonaLandmarks.LastCornerExit + 0.006, BarcelonaLandmarks.T1 - 0.018),
+                new DrsZone(BarcelonaLandmarks.BackStraightStart + 0.006, BarcelonaLandmarks.BackStraightEnd - 0.002),
+            }),
         // The Wing: pit lane alongside the Hamilton Straight, in at Club, out at Abbey/Farm. Overtaking straights:
         // Wellington (Aintree to Brooklands) and Hamilton (Club to Abbey).
         ["silverstone-circuit"] = (
@@ -126,13 +147,14 @@ public static class TrackLibrary
     };
 
     /// <summary>Circuits whose pit building stands in the infield (Silverstone's Wing, inside the Hamilton Straight).</summary>
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
     {
         ["monaco-circuit"] = 28,
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
+        ["barcelona-circuit"] = 40,     // real GPS layout
     };
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>

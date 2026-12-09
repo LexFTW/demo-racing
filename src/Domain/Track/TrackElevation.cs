@@ -18,17 +18,6 @@ public static class TrackElevation
     /// conversion would flatten everything; this keeps slopes visible without becoming a rollercoaster.</summary>
     private const double RealToWorld = 0.17;
 
-    /// <summary>(progress, real metres) keyframes for Barcelona, measured along our centre line (start line = 0).</summary>
-    private static readonly (double P, double H)[] Barcelona =
-    {
-        (0.000, 12), (0.090, 9.5), (0.180, 6), (0.205, 5),   // main straight falls to T1-T2
-        (0.260, 9), (0.320, 14), (0.390, 17),                 // T3 climbs to Repsol (T4)
-        (0.470, 11),                                          // down to Seat (T5)
-        (0.530, 14), (0.575, 19), (0.640, 28),                // T7-T8 and the climb to Campsa (T9), highest
-        (0.700, 16), (0.765, 0),                              // back straight dives to La Caixa (T10), lowest
-        (0.800, 4), (0.845, 9), (0.880, 12),                  // T11-T12 climb
-        (0.920, 11), (0.960, 12),                             // final sector back onto the straight
-    };
 
     /// <summary>Amplitude (world metres) of the procedural hills for circuits without a measured profile.</summary>
     private static readonly Dictionary<string, double> Hilliness = new()
@@ -66,7 +55,7 @@ public static class TrackElevation
         }
         if (trackId == "barcelona-circuit")
         {
-            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(Barcelona, (double)i / samples) * RealToWorld;
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BarcelonaLandmarks.Heights, (double)i / samples) * RealToWorld;
             return heights;
         }
 
