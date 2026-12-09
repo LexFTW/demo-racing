@@ -115,6 +115,27 @@ public static partial class TrackBuilder
         if (bays < 3) return false;
         float s0 = sA + ((sB - sA) - bays * bay) / 2;
         float frontLine = l.PitLaneOffset + PitPieceWidth(l) / 2f + 0.2f;
+        float fullDepth = (spec.FrontM + spec.BackM) * spec.Scale;
+        // Other stretches of the circuit behind the pit building (the infield can be narrower than the
+        // building is deep): bays there are made shallower so they never reach that road.
+        var others = Enumerable.Range(0, n).Where(i => !RaceMath.ProgressInRange((double)i / n, pit.EntryProgress - 0.04, pit.ExitProgress + 0.04)).ToList();
+        float keepOff = SandOuter(l) + 1.0f;
+        float Room(Vector3 from, Vector3 away)
+        {
+            for (float d = 0; d <= fullDepth; d += 0.25f)
+            {
+                var q = from + away * d;
+                foreach (int i in others)
+                {
+                    var c = l.Center[i];
+                    float dx = c.X - q.X, dz = c.Z - q.Z;
+                    if (dx * dx + dz * dz < keepOff * keepOff) return d;
+                }
+            }
+            return fullDepth;
+        }
+        // Room behind each bay slot; the building takes the longest run of slots with enough of it.
+        var slots = new List<(float S, int I, Vector3 Centre, Vector3 Away, Vector3 Ahead, float Room)>();
         for (int k = 0; k < bays; k++)
         {
             float s = s0 + (k + 0.5f) * bay;
@@ -122,21 +143,43 @@ public static partial class TrackBuilder
             var centre = l.PointAt((s % lap + lap) % lap, 0, raw: true);
             var ahead = l.PointAt(((s + 2) % lap + lap) % lap, 0, raw: true) - l.PointAt(((s - 2) % lap + lap) % lap, 0, raw: true);
             var away = l.Side[i] * l.PitSign;                          // from the track towards the paddock
+            var along = ahead.FlatY().Normalized();
+            float room = fullDepth;
+            foreach (float u in new[] { -0.55f, 0f, 0.55f })
+                room = Mathf.Min(room, Room(centre + away * frontLine + along * (u * bay), away));
+            slots.Add((s, i, centre, away, ahead, room));
+        }
+        int runStart = 0, runLength = 0;
+        for (int a = 0; a < slots.Count;)
+        {
+            if (slots[a].Room < fullDepth * 0.45f) { a++; continue; }
+            int b = a;
+            while (b < slots.Count && slots[b].Room >= fullDepth * 0.45f) b++;
+            if (b - a > runLength) { runStart = a; runLength = b - a; }
+            a = b;
+        }
+        if (runLength < 3) return false;
+        for (int k = runStart; k < runStart + runLength; k++)
+        {
+            var (s, i, centre, away, ahead, room) = slots[k];
+            float depthScale = Mathf.Clamp(room / fullDepth, 0.45f, 1f);
             var basis = Facing(-away);
-            var origin = centre + away * (frontLine + spec.FrontM * spec.Scale);
+            var front = basis.Z;
+            basis.Z *= depthScale;
+            var origin = centre + away * (frontLine + spec.FrontM * spec.Scale * depthScale);
             origin.Y = centre.Y - 0.03f;
             bool xForward = basis.X.Dot(ahead) > 0;
-            string file = k == 0 ? (xForward ? spec.EndA : spec.EndB)
-                : k == bays - 1 ? (xForward ? spec.EndB : spec.EndA)
+            string file = k == runStart ? (xForward ? spec.EndA : spec.EndB)
+                : k == runStart + runLength - 1 ? (xForward ? spec.EndB : spec.EndA)
                 : spec.Bay;
             PropBatch(spec.Dir + file, spec.Scale, Anchored(spec.Dir + file, basis, origin, spec.Scale));
-            var core = origin + away * ((spec.BackM - spec.FrontM) / 2 * spec.Scale);
-            structures.Add(new Structure(core, TrackLayout.YawOf(l.Def.Headings[i]), (spec.FrontM + spec.BackM) * spec.Scale, spec.HeightM * spec.Scale, false));
+            var core = origin + away * ((spec.BackM - spec.FrontM) / 2 * spec.Scale * depthScale);
+            structures.Add(new Structure(core, TrackLayout.YawOf(l.Def.Headings[i]), fullDepth * depthScale, spec.HeightM * spec.Scale, false));
             // Crews in front of the two garages of each bay.
             foreach (float dx in new[] { -3f, 3f })
             {
-                var door = origin + basis.X * (dx * spec.Scale) + basis.Z * (spec.FrontM * spec.Scale - 1.2f);
-                crowd.AddGarage(new Node3D { Transform = new Transform3D(basis, door) }, 2.4f);
+                var door = origin + basis.X * (dx * spec.Scale) + front * (spec.FrontM * spec.Scale * depthScale - 1.2f);
+                crowd.AddGarage(new Node3D { Transform = new Transform3D(Facing(-away), door) }, 2.4f);
             }
         }
         FlushSilverstone(root);

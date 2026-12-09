@@ -13,7 +13,6 @@ public static class BarcelonaLandmarks
     public static readonly (double P, double H)[] Heights =
     {
         (0.0678, 9.5),
-        (0.1084, 6.5),
         (0.1147, 5.0),
         (0.1432, 6.5),
         (0.1880, 10.0),
@@ -24,8 +23,8 @@ public static class BarcelonaLandmarks
         (0.4838, 15.5),
         (0.4998, 19.0),
         (0.5590, 28.0),
-        (0.5720, 25.0),
-        (0.6761, 13.0),
+        (0.5720, 26.0),
+        (0.6761, 3.0),
         (0.6887, 0.0),
         (0.7219, 4.0),
         (0.7482, 9.0),

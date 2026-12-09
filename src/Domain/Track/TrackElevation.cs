@@ -81,20 +81,35 @@ public static class TrackElevation
     }
 
     /// <summary>Periodic smooth (cosine) interpolation between keyframes.</summary>
+    /// <summary>
+    /// Height at lap progress <paramref name="p"/> from closed-loop keyframes: a monotone cubic through
+    /// them (Fritsch-Carlson), so the slope changes smoothly at every keyframe (no flat spot then a sudden
+    /// drop, which made the cars pitch and hop) and never overshoots between two keyframes.
+    /// </summary>
     private static double SampleKeyframes((double P, double H)[] keys, double p)
     {
         int n = keys.Length;
+        if (n == 1) return keys[0].H;
+        if (p < keys[0].P) p += 1;
+        double Pk(int k) => keys[((k % n) + n) % n].P + Math.Floor((double)k / n);
+        double Hk(int k) => keys[((k % n) + n) % n].H;
+        double Slope(int k) => (Hk(k + 1) - Hk(k)) / Math.Max(1e-9, Pk(k + 1) - Pk(k));
+        double Tangent(int k)
+        {
+            double a = Slope(k - 1), b = Slope(k);
+            if (a * b <= 0) return 0;
+            double ha = Pk(k) - Pk(k - 1), hb = Pk(k + 1) - Pk(k);
+            // Weighted harmonic mean (Fritsch-Butland): monotone, follows the shorter interval's slope.
+            return 3 * (ha + hb) / ((2 * hb + ha) / a + (hb + 2 * ha) / b);
+        }
         for (int i = 0; i < n; i++)
         {
-            var a = keys[i];
-            var b = keys[(i + 1) % n];
-            double end = i == n - 1 ? 1.0 + b.P : b.P;
-            if (p >= a.P && p < end)
-            {
-                double t = (p - a.P) / (end - a.P);
-                double s = (1 - Math.Cos(t * Math.PI)) / 2;
-                return a.H + (b.H - a.H) * s;
-            }
+            double p0 = Pk(i), p1 = Pk(i + 1);
+            if (p < p0 || p >= p1) continue;
+            double h = p1 - p0, t = (p - p0) / h;
+            double t2 = t * t, t3 = t2 * t;
+            return (2 * t3 - 3 * t2 + 1) * Hk(i) + (t3 - 2 * t2 + t) * h * Tangent(i)
+                + (-2 * t3 + 3 * t2) * Hk(i + 1) + (t3 - t2) * h * Tangent(i + 1);
         }
         return keys[0].H;
     }

@@ -87,6 +87,24 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Height profiles: no kinks (a sudden change of slope makes the cars pitch and hop over it).
+    var worst = TrackLibrary.All.Values.Select(t =>
+    {
+        int n = t.Elevation.Length;
+        double sample = t.Length * 0.1 / n;   // world metres between samples
+        double kink = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double g0 = (t.Elevation[(i + 1) % n] - t.Elevation[i]) / sample;
+            double g1 = (t.Elevation[(i + 2) % n] - t.Elevation[(i + 1) % n]) / sample;
+            kink = Math.Max(kink, Math.Abs(g1 - g0));
+        }
+        return (t.Id, Kink: kink);
+    }).OrderByDescending(x => x.Kink).ToList();
+    Check(worst[0].Kink < 0.06, $"height profiles change slope smoothly ({string.Join(", ", worst.Take(4).Select(w => $"{w.Id} {w.Kink * 100:0.0}%"))} per sample)");
+}
+
+{
     // Barcelona: real GPS layout, highest at Campsa, lowest at La Caixa, pits in the infield.
     var es = TrackLibrary.Get("barcelona-circuit");
     double metres = es.Length / 1.3;

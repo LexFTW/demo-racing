@@ -31,11 +31,11 @@ START_AFTER_LAST_CORNER = 530.0  # m past the exit of the last corner (vertex 14
 
 # Real heights (m above the lowest point, La Caixa) at geojson vertices; interpolated along the lap.
 HEIGHTS = {
-    0: 12.0, 3: 9.5, 5: 6.5, 8: 5.0,                 # main straight falls to T1-T2
+    0: 12.0, 3: 9.5, 8: 5.0,                         # main straight falls to T1-T2
     18: 6.5, 28: 10.0, 40: 15.0, 47: 17.0,           # T3 climbs to Repsol (T4)
     62: 11.0,                                        # down to Seat (T5)
     72: 13.0, 78: 15.5, 82: 19.0, 91: 28.0,          # T6-T8 and the climb to Campsa (T9), highest
-    95: 25.0, 96: 13.0, 101: 0.0,                    # back straight dives to La Caixa (T10), lowest
+    95: 26.0, 96: 3.0, 101: 0.0,                     # back straight dives to La Caixa (T10), lowest
     112: 4.0, 119: 9.0, 128: 12.0,                   # T11-T12 (Banc Sabadell) climb
     135: 11.0, 145: 11.5, 148: 12.0,                 # T13, final corner onto the straight
 }
