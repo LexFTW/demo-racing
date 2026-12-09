@@ -131,6 +131,7 @@ Inspirados en el low-poly de Bahréin de Sketchfab (rickythunder), creados con u
 - `stand_canopy.glb` (108 triángulos): toldos de vela blancos con picos, al estilo de las jaimas de la tribuna principal. Va encima de las gradas abiertas de la recta y la curva 1 de Bahréin (tipo `Sails`).
 - `floodlight_mast.glb` (164 triángulos): torre de focos esbelta con una batería de 8 focos emisivos inclinada hacia la pista. Sustituye a `lightPostLarge` en los circuitos nocturnos.
 - `tyre_wall_red.glb` / `tyre_wall_white.glb` (~400 triángulos): tramo de 4 m de **barrera de neumáticos** (pilas de tres neumáticos con el hueco visible arriba, sujetas con una banda roja o blanca) con la valla de protección detrás (postes inclinados hacia la pista, malla semitransparente y cables). Bordea todos los circuitos por los dos lados: pasados los pianos y la hierba, y al final de la grava en las escapatorias (sustituye a los bloques de barrera de Kenney y al muro de hormigón). No se pone junto al pit lane (ya está el muro de boxes) ni donde otro tramo de pista o un edificio quedan demasiado cerca. Los tramos se encadenan punto a punto siguiendo las curvas, alternan colores y van en grupos de 40 para que el motor descarte lo que queda fuera de cámara (`AddTrackWalls`). `track_wall.glb` (muro de hormigón) se queda en la carpeta por si se quiere volver a usar.
+- `pitwall_segment.glb` / `pitwall_stand.glb` (`tools/blender/make_pitwall.py`): el **muro de boxes**. Cada tramo de 4 m lleva un muro de hormigón blanco con una franja pintada y una albardilla, y encima la valla antiescombros inclinada hacia la pista. Detrás del muro hay una **cabina por equipo** con los ingenieros: plataforma elevada con escalones desde el pit lane, un escritorio con una fila de monitores, cuatro ingenieros en taburetes altos con cascos, mamparas laterales, panel trasero y tejado con el color del equipo (el material `TeamColor` se pinta en el juego con el color de cada escudería) y un mástil GPS. Las 11 cabinas se reparten a lo largo de la recta de boxes de todos los circuitos (`AddPitWall`). Si faltan los modelos, se usa el `barrierWall` del kit.
 - `start_lights.glb` (472 triángulos): los cinco módulos de luces rojas colgados del arco de salida, cada uno como nodo `Lamp_1`…`Lamp_5`. `StartLightsGantry` los enciende uno a uno con el semáforo de la carrera y los apaga a la vez; está en todos los circuitos.
 
 ## Público, mecánicos y comisarios (v29)
@@ -386,7 +387,7 @@ Lo único que viene del proyecto web es la **forma** de cada circuito, es decir,
 | Grava | `roadCornerLargeSand`, en las curvas con escapatoria |
 | Salida y parrilla | `roadStart` (con su pórtico) y `roadStartPositions` |
 | Pit lane | `roadPitStraight`, y `roadPitGarage` frente a los boxes |
-| Muro de boxes y barreras | `barrierWall`, `barrierRed` y `barrierWhite` |
+| Barreras (y muro de boxes de reserva) | `barrierWall`, `barrierRed` y `barrierWhite` |
 | Terreno | baldosa `grass` del kit sobre el relieve (con el material de arena en el desierto) |
 | Garajes, gradas y vegetación | `pitsGarage`, `grandStand`, Nature Kit y City Kit |
 | Coches | `race.glb` del Car Kit, con la pintura recoloreada por equipo mediante un shader |

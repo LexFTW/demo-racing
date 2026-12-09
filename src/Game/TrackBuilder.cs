@@ -547,25 +547,98 @@ public static partial class TrackBuilder
         }
     }
 
-    /// <summary>Kit <c>barrierWall</c> pieces between the circuit and the pit lane along the pit straight.</summary>
+    /// <summary>Real metres to world units for the pit wall models (like the grandstands).</summary>
+    private const float PitWallScale = 0.45f;
+
+    /// <summary>
+    /// The pit wall between the circuit and the pit lane along the pit straight: concrete wall and debris
+    /// fence in 4 m segments, and behind it one stand per team with its engineers, in the team colour
+    /// (models: tools/blender/make_pitwall.py). The kit's <c>barrierWall</c> if the models are missing.
+    /// </summary>
     private static void AddPitWall(Node3D root, TrackLayout l)
     {
-        const float wallScale = 4f;
-        var transforms = new List<Transform3D>();
         var pit = l.Def.PitLane;
         float s0 = l.ArcAt(l.IndexOf(pit.EntryProgress)), s1 = l.ArcAt(l.IndexOf(pit.ExitProgress));
         if (s1 < s0) s1 += l.LapLength;
-        float lateral = l.PitSign * (RoadUnit(l) * 0.5f + 0.25f);
-        for (float s = s0; s + wallScale <= s1; s += wallScale)
+        float lap = l.LapLength;
+        float wallLateral = RoadUnit(l) * 0.5f + 0.25f;
+        bool OnStraight(float s) => l.PitBlend(l.ProgressAtArc(((s % lap) + lap) % lap)) >= 0.98f;
+        Vector3 At(float s, float lateral) => l.PointAt(((s % lap) + lap) % lap, lateral, raw: true);
+
+        string segment = PropsDir + "pitwall_segment.glb", stand = PropsDir + "pitwall_stand.glb";
+        if (!ResourceLoader.Exists(segment))
         {
-            if (l.PitBlend(l.ProgressAtArc(s)) < 0.98f || l.PitBlend(l.ProgressAtArc(s + wallScale)) < 0.98f) continue;
-            var a = l.PointAt(s, lateral, raw: true);
-            var b = l.PointAt(s + wallScale, lateral, raw: true);
-            var dir = (b - a).Normalized();
-            var basis = new Basis(dir, Vector3.Up, dir.Cross(Vector3.Up));
-            transforms.Add(new Transform3D(basis, (a + b) / 2));
+            const float wallScale = 4f;
+            var kit = new List<Transform3D>();
+            for (float s = s0; s + wallScale <= s1; s += wallScale)
+            {
+                if (!OnStraight(s) || !OnStraight(s + wallScale)) continue;
+                var a = At(s, l.PitSign * wallLateral);
+                var b = At(s + wallScale, l.PitSign * wallLateral);
+                var dir = (b - a).Normalized();
+                kit.Add(new Transform3D(new Basis(dir, Vector3.Up, dir.Cross(Vector3.Up)), (a + b) / 2));
+            }
+            AddMulti(root, ModelLibrary.RacingKit + "barrierWall.glb", wallScale, kit);
+            return;
         }
-        AddMulti(root, ModelLibrary.RacingKit + "barrierWall.glb", wallScale, transforms);
+
+        // Basis along the wall at arc s: +Z towards the track, X along the wall.
+        Basis WallBasis(float s, float length)
+        {
+            var dir = (At(s + length / 2, 0) - At(s - length / 2, 0)).FlatY().Normalized();
+            var (i, _) = l.AtArc(((s % lap) + lap) % lap);
+            var towardsTrack = (l.Side[i] * -l.PitSign).FlatY().Normalized();
+            towardsTrack = (towardsTrack - dir * towardsTrack.Dot(dir)).Normalized();
+            return new Basis(Vector3.Up.Cross(towardsTrack), Vector3.Up, towardsTrack);
+        }
+        var segAnchor = ModelLibrary.ExtractAnchor(segment) * PitWallScale;
+        float segLength = 4f * PitWallScale;
+        var walls = new List<Transform3D>();
+        float first = float.NaN, last = float.NaN;
+        for (float s = s0; s + segLength <= s1; s += segLength)
+        {
+            if (!OnStraight(s) || !OnStraight(s + segLength)) continue;
+            if (float.IsNaN(first)) first = s;
+            last = s + segLength;
+            float mid = s + segLength / 2;
+            var basis = WallBasis(mid, segLength);
+            var origin = At(mid, l.PitSign * wallLateral);
+            walls.Add(new Transform3D(basis, origin + basis * segAnchor));
+        }
+        AddMulti(root, segment, PitWallScale, walls);
+        if (float.IsNaN(first) || !ResourceLoader.Exists(stand)) return;
+
+        // One stand per team, spread evenly along the wall (opposite the garages), leaving the ends free.
+        var teams = Teams.All;
+        float standLength = 6f * PitWallScale;
+        float usable = (last - first) - standLength * 2;
+        int count = Math.Min(teams.Count, (int)(usable / (standLength + 0.4f)));
+        if (count <= 0) return;
+        float step = usable / count;
+        var standAnchor = ModelLibrary.ExtractAnchor(stand) * PitWallScale;
+        for (int k = 0; k < count; k++)
+        {
+            float s = first + standLength + step * (k + 0.5f);
+            var basis = WallBasis(s, standLength);
+            var origin = At(s, l.PitSign * wallLateral);
+            var model = ModelLibrary.Instance(stand, PitWallScale);
+            model.Name = "PitWallStand_" + teams[k].Id;
+            model.Transform = new Transform3D(basis.Scaled(Vector3.One * PitWallScale), origin + basis * standAnchor);
+            Paint(model, "TeamColor", new StandardMaterial3D { AlbedoColor = new Color(teams[k].Color), Roughness = 0.5f });
+            root.AddChild(model);
+        }
+    }
+
+    /// <summary>Overrides every surface of <paramref name="node"/> that uses the material named <paramref name="materialName"/>.</summary>
+    private static void Paint(Node node, string materialName, Material material)
+    {
+        foreach (var mi in node.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        {
+            if (mi.Mesh == null) continue;
+            for (int sIdx = 0; sIdx < mi.Mesh.GetSurfaceCount(); sIdx++)
+                if (mi.Mesh.SurfaceGetMaterial(sIdx)?.ResourceName == materialName)
+                    mi.SetSurfaceOverrideMaterial(sIdx, material);
+        }
     }
 
     /// <summary>Kenney red/white tyre barriers along the outer edge of every run-off.</summary>
