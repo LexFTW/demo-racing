@@ -75,7 +75,9 @@ public sealed class TrafficModel
         _lane = Math.Min(Math.Max(trackWidth * 0.3, CarWidth + 1), trackWidth / 2 + 1); // narrow tracks: wheels on the kerbs
         _pitSide = pitSide;
         _halfWidth = trackWidth / 2;
-        _line = _curvature.Length > 0 ? ComputeRacingLine(_curvature, lapLength, _lane) : Array.Empty<double>();
+        // The line uses the whole road (a car's centre half a car width from the edge), the lanes only part of it.
+        double lineWidth = Math.Max(_lane, _halfWidth - CarWidth * 0.55);
+        _line = _curvature.Length > 0 ? ComputeRacingLine(_curvature, lapLength, lineWidth) : Array.Empty<double>();
     }
 
     public double Lane => _lane;
@@ -113,9 +115,11 @@ public sealed class TrafficModel
     public double LineAt(double progress) => _line.Length == 0 ? 0 : SampleLoop(_line, WrapProgress(progress));
 
     /// <summary>
-    /// "Out-in-out" racing line: the lateral offset o(s) that cancels the track's curvature (o'' = -k), so the
-    /// car's path is as straight as the track width allows. Solved on a coarse loop with the offset clamped to
-    /// the usable width (Gauss-Seidel), then resampled and smoothed. Deterministic, computed once per track.
+    /// "Out-in-out" racing line: the minimum-curvature path through the corridor. The offset o(s) is chosen to
+    /// minimise the path's squared curvature, sum (k + o'')^2, with |o| within the usable width; the result runs
+    /// wide on the way in, clips the inside at the apex and drifts back out on exit, and between two bends the
+    /// same way it swings across to open up the second (a taut-string line, o'' = -k, would hug every inside).
+    /// Projected coordinate descent on a coarse loop, then resampled and smoothed. Deterministic, once per track.
     /// </summary>
     public static double[] ComputeRacingLine(double[] curvature, double lapLength, double amplitude)
     {
@@ -130,14 +134,28 @@ public sealed class TrafficModel
             k[j] = sum / Math.Max(1, to - from);
         }
         double mean = k.Average();
-        double h = lapLength / m;
+        for (int j = 0; j < m; j++) k[j] -= mean;
+        double h = lapLength / m, h2 = h * h;
         var o = new double[m];
-        for (int iter = 0; iter < 30000; iter++)
+        // Path curvature at j: c_j = k_j + (o_{j-1} - 2 o_j + o_{j+1}) / h^2. Each o_j touches c_{j-1}, c_j, c_{j+1}
+        // with weights (1, -2, 1) / h^2; the exact minimiser along o_j is o_j -= h^2 (c_{j-1} - 2 c_j + c_{j+1}) / 6.
+        double C(int j)
+        {
+            int jm = (j - 1 + m) % m, jp = (j + 1) % m;
+            return k[j] + (o[jm] - 2 * o[j] + o[jp]) / h2;
+        }
+        for (int iter = 0; iter < 40000; iter++)
+        {
+            double change = 0;
             for (int j = 0; j < m; j++)
             {
-                double next = (o[(j - 1 + m) % m] + o[(j + 1) % m] + h * h * (k[j] - mean)) / 2;
-                o[j] = Math.Clamp(next, -amplitude, amplitude);
+                double g = C((j - 1 + m) % m) - 2 * C(j) + C((j + 1) % m);
+                double next = Math.Clamp(o[j] - h2 * g / 6, -amplitude, amplitude);
+                change = Math.Max(change, Math.Abs(next - o[j]));
+                o[j] = next;
             }
+            if (change < 1e-6 && iter > 200) break;
+        }
 
         var fine = new double[n];
         for (int i = 0; i < n; i++)
@@ -485,7 +503,8 @@ public sealed class TrafficModel
             if (ReferenceEquals(other, car)) continue;
             if (Math.Abs(other.Lateral - lane) >= CarWidth && Math.Abs(other.TargetLateral - lane) >= CarWidth) continue;
             double rel = Relative(car, other);
-            if (rel > -LaneClearBehind && rel < CarLength + 2) return false;
+            // Behind: leave room for a car closing in that lane; ahead: never cut in where we would have to brake hard.
+            if (rel > -(LaneClearBehind + 12) && rel < LaneClearAhead) return false;
         }
         return true;
     }
@@ -510,16 +529,30 @@ public sealed class TrafficModel
         double delta = car.TargetLateral - car.Lateral;
         if (Math.Abs(delta) < 1e-6) return;
         double rate = car.Mistake != MistakeKind.None ? MistakeSpeed : car.Passing || car.Defending ? ManoeuvreSpeed : LateralSpeed;
+        // On the racing line the car moves across as fast as the line does at its speed: the line swings from
+        // edge to edge between bends, and a fixed steering speed would leave the car cutting every corner.
+        if (car.Mistake == MistakeKind.None && !car.Passing && !car.Defending && _line.Length > 0
+            && _lastRate.TryGetValue(car.CarId, out var progressRate))
+        {
+            const double ds = 6;
+            double ahead = car.Progress + LineLookAhead / _lapLength;
+            double slope = (LineAt(ahead + ds / _lapLength) - LineAt(ahead - ds / _lapLength)) / (2 * ds);
+            rate = Math.Max(rate, Math.Abs(slope) * progressRate * _lapLength * 1.3);
+        }
         double step = Math.Sign(delta) * Math.Min(Math.Abs(delta), rate * dt);
         double next = car.Lateral + step;
 
         foreach (var other in active)
         {
             if (ReferenceEquals(other, car)) continue;
-            if (Math.Abs(Relative(car, other)) >= CarLength) continue;
-            bool wasClear = Math.Abs(other.Lateral - car.Lateral) >= CarWidth;
-            bool wouldHit = Math.Abs(other.Lateral - next) < CarWidth;
-            if (wasClear && wouldHit)
+            double rel = Math.Abs(Relative(car, other));
+            if (rel >= MinGap + 8) continue;
+            // Alongside: keep a car's width. Just ahead or behind: don't drift into its line (the car behind
+            // would suddenly find itself inside the following gap and have to stop).
+            double was = Math.Abs(other.Lateral - car.Lateral), would = Math.Abs(other.Lateral - next);
+            bool intoLine = was >= InLineWidth && would < InLineWidth;
+            bool intoSide = rel < CarLength && was >= CarWidth && would < CarWidth;
+            if (intoLine || intoSide)
             {
                 // Abort the manoeuvre and stay in the current lane.
                 car.TargetLateral = car.Lateral;

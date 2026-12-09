@@ -522,6 +522,30 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
+    // Racing line: out-in-out. Before each real corner the line is on the outside, at the apex on the inside.
+    int corners = 0, good = 0;
+    foreach (var id in new[] { "barcelona-circuit", "silverstone-circuit", "brasil-circuit", "spa-circuit" })
+    {
+        var def = TrackLibrary.Get(id);
+        var tm = new TrafficModel(def.Length, def.TrackWidth, def.PitSide, def.Curvature);
+        var k = def.Curvature; int n = k.Length;
+        for (int i = 0; i < n; i++)
+        {
+            double ki = k[i];
+            if (Math.Abs(ki) < 0.005) continue;
+            bool peak = true;
+            for (int d = -12; d <= 12 && peak; d++) if (d != 0 && Math.Abs(k[((i + d) % n + n) % n]) > Math.Abs(ki)) peak = false;
+            if (!peak) continue;
+            double apex = (double)i / n, side = Math.Sign(ki);
+            double before = Enumerable.Range(4, 12).Select(u => tm.LineAt(apex - u * 10 / def.Length) * side).Min();
+            corners++;
+            if (tm.LineAt(apex) * side > 2 && before < tm.LineAt(apex) * side - 8) good++;
+        }
+    }
+    Check(corners > 20 && good >= corners * 0.7, $"racing line goes outside-inside through the corners ({good}/{corners})");
+}
+
+{
     // Traffic: a car caught behind another lifts progressively, it doesn't stop dead on the track.
     int crawls = 0; double worst = 0; int samples = 0;
     foreach (var id in new[] { "barcelona-circuit", "brasil-circuit" })
