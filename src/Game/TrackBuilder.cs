@@ -67,7 +67,12 @@ public static partial class TrackBuilder
         // Braking boards, LED flag panels and Overtake Mode boards.
         TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
         if (_street) BuildMonaco(root, layout, structures);
+        else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
         else AddScenery(root, layout, structures);
+        // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
+        CameraBlockers.Clear();
+        foreach (var st in structures)
+            if (st.Height > 2.5f) CameraBlockers.Add((st.Position, st.Size * 0.5f, st.Position.Y + st.Height));
         var posts = AddMarshals(layout, structures, crowd);
         // LED flag panels beside the marshal posts, behind the barriers.
         TracksideSigns.AddFlagPanels(root, layout, posts);
@@ -681,11 +686,16 @@ public static partial class TrackBuilder
         }
     }
 
+    /// <summary>Buildings as (centre, half size, top height), for the cameras to keep out of (see <see cref="RaceCamera"/>).</summary>
+    public static readonly List<(Vector3 Centre, float Half, float Top)> CameraBlockers = new();
+
     /// <summary>A placed building: footprint is <c>Size x Size</c> centred on <c>Position</c>, its back (tallest side) at local -Z.</summary>
     private sealed record Structure(Vector3 Position, float Yaw, float Size, float Height, bool Berm);
 
     private static void AddPitBuildings(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
     {
+        // Silverstone: the Wing instead of a row of kit garages.
+        if (IsSilverstone(layout.Def) && AddWing(root, layout, structures, crowd)) return;
         var pit = layout.Def.PitLane;
         int n = layout.N;
         int start = layout.IndexOf(pit.EntryProgress);
@@ -781,6 +791,7 @@ public static partial class TrackBuilder
         int n = layout.N;
         var def = layout.Def;
         var blocks = def.Id == "bahrain-circuit" ? BahrainStands
+            : IsSilverstone(def) ? SilverstoneStands
             : RealStands.TryGetValue(def.Id, out var real) ? real : GenericStands(layout);
         float roadEdge = RoadUnit(layout) * 0.5f;
 
@@ -1077,7 +1088,8 @@ public static partial class TrackBuilder
         int n = layout.N;
         int start = layout.IndexOf(pit.EntryProgress);
         int count = (int)(RaceMath.ForwardProgressDistance(pit.EntryProgress, pit.ExitProgress) * n);
-        const float garageSize = 3.2f, officeSize = 3.4f, tentSize = 4.2f;
+        const float officeSize = 3.4f, tentSize = 4.2f;
+        float garageSize = PitGarageDepth(layout);
         float garageOut = layout.PitLaneOffset + PitPieceWidth(layout) / 2f + garageSize + 0.2f;
         float officeOffset = garageOut + 2.4f + officeSize / 2f;
         float tentOffset = officeOffset + officeSize / 2f + 3.0f + tentSize * 0.35f;
@@ -1153,6 +1165,7 @@ public static partial class TrackBuilder
     /// </summary>
     private static void AddLandmarks(Node3D root, TrackLayout layout, List<Structure> structures)
     {
+        if (IsSilverstone(layout.Def)) { AddSilverstoneLandmarks(root, layout, structures); return; }
         if (layout.Def.Id != "bahrain-circuit") return;
         var pit = layout.Def.PitLane;
         int i = layout.IndexOf(pit.CenterProgress);
@@ -1371,9 +1384,29 @@ public static partial class TrackBuilder
     private sealed record Prop(string Path, float Scale, float Weight, float MinDistance = 0, float MaxDistance = float.MaxValue);
 
     /// <summary>(prop list, how many to scatter, whether to cluster them into woods) for one layer of scenery.</summary>
-    private static IEnumerable<(Prop[] Props, int Count, bool Clustered)> SceneryFor(TrackBiome biome)
+    private static IEnumerable<(Prop[] Props, int Count, bool Clustered)> SceneryFor(TrackDefinition def)
     {
-        switch (biome)
+        if (IsSilverstone(def))
+        {
+            // English countryside: oaks, ash and beech in copses (the fields and hedgerows are built separately).
+            yield return (new[]
+            {
+                new Prop(NatureKit + "tree_oak.glb", 5.0f, 3),
+                new Prop(NatureKit + "tree_oak_dark.glb", 5.0f, 2),
+                new Prop(NatureKit + "tree_default_dark.glb", 4.2f, 2),
+                new Prop(NatureKit + "tree_fat.glb", 4.6f, 1),
+                new Prop(NatureKit + "tree_detailed_dark.glb", 4.6f, 2),
+                new Prop(NatureKit + "tree_tall_dark.glb", 4.4f, 1),
+            }, 520, true);
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushLarge.glb", 4.0f, 2),
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.4f, 2),
+            }, 160, true);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 500, false);
+            yield break;
+        }
+        switch (def.Biome)
         {
             case TrackBiome.Desert:
                 // Sparse: a few palms near the circuit, cacti and scrub between, rock outcrops out on the dunes.
@@ -1448,7 +1481,7 @@ public static partial class TrackBuilder
     /// and pits, clustered into woods where it suits, sitting on the terrain. One MultiMesh per mesh keeps
     /// it to a handful of draw calls on mobile.
     /// </summary>
-    private static void AddScenery(Node3D root, TrackLayout layout, List<Structure> structures)
+    private static void AddScenery(Node3D root, TrackLayout layout, List<Structure> structures, Func<Vector3, bool>? blocked = null)
     {
         uint seed = 0x5eed;
         foreach (char ch in layout.Def.Id) seed = seed * 31 + ch; // stable across runs (string.GetHashCode is not)
@@ -1463,7 +1496,7 @@ public static partial class TrackBuilder
 
         // Keep roughly the same density however big the (scaled) circuit is.
         float density = Mathf.Clamp(size.X * size.Z / 40000f, 1f, 4f);
-        foreach (var (props, baseCount, clustered) in SceneryFor(layout.Def.Biome))
+        foreach (var (props, baseCount, clustered) in SceneryFor(layout.Def))
         {
             int count = (int)(baseCount * density);
             float totalWeight = props.Sum(p => p.Weight);
@@ -1488,6 +1521,7 @@ public static partial class TrackBuilder
                 float minDist = Mathf.Max(clear, prop.MinDistance);
                 if (distSq < minDist * minDist || distSq > prop.MaxDistance * prop.MaxDistance) continue;
                 if (p.DistanceTo(pitCenter) < pitClear) continue;
+                if (blocked != null && blocked(p)) continue;
                 if (structures.Any(o => new Vector2(o.Position.X - p.X, o.Position.Z - p.Z).Length() < o.Size * 1.3f)) continue;
 
                 p.Y = layout.TerrainHeight(p.X, p.Z) - 0.05f;

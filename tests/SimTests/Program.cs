@@ -87,6 +87,24 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Silverstone: the real GPS layout at the other circuits' scale, the Wing in the infield, slowest at the Loop.
+    var gb = TrackLibrary.Get("silverstone-circuit");
+    double metres = gb.Length / 1.3;
+    Check(Math.Abs(metres - 5891) < 150, $"Silverstone: real lap length ({metres:0} m drawn, 5891 m real)");
+    int slowest = Array.IndexOf(gb.SpeedKmh, gb.SpeedKmh.Min());
+    double atLoop = Math.Abs((double)slowest / gb.CenterLine.Count - SilverstoneLandmarks.Loop);
+    Check(atLoop < 0.02, $"Silverstone: slowest corner is the Loop ({gb.SpeedKmh.Min():0} km/h at {(double)slowest / gb.CenterLine.Count:0.000})");
+    // Pits on the infield side: the side the circuit's interior lies on along the Hamilton Straight.
+    int pi = (int)(gb.PitLane.CenterProgress * gb.CenterLine.Count);
+    double cx = gb.CenterLine.Average(c => c.X), cy = gb.CenterLine.Average(c => c.Y);
+    var pp = gb.CenterLine[pi];
+    double towardsInfield = -Math.Sin(gb.Headings[pi]) * (cx - pp.X) + Math.Cos(gb.Headings[pi]) * (cy - pp.Y);
+    Check(Math.Sign(towardsInfield) == Math.Sign(gb.PitSide), $"Silverstone: the Wing (pit lane) is on the infield side of the Hamilton Straight");
+    double range = gb.Elevation.Max() - gb.Elevation.Min();
+    Check(range > 1.5 && range < 4, $"Silverstone: almost flat airfield ({range:0.0} world m of relief)");
+}
+
+{
     // Qualifying: out-lap preparation matters, and in opposite ways on a cold and a hot circuit.
     double QualiLap(string id, OutLapPrep prep, bool fresh)
     {

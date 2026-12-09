@@ -74,7 +74,22 @@ public static class TrackLibrary
             new EscapeZoneDefinition(MonacoLandmarks.SainteDevote, MonacoLandmarks.SainteDevote - 0.008, MonacoLandmarks.SainteDevote + 0.008),
             new EscapeZoneDefinition(MonacoLandmarks.Chicane, MonacoLandmarks.Chicane - 0.01, MonacoLandmarks.Chicane + 0.008),
         },
+        // Silverstone: the big run-offs of the airfield, one per corner (wide tarmac at Village, the Loop,
+        // Brooklands, Luffield, Copse, Stowe, Vale and Club).
+        ["silverstone-circuit"] = new[]
+        {
+            Escape(SilverstoneLandmarks.Village, 0.009, 0.007),
+            Escape(SilverstoneLandmarks.Loop, 0.009, 0.008),
+            Escape(SilverstoneLandmarks.Brooklands, 0.008, 0.008),
+            Escape(SilverstoneLandmarks.Luffield, 0.012, 0.012),
+            Escape(SilverstoneLandmarks.Copse, 0.010, 0.010),
+            Escape(SilverstoneLandmarks.Stowe, 0.011, 0.010),
+            Escape(SilverstoneLandmarks.Vale, 0.007, 0.005),
+            Escape(SilverstoneLandmarks.Club, 0.010, 0.010),
+        },
     };
+
+    private static EscapeZoneDefinition Escape(double apex, double before, double after) => new(apex, (apex - before + 1) % 1, (apex + after) % 1);
 
     /// <summary>
     /// Climate per circuit at its calendar date and session time (chance of rain in a session, heavy share,
@@ -99,12 +114,25 @@ public static class TrackLibrary
     {
         // Pit lane alongside the start straight: in after Anthony Noghes, out past Sainte Devote.
         ["monaco-circuit"] = (new PitLaneDefinition(0.905, 0.045, 0.975), new[] { new DrsZone(0.905, 0.025) }),
+        // The Wing: pit lane alongside the Hamilton Straight, in at Club, out at Abbey/Farm. Overtaking straights:
+        // Wellington (Aintree to Brooklands) and Hamilton (Club to Abbey).
+        ["silverstone-circuit"] = (
+            new PitLaneDefinition(SilverstoneLandmarks.PitEntry, SilverstoneLandmarks.PitExit, (SilverstoneLandmarks.PitEntry + 1 + SilverstoneLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(SilverstoneLandmarks.WellingtonStart + 0.012, SilverstoneLandmarks.WellingtonEnd - 0.01),
+                new DrsZone(SilverstoneLandmarks.ClubExit + 0.004, 0.004),
+            }),
     };
+
+    /// <summary>Circuits whose pit building stands in the infield (Silverstone's Wing, inside the Hamilton Straight).</summary>
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
     {
         ["monaco-circuit"] = 28,
+        ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
     };
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>
@@ -204,7 +232,8 @@ public static class TrackLibrary
         {
             Length = System.Math.Max(length, 1),
             Curvature = SignedCurvature(headings, System.Math.Max(length, 1) / line.Count),
-            PitSide = interior >= 0 ? -1 : 1,
+            // Pits on the outside of the lap, except where the real pit building is in the infield.
+            PitSide = InfieldPits.Contains(raw.Id) ? (interior >= 0 ? 1 : -1) : (interior >= 0 ? -1 : 1),
             Elevation = TrackElevation.Build(raw.Id, line.Count),
             Id = raw.Id,
             Name = raw.Name,

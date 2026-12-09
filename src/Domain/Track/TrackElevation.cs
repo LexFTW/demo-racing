@@ -36,7 +36,6 @@ public static class TrackElevation
         ["spa-circuit"] = 5.5,          // the real one has >100 m of elevation change
         ["austria-circuit"] = 4.5,
         ["brasil-circuit"] = 3.5,
-        ["silverstone-circuit"] = 0.9,  // famously flat
         ["bahrain-circuit"] = 0.8,
         ["madring-circuit"] = 1.0,
         ["summit-circuit"] = 2.0,
@@ -46,6 +45,9 @@ public static class TrackElevation
     /// (see tools/monaco/make_monaco.py), so less exaggeration keeps the Beau Rivage climb believable.</summary>
     private const double MonacoRealToWorld = 0.3;
 
+    /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
+    private const double SilverstoneRealToWorld = 0.22;
+
     public static double[] Build(string trackId, int samples)
     {
         var heights = new double[samples];
@@ -53,6 +55,13 @@ public static class TrackElevation
         {
             // Real profile: harbour ~2 m, Casino Square ~46 m (lowest point at the swimming pool).
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MonacoLandmarks.Heights, (double)i / samples) * MonacoRealToWorld;
+            return heights;
+        }
+        if (trackId == "silverstone-circuit")
+        {
+            // Real profile: an airfield, ~11 m from Vale (lowest) up to the crest after Copse (highest).
+            double low = 149.5;
+            for (int i = 0; i < samples; i++) heights[i] = (SampleKeyframes(SilverstoneLandmarks.Heights, (double)i / samples) - low) * SilverstoneRealToWorld;
             return heights;
         }
         if (trackId == "barcelona-circuit")

@@ -85,7 +85,7 @@ Los huecos se miden por el carril de cada coche, teniendo en cuenta la curvatura
 
 ### Alturas
 
-Montmeló sigue su perfil real (unos 30 m): la recta principal baja hacia la T1, se sube por la T3 hasta Repsol, se baja a Seat, se sube hasta Campsa (el punto más alto) y se cae por la recta de atrás hasta La Caixa (el más bajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. El resto de circuitos tiene colinas suaves según su carácter (Spa y Austria más montañosos, Silverstone casi plano). El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
+Montmeló sigue su perfil real (unos 30 m): la recta principal baja hacia la T1, se sube por la T3 hasta Repsol, se baja a Seat, se sube hasta Campsa (el punto más alto) y se cae por la recta de atrás hasta La Caixa (el más bajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). El resto de circuitos tiene colinas suaves según su carácter (Spa y Austria más montañosos). El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
 
 ### Cambios respecto a la web
 
@@ -425,6 +425,22 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 - **Sin solapes**: cada modelo ocupa un rectángulo girado en el suelo (también las gradas, boxes y vallas publicitarias del circuito) y solo se coloca donde no pisa ninguno, ni la calzada, ni el agua (test de ejes separados).
 - **Rendimiento**: solo la primera fila de edificios proyecta sombra (las filas de detrás, el relleno de la ciudad, yates y palmeras no), lo que reduce los triángulos por fotograma a la mitad (~0,5-0,6 M en onboard).
 - Gradas reales: T/X en el Boulevard Albert 1er, A en Sainte Dévote, B en el Casino y N/O/P en la piscina. Pit lane a lo largo de la recta y zona de adelantamiento en la recta de meta.
+
+## Silverstone (`silverstone-circuit`)
+
+Rehecho desde cero con el trazado real (`tools/silverstone/make_silverstone.py`):
+
+- **Trazado**: línea central real del Grand Prix (configuración Arena, 5,891 km), GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Va en sentido horario, con 720 muestras a 1,3 unidades/m (la misma proporción que Barcelona). Se pasa por un spline Catmull-Rom para que las curvas sean arcos y no polígonos, y las velocidades salen de los radios reales. La meta está en la Hamilton Straight, justo antes de Abbey, para que la parrilla de 22 coches quepa en la recta.
+- **Altimetría**: es un antiguo aeródromo de la RAF y casi plano, con unos 11 m entre Vale (el punto más bajo) y la cresta entre Copse y Maggotts (el más alto). Los puntos de referencia (Abbey, Farm, Village, Loop, Aintree, Wellington, Brooklands, Luffield, Woodcote, Copse, Maggotts-Becketts-Chapel, Hangar, Stowe, Vale, Club) están en `SilverstoneLandmarks`.
+- **Boxes**: el pit lane va por el interior, como el real, junto a la Hamilton Straight: entra en Club y sale en Abbey/Farm. Zonas de adelantamiento en la Wellington Straight y la Hamilton Straight. Escapatorias en Village, Loop, Brooklands, Luffield, Copse, Stowe, Vale y Club.
+- **Escenario** (`TrackBuilder.Silverstone.cs`, modelos en `assets/props/silverstone`, generados con `tools/blender/make_silverstone.py`):
+  - El **Wing**: boxes, dos plantas acristaladas de Paddock Club y el gran tejado en forma de ala volando sobre el pit lane. Se monta en módulos de 12 m a lo largo de todo el pit lane, con las puntas del ala levantadas en los dos extremos.
+  - Los **antiguos boxes** de la recta National (entre Woodcote y Copse) y la **sede del BRDC** en Woodcote.
+  - **Pasarelas** sobre las rectas Wellington, National y Hangar.
+  - Dos **hangares** de la guerra junto a la Hangar Straight.
+  - Las **pistas del aeródromo** en el infield.
+  - El **campo inglés** alrededor: parcelas de cultivo y pasto con setos y robles, bosquecillos y campings de aficionados.
+- **Gradas reales**: International Pits Straight (enfrente del Wing), Abbey, Farm, Village, Aintree, Brooklands, Luffield, Woodcote, National Pit Straight, Copse, Maggotts, Becketts, Chapel, Stowe, Vale y Club.
 
 ## Dificultad de adelantamiento por circuito
 

@@ -135,6 +135,27 @@ public static class ModelLibrary
     }
 
     /// <summary>All meshes of a model with their transforms relative to the recentred, scaled model root.</summary>
+    private static readonly Dictionary<string, Vector3> _modelAnchors = new();
+
+    /// <summary>
+    /// Point of the model (its own units) that <see cref="ExtractMeshes"/> puts at the origin: the centre of its
+    /// bounding box across, its lowest point vertically. Models authored around their own origin can be placed
+    /// exactly by shifting their instance transform by this anchor (times the scale).
+    /// </summary>
+    public static Vector3 ExtractAnchor(string path)
+    {
+        if (_modelAnchors.TryGetValue(path, out var cached)) return cached;
+        var model = Scene(path).Instantiate<Node3D>();
+        var anchor = Vector3.Zero;
+        if (ComputeAabb(model, model.Transform) is { } aabb)
+        {
+            var c = aabb.GetCenter();
+            anchor = new Vector3(c.X, aabb.Position.Y, c.Z);
+        }
+        model.Free();
+        return _modelAnchors[path] = anchor;
+    }
+
     public static List<(Mesh Mesh, Transform3D Transform)> ExtractMeshes(string path, float scale)
     {
         var model = Scene(path).Instantiate<Node3D>();

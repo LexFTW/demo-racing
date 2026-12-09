@@ -130,8 +130,16 @@ public partial class RaceCamera : Camera3D
             }
             case CameraMode.Tv:
             {
-                var offset = new Vector3(0, 0, 1).Rotated(Vector3.Up, _orbitYaw + 0.6f);
-                desired = _smoothedTarget + offset * (10f * _zoom) + Vector3.Up * (7.5f * _zoom);
+                // Orbit from the usual side, or the nearest side that isn't inside a building (a car in its
+                // garage under Silverstone's Wing: look at it from the pit lane instead of from inside the roof).
+                desired = _smoothedTarget;
+                for (int k = 0; k < 8; k++)
+                {
+                    float turn = (k + 1) / 2 * (k % 2 == 1 ? 1 : -1) * Mathf.Pi / 4;
+                    var offset = new Vector3(0, 0, 1).Rotated(Vector3.Up, _orbitYaw + 0.6f + turn);
+                    desired = _smoothedTarget + offset * (10f * _zoom) + Vector3.Up * (7.5f * _zoom);
+                    if (!InsideBuilding(desired) && !InsideBuilding(_smoothedTarget.Lerp(desired, 0.5f))) break;
+                }
                 lookAt = _smoothedTarget;
                 break;
             }
@@ -151,6 +159,13 @@ public partial class RaceCamera : Camera3D
         if (GlobalPosition.DistanceSquaredTo(lookAt) > 0.01f) LookAt(lookAt, Vector3.Up);
         SubjectDistance = GlobalPosition.DistanceTo(Mode == CameraMode.Overview ? lookAt : _smoothedTarget);
         UpdateFocus(SubjectDistance);
+    }
+
+    private static bool InsideBuilding(Vector3 p)
+    {
+        foreach (var (c, half, top) in TrackBuilder.CameraBlockers)
+            if (p.Y < top + 0.8f && Mathf.Abs(p.X - c.X) < half + 0.8f && Mathf.Abs(p.Z - c.Z) < half + 0.8f) return true;
+        return false;
     }
 
     private Vector3 _onboardForward;
