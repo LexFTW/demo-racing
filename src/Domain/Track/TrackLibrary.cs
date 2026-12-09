@@ -63,6 +63,20 @@ public static class TrackLibrary
     };
 
     /// <summary>
+    /// Circuits with their real run-off instead of one at every tight bend: Monaco only has escape roads at
+    /// Sainte Devote and the Nouvelle Chicane; anywhere else the streets are walled in (generated run-off
+    /// at the hairpin or Mirabeau spilled onto the next street and under the buildings).
+    /// </summary>
+    private static readonly Dictionary<string, EscapeZoneDefinition[]> FixedEscapes = new()
+    {
+        ["monaco-circuit"] = new[]
+        {
+            new EscapeZoneDefinition(MonacoLandmarks.SainteDevote, MonacoLandmarks.SainteDevote - 0.008, MonacoLandmarks.SainteDevote + 0.008),
+            new EscapeZoneDefinition(MonacoLandmarks.Chicane, MonacoLandmarks.Chicane - 0.01, MonacoLandmarks.Chicane + 0.008),
+        },
+    };
+
+    /// <summary>
     /// Climate per circuit at its calendar date and session time (chance of rain in a session, heavy share,
     /// changeability, air temperature), from each venue's weather record on race weekends.
     /// </summary>
@@ -202,7 +216,7 @@ public static class TrackLibrary
             CornerFactor = profile.Factor,
             SpeedKmh = profile.Kmh,
             PitLane = pitLane,
-            EscapeZones = TrackGeometry.ComputeEscapeZones(headings, pitLane),
+            EscapeZones = FixedEscapes.TryGetValue(raw.Id, out var escapes) ? escapes.ToList() : TrackGeometry.ComputeEscapeZones(headings, pitLane),
             DrsZones = Fixed.TryGetValue(raw.Id, out var fixedDrs) ? fixedDrs.Drs : TrackGeometry.ComputeDrsZones(profile.Kmh),
             Biome = raw.Biome,
             TimeOfDay = raw.TimeOfDay,

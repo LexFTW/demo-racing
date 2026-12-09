@@ -104,11 +104,17 @@ public static partial class TrackBuilder
     private static bool FitsAt(TrackLayout l, Vector3 pos, Basis basis, float hw, float hd, float clear, bool land = true)
     {
         if (_fp.Overlaps(pos, basis.X, hw, hd)) return false;
-        for (int a = -2; a <= 2; a++)
-        for (int b = -2; b <= 2; b++)
+        // The outline every metre or so (long façades on a bend would slip between sparse samples), and the centre.
+        int nx = Math.Max(2, Mathf.CeilToInt(hw * 2 / 1.2f)), nz = Math.Max(2, Mathf.CeilToInt(hd * 2 / 1.2f));
+        var probes = new List<Vector3> { pos };
+        for (int a = 0; a <= nx; a++)
+            foreach (float b in new[] { -1f, 1f })
+                probes.Add(pos + basis.X * (hw * (2f * a / nx - 1)) + basis.Z * (hd * b));
+        for (int c = 1; c < nz; c++)
+            foreach (float a in new[] { -1f, 1f })
+                probes.Add(pos + basis.X * (hw * a) + basis.Z * (hd * (2f * c / nz - 1)));
+        foreach (var q in probes)
         {
-            if (Math.Abs(a) != 2 && Math.Abs(b) != 2 && !(a == 0 && b == 0)) continue;   // outline and centre
-            var q = pos + basis.X * (hw * a / 2f) + basis.Z * (hd * b / 2f);
             if (clear > 0 && l.DistanceSqToLine(q, 1) < clear * clear) return false;
             if (land && l.HasWater && l.WaterDistance(q.X, q.Z) > -0.4f) return false;
         }
@@ -383,7 +389,7 @@ void fragment() {
         string file, double progress, float side, float gap, float depthM, float widthM, float sink = 0)
     {
         float depth = depthM * MonacoScale, width = widthM * MonacoScale;
-        float clear = l.HalfWidth + 0.6f;
+        float clear = RoadUnit(l) * 0.5f + 0.9f;   // behind the guardrail (road edge + 0.32) with a pavement
         // Try the given spot first, then a little before / after it along the street.
         foreach (double shift in new[] { 0, 0.004, -0.004, 0.008, -0.008, 0.012, -0.012 })
         {
@@ -401,6 +407,10 @@ void fragment() {
             }
         }
     }
+
+    /// <summary>Is this side of the track at this progress inside a run-off area?</summary>
+    private static bool InEscape(TrackLayout l, double p, float side) =>
+        l.Def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.01, z.ExitProgress + 0.01) && l.EscapeSign(z) == side);
 
     private static Vector3 FlatY(this Vector3 v) => new(v.X, 0, v.Z);
 
@@ -444,7 +454,8 @@ void fragment() {
                 bool pitSide = side == l.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.01, pit.ExitProgress + 0.01);
                 var model = Pick(p, row);
                 float w = model.Width * MonacoScale, d = model.Depth * MonacoScale;
-                float gap = kerbside + (pitSide ? l.PitLaneOffset + 3.4f - l.HalfWidth : 0) + row * (5.5f + (float)rng.Next() * 3f) + d / 2;
+                float runoff = InEscape(l, p, side) ? SandOuter(l) + 1.2f - kerbside : 0;
+                float gap = Mathf.Max(0, runoff) + kerbside + (pitSide ? l.PitLaneOffset + 3.4f - l.HalfWidth : 0) + row * (5.5f + (float)rng.Next() * 3f) + d / 2;
                 var pos = l.Center[i] + l.Side[i] * (side * gap);
                 var basis = FacingRoad(pos, l.Center[i]);
                 if (!FitsAt(l, pos, basis, w / 2, d / 2, kerbside - 0.2f)) { s += 2f; continue; }
@@ -506,6 +517,17 @@ void fragment() {
         var models = new[] { ("yacht_large.glb", 70f, 12.6f), ("yacht_medium.glb", 48f, 8.6f), ("yacht_dark.glb", 56f, 10f), ("boat_white.glb", 14f, 4f), ("boat_navy.glb", 14f, 4f) };
         var placed = new List<(Vector3 P, float R)>();
         foreach (var st in structures) placed.Add((st.Position, st.Size * 0.5f));
+        // The run-off at the chicane reaches past the quay: its barrier line is off limits too.
+        foreach (var z in l.Def.EscapeZones)
+        {
+            float zside = l.EscapeSign(z);
+            int zi = l.IndexOf(z.EntryProgress - 0.01), zn = (int)(RaceMath.ForwardProgressDistance(z.EntryProgress - 0.01, z.ExitProgress + 0.01) * l.N);
+            for (int k = 0; k <= zn; k++)
+            {
+                int i = (zi + k) % l.N;
+                placed.Add((l.Center[i] + l.Side[i] * (zside * (SandOuter(l) + 0.3f)), 1.0f));
+            }
+        }
         float edge = l.HalfWidth + TrackLayout.QuayWidth;
         var yachts = new Dictionary<string, List<Transform3D>>();
 
@@ -515,6 +537,12 @@ void fragment() {
         {
             float len = m.Len * YachtScale, beam = m.Beam * YachtScale;
             var circles = new List<(Vector3 P, float R)>();
+            // Bow and stern tips must be in open water too (the circles stop short of them).
+            foreach (float end in new[] { -0.5f, 0.5f })
+            {
+                var tip = pos + bow * (end * len);
+                if (l.WaterDistance(tip.X, tip.Z) < 0.4f) return false;
+            }
             int parts = Mathf.Max(2, Mathf.CeilToInt(len / beam));
             for (int k = 0; k < parts; k++)
             {
@@ -576,15 +604,20 @@ void fragment() {
             double p = (double)i / l.N;
             if (RaceMath.ProgressInRange(p, MonacoLandmarks.TunnelStart - 0.005, MonacoLandmarks.TunnelEnd + 0.005)) continue;
             bool quay = side == l.PitSign && l.HasWater && RaceMath.ProgressInRange(p, MonacoLandmarks.HarbourStart, MonacoLandmarks.HarbourEnd);
-            float lateral = l.HalfWidth + 0.35f + (quay ? TrackLayout.QuayWidth * 0.7f : 0.95f);
+            // Beyond the guardrail with the fronds clear of the road (the canopy is ~1.2 wide); none in the run-off.
+            if (InEscape(l, p, side)) continue;
+            float lateral = l.HalfWidth + 0.35f + (quay ? TrackLayout.QuayWidth * 0.7f : 2.0f);
             var pos = l.Center[i] + l.Side[i] * (side * lateral);
-            if (l.DistanceSqToLine(pos, 1) < (lateral - 0.2f) * (lateral - 0.2f)) continue;
-            if (_fp.Contains(pos, 0.35f)) continue;
+            // Clear of every part of the circuit (hairpin infields are narrow), not only the street it lines.
+            if (l.DistanceSqToLine(pos, 1) < (lateral - 0.05f) * (lateral - 0.05f)) continue;
+            if (_fp.Contains(pos, 0.8f)) continue;
             if (!quay && rng.Next() < 0.55) continue;      // boulevards: here and there
             if (!quay && l.HasWater && l.WaterDistance(pos.X, pos.Z) > -0.3f) continue;
             pos.Y = quay ? l.Center[i].Y - 0.04f : l.TerrainHeight(pos.X, pos.Z);
             float yaw = (float)rng.Next() * Mathf.Tau;
-            var t = new Transform3D(new Basis(Vector3.Up, yaw), pos);
+            // On the narrow quay a smaller palm, so its fronds stay over the quay and not the road.
+            var basis = new Basis(Vector3.Up, yaw).Scaled(Vector3.One * (quay ? 0.62f : 1f));
+            var t = new Transform3D(basis, pos);
             (rng.Next() < 0.6 ? tallList : shortList).Add(t);
         }
         AddMultiChunked(root, tall, 2.5f, tallList, castShadow: false);
