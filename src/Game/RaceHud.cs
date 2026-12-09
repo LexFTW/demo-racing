@@ -289,6 +289,7 @@ public partial class RaceHud : CanvasLayer
         };
         var hv = Fill(new VBoxContainer(), false);
         hv.AddThemeConstantOverride("separation", 0);
+        hv.Alignment = BoxContainer.AlignmentMode.Center;
         _sessionLabel = Text("CARRERA", _bold, 24, Colors.White);
         header.AddThemeStyleboxOverride("normal", Style(CarbonDeep, 6, 16, 6, null, F1Red));
         _sessionLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -492,6 +493,7 @@ public partial class RaceHud : CanvasLayer
         info.Alignment = BoxContainer.AlignmentMode.End;
         var infoPad = Fill(new MarginContainer(), false);
         infoPad.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        infoPad.ClipContents = true;
         foreach (var (side, value) in new[] { ("left", 14), ("bottom", 8), ("top", 8), ("right", 6) }) infoPad.AddThemeConstantOverride($"margin_{side}", value);
         var line = Fill(new HBoxContainer(), false);
         line.AddThemeConstantOverride("separation", 8);
@@ -499,7 +501,8 @@ public partial class RaceHud : CanvasLayer
         var bar = new ColorRect { CustomMinimumSize = new Vector2(4, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
         var name = Text("", _bold, 22, Colors.White);
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        name.ClipText = true;
+        name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        name.CustomMinimumSize = new Vector2(20, 0);
         line.AddChild(pos);
         line.AddChild(bar);
         line.AddChild(name);
@@ -508,7 +511,13 @@ public partial class RaceHud : CanvasLayer
         chip.AddThemeStyleboxOverride("panel", Style(new Color(1, 1, 1, 0.95f), 4, 4, 2));
         var logo = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(38, 24), MouseFilter = Control.MouseFilterEnum.Ignore };
         chip.AddChild(logo);
-        var lap = Text("VUELTA 1", _bold, 15, Muted);
+        // Long texts clip instead of widening the header and pushing the portrait out.
+        var lap = Text("VUELTA 1", _bold, 14, Muted);
+        lap.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        lap.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        lap.CustomMinimumSize = new Vector2(20, 0);
+        lapRow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        chip.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         lapRow.AddChild(chip);
         lapRow.AddChild(lap);
         info.AddChild(line);
@@ -516,7 +525,7 @@ public partial class RaceHud : CanvasLayer
         infoPad.AddChild(info);
         hh.AddChild(infoPad);
 
-        var frame = new PanelContainer { CustomMinimumSize = new Vector2(112, 112), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true };
+        var frame = new PanelContainer { CustomMinimumSize = new Vector2(112, 112), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
         frame.AddThemeStyleboxOverride("panel", Style(Colors.Transparent, 0, 0, 0));
         var portraitBg = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portraitBg);
@@ -1295,11 +1304,11 @@ public partial class RaceHud : CanvasLayer
         card.Position.Text = car.BestLap > 0 || car.Eliminated ? $"{car.Position}º" : "–";
         card.SetupButton.Visible = practice;
         card.SetupButton.Disabled = _last?.Status == RaceStatus.Finished;
-        card.Lap.Text = practice ? (car.Feedback is { } fb ? $"REGLAJE {fb.Satisfaction:0}%" : "REGLAJE: SIN DATOS") : car.Eliminated ? "ELIMINADO" : car.Run switch
+        card.Lap.Text = practice ? (car.Feedback is { } fb ? $"REGLAJE {fb.Satisfaction:0}%" : "SIN REGLAJE") : car.Eliminated ? "ELIMINADO" : car.Run switch
         {
             RunPhase.Garage => "EN EL GARAJE",
-            RunPhase.OutLap => "VUELTA DE SALIDA",
-            RunPhase.InLap => "VUELTA DE ENTRADA",
+            RunPhase.OutLap => "V. DE SALIDA",
+            RunPhase.InLap => "V. DE ENTRADA",
             _ => "VUELTA LANZADA",
         };
         card.AheadCaption.Text = "ÚLTIMA";
