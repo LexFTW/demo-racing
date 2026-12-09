@@ -37,7 +37,7 @@ public sealed record SessionInfo(SessionType Type, string Segment, double TimeRe
 /// <summary>Race-wide flag state, driven by <see cref="RaceStatusMachine"/>.</summary>
 public enum RaceStatus { Formation, Racing, Yellow, SafetyCar, Vsc, RedFlag, Finished }
 
-public enum RaceEventType { RaceStarted, LapCompleted, Overtake, RaceFinished, StatusChanged, PitStop }
+public enum RaceEventType { RaceStarted, LapCompleted, Overtake, RaceFinished, StatusChanged, PitStop, TeamRadio }
 
 public enum SafetyCarPhase { InPit, LeavingPit, Leading, Returning, Gone }
 
@@ -167,7 +167,8 @@ public sealed class RaceCarState
     public RaceCarState Clone() => (RaceCarState)MemberwiseClone();
 }
 
-public sealed record RaceEvent(string Id, double Timestamp, int Lap, RaceEventType Type, string Message, IReadOnlyList<string>? CarIds);
+/// <param name="Radio">Team radio message (for <see cref="RaceEventType.TeamRadio"/>).</param>
+public sealed record RaceEvent(string Id, double Timestamp, int Lap, RaceEventType Type, string Message, IReadOnlyList<string>? CarIds, RadioMessage? Radio = null);
 
 public sealed record SafetyCarState(
     bool Active,

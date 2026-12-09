@@ -254,6 +254,7 @@ public partial class RaceHud : CanvasLayer
     public override void _Process(double delta)
     {
         _time += delta;
+        UpdateRadio();
         for (int i = _toastItems.Count - 1; i >= 0; i--)
         {
             var (item, born) = _toastItems[i];
@@ -374,6 +375,7 @@ public partial class RaceHud : CanvasLayer
         col.AddChild(_toasts);
 
         col.AddChild(Spacer(vertical: true));
+        col.AddChild(BuildRadio());
 
         _menu = BuildMenu();
         col.AddChild(_menu);
@@ -1019,6 +1021,11 @@ public partial class RaceHud : CanvasLayer
 
     public void PushEvent(RaceEvent e)
     {
+        if (e.Type == RaceEventType.TeamRadio)
+        {
+            if (e.Radio != null) QueueRadio(e.Radio);
+            return;
+        }
         if (e.Type is RaceEventType.StatusChanged or RaceEventType.RaceFinished or RaceEventType.RaceStarted)
         {
             _raceControlText.Text = e.Message.ToUpperInvariant();
@@ -1072,6 +1079,7 @@ public partial class RaceHud : CanvasLayer
         _toastItems.Clear();
         _positionChanges.Clear();
         _raceControlBorn = -100;
+        ClearRadio();
     }
 
     private void UpdateFlag(RaceStatus status)

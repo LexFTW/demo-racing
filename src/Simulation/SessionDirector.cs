@@ -286,7 +286,14 @@ public sealed class SessionDirector
     {
         if (_type != SessionType.Practice || run.RunLaps < 1) return;
         if (_isPlayer(car.CarId))
-            news.Add(($"{Surname(car)} vuelve al garaje con comentarios sobre el reglaje", car.CarId));
+        {
+            // Team radio: the worst-feeling part of the set-up (the full report is in the set-up screen).
+            var worst = car.Feedback?.Areas.OrderBy(a => a.Quality).FirstOrDefault();
+            string text = worst == null ? "Vuelvo a boxes. Os paso los comentarios del reglaje."
+                : worst.Quality > 0.85 ? "Vuelvo a boxes. El coche va muy bien, apenas tocaría nada."
+                : $"Vuelvo a boxes. {worst.Comment}";
+            Radio.Add((car.CarId, "setup", text));
+        }
         if (!run.ManualSetup)
         {
             double skill = Drivers.Get(car.DriverId).Abilities.Consistency / 100.0;
@@ -360,6 +367,9 @@ public sealed class SessionDirector
 
     /// <summary>After the car update: lap timing, run decisions, the flag and the end of the segment.</summary>
     /// <returns>Messages worth announcing (new fastest laps, flag, eliminations).</returns>
+    /// <summary>Team radio from the player's drivers queued by the last update (car, topic, text); the engine drains it.</summary>
+    public readonly List<(string CarId, string Topic, string Text)> Radio = new();
+
     public List<(string Message, string? CarId)> AfterUpdate(double dt)
     {
         var news = new List<(string, string?)>();
@@ -382,7 +392,7 @@ public sealed class SessionDirector
             if (car.CrossedLine && !car.InGarage)
             {
                 bool timed = run.HasStart && run.Clean && !car.PitLane;
-                if (timed && _type == SessionType.Qualifying && _isPlayer(car.CarId)) news.Add((TyreRadio(car, run), car.CarId));
+                if (timed && _type == SessionType.Qualifying && _isPlayer(car.CarId)) Radio.Add((car.CarId, "tyres", TyreRadio(car, run)));
                 run.ColdSeconds = run.HotSeconds = 0;
                 if (timed)
                 {
@@ -525,12 +535,11 @@ public sealed class SessionDirector
     /// <summary>The driver's radio after a qualifying lap: how the tyres felt.</summary>
     private static string TyreRadio(RaceCarState car, Run run)
     {
-        string who = Surname(car);
         double lap = Math.Max(1, RaceOrderCalculator.BaseLapSeconds);
-        if (run.ColdSeconds > lap * 0.18) return $"{who}: \"Neumáticos fríos, sin agarre en el primer sector\"";
-        if (run.HotSeconds > lap * 0.18) return $"{who}: \"Se me han pasado de temperatura al final de la vuelta\"";
-        if (car.TyreHeatCycles > 0) return $"{who}: \"Buena vuelta, aunque el juego usado no da más\"";
-        return $"{who}: \"Neumáticos en su punto, vuelta limpia\"";
+        if (run.ColdSeconds > lap * 0.18) return "Neumáticos fríos, sin agarre en el primer sector.";
+        if (run.HotSeconds > lap * 0.18) return "Se me han pasado de temperatura al final de la vuelta.";
+        if (car.TyreHeatCycles > 0) return "Buena vuelta, aunque el juego usado no da más.";
+        return "Neumáticos en su punto, vuelta limpia.";
     }
 
     private static string Surname(RaceCarState car) => Drivers.Get(car.DriverId).Name.Split(' ')[^1];

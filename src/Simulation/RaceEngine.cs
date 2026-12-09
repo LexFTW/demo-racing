@@ -40,6 +40,7 @@ public sealed class RaceEngine
 	private readonly HashSet<string> _retiredCarIds = new();
 	private readonly Dictionary<string, IDriverController> _controllers = new();
 	private readonly Dictionary<string, PlayerDriverController> _playerControllers = new();
+	private readonly TeamRadio _radio;
 	private readonly Dictionary<string, int> _previousStops = new();
 	/// <summary>Overtake Mode is enabled from this lap on (and after each restart, once racing resumes).</summary>
 	public const int DrsFromLap = 3;
@@ -60,6 +61,7 @@ public sealed class RaceEngine
 	{
 		_config = config;
 		Track = track;
+		_radio = new TeamRadio(config.PlayerTeamId, config.Seed, config.TotalLaps);
 		// Lights-out delay: 0.6-3 s after the fifth light, deterministic per race (doesn't touch the RNG stream).
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
@@ -399,6 +401,8 @@ public sealed class RaceEngine
 		DetectOvertakes();
 		DetectPitStops();
 		UpdateCautionState(dt);
+		_radio.Race(_cars, _status.Status, _weather.Wetness, _elapsed, dt);
+		EmitRadio();
 
 		int leaderLap = Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap));
 
@@ -447,6 +451,11 @@ public sealed class RaceEngine
 			if (carId != null) Emit(RaceEventType.StatusChanged, message, carId);
 			else Emit(RaceEventType.StatusChanged, message);
 		}
+		foreach (var (carId, topic, text) in _session.Radio)
+			if (_cars.FirstOrDefault(c => c.CarId == carId) is { } talking) _radio.Comment(talking, topic, text, _elapsed);
+		_session.Radio.Clear();
+		_radio.Timed(_cars, _config.Session, _elapsed);
+		EmitRadio();
 		if (_session.Intermission) IsRunning = false;
 		if (_session.Finished && _status.Status != RaceStatus.Finished)
 		{
@@ -610,10 +619,23 @@ public sealed class RaceEngine
 			Emit(RaceEventType.Overtake,
 				$"{ShortName(winner)} adelanta a {ShortName(loser)} por la P{winner.Position}",
 				winner.CarId, loser.CarId);
+			_radio.Overtake(winner, loser, _elapsed);
 		}
 	}
 
 	private static string ShortName(RaceCarState car) => Drivers.Get(car.DriverId).Name.Split(' ')[^1];
+
+	/// <summary>Publishes the team radio messages queued this tick.</summary>
+	private void EmitRadio()
+	{
+		foreach (var m in _radio.Drain())
+		{
+			var car = _cars.First(c => c.CarId == m.CarId);
+			int lap = _cars.Max(c => Math.Min(c.Lap, _config.TotalLaps));
+			string who = m.Speaker == RadioSpeaker.Driver ? ShortName(car) : "Ingeniero";
+			EventRaised?.Invoke(new RaceEvent($"evt-{++_eventSeq}", _elapsed, lap, RaceEventType.TeamRadio, $"{who}: {m.Text}", new[] { m.CarId }, m));
+		}
+	}
 
 	private void Emit(RaceEventType type, string message, params string[] carIds)
 	{

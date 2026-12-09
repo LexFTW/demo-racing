@@ -595,6 +595,37 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     Check(crawls <= 20, $"traffic slowdowns progressive: {crawls} sudden near-stops on track ({samples} car-ticks; hardest drop {worst / 9.81:0.0} g incl. braking zones)");
 }
 
+{
+    // Team radio: the player's drivers and engineer talk during the race, ask for decisions, and don't spam.
+    List<RaceEvent> RadioRace(uint seed, IReadOnlyList<Shower>? showers)
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(seed, "barcelona-circuit", 15, "ferrari", Showers: showers), TrackLibrary.Get("barcelona-circuit"));
+        var list = new List<RaceEvent>();
+        e.EventRaised += ev => { if (ev.Type == RaceEventType.TeamRadio) list.Add(ev); };
+        e.SetSpeed(1); e.Start();
+        int t = 0; while (!e.IsFinished && t++ < 400_000) e.Tick();
+        return list;
+    }
+    var dry = RadioRace(11, null);
+    var again = RadioRace(11, null);
+    var topics = dry.Select(m => m.Radio!.Topic).ToList();
+    bool everyoneTeam = dry.All(m => m.CarIds![0].StartsWith("ferrari"));
+    bool startAndFinish = new[] { "ferrari-1", "ferrari-2" }.All(id =>
+        dry.Any(m => m.CarIds![0] == id && m.Radio!.Topic == "start") && dry.Any(m => m.CarIds![0] == id && m.Radio!.Topic is "finish" or "retired"));
+    bool decisions = dry.Any(m => m.Radio!.Replies.Count >= 2);
+    var urgentTopics = new HashSet<string> { "start", "finish", "retired", "safetycar", "vsc", "lastlap", "pitstop", "damage", "rain", "wetcall", "drycall", "tyres", "mistake" };
+    bool calm = dry.GroupBy(m => m.CarIds![0]).All(g =>
+    {
+        var plain = g.Where(m => !urgentTopics.Contains(m.Radio!.Topic)).Select(m => m.Timestamp).ToList();
+        return plain.Zip(plain.Skip(1), (a, b) => b - a).All(d => d >= TeamRadio.MinGapSeconds - 1e-6);
+    });
+    bool same = dry.Select(m => m.Message).SequenceEqual(again.Select(m => m.Message));
+    Check(everyoneTeam && startAndFinish && decisions && calm && same && dry.Count is > 8 and < 80,
+        $"team radio: {dry.Count} messages ({string.Join(", ", topics.GroupBy(x => x).Select(g => $"{g.Key} {g.Count()}"))}), same every run");
+    var wet = RadioRace(11, new[] { new Shower(300, 99999, 0.6) });
+    Check(wet.Any(m => m.Radio!.Topic is "rain" or "wetcall"), $"team radio in the rain: {string.Join(" | ", wet.Where(m => m.Radio!.Topic is "rain" or "wetcall" or "drycall").Select(m => m.Message).Take(3))}");
+}
+
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
 return failures == 0 ? 0 : 1;
 

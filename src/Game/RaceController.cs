@@ -143,6 +143,20 @@ public partial class RaceController : Node3D
             _engine.SetDriverMode(id, mode);
             _hud.SetOrders(_engine.PlayerOrders(id));
         };
+        // Answers to the team radio: orders for that car.
+        _hud.RadioReplied += (id, action) =>
+        {
+            switch (action)
+            {
+                case RadioAction.BoxThisLap: _engine.RequestPit(id, true); break;
+                case RadioAction.StayOut: _engine.RequestPit(id, false); break;
+                case RadioAction.Push: _engine.SetDriverMode(id, DriverMode.Push); break;
+                case RadioAction.Normal: _engine.SetDriverMode(id, DriverMode.Normal); break;
+                case RadioAction.Conserve: _engine.SetDriverMode(id, DriverMode.Conserve); break;
+                case RadioAction.Harvest: _engine.SetEnergyMode(id, EnergyMode.Harvest); break;
+            }
+            _hud.SetOrders(_engine.PlayerOrders(id));
+        };
         _hud.PitToggled += id =>
         {
             if (_engine.PlayerOrders(id) is { } o) _engine.RequestPit(id, !o.PitRequested);
@@ -277,6 +291,7 @@ public partial class RaceController : Node3D
         _engine.EventRaised += e =>
         {
             _hud.PushEvent(e);
+            if (e.Type == RaceEventType.TeamRadio) _audio.RadioBeep();
             // The nearest grandstands roar for an overtake and for the start.
             if (e.Type is RaceEventType.Overtake or RaceEventType.RaceStarted && e.CarIds is { Count: > 0 } ids && _views.TryGetValue(ids[0], out var v))
                 GameAudio.Cheer(v.Root.GlobalPosition);

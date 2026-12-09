@@ -152,6 +152,39 @@ public partial class GameAudio : Node
     /// <summary>A light of the start gantry came on.</summary>
     public void StartLight() => _beep?.Play();
 
+    private AudioStreamPlayer? _radio;
+
+    /// <summary>Team radio: the squelch and two-tone beep of the channel opening.</summary>
+    public void RadioBeep()
+    {
+        if (_radio == null)
+        {
+            _radio = new AudioStreamPlayer { Stream = MakeRadioBeep(), VolumeDb = -10 };
+            AddChild(_radio);
+        }
+        _radio.Play();
+    }
+
+    private static AudioStreamWav MakeRadioBeep()
+    {
+        const int rate = 22050;
+        int n = (int)(rate * 0.32);
+        var data = new byte[n * 2];
+        var rng = new Random(7);
+        for (int i = 0; i < n; i++)
+        {
+            double t = (double)i / rate, v;
+            if (t < 0.06) v = (rng.NextDouble() * 2 - 1) * 0.35 * (1 - t / 0.06);                  // squelch
+            else if (t < 0.15) v = Math.Sin(2 * Math.PI * 1320 * t) * 0.3;                          // beep
+            else if (t < 0.24) v = Math.Sin(2 * Math.PI * 990 * t) * 0.3;                           // second tone
+            else v = (rng.NextDouble() * 2 - 1) * 0.08 * (1 - (t - 0.24) / 0.08);                   // static tail
+            short s = (short)Math.Clamp(v * 32767, -32768, 32767);
+            data[2 * i] = (byte)(s & 0xff);
+            data[2 * i + 1] = (byte)((s >> 8) & 0xff);
+        }
+        return new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = rate, Stereo = false, Data = data };
+    }
+
     // ---------------------------------------------------------------- crowd
 
     /// <summary>Clears the crowd emitters (new circuit).</summary>

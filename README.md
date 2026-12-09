@@ -427,6 +427,34 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 - **Rendimiento**: solo la primera fila de edificios proyecta sombra (las filas de detrás, el relleno de la ciudad, yates y palmeras no), lo que reduce los triángulos por fotograma a la mitad (~0,5-0,6 M en onboard).
 - Gradas reales: T/X en el Boulevard Albert 1er, A en Sainte Dévote, B en el Casino y N/O/P en la piscina. Pit lane a lo largo de la recta y zona de adelantamiento en la recta de meta.
 
+## Radio del equipo
+
+Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`Simulation/TeamRadio.cs`, panel en `RaceHud.Radio.cs`). El panel sale encima de la barra de control, con la foto del piloto (o «ING» para el ingeniero), el color del equipo, un medidor de voz mientras habla y el mensaje entre comillas.
+
+- **Carrera, el piloto habla de**:
+  - la salida (posiciones ganadas o perdidas en la primera vuelta);
+  - los neumáticos: «empiezan a caer» y «no me quedan, ¿paramos?»;
+  - el sobrecalentamiento y la batería baja;
+  - la lluvia y la línea seca;
+  - los daños;
+  - sus errores;
+  - los adelantamientos que hace y los que le hacen;
+  - cuando tiene el DRS del de delante.
+- **Carrera, el ingeniero avisa de**:
+  - el safety car y el VSC;
+  - la presión del coche de detrás;
+  - las banderas azules;
+  - la parada hecha;
+  - la última vuelta;
+  - el resultado.
+- **Decisiones**: algunos mensajes traen respuestas que se convierten en órdenes para ese coche. Por ejemplo, BOX ESTA VUELTA / AGUANTA, ¡ATACA! / PACIENCIA, DEFIENDE / CUIDA GOMAS, BOX PARA INTERMEDIOS, MODO RECARGA. El piloto confirma («Box, box. Entendido.»).
+- **Libres y clasificación**: al volver a boxes, el piloto comenta la parte del reglaje que peor siente. Tras cada vuelta lanzada de la qualy, cuenta cómo iban los neumáticos (antes estos mensajes salían en Dirección de carrera). El ingeniero avisa si quedáis eliminados.
+- **Sin agobiar**:
+  - Cada coche espera al menos 22 s de simulación entre mensajes, y el equipo 7 s, salvo lo urgente.
+  - Los mensajes van en cola, de uno en uno. Uno sin pregunta dura 7 s (3,5 s si hay otros esperando) y se cierra al tocarlo. Uno con pregunta espera 14 s la respuesta.
+  - Si se acumulan más de 4, se descarta la charla más antigua y se conservan las preguntas.
+- **Sonido**: un pitido de radio con estática (generado en código) al abrir el canal.
+
 ## Silverstone (`silverstone-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/silverstone/make_silverstone.py`):
