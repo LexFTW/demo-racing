@@ -383,7 +383,44 @@ public static partial class TrackBuilder
 
         var circuit = batch.Commit("Circuit");
         circuit.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; // flat: it only receives shadows
+        MakeGlowable(circuit);
         return circuit;
+    }
+
+    /// <summary>
+    /// The circuit's own materials (asphalt, lines, kerbs, grid, pit lane), each able to glow in its own colour:
+    /// at night the track shines under the floodlights (see <see cref="SetTrackGlow"/>).
+    /// </summary>
+    private static readonly List<(BaseMaterial3D Material, float Weight)> _glowMaterials = new();
+
+    private static void MakeGlowable(MeshInstance3D circuit)
+    {
+        _glowMaterials.Clear();
+        if (circuit.Mesh is not ArrayMesh mesh) return;
+        for (int k = 0; k < mesh.GetSurfaceCount(); k++)
+        {
+            if (mesh.SurfaceGetMaterial(k) is not BaseMaterial3D m) continue;
+            var copy = (BaseMaterial3D)m.Duplicate();
+            copy.EmissionEnabled = true;
+            copy.Emission = copy.AlbedoColor;
+            if (copy.AlbedoTexture != null)
+            {
+                copy.EmissionTexture = copy.AlbedoTexture;
+                copy.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
+            }
+            copy.EmissionEnergyMultiplier = 0;
+            mesh.SurfaceSetMaterial(k, copy);
+            // The asphalt, lines and kerbs shine; the grass verges beside them stay dark.
+            var c = copy.AlbedoColor;
+            bool grass = c.G > c.R * 1.08f && c.G > c.B * 1.04f;
+            _glowMaterials.Add((copy, grass ? 0.1f : 1f));
+        }
+    }
+
+    /// <summary>How much the track shines on its own (0 by day, up to 1 at night).</summary>
+    public static void SetTrackGlow(float glow)
+    {
+        foreach (var (m, weight) in _glowMaterials) m.EmissionEnergyMultiplier = 0.3f * weight * glow;
     }
 
     /// <summary>

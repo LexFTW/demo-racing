@@ -565,6 +565,8 @@ public partial class RaceController : Node3D
         if (_layout?.Def.TimeOfDay == TimeOfDay.Twilight && _horizonMaterial != null && _environment.Environment is { } envNow)
             _horizonMaterial.AlbedoColor = envNow.FogLightColor;
         _pools.UpdateLights(GetViewport().GetCamera3D(), _weatherFx.LightsLevel, _weatherFx.PoolStrength, delta);
+        // At night the track shines on its own (the floodlights alone left it too dark).
+        TrackBuilder.SetTrackGlow(_weatherFx.TrackGlow);
     }
 
     private bool _nightShown;

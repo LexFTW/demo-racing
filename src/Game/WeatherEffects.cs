@@ -19,6 +19,14 @@ public partial class WeatherEffects : Node3D
     private float _rainNow, _cloudNow, _wetNow, _lightsNow;
     private StandardMaterial3D? _lamps;
 
+    /// <summary>How much the track itself shines: full at night, coming up through the sunset-to-night cycle.</summary>
+    public float TrackGlow => _timeOfDay switch
+    {
+        Domain.Track.TimeOfDay.Night => 1f,
+        Domain.Track.TimeOfDay.Twilight => Mathf.SmoothStep(DayCycle.Sunset, 0.8f, Mathf.Max(0, _phase)),
+        _ => 0f,
+    };
+
     /// <summary>How far the floodlights are up (0..1).</summary>
     public float LightsLevel => Mathf.Max(0, _lightsNow);
     /// <summary>How strongly their pools show: plain at night, softer at dusk or under a grey day sky.</summary>
