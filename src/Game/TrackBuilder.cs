@@ -713,7 +713,7 @@ public static partial class TrackBuilder
                 float dist = _street
                     ? (escape ? SandOuter(layout) + 0.3f : roadEdge + 0.32f)
                     : Mathf.Max(escape ? SandOuter(layout) + 0.6f : roadEdge + 0.9f, reach(probe + layout.Side[i] * side * 0.5f) + 0.4f);
-                var pos = layout.Center[i] + layout.Side[i] * (side * dist);
+                var pos = layout.Center[i] + layout.Side[i] * (side * dist) + Vector3.Up * layout.BankLift(i, side * dist);
                 bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
                     || structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.5f);
                 if (blocked) { last = null; continue; }

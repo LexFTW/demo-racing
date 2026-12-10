@@ -31,6 +31,11 @@ public sealed class TrackLayout
     private readonly float[] _clearance;
     private readonly float[] _curvature;
     private readonly float[] _arc;
+    private readonly float[] _bank;
+    /// <summary>Banking is drawn steeper than real by the same factor as the circuits' heights (real-to-world
+    /// heights ~0.22 per metre against ~0.13 horizontally), so it reads as it does at the track.</summary>
+    private const float BankExaggeration = 1.7f;
+    private readonly float[] _bankOutside;
     private float[,]? _terrain;
     private Vector3 _terrainOrigin;
 
@@ -90,6 +95,27 @@ public sealed class TrackLayout
             }
             _clearance[i] = Mathf.Sqrt(best) * 0.5f;
         }
+
+        // Banked corners: slope per sample, eased in and out, tilting up towards the outside of the bend.
+        _bank = new float[N];
+        _bankOutside = new float[N];
+        if (TrackLibrary.BankedTurns.TryGetValue(def.Id, out var banks))
+            foreach (var (from, to, slope) in banks)
+            {
+                double span = RaceMath.ForwardProgressDistance(from, to);
+                int i0 = (int)Math.Round(from * N), count = (int)Math.Round(span * N);
+                float turn = 0;
+                for (int k = 0; k <= count; k++) turn += _curvature[(i0 + k) % N];
+                float outside = turn >= 0 ? -1f : 1f;
+                for (int k = 0; k <= count; k++)
+                {
+                    float u = (float)k / Math.Max(1, count);
+                    float ease = Mathf.SmoothStep(0, 1, Mathf.Min(u, 1 - u) / 0.2f);
+                    int i = (i0 + k) % N;
+                    _bank[i] = Mathf.Max(_bank[i], (float)slope * BankExaggeration * ease);
+                    _bankOutside[i] = outside;
+                }
+            }
 
         // Horizontal arc length along the centre line, for placing kit pieces by distance.
         _arc = new float[N + 1];
@@ -231,8 +257,8 @@ public sealed class TrackLayout
     {
         var (i, t) = AtArc(s);
         int j = (i + 1) % N;
-        var a = raw ? Center[i] + Side[i] * lateral : EdgePoint(i, lateral);
-        var b = raw ? Center[j] + Side[j] * lateral : EdgePoint(j, lateral);
+        var a = raw ? Center[i] + Side[i] * lateral + Vector3.Up * BankLift(i, lateral) : EdgePoint(i, lateral);
+        var b = raw ? Center[j] + Side[j] * lateral + Vector3.Up * BankLift(j, lateral) : EdgePoint(j, lateral);
         return a.Lerp(b, t);
     }
 
@@ -243,12 +269,44 @@ public sealed class TrackLayout
         return (i + t) / N;
     }
 
-    /// <summary>Point offset sideways from centre-line sample <paramref name="i"/> (clamped, with elevation).</summary>
+    /// <summary>Point offset sideways from centre-line sample <paramref name="i"/> (clamped, with elevation and banking).</summary>
     public Vector3 EdgePoint(int i, float lateral)
     {
         i = ((i % N) + N) % N;
-        return Center[i] + Side[i] * ClampLateral(i, lateral);
+        float clamped = ClampLateral(i, lateral);
+        return Center[i] + Side[i] * clamped + Vector3.Up * BankLift(i, clamped);
     }
+
+    /// <summary>How far up the banking the surface is at <paramref name="lateral"/> from sample <paramref name="i"/>:
+    /// pivoting on the inside edge (which stays at the road's height), rising across the road and kerb to the
+    /// top of the banking just beyond the outside kerb, flat beyond.</summary>
+    public float BankLift(int i, float lateral)
+    {
+        i = ((i % N) + N) % N;
+        float slope = _bank[i];
+        if (slope <= 0) return 0;
+        float across = lateral * _bankOutside[i] + HalfWidth;
+        return slope * Mathf.Clamp(across, 0, BankTop);
+    }
+
+    /// <summary>Banking lift at fractional lap progress.</summary>
+    public float BankLiftAt(double progress, float lateral)
+    {
+        double exact = RaceMath.WrapProgress(progress) * N;
+        int i0 = (int)Math.Floor(exact) % N;
+        float t = (float)(exact - Math.Floor(exact));
+        return Mathf.Lerp(BankLift(i0, lateral), BankLift(i0 + 1, lateral), t);
+    }
+
+    /// <summary>Sideways slope of the surface along +lateral (rise over run) at fractional lap progress.</summary>
+    public float BankGradientAt(double progress, float lateral)
+        => (BankLiftAt(progress, lateral + 0.1f) - BankLiftAt(progress, lateral - 0.1f)) / 0.2f;
+
+    /// <summary>Lateral width over which a banked road rises: road, outside kerb and a strip for the barrier.</summary>
+    private float BankTop => 2 * HalfWidth + KerbWidth + 1.2f;
+
+    /// <summary>True where the road is banked.</summary>
+    public bool IsBanked(int i) => _bank[((i % N) + N) % N] > 0;
 
     /// <summary>Track height (m) at fractional lap progress.</summary>
     public float HeightAt(double progress)
@@ -271,7 +329,7 @@ public sealed class TrackLayout
     public (Vector3 Position, double Heading, float Pitch) Pose(double progress, float lateral, float lift = 0)
     {
         var (point, heading) = TrackGeometry.Sample(Def, progress);
-        var pos = ToWorld(point, HeightAt(progress) + lift) + SideOf(heading) * lateral;
+        var pos = ToWorld(point, HeightAt(progress) + lift + BankLiftAt(progress, lateral)) + SideOf(heading) * lateral;
         return (pos, heading, -Mathf.Atan(GradeAt(progress)));
     }
 
@@ -438,6 +496,7 @@ public sealed class TrackLayout
             }
         }
         KeepGroundUnderSurfaces();
+        RaiseGroundUnderBanking();
     }
 
     /// <summary>
@@ -488,5 +547,47 @@ public sealed class TrackLayout
                 Clamp(q.X, q.Z, c.Y, pitHalf);
             }
         }
+    }
+
+    /// <summary>
+    /// Builds the embankment under banked corners: the ground rises to just under the tilted road and its
+    /// barrier strip, and falls away beyond the top of the banking at an embankment slope.
+    /// </summary>
+    private void RaiseGroundUnderBanking()
+    {
+        var grid = _terrain!;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        const float slope = 0.6f, below = 0.25f;
+        // Each ground cell takes its height from the nearest banked sample along the road only, so the
+        // climbing, easing-in banking never lifts a cell above the road where the next samples are higher.
+        var nearest = new float[w, h];
+        var target = new float[w, h];
+        for (int gx = 0; gx < w; gx++) for (int gz = 0; gz < h; gz++) nearest[gx, gz] = float.MaxValue;
+        for (int i = 0; i < N; i++)
+        {
+            if (_bank[i] <= 0) continue;
+            var c = Center[i];
+            var fwd = new Vector3(-Side[i].Z, 0, Side[i].X);
+            float top = c.Y + _bank[i] * BankTop;
+            float extent = BankTop + (top - c.Y) / slope + TerrainCell;
+            int x0 = Math.Max(0, (int)((c.X - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((c.X + extent - _terrainOrigin.X) / TerrainCell) + 1);
+            int z0 = Math.Max(0, (int)((c.Z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((c.Z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
+            for (int gx = x0; gx <= x1; gx++)
+            for (int gz = z0; gz <= z1; gz++)
+            {
+                var d = new Vector3(_terrainOrigin.X + gx * TerrainCell - c.X, 0, _terrainOrigin.Z + gz * TerrainCell - c.Z);
+                float along = Mathf.Abs(d.Dot(fwd));
+                if (along >= nearest[gx, gz] || d.Length() > extent) continue;
+                float across = d.Dot(Side[i]) * _bankOutside[i] + HalfWidth;
+                if (across < 0) continue;                       // the inside stays as it is
+                nearest[gx, gz] = along;
+                target[gx, gz] = across <= BankTop
+                    ? c.Y + _bank[i] * across - below
+                    : top - below - (across - BankTop) * slope;
+            }
+        }
+        for (int gx = 0; gx < w; gx++)
+        for (int gz = 0; gz < h; gz++)
+            if (nearest[gx, gz] < float.MaxValue && target[gx, gz] > grid[gx, gz]) grid[gx, gz] = target[gx, gz];
     }
 }

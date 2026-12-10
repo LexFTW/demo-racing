@@ -210,6 +210,17 @@ public static class TrackLibrary
     };
 
     /// <summary>Circuits whose pit building stands in the infield (Silverstone's Wing, inside the Hamilton Straight).</summary>
+    /// <summary>
+    /// Banked corners: the road tilts up towards the outside of the bend, by <c>Slope</c> (rise over run, so
+    /// 0.24 = 24 %) between <c>From</c> and <c>To</c>, easing in and out over the first and last fifth.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (double From, double To, double Slope)[]> BankedTurns =
+        new Dictionary<string, (double, double, double)[]>
+        {
+            // La Monumental (Turn 12): 550 m of banking at up to 24 %, the FIA maximum.
+            ["madring-circuit"] = new[] { (MadringLandmarks.MonumentalEntry - 0.006, MadringLandmarks.MonumentalExit + 0.004, 0.24) },
+        };
+
     private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>

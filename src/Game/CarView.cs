@@ -408,6 +408,14 @@ void fragment() {
 
         Root.Position = pos;
         Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset, 0);
+        // On banking, roll the car with the road surface.
+        float bankGrade = _layout.BankGradientAt(progress, _lateral);
+        if (bankGrade != 0)
+        {
+            var b = Root.Basis;
+            float across = b.X.Normalized().Dot(TrackLayout.SideOf(heading));
+            Root.Basis = new Basis(b.Z.Normalized(), Mathf.Atan(bankGrade * across)) * b;
+        }
         UpdateTyreEffects(curr.Mistake, travelled);
 
         // For the onboard camera: speed, how far up the kerb the car is, and whether it is in trouble.
