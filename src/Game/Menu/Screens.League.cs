@@ -85,7 +85,7 @@ public partial class LeagueScreen : MenuScreen
         await LoadCars();
         _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
         _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
-        if (_page == Page.Auctions || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
+        if (_page is Page.Auctions or Page.Drivers || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
         Build();
     }
 

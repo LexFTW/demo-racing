@@ -606,7 +606,8 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
     - **Pilotos** (`Screens.Drivers.cs`), al estilo del Motorsport Manager:
       - A la izquierda se elige el piloto 1 o el 2.
       - En el centro está su foto con el mono del equipo (`DriverArt.Portrait`, la misma del HUD de carrera) sobre un fondo del color del equipo. Debajo van el nombre, el país, la edad, las estrellas actuales y de potencial y su valor.
-      - A la derecha, sus siete habilidades en barras de 20 segmentos (`SegmentBar`), con lo que le queda por crecer en contorno. Debajo, su temporada (puesto en el Mundial, puntos, victorias, podios y abandonos), sus últimas carreras en fichas de color, el ingeniero de pista y sus puntos fuertes y mejorables.
+      - En medio, sus siete habilidades en barras compactas de 20 segmentos (`SegmentBar`), con lo que le queda por crecer en contorno. Debajo, su temporada (puesto en el Mundial, puntos, victorias, podios y abandonos), sus últimas carreras en fichas de color y sus puntos fuertes y mejorables.
+      - A la derecha, el contrato: salario por temporada (una quinta parte de su valor) y por carrera, lo que costó en la subasta o si fue un asiento libre asignado, el valor de mercado, la duración y el ingeniero de pista. Debajo, su coche: el ritmo frente a la parrilla, el riesgo de avería y las seis piezas con su estado, y un acceso al garaje con ese coche.
     - **Personal:** la nómina y los tres departamentos con sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
     - **Mercado:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
