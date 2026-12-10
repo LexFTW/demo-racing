@@ -5,7 +5,11 @@ using System.Linq;
 namespace DemoRacing.Domain;
 
 /// <summary>The team's infrastructure: each facility has a level (1..5) and each era values them differently.</summary>
-public enum Facility { WindTunnel, EngineCentre, ChassisWorkshop, Simulator, Factory }
+public enum Facility
+{
+    WindTunnel, EngineCentre, ChassisWorkshop, Simulator, Factory,
+    Offices, YouthAcademy, Scouting, Medical, DataCentre, TestTrack, Hospitality,
+}
 
 /// <summary>
 /// An era of the regulations (like the V10, V8, hybrid or ground-effect years of F1). It sets how much of
@@ -113,7 +117,14 @@ public static class Eras
         Facility.EngineCentre => "Centro de motores",
         Facility.ChassisWorkshop => "Taller de chasis",
         Facility.Simulator => "Simulador",
-        _ => "Fábrica",
+        Facility.Factory => "Fábrica",
+        Facility.Offices => "Oficinas",
+        Facility.YouthAcademy => "Academia",
+        Facility.Scouting => "Ojeadores",
+        Facility.Medical => "Centro de rendimiento",
+        Facility.DataCentre => "Centro de datos",
+        Facility.TestTrack => "Pista de pruebas",
+        _ => "Hospitality",
     };
 
     public static string What(Facility f) => f switch
@@ -122,7 +133,29 @@ public static class Eras
         Facility.EngineCentre => "mejora los diseños de motor y caja de cambios",
         Facility.ChassisWorkshop => "mejora los diseños de suspensión y frenos",
         Facility.Simulator => "más ritmo de los pilotos en carrera",
-        _ => "abarata las unidades y, a nivel 3, permite un tercer diseño a la vez",
+        Facility.Factory => "abarata las unidades y, a nivel 3, permite un tercer diseño a la vez",
+        Facility.Offices => "más dinero de los patrocinadores en cada carrera",
+        Facility.YouthAcademy => "forma a tus pilotos: más ritmo en carrera",
+        Facility.Scouting => "descubre antes los datos de los pilotos en subasta",
+        Facility.Medical => "forma física y concentración: vueltas más regulares",
+        Facility.DataCentre => "telemetría de neumáticos: menos desgaste en carrera",
+        Facility.TestTrack => "las piezas nuevas salen más fiables y se gastan menos",
+        _ => "actos de patrocinador más lucrativos cada semana",
+    };
+
+    /// <summary>The facility's current effect, in words (for its card).</summary>
+    public static string Effect(Facility f, int level, Era era) => f switch
+    {
+        Facility.Simulator => $"+{(SimulatorPace(level, era) - 1) * 100:0.00} % de ritmo",
+        Facility.Factory => $"unidades −{(1 - UnitCostFactor(level, era)) * 100:0} %, {MaxProjects(level)} diseños a la vez",
+        Facility.Offices => $"patrocinadores +{(SponsorFactor(level, era) - 1) * 100:0} %",
+        Facility.YouthAcademy => $"+{(AcademyPace(level, era) - 1) * 100:0.00} % de ritmo",
+        Facility.Scouting => ScoutingReveal(level) == 0 ? "sin ventaja en las subastas" : $"ve {ScoutingReveal(level)} ronda{(ScoutingReveal(level) > 1 ? "s" : "")} por delante en las subastas",
+        Facility.Medical => $"−{(1 - MedicalNoise(level, era)) * 100:0} % de irregularidad",
+        Facility.DataCentre => $"−{(1 - TyreWearFactor(level, era)) * 100:0} % de desgaste de neumáticos",
+        Facility.TestTrack => $"+{TestTrackReliability(level, era) * 100:0} pts de fiabilidad, −{(1 - TestTrackWear(level, era)) * 100:0} % de desgaste",
+        Facility.Hospitality => $"actos de patrocinador +{(EventFactor(level, era) - 1) * 100:0} %",
+        _ => $"+{(DesignBonus(level, era, f) - 1) * 100:0} % en los diseños",
     };
 
     /// <summary>The facility that boosts a department's designs.</summary>
@@ -140,7 +173,7 @@ public static class Eras
     public static int UpgradeDays(int level) => 7 * Math.Max(1, level);
 
     /// <summary>Upkeep per race of a facility.</summary>
-    public static long Upkeep(int level) => level * 80_000L;
+    public static long Upkeep(int level) => level * 40_000L;
 
     /// <summary>Design gain from the department's facility: +6 % per level above 1, scaled by the era.</summary>
     public static double DesignBonus(int level, Era era, Facility f) => 1 + 0.06 * (level - StartLevel) * era.Impact(f);
@@ -152,6 +185,25 @@ public static class Eras
     public static double UnitCostFactor(int level, Era era) => Math.Max(0.5, 1 - 0.08 * (level - StartLevel) * era.Impact(Facility.Factory));
 
     public static int MaxProjects(int factoryLevel) => factoryLevel >= 3 ? 3 : 2;
+
+    private static double Steps(int level, Era era, Facility f) => (level - StartLevel) * era.Impact(f);
+
+    /// <summary>Offices: the race sponsors pay +5 % per level above 1.</summary>
+    public static double SponsorFactor(int level, Era era) => 1 + 0.05 * Steps(level, era, Facility.Offices);
+    /// <summary>Hospitality: the weekly sponsor event pays +20 % per level above 1.</summary>
+    public static double EventFactor(int level, Era era) => 1 + 0.2 * Steps(level, era, Facility.Hospitality);
+    /// <summary>Youth academy: the team's drivers +0.08 % pace per level above 1.</summary>
+    public static double AcademyPace(int level, Era era) => 1 + 0.0008 * Steps(level, era, Facility.YouthAcademy);
+    /// <summary>Scouting: auction rounds seen ahead (one at level 3, two at level 5).</summary>
+    public static int ScoutingReveal(int level) => (level - StartLevel) / 2;
+    /// <summary>Medical and performance centre: lap-to-lap noise −6 % per level above 1.</summary>
+    public static double MedicalNoise(int level, Era era) => Math.Max(0.5, 1 - 0.06 * Steps(level, era, Facility.Medical));
+    /// <summary>Data centre: tyre wear −2 % per level above 1.</summary>
+    public static double TyreWearFactor(int level, Era era) => Math.Max(0.8, 1 - 0.02 * Steps(level, era, Facility.DataCentre));
+    /// <summary>Test track: new parts +1.5 reliability points per level above 1…</summary>
+    public static double TestTrackReliability(int level, Era era) => 0.015 * Steps(level, era, Facility.TestTrack);
+    /// <summary>…and fitted parts wear 5 % less per level above 1.</summary>
+    public static double TestTrackWear(int level, Era era) => Math.Max(0.6, 1 - 0.05 * Steps(level, era, Facility.TestTrack));
 
     // ---------- Season end ----------
 

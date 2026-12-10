@@ -1074,6 +1074,19 @@ void CarDevelopmentChecks()
     var grid = CarDevelopment.GridPace(new List<(string, IReadOnlyDictionary<CarStat, double>, int)>
         { ("a", CarDevelopment.CarStats(engine), 1), ("b", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 1), ("c", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 3) }, spa, reg);
     Check(grid["a"] > 1 && grid["b"] < 1 && grid["c"] > grid["b"], "pace is relative to the grid's average car, and the simulator adds pace");
+    var regEra = Eras.Get(null);
+    Check(Enum.GetValues<Facility>().Length == 12 && Enum.GetValues<Facility>().All(f => Eras.Effect(f, 1, regEra).Length > 0)
+        && Eras.SponsorFactor(5, regEra) > 1.19 && Eras.EventFactor(3, regEra) > 1.39 && Eras.ScoutingReveal(1) == 0 && Eras.ScoutingReveal(3) == 1 && Eras.ScoutingReveal(5) == 2
+        && Eras.MedicalNoise(5, regEra) < 1 && Eras.TyreWearFactor(5, regEra) < 1 && Eras.TestTrackReliability(5, regEra) > 0.05 && Eras.AcademyPace(5, regEra) > 1,
+        "12 facilities, each with its effect (offices, hospitality, scouting, medical, data, test track, academy…)");
+    Teams.Traits = new Dictionary<string, CarTraits> { ["ferrari-1"] = new(1, 0.5) };
+    var wearRace = new RaceEngine(new RaceSimulationConfig(20260101, "silverstone-circuit", 8, "ferrari"), TrackLibrary.Get("silverstone-circuit"));
+    wearRace.Start();
+    for (int i = 0; i < 9000 && !wearRace.IsFinished; i++) wearRace.Tick();
+    var w1 = wearRace.LastSnapshot!.Cars.First(c => c.CarId == "ferrari-1").TyreWear;
+    var w2 = wearRace.LastSnapshot!.Cars.First(c => c.CarId == "ferrari-2").TyreWear;
+    Teams.Traits = null;
+    Check(w1 < w2 * 0.8, $"the data centre's tyre telemetry: half the wear factor wears the tyres less ({w1:P0} vs {w2:P0})");
     Check(CarDevelopment.Effective(10, 0.2) < CarDevelopment.Effective(10, 0.9) && CarDevelopment.FailureChance(0.72, 0.3) > CarDevelopment.FailureChance(0.92, 1),
         "worn parts lose performance; unreliable, worn parts break more");
 

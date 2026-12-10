@@ -152,10 +152,77 @@ public partial class LeagueScreen
         BuildGridComparison(GridPace(CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra)));
     }
 
-    private void BuildFacilitiesPage()
+    private Facility _hqSelected = Facility.Offices;
+    private VBoxContainer? _hqPanel;
+
+    /// <summary>
+    /// Sede › Instalaciones: the 3D campus fills the page; the selected building's card on the right
+    /// (level, what it does now and at the next level, how this era values it, the works).
+    /// </summary>
+    private Control BuildHq()
     {
-        if (!CarsReady(out var mine)) return;
-        BuildFacilities(mine);
+        var stage = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        var mine = MyTeam;
+        if (mine == null || _dev == null) { stage.AddChild(Ui.Paragraph("Todavía no hay instalaciones en esta liga.")); return stage; }
+        var color = Teams.All.FirstOrDefault(t => t.Id == mine.TeamId) is { } team ? new Color(team.Color) : Ui.Primary;
+        var campus = new HqCampus(_dev.Facilities, _dev.Works?.Facility, _hqSelected, color);
+        campus.SetAnchorsPreset(LayoutPreset.FullRect);
+        stage.AddChild(campus);
+        campus.Selected += f => { _hqSelected = f; FillHqPanel(mine); };
+
+        var card = Ui.Card(new Color(0.06f, 0.07f, 0.1f, 0.94f), Ui.Border, 24, 18);
+        card.SetAnchorsPreset(LayoutPreset.RightWide);
+        card.OffsetLeft = -640; card.OffsetTop = 8; card.OffsetRight = -8; card.OffsetBottom = -8;
+        stage.AddChild(card);
+        _hqPanel = Ui.VBox(10, card);
+        FillHqPanel(mine);
+
+        var hint = Ui.Label("Arrastra para moverte · pellizca para acercar · toca un edificio", 16, Colors.White);
+        hint.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.8f));
+        hint.AddThemeConstantOverride("outline_size", 6);
+        hint.SetAnchorsPreset(LayoutPreset.BottomLeft);
+        hint.OffsetLeft = 16; hint.OffsetTop = -40; hint.OffsetBottom = -12; hint.OffsetRight = 900;
+        stage.AddChild(hint);
+        return stage;
+    }
+
+    private void FillHqPanel(LeagueTeamResponse mine)
+    {
+        if (_hqPanel == null || _dev == null) return;
+        Ui.Clear(_hqPanel);
+        var f = _hqSelected;
+        int level = _dev.Facilities.GetValueOrDefault(f.ToString(), 1);
+        var era = CurrentEra;
+        _hqPanel.AddChild(Ui.Caption($"Sede · caja {Ui.Money(_dev.Cash)}", 16));
+        _hqPanel.AddChild(Ui.Title(Eras.Name(f), 36));
+        var stars = Ui.HBox(4, _hqPanel);
+        var full = GD.Load<Texture2D>("res://assets/ui/icons/star_full.png");
+        var empty = GD.Load<Texture2D>("res://assets/ui/icons/star_empty.png");
+        for (int i = 1; i <= Eras.MaxLevel; i++)
+            stars.AddChild(new TextureRect { Texture = i <= level ? full : empty, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(34, 34) });
+        stars.AddChild(Ui.Label($"  Nivel {level} de {Eras.MaxLevel}", 20, Ui.TextSecondary, Ui.Bold));
+        _hqPanel.AddChild(Ui.Paragraph($"{char.ToUpper(Eras.What(f)[0])}{Eras.What(f)[1..]}.", 19, Ui.Text));
+        _hqPanel.AddChild(Ui.Label($"Ahora: {Eras.Effect(f, level, era)}", 19, Ui.Success, Ui.Bold));
+        if (level < Eras.MaxLevel) _hqPanel.AddChild(Ui.Label($"Nivel {level + 1}: {Eras.Effect(f, level + 1, era)}", 18, Ui.TextSecondary));
+        double impact = era.Impact(f);
+        if (Math.Abs(impact - 1) > 0.01) _hqPanel.AddChild(Ui.Label($"{era.Name}: vale ×{impact:0.##}", 18, impact > 1 ? Ui.Success : Ui.Warning, Ui.Bold));
+        _hqPanel.AddChild(Ui.Label($"Mantenimiento: {Ui.Money(Eras.Upkeep(level))} por carrera", 17, Ui.TextMuted));
+        _hqPanel.AddChild(Ui.Spacer(false));
+        if (_dev.Works is { } works)
+        {
+            bool here = works.Facility == f.ToString();
+            _hqPanel.AddChild(Ui.Paragraph(here ? $"En obras: nivel {works.TargetLevel} en {works.DaysLeft} día{(works.DaysLeft > 1 ? "s" : "")}."
+                : $"Hay obras en {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({works.DaysLeft} días): solo una a la vez.", 18, Ui.Warning));
+        }
+        if (level >= Eras.MaxLevel) _hqPanel.AddChild(Ui.Label("NIVEL MÁXIMO", 22, Ui.Success, Ui.Black));
+        else
+        {
+            long cost = Eras.UpgradeCost(level);
+            var b = Ui.Button($"AMPLIAR · {Ui.Money(cost)} · {Eras.UpgradeDays(level)} días", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Primary, 0, 80);
+            b.Disabled = _dev.Works != null || _dev.Cash < cost;
+            _hqPanel.AddChild(b);
+            if (_dev.Cash < cost) _hqPanel.AddChild(Ui.Label("No hay caja suficiente.", 16, Ui.Danger));
+        }
     }
 
     /// <summary>One part: name, performance, reliability, wear, and what you can do with it.</summary>
@@ -282,52 +349,6 @@ public partial class LeagueScreen
             h.AddChild(Ui.Expand(Ui.Label($"{team?.Name} · coche {car.Slot} ({driver})", 18, Ui.Text)));
             double d = (pace - 1) * 100;
             h.AddChild(Ui.Label($"{(d >= 0 ? "+" : "")}{d:0.00} %", 18, d >= 0 ? Ui.Success : Ui.Danger, Ui.Bold));
-        }
-    }
-
-    // ---------- Instalaciones ----------
-
-    private void BuildFacilities(LeagueTeamResponse mine)
-    {
-        _body.AddChild(Ui.Label($"Las obras se pagan con la caja ({Ui.Money(_dev!.Cash)}) · {Ui.Money(Eras.Upkeep(1))} por nivel y carrera de mantenimiento", 18, Ui.TextMuted));
-        var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", 14);
-        grid.AddThemeConstantOverride("v_separation", 14);
-        _body.AddChild(grid);
-        foreach (var f in Enum.GetValues<Facility>())
-        {
-            int level = _dev.Facilities.GetValueOrDefault(f.ToString(), 1);
-            double impact = CurrentEra.Impact(f);
-            var card = Ui.Card(Ui.Panel, Ui.Border, 18, 12);
-            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            grid.AddChild(card);
-            var h = Ui.VBox(8, card);
-            var info = Ui.VBox(4);
-            h.AddChild(info);
-            var title = Ui.HBox(10, info);
-            title.AddChild(Ui.Expand(Ui.Label(Eras.Name(f), 22, Ui.Text, Ui.Bold)));
-            var pips = Ui.HBox(4, title);
-            for (int i = 1; i <= Eras.MaxLevel; i++)
-                pips.AddChild(new ColorRect { Color = i <= level ? Ui.Secondary : new Color(1, 1, 1, 0.12f), CustomMinimumSize = new Vector2(22, 12) });
-            string effect = f switch
-            {
-                Facility.Simulator => $"+{(Eras.SimulatorPace(level, CurrentEra) - 1) * 100:0.00} % de ritmo en carrera",
-                Facility.Factory => $"unidades un {(1 - Eras.UnitCostFactor(level, CurrentEra)) * 100:0} % más baratas, {Eras.MaxProjects(level)} diseños a la vez",
-                _ => $"+{(Eras.DesignBonus(level, CurrentEra, f) - 1) * 100:0} % en los diseños",
-            };
-            info.AddChild(Ui.Paragraph($"{char.ToUpper(Eras.What(f)[0])}{Eras.What(f)[1..]}: ahora {effect}.", 17, Ui.TextSecondary));
-            if (Math.Abs(impact - 1) > 0.01)
-                info.AddChild(Ui.Label($"En esta era vale ×{impact:0.##}", 16, impact > 1 ? Ui.Success : Ui.Warning, Ui.Bold));
-            if (_dev.Works?.Facility == f.ToString())
-                h.AddChild(Ui.Label($"EN OBRAS → nivel {_dev.Works.TargetLevel} ({_dev.Works.DaysLeft} día{(_dev.Works.DaysLeft > 1 ? "s" : "")})", 18, Ui.Warning, Ui.Bold));
-            else if (level < Eras.MaxLevel)
-            {
-                long cost = Eras.UpgradeCost(level);
-                var b = Ui.Button($"AMPLIAR A NIVEL {level + 1} · {Ui.Money(cost)} · {Eras.UpgradeDays(level)} días", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Secondary, 0, 64);
-                b.Disabled = _dev.Works != null || _dev.Cash < cost;
-                h.AddChild(b);
-            }
-            else h.AddChild(Ui.Label("NIVEL MÁXIMO", 17, Ui.Success, Ui.Bold));
         }
     }
 

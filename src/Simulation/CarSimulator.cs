@@ -192,7 +192,7 @@ public sealed class CarSimulator
 			var carRng = _rngByCarId[car.CarId];
 			var ability = _abilities[car.CarId];
 			double basePace = _basePaceByCarId[car.CarId];
-			double noise = carRng.Noise(0.02 * (1.4 - ability.Consistency / 100.0));
+			double noise = carRng.Noise(0.02 * (1.4 - ability.Consistency / 100.0)) * Teams.TraitsOf(car.CarId).Noise;
 			double refKmhHere = _speedKmh.Length > 0 ? SampleLoop(_speedKmh, car.Progress) : _maxKmh;
 			double performance = PerformanceFactor(car, ability, byPosition, refKmhHere, conditions, caution, dt);
 			double effectivePace = Clamp(basePace * performance + noise, 0.75, 1.3);

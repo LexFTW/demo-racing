@@ -117,7 +117,9 @@ public sealed partial class LocalGameApi
     /// <summary>The auction as one team sees it: what this round reveals, plus that team's own bid.</summary>
     private DriverAuctionResponse View(Auction a, string? leagueTeamId)
     {
-        int round = Math.Min(Extra(a.LeagueId).AuctionRound, 4);
+        // The team's scouts see one or two rounds ahead.
+        int scouting = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId) is { } scout ? Eras.ScoutingReveal(Level(scout, Facility.Scouting)) : 0;
+        int round = Math.Min(Extra(a.LeagueId).AuctionRound + scouting, 4);
         var d = _s.Drivers.First(x => x.LeagueId == a.LeagueId && x.DriverId == a.DriverId);
         bool closed = a.Status == "CLOSED";
         int phase = closed ? 4 : round;

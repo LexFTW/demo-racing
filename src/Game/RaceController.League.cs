@@ -25,9 +25,14 @@ public partial class RaceController
         var era = Eras.Get(Menu.GameSession.EraId);
         Drivers.SkillScale = era.DriverScale;
         Teams.QuickCarScale = QuickCarScale;
+        Teams.Traits = null;
         if (Menu.GameSession.Cars is not { Count: > 0 } cars) return null;
         var weights = CarDevelopment.EraWeights(track.SpeedKmh, era);
-        return CarDevelopment.GridPace(cars.Select(c => (c.CarId, (IReadOnlyDictionary<CarStat, double>)StatsOf(c), c.SimulatorLevel)).ToList(), weights, era);
+        int Lv(LeagueCarResponse c, Facility f) => c.Facilities.TryGetValue(f.ToString(), out var l) ? l : Eras.StartLevel;
+        Teams.Traits = cars.ToDictionary(c => c.CarId, c => new CarTraits(Eras.MedicalNoise(Lv(c, Facility.Medical), era), Eras.TyreWearFactor(Lv(c, Facility.DataCentre), era)));
+        var pace = CarDevelopment.GridPace(cars.Select(c => (c.CarId, (IReadOnlyDictionary<CarStat, double>)StatsOf(c), c.SimulatorLevel)).ToList(), weights, era);
+        foreach (var c in cars) pace[c.CarId] *= Eras.AcademyPace(Lv(c, Facility.YouthAcademy), era);
+        return pace;
     }
 
     /// <summary>The real grid's car gaps (SD ~0.5 %) stretched to the starting era's car share.</summary>

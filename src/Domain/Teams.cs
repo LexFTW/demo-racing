@@ -70,6 +70,11 @@ public static class Teams
 	/// </summary>
 	public static IReadOnlyDictionary<string, double>? CarOverride { get; set; }
 
+	/// <summary>League races: what each car's team facilities change in the race (lap-time noise, tyre wear), by car id.</summary>
+	public static IReadOnlyDictionary<string, CarTraits>? Traits { get; set; }
+
+	public static CarTraits TraitsOf(string carId) => Traits != null && Traits.TryGetValue(carId, out var t) ? t : CarTraits.None;
+
 	public static double CarPerformanceOf(string carId, string teamId) =>
 		CarOverride != null ? CarOverride.TryGetValue(carId, out var p) ? p : 1.0 : 1 + (Get(teamId).CarPerformance - 1) * QuickCarScale;
 
@@ -249,6 +254,15 @@ public static class Drivers
 		Set(result);
 	}
 
+	/// <summary>The current grid, to put back after a temporary lineup (<see cref="Restore"/>).</summary>
+	public static (IReadOnlyList<Driver> Drivers, bool FromRoster) Save() => (_all.ToList(), FromRoster);
+
+	public static void Restore((IReadOnlyList<Driver> Drivers, bool FromRoster) saved)
+	{
+		Set(saved.Drivers);
+		FromRoster = saved.FromRoster;
+	}
+
 	private static void Set(IReadOnlyList<Driver> drivers)
 	{
 		drivers = WithCodes(drivers);
@@ -281,4 +295,10 @@ public static class Drivers
 				Abilities: abilities) { Key = $"gen-{team.Id}-{seat + 1}" };
 		}))
 		.ToList();
+}
+
+/// <summary>A car's race traits from its team's facilities: lap-time noise and tyre wear multipliers.</summary>
+public readonly record struct CarTraits(double Noise, double TyreWear)
+{
+	public static readonly CarTraits None = new(1, 1);
 }

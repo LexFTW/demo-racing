@@ -712,12 +712,23 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
 - **Transición**: con la próxima era ya votada, en Coches puedes invertir en cada departamento (aerodinámica, motor y chasis) para el coche nuevo. Lo invertido se convierte en los puntos de partida de sus piezas Mk1: 4 M dan +4, 9 M dan +6 y 25 M (el máximo) dan +10, escalados por la era. Cuenta para el tope de gasto.
   - Al empezar la nueva era todos los coches vuelven a Mk1 con esos puntos, y los diseños en marcha se pierden.
 - **Tope de gasto**: los diseños, las reparaciones y la transición de una temporada no pueden superar el tope de la era (si la era lo tiene).
-- **Instalaciones** (nivel 1 a 5, todos empiezan en 1): se pagan con la caja, no cuentan para el tope y cuestan 80 K por nivel y carrera de mantenimiento.
-  - Coste de las obras: 7,9 M, 13,9 M, 20,9 M y 28,5 M. Tardan tantas carreras como el nivel actual, y solo puede haber una obra a la vez.
-  - Túnel de viento, centro de motores y taller de chasis: +6 % en los diseños de su departamento por nivel.
-  - Simulador: +0,12 % de ritmo en carrera por nivel.
+- **Instalaciones** (detalle más abajo, en Sede en 3D): se pagan con la caja, no cuentan para el tope y solo puede haber una obra a la vez.
+- **Sede en 3D** (Sede › Instalaciones, `HqCampus`): el campus del equipo en vista isométrica, como en iGP Manager o Top Eleven.
+  - **El campus:** doce parcelas, cada una con su edificio en el nivel que tiene. Encima, el nombre y las estrellas de nivel. Alrededor hay bosque (multimesh), un aparcamiento con coches y la carretera; una grúa marca la instalación en obras.
+  - **Controles:** arrastrar mueve la vista, pellizcar o la rueda acercan, y al tocar un edificio se abre su ficha a la derecha. La ficha muestra el nivel, lo que hace ahora y en el siguiente nivel, cuánto la valora la era, el mantenimiento y el botón **AMPLIAR**.
+  - **Los modelos:** salen de `tools/blender/make_hq.py` (bpy) y van en `assets/props/hq/`. Cada glb tiene los objetos L1…L5, uno por nivel, y el edificio crece con más plantas, alas, cristal y equipamiento. También hay árboles y la grúa.
+- **Instalaciones** (12, del nivel 1 al 5, todas empiezan en 1): obras de 7,9 / 13,9 / 20,9 / 28,5 M que tardan una semana por nivel, y 40 K por nivel y carrera de mantenimiento.
+  - Túnel de viento, centro de motores y taller de chasis: +6 % por nivel en los diseños de su departamento.
+  - Simulador: +0,12 % de ritmo por nivel.
   - Fábrica: unidades un 8 % más baratas por nivel y, a nivel 3, un tercer diseño a la vez.
-  - Todo esto se multiplica por lo que la era valora cada instalación.
+  - **Oficinas:** los patrocinadores de cada carrera pagan un 5 % más por nivel.
+  - **Hospitality:** el acto de patrocinador semanal paga un 20 % más por nivel.
+  - **Academia:** +0,08 % de ritmo de tus pilotos por nivel (formación).
+  - **Ojeadores:** en las subastas ves una ronda por delante a nivel 3 y dos a nivel 5.
+  - **Centro de rendimiento:** vueltas un 6 % más regulares por nivel (menos ruido en el ritmo).
+  - **Centro de datos:** un 2 % menos de desgaste de neumáticos por nivel.
+  - **Pista de pruebas:** las piezas nuevas salen con 1,5 puntos más de fiabilidad por nivel y las montadas se gastan un 5 % menos.
+  - Todo se multiplica por lo que la era valora cada instalación. En carrera, las tres instalaciones que afectan al coche llegan por `LeagueCarResponse.Facilities` y `Teams.Traits`.
 - **IA**: cada equipo tiene su carácter, que decide cuánto arriesga en los diseños, si lleva uno o dos a la vez y cuánto prepara la nueva era. Además amplía la instalación que más valora la era cuando le sobra caja.
 - Endpoints: `GET /leagues/{id}/era`, `POST /leagues/{id}/era/votes`, `POST .../development/facilities/{facility}/upgrade` y `POST .../development/prep`.
 

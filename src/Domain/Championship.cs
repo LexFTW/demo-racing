@@ -109,11 +109,11 @@ public static class RaceEconomy
     /// <param name="staffWeekly">Staff wages per week (the committed staff payroll).</param>
     /// <param name="driverSeason">Driver wages per season (the committed driver payroll).</param>
     /// <param name="rounds">Races in the league's calendar (the driver payroll is spread over them).</param>
-    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds, long facilitiesUpkeep = 0)
+    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds, long facilitiesUpkeep = 0, double sponsorFactor = 1)
     {
         var lines = new List<Line>
         {
-            new(constructorsPosition > 0 ? $"Patrocinadores ({constructorsPosition}º en constructores)" : "Patrocinadores", Sponsors(constructorsPosition)),
+            new(constructorsPosition > 0 ? $"Patrocinadores ({constructorsPosition}º en constructores)" : "Patrocinadores", (long)Math.Round(Sponsors(constructorsPosition) * sponsorFactor)),
             new("Derechos de TV", TvRights),
         };
         long prizes = cars.Sum(c => Prize(c.Position, c.Retired));

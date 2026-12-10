@@ -1,3 +1,4 @@
+using DemoRacing.Domain;
 using System;
 
 namespace DemoRacing.Simulation;
@@ -70,7 +71,7 @@ public static class TyreModel
         double perLap = StopThreshold / Math.Max(1, spec.LifeShare * totalLaps);
         double cautionWear = caution ? 0.35 : 1;
         double weather = WeatherModel.WearFactor(car.TyreCompound, wetness);
-        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * weather * (1 + overheat * 0.03));
+        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * weather * (1 + overheat * 0.03) * Teams.TraitsOf(car.CarId).TyreWear);
         car.TyreAge += paceShare;
     }
 

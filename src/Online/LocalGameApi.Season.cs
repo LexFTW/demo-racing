@@ -105,7 +105,7 @@ public sealed partial class LocalGameApi
             var cars = classification.Where(c => c.TeamId == team.TeamId).ToList();
             var lines = RaceEconomy.For(next == 1 ? 0 : standing.GetValueOrDefault(team.TeamId), req.TrackId,
                 cars.Select(c => new RaceEconomy.CarResult(c.Position, c.Retired, c.PitStops)).ToList(),
-                0, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team));
+                0, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team), Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId)));
             long net = lines.Sum(l => l.Amount);
             team.Finances.Balance += net;
             finances.Add(new TeamRaceFinances

@@ -552,6 +552,8 @@ public sealed class LeagueCarResponse
     public string TeamId { get; set; } = "";
     public int Slot { get; set; }
     public int SimulatorLevel { get; set; } = 1;
+    /// <summary>The team's facility levels (the race applies the academy, medical centre and data centre).</summary>
+    public Dictionary<string, int> Facilities { get; set; } = new();
     /// <summary>Race car id, "{team}-{slot}".</summary>
     public string CarId { get; set; } = "";
     /// <summary>CarStat name → points.</summary>

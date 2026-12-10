@@ -107,7 +107,7 @@ public sealed partial class LocalGameApi
         BuildDay(league);
         if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season && LeagueSchedule.IsSponsorDay(start, day, league.RaceWeekdays))
         {
-            foreach (var t in teams) t.Finances.Balance += LeagueCalendar.SponsorEventFee;
+            foreach (var t in teams) t.Finances.Balance += (long)Math.Round(LeagueCalendar.SponsorEventFee * Eras.EventFactor(Level(t, Facility.Hospitality), Eras.Get(league.EraId)));
             Publish(league.Id, "SponsorEvent", new { day, fee = LeagueCalendar.SponsorEventFee });
         }
         if (LeagueSchedule.RealDate(start, day).DayOfWeek == LeagueSchedule.PayrollWeekday)
@@ -140,7 +140,8 @@ public sealed partial class LocalGameApi
                     _s.Parts.Add(new CarPartResponse
                     {
                         Id = NewId(), LeagueTeamId = team.Id, Type = project.Public.Type, Name = $"{CarDevelopment.Name(type)} Mk{generation}",
-                        Generation = generation, Performance = best + project.Gain, Reliability = project.Reliability, Condition = 1,
+                        Generation = generation, Performance = best + project.Gain, Condition = 1,
+                        Reliability = Math.Min(0.98, project.Reliability + Eras.TestTrackReliability(Level(team, Facility.TestTrack), Eras.Get(league.EraId))),
                     });
                 Publish(league.Id, "PartsBuilt", new { leagueTeamId = team.Id, parts = new[] { $"{CarDevelopment.Name(type)} Mk{generation} (+{project.Gain})" } });
             }
@@ -169,12 +170,16 @@ public sealed partial class LocalGameApi
             foreach (int slot in new[] { 1, 2 })
                 cars.Add(($"{t.TeamId}-{slot}", CarDevelopment.CarStats(PartsOf(t.Id).Where(p => p.FittedTo == slot).Select(Fitted)), Level(t, Facility.Simulator)));
         }
-        var (prevCars, prevSkill) = (Teams.CarOverride, Drivers.SkillScale);
+        var (prevCars, prevSkill, prevTraits, prevGrid) = (Teams.CarOverride, Drivers.SkillScale, Teams.Traits, Drivers.Save());
         List<RaceEntry> entries;
         try
         {
             Drivers.UseLineup(lineup);
-            Teams.CarOverride = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
+            var pace = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
+            foreach (var t in teams) foreach (int slot in new[] { 1, 2 }) pace[$"{t.TeamId}-{slot}"] *= Eras.AcademyPace(Level(t, Facility.YouthAcademy), era);
+            Teams.CarOverride = pace;
+            Teams.Traits = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", T: new CarTraits(Eras.MedicalNoise(Level(t, Facility.Medical), era), Eras.TyreWearFactor(Level(t, Facility.DataCentre), era)))))
+                .ToDictionary(x => x.Id, x => x.T);
             Drivers.SkillScale = era.DriverScale;
             var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, 30, teams[0].TeamId), track);
             engine.SimulateToEnd();
@@ -191,6 +196,8 @@ public sealed partial class LocalGameApi
         {
             Teams.CarOverride = prevCars;
             Drivers.SkillScale = prevSkill;
+            Teams.Traits = prevTraits;
+            Drivers.Restore(prevGrid);
         }
         // Keys must be unique: a driver missing from the lineup could repeat; fall back to the car id.
         foreach (var dup in entries.GroupBy(e => e.DriverId).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1))) dup.DriverId = "car-" + dup.CarId;

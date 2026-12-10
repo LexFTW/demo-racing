@@ -137,13 +137,14 @@ public partial class LeagueScreen : MenuScreen
         var section = Sections.First(x => x.Pages.Contains(_page));
         if (section.Pages.Length > 1) AddChild(BuildTabs(section.Pages));
         if (_page == Page.Summary) AddChild(BuildPaddock());
+        else if (_page == Page.Facilities) AddChild(BuildHq());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
         switch (_page)
         {
             case Page.Factory: BuildFactoryPage(); break;
             case Page.Grid: BuildGridPage(); break;
-            case Page.Facilities: BuildFacilitiesPage(); break;
+            case Page.Facilities: break;
             case Page.Rules: BuildRules(); break;
             case Page.Personal: BuildPersonal(); break;
             case Page.Market: BuildMarket(); break;

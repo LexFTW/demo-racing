@@ -128,6 +128,7 @@ public sealed partial class LocalGameApi
                 {
                     LeagueTeamId = team.Id, TeamId = team.TeamId, Slot = slot, CarId = $"{team.TeamId}-{slot}", Parts = parts,
                     SimulatorLevel = Level(team, Facility.Simulator),
+                    Facilities = Levels(team),
                     Stats = CarDevelopment.CarStats(parts.Select(Fitted)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                 });
             }
@@ -235,7 +236,7 @@ public sealed partial class LocalGameApi
             EnsureParts(team);
             foreach (var part in PartsOf(team.Id).Where(p => p.FittedTo != null))
             {
-                part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability, EraOf(leagueId)));
+                part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability, EraOf(leagueId)) * Eras.TestTrackWear(Level(team, Facility.TestTrack), EraOf(leagueId)));
                 var entry = classification.FirstOrDefault(e => e.TeamId == team.TeamId && e.CarId.EndsWith("-" + part.FittedTo));
                 if (entry?.FailedPart == part.Type) part.Condition = Math.Min(part.Condition, 0.2);
             }
