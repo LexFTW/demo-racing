@@ -8,7 +8,8 @@ namespace DemoRacing.Game;
 /// Real floodlighting that a phone can afford. The Mobile renderer lights a mesh with at most 8 lights,
 /// and the circuit and the ground are single big meshes, so instead of light nodes every surface of the
 /// world (track, ground, walls, grandstands, crowd, cars) gets one shared overlay pass that adds the pools
-/// of the nearest floodlights: a soft round pool under each mast, brighter on faces turned towards the lamp.
+/// of the nearest floodlights: pools aimed along the track (centred on the road), lighting the road, the
+/// kerbs and the cars on it, not the grandstands.
 /// The pool scales what is already drawn (read back from the screen), so lit surfaces keep their colours.
 /// </summary>
 public partial class FloodlightPools : Node
@@ -22,7 +23,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 uniform vec4 lights[48];
 uniform int count = 0;
 uniform float strength = 0.0;
-uniform vec3 tint : source_color = vec3(1.0, 0.97, 0.92);
+uniform vec3 tint : source_color = vec3(1.0, 0.96, 0.86);
 // What is already drawn there: the pool brightens it (keeping its colour: a red kerb stays red under the
 // lights) instead of washing a flat warm grey over everything.
 uniform sampler2D screen : hint_screen_texture, filter_linear;
@@ -36,21 +37,23 @@ void vertex() {
 }
 
 void fragment() {
+    // Each light is a pool aimed at the track (its centre on the road): bright across the road and the
+    // kerbs, fading towards the rim of the pool, and only near road level (grandstands, walls and buildings
+    // above it are not lit), strongest on surfaces facing up (the asphalt).
     float sum = 0.0;
     for (int i = 0; i < count; i++) {
-        vec3 d = lights[i].xyz - world_pos;
-        float dist = length(d);
+        vec3 d = world_pos - lights[i].xyz;
         float reach = lights[i].w;
-        if (dist < reach) {
-            // Broad pools (bright most of the way out, fading at the rim) so the lamps along the track
-            // overlap into an evenly floodlit circuit rather than a string of spots.
-            float a = 1.0 - (dist * dist) / (reach * reach);
-            float facing = max(dot(world_normal, d / dist), 0.0);
-            sum += a * (0.45 + 0.55 * facing);
+        float across = dot(d.xz, d.xz);
+        if (across < reach * reach) {
+            float a = 1.0 - across / (reach * reach);
+            float above = clamp(1.0 - max(d.y - 0.4, 0.0) / 2.0, 0.0, 1.0);
+            sum += a * above;
         }
     }
+    float up = 0.35 + 0.65 * max(world_normal.y, 0.0);
     vec3 below = texture(screen, SCREEN_UV).rgb;
-    ALBEDO = (below * tint * 2.2 + tint * 0.04) * min(sum, 1.3) * strength;
+    ALBEDO = (below * tint * 2.2 + tint * 0.04) * min(sum, 1.2) * up * strength;
 }
 ";
 

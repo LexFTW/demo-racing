@@ -1463,6 +1463,9 @@ public static partial class TrackBuilder
         for (float s = 0; s < layout.LapLength; s += spacing, k++)
         {
             var (i, _) = layout.AtArc(s);
+            // The light the floodlights throw is aimed at the track: one pool on the road every mast spacing
+            // (whether or not a mast fits there), so the circuit is lit end to end (see FloodlightPools).
+            LightSources.Add(new Vector4(layout.Center[i].X, layout.Center[i].Y, layout.Center[i].Z, spacing * 0.9f));
             float side = k % 2 == 0 ? 1 : -1;
             var edge = layout.Center[i] + layout.Side[i] * (side * RoadUnit(layout) * 0.5f);
             float dist = reach(edge + layout.Side[i] * side * 0.5f) + 1.0f;
@@ -1473,8 +1476,6 @@ public static partial class TrackBuilder
             if (structures.FirstOrDefault(o => o.Position.DistanceTo(pos) < o.Size * 0.75f) is { } building)
             {
                 // A building (pits, a grandstand) where the mast would go: its roof carries the lamps instead.
-                var roof = pos + towards * 3f + Vector3.Up * Mathf.Max(height * 0.8f, building.Height + 2f);
-                LightSources.Add(new Vector4(roof.X, roof.Y, roof.Z, spacing * 0.95f));
                 continue;
             }
             if (layout.WaterDistance(pos.X, pos.Z) is > -2f and < 4f) continue; // not on the harbour edge
@@ -1488,9 +1489,6 @@ public static partial class TrackBuilder
             holder.AddChild(mast);
             ModelLibrary.MakeEmissive(mast, "pylon", new Color("#fff4d6"), 4f);
             structures.Add(new Structure(pos, 0, 1.2f, 1.2f, false));
-            // The pool of light it throws: in front of the lamp bank, over the track.
-            var lamp = pos + towards * 3f + Vector3.Up * (height * 0.8f);
-            LightSources.Add(new Vector4(lamp.X, lamp.Y, lamp.Z, spacing * 0.95f));
         }
         FloodlightMaterial = ModelLibrary.EmissiveMaterial("pylon", new Color("#fff4d6"), 4f);
         AddStandLights(holder, layout, structures);
