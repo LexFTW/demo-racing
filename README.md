@@ -455,6 +455,22 @@ Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`S
   - Si se acumulan más de 4, se descarta la charla más antigua y se conservan las preguntas.
 - **Sonido**: un pitido de radio con estática (generado en código) al abrir el canal.
 
+## Yas Marina Circuit (`yasmarina-circuit`)
+
+Circuito nuevo, hecho con el trazado real (`tools/yasmarina/make_yasmarina.py`) y el mismo método que el resto:
+
+- **Trazado**: línea central real del trazado de 2021 (5,281 km, 16 curvas), del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido antihorario, spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales. Lo más lento es la horquilla norte (T5) y la chicane T6-T7, al final de la recta de más de 1 km.
+- **Altimetría real** (~11 m): lo más alto en la horquilla norte; baja por la recta larga hacia el puerto y la zona del hotel (lo más bajo) y vuelve a subir suave hasta la meta. Curvas en `YasMarinaLandmarks`.
+- **Boxes**: pit lane en la recta de meta, entra después de la T16 y sale antes de la T1 (la salida real pasa por un túnel bajo la pista; un carril paralelo no puede cruzarla). Zonas de adelantamiento en la recta de meta y en la recta larga hasta la chicane. Gradas: principal, norte (horquilla), oeste (chicane), sur (T9) y marina.
+- **Escenario** (`TrackBuilder.YasMarina.cs`, modelos en `assets/props/yasmarina`, generados con `tools/blender/make_yasmarina.py`):
+  - El **hotel sobre la pista**: dos torres curvas a cada lado de la recta entre la T14 y la T15, un puente acristalado por encima y la enorme cubierta ondulada de rombos con **LEDs** que, al ponerse el sol, va cambiando de color (`HotelLights`).
+  - El **puerto deportivo** fuera de la T9, con muelle y yates (el agua de Mónaco, ahora general: `TrackLayout.Waterfront`).
+  - El edificio de **boxes** blanco con lamas turquesa, y el gran tejado rojo de un parque temático detrás de la horquilla norte (sin logotipos).
+
+## Del atardecer a la noche (`TimeOfDay.Twilight`)
+
+Yas Marina se corre como el GP real: empieza al atardecer y acaba de noche. Durante la sesión la luz recorre `DayCycle` (sol en el horizonte → hora azul → noche con los focos): cielo, sol (color, altura e intensidad), luz ambiente, niebla, brillo de las luces y el suelo del horizonte, y los focos se van encendiendo del todo. La fase sale de la sesión (`RaceController.UpdateDayPhase`): la carrera empieza con el sol poniéndose y es noche cerrada hacia el 60 % de las vueltas; los libres empiezan al atardecer, y la clasificación, en la hora azul y acaba de noche. El tiempo (lluvia, nubes) sigue funcionando encima, y el icono del HUD pasa a luna cuando oscurece. Sirve para cualquier circuito con `TimeOfDay.Twilight`.
+
 ## Madring (`madring-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/madring/make_madring.py`), con el mismo método que Spa, Bahrain, Barcelona y Silverstone:

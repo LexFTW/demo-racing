@@ -15,6 +15,7 @@ public static class TrackLibrary
     {
         ["barcelona-circuit"] = 4657,
         ["bahrain-circuit"] = 5412,
+        ["yasmarina-circuit"] = 5281,
         ["madring-circuit"] = 5470,
         ["brasil-circuit"] = 4309,
         ["silverstone-circuit"] = 5891,
@@ -46,6 +47,7 @@ public static class TrackLibrary
         ["brasil-circuit"] = 0.30,
         ["spa-circuit"] = 0.30,
         ["bahrain-circuit"] = 0.25,      // long straights into heavy braking zones
+        ["yasmarina-circuit"] = 0.45,    // the 2021 changes helped: the long back straight into the chicane
     };
 
     /// <summary>Tyre energy per circuit (see <see cref="TrackDefinition.TyreEnergy"/>).</summary>
@@ -58,6 +60,7 @@ public static class TrackLibrary
         ["austria-circuit"] = 1,
         ["spa-circuit"] = 3,
         ["bahrain-circuit"] = 4,         // abrasive, hot
+        ["yasmarina-circuit"] = -3,      // smooth, cooling as the sun sets
         ["barcelona-circuit"] = 6,       // long loaded corners (turn 3)
         ["silverstone-circuit"] = 8,     // Maggots-Becketts: the tyres overheat
     };
@@ -96,6 +99,16 @@ public static class TrackLibrary
             Escape(MadringLandmarks.T13, 0.008, 0.006),
             Escape(MadringLandmarks.T17, 0.006, 0.006),
             Escape(MadringLandmarks.T20, 0.008, 0.006),
+        },
+        // Yas Marina: run-offs at T1, the North Hairpin, the T6-T7 chicane, Turn 9 and the last two corners.
+        ["yasmarina-circuit"] = new[]
+        {
+            Escape(YasMarinaLandmarks.T1, 0.008, 0.006),
+            Escape(YasMarinaLandmarks.T5, 0.008, 0.008),
+            Escape(YasMarinaLandmarks.T6, 0.008, 0.004),
+            Escape(YasMarinaLandmarks.T9, 0.012, 0.010),
+            Escape(YasMarinaLandmarks.T15, 0.006, 0.006),
+            Escape(YasMarinaLandmarks.T16, 0.006, 0.004),
         },
         // Spa: run-offs at La Source, Raidillon, Les Combes, Malmedy, Rivage, Pouhon, Fagnes, Stavelot and the Bus Stop.
         ["spa-circuit"] = new[]
@@ -145,6 +158,7 @@ public static class TrackLibrary
     private static readonly Dictionary<string, WeatherProfile> Climate = new()
     {
         ["bahrain-circuit"] = new(0.03, 0.20, 0.15, 27),     // desert at night: rain is a once-a-decade event
+        ["yasmarina-circuit"] = new(0.02, 0.20, 0.10, 26),   // Abu Dhabi in December, from sunset into the night: dry
         ["madring-circuit"] = new(0.10, 0.35, 0.35, 28),     // Madrid in September: dry, the odd storm
         ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
         ["monaco-circuit"] = new(0.15, 0.40, 0.40, 22),      // rare, but when it rains it pours (2016, 2024 qualifying)
@@ -179,6 +193,16 @@ public static class TrackLibrary
             {
                 new DrsZone(MadringLandmarks.LastCornerExit + 0.006, MadringLandmarks.T1 - 0.008),
                 new DrsZone(MadringLandmarks.HortalezaStart + 0.006, MadringLandmarks.HortalezaEnd - 0.008),
+            }),
+        // Yas Marina: pit lane along the main straight, in after Turn 16, out before Turn 1 (the real exit dives
+        // under the track in a tunnel to rejoin on the far side; an offset lane can't cross the track).
+        // Overtaking on the main straight and the long back straight into the T6-T7 chicane.
+        ["yasmarina-circuit"] = (
+            new PitLaneDefinition(YasMarinaLandmarks.PitEntry, YasMarinaLandmarks.PitExit, (YasMarinaLandmarks.PitEntry + 1 + YasMarinaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(YasMarinaLandmarks.LastCornerExit + 0.006, YasMarinaLandmarks.T1 - 0.010),
+                new DrsZone(YasMarinaLandmarks.BackStraightStart + 0.010, YasMarinaLandmarks.BackStraightEnd - 0.010),
             }),
         // Spa: pit lane on the infield of the start straight, in before the Bus Stop, out before La Source (the
         // real exit loops inside the hairpin, which an offset lane can't follow). Overtaking on the Kemmel straight and into La Source.
@@ -230,6 +254,7 @@ public static class TrackLibrary
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
         ["bahrain-circuit"] = 32,       // real GPS layout
+        ["yasmarina-circuit"] = 30,     // real GPS layout: the North Hairpin and the hotel section are tight
         ["spa-circuit"] = 30,
         ["madring-circuit"] = 30,       // real GPS layout: T2, the T5-T6 chicane and T20 are tight           // real GPS layout: La Source and the Bus Stop are tight
     };

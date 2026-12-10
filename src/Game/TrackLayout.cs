@@ -96,6 +96,16 @@ public sealed class TrackLayout
             _clearance[i] = Mathf.Sqrt(best) * 0.5f;
         }
 
+        // Water beside the track.
+        if (def.Id == "monaco-circuit") Waterfront = (MonacoLandmarks.SeaStart, MonacoLandmarks.HarbourEnd, PitSign);
+        else if (def.Id == "yasmarina-circuit")
+        {
+            float turn = 0;
+            int t9 = (int)(YasMarinaLandmarks.T9 * N);
+            for (int d = -10; d <= 10; d++) turn += _curvature[((t9 + d) % N + N) % N];
+            Waterfront = (YasMarinaLandmarks.Straight2End - 0.03, YasMarinaLandmarks.T9 + 0.045, turn >= 0 ? -1f : 1f);
+        }
+
         // Banked corners: slope per sample, eased in and out, tilting up towards the outside of the bend.
         _bank = new float[N];
         _bankOutside = new float[N];
@@ -134,7 +144,18 @@ public sealed class TrackLayout
     // ---------- Water (Monaco: the harbour and the sea) ----------
 
     /// <summary>True for circuits beside the sea (the ground drops to a seabed there and water is drawn).</summary>
-    public bool HasWater => Def.Id == "monaco-circuit";
+    public bool HasWater => Waterfront != null;
+
+    /// <summary>
+    /// The stretch of the lap with water beside it, and on which side: Monaco from Portier round the harbour
+    /// to La Rascasse (the pits side); Yas Marina along the marina, outside Turn 9.
+    /// </summary>
+    public (double From, double To, float Side)? Waterfront { get; }
+
+    /// <summary>Where boats moor stern-to along the quay (Monaco: the harbour; elsewhere the whole waterfront).</summary>
+    public (double From, double To) Moorings => Def.Id == "monaco-circuit"
+        ? (MonacoLandmarks.HarbourStart, MonacoLandmarks.HarbourEnd)
+        : (Waterfront!.Value.From, Waterfront!.Value.To);
 
     /// <summary>Height of the water surface: a little below the lowest quay.</summary>
     public float WaterLevel
@@ -177,10 +198,11 @@ public sealed class TrackLayout
             if (d < bestD) { bestD = d; best = k; }
         }
         double p = (double)best / N;
-        if (!RaceMath.ProgressInRange(p, MonacoLandmarks.SeaStart, MonacoLandmarks.HarbourEnd)) return -1000;
+        var (from, to, side) = Waterfront!.Value;
+        if (!RaceMath.ProgressInRange(p, from, to)) return -1000;
         var c = Center[best];
         float lateral = (x - c.X) * Side[best].X + (z - c.Z) * Side[best].Z;
-        if (Mathf.Sign(lateral) != PitSign) return -1000;
+        if (Mathf.Sign(lateral) != side) return -1000;
         return Mathf.Abs(lateral) - (HalfWidth + QuayWidth);
     }
     public int N { get; }
@@ -492,7 +514,7 @@ public sealed class TrackLayout
                 // so the ground never shows a jagged slope at the water's edge.)
                 if (WaterDistance(x, z) > -TerrainCell * 0.8f) _terrain[gx, gz] = WaterLevel - 1.8f;
                 // Behind the town the land climbs steeply to the limestone mountains above Monaco.
-                else _terrain[gx, gz] += Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Sqrt(nearest) - 40f) / 170f, 0, 1)) * 30f;
+                else if (Def.Id == "monaco-circuit") _terrain[gx, gz] += Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Sqrt(nearest) - 40f) / 170f, 0, 1)) * 30f;
             }
         }
         KeepGroundUnderSurfaces();

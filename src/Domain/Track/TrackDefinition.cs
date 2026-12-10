@@ -7,7 +7,7 @@ public readonly record struct TrackPoint(double X, double Y);
 
 public enum TrackBiome { Temperate, Desert, Urban }
 
-public enum TimeOfDay { Day, Evening, Night }
+public enum TimeOfDay { Day, Evening, Night, Twilight }
 
 /// <summary>
 /// A circuit's climate for its race weekend, from the real venue's weather record.

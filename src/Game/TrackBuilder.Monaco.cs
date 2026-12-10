@@ -211,9 +211,9 @@ void fragment() {
     /// </summary>
     private static void AddQuay(Node3D root, TrackLayout l)
     {
-        double from = MonacoLandmarks.SeaStart, to = MonacoLandmarks.HarbourEnd;
+        var (from, to, side) = l.Waterfront!.Value;
         int a = l.IndexOf(from), count = (int)(RaceMath.ForwardProgressDistance(from, to) * l.N);
-        float side = l.PitSign, inner = l.HalfWidth - 0.15f, edge = l.HalfWidth + TrackLayout.QuayWidth;
+        float inner = l.HalfWidth - 0.15f, edge = l.HalfWidth + TrackLayout.QuayWidth;
         float bottom = l.WaterLevel - 1.6f;
         var pave = _pavement ?? new StandardMaterial3D { AlbedoColor = new Color("#a8a297"), Roughness = 0.95f };
         var stone = new StandardMaterial3D { AlbedoColor = new Color("#c4b9a2"), Roughness = 0.95f };
@@ -565,12 +565,14 @@ void fragment() {
         }
 
         // Stern-to the quay, every few metres along the harbour stretch.
-        int from = l.IndexOf(MonacoLandmarks.HarbourStart), count = (int)(RaceMath.ForwardProgressDistance(MonacoLandmarks.HarbourStart, MonacoLandmarks.HarbourEnd) * l.N);
+        var moorings = l.Moorings;
+        float waterSide = l.Waterfront!.Value.Side;
+        int from = l.IndexOf(moorings.From), count = (int)(RaceMath.ForwardProgressDistance(moorings.From, moorings.To) * l.N);
         for (int k = 0; k < count; k += 1)
         {
             int i = (from + k) % l.N;
             var m = models[(int)(rng.Next() * 3) % 3];
-            var outward = l.Side[i] * l.PitSign;
+            var outward = l.Side[i] * waterSide;
             float len = m.Item2 * YachtScale;
             var pos = l.Center[i] + outward * (edge + 0.5f + len / 2);
             Try(pos, outward, m);

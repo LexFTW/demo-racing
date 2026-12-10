@@ -72,6 +72,7 @@ public static partial class TrackBuilder
         else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
         else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
         else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
+        else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
         else AddScenery(root, layout, structures);
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
@@ -834,6 +835,14 @@ public static partial class TrackBuilder
             new(0.226, 0.250, StandSide.Outside, MonacoLandmarks.Casino, Open, 4.5f),             // B, Casino Square
             new(0.712, 0.785, StandSide.OppositePits, 0, Open, 4.5f),                             // N, O, P along the swimming pool (pits side)
         },
+        ["yasmarina-circuit"] = new StandBlock[]
+        {
+            new(YasMarinaLandmarks.LastCornerExit + 0.010, YasMarinaLandmarks.T1 - 0.012, StandSide.OppositePits, 0, Covered, 6.5f),     // Main grandstand
+            new(YasMarinaLandmarks.T5 - 0.014, YasMarinaLandmarks.T5 + 0.008, StandSide.Outside, YasMarinaLandmarks.T5, Covered, 6.0f),   // North grandstand, the hairpin
+            new(YasMarinaLandmarks.T6 - 0.016, YasMarinaLandmarks.T7 + 0.004, StandSide.Outside, YasMarinaLandmarks.T6, Covered, 6.0f),   // West grandstand, the chicane
+            new(YasMarinaLandmarks.T9 - 0.010, YasMarinaLandmarks.T9 + 0.010, StandSide.Inside, YasMarinaLandmarks.T9, Open, 5.5f),       // South grandstand, inside Turn 9
+            new(YasMarinaLandmarks.T11 - 0.004, YasMarinaLandmarks.T12 + 0.006, StandSide.Outside, YasMarinaLandmarks.T12, Open, 5.5f),   // Marina grandstand
+        },
         ["madring-circuit"] = new StandBlock[]
         {
             new(MadringLandmarks.LastCornerExit + 0.010, MadringLandmarks.T1 - 0.010, StandSide.OppositePits, 0, Covered, 6.5f),       // main grandstand
@@ -1396,7 +1405,7 @@ public static partial class TrackBuilder
     private static void AddFloodlights(Node3D root, TrackLayout layout, List<Structure> structures)
     {
         var reach = SurfaceReach(layout);
-        bool night = layout.Def.TimeOfDay == TimeOfDay.Night;
+        bool night = layout.Def.TimeOfDay is TimeOfDay.Night or TimeOfDay.Twilight;
         float spacing = night ? 26f : 42f, height = night ? 9f : 10f;
         bool own = ResourceLoader.Exists(PropsDir + "floodlight_mast.glb");
         LightSources.Clear();
@@ -1683,6 +1692,7 @@ public static partial class TrackBuilder
                 if (distSq < minDist * minDist || distSq > prop.MaxDistance * prop.MaxDistance) continue;
                 if (p.DistanceTo(pitCenter) < pitClear) continue;
                 if (blocked != null && blocked(p)) continue;
+                if (layout.HasWater && layout.WaterDistance(p.X, p.Z) > -1.5f) continue;   // nothing growing in the sea
                 if (structures.Any(o => new Vector2(o.Position.X - p.X, o.Position.Z - p.Z).Length() < o.Size * 1.3f)) continue;
 
                 p.Y = layout.TerrainHeight(p.X, p.Z) - 0.05f;

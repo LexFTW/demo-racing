@@ -121,6 +121,22 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Yas Marina: real GPS layout (2021), highest at the North Hairpin, lowest in the hotel section, raced from sunset into the night.
+    var ym = TrackLibrary.Get("yasmarina-circuit");
+    double metres = ym.Length / 1.3;
+    int n = ym.CenterLine.Count;
+    double top = (double)Array.IndexOf(ym.Elevation, ym.Elevation.Max()) / n, low = (double)Array.IndexOf(ym.Elevation, ym.Elevation.Min()) / n;
+    Check(Math.Abs(metres - 5281) < 150, $"Yas Marina: real lap length ({metres:0} m drawn, 5281 m real)");
+    Check(Math.Abs(top - YasMarinaLandmarks.T5) < 0.03 && low > YasMarinaLandmarks.T9 && low < YasMarinaLandmarks.T14,
+        $"Yas Marina: highest at the North Hairpin ({top:0.000}), lowest in the hotel section ({low:0.000})");
+    int slow = Array.IndexOf(ym.SpeedKmh, ym.SpeedKmh.Min());
+    double sp = (double)slow / n;
+    Check(Math.Abs(sp - YasMarinaLandmarks.T5) < 0.02 || Math.Abs(sp - YasMarinaLandmarks.T6) < 0.02,
+        $"Yas Marina: slowest at the North Hairpin or the T6-T7 chicane (at {sp:0.000})");
+    Check(ym.TimeOfDay == TimeOfDay.Twilight, "Yas Marina: raced from sunset into the night");
+}
+
+{
     // Madring: real GPS layout, lowest at Turn 3, highest at the Turn 8 crest, La Monumental raised, pits in the infield.
     var md = TrackLibrary.Get("madring-circuit");
     double metres = md.Length / 1.3;

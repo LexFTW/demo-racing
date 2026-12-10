@@ -22,7 +22,7 @@ public partial class RaceController : Node3D
     private static readonly string[] TrackOrder =
     {
         "barcelona-circuit", "bahrain-circuit", "silverstone-circuit", "spa-circuit",
-        "austria-circuit", "brasil-circuit", "madring-circuit", "summit-circuit", "monaco-circuit",
+        "austria-circuit", "brasil-circuit", "madring-circuit", "summit-circuit", "monaco-circuit", "yasmarina-circuit",
     };
 
     private RaceEngine _engine = null!;
@@ -285,7 +285,8 @@ public partial class RaceController : Node3D
         };
         _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
             session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers), track);
-        _hud.SetTimeOfDay(track.TimeOfDay);
+        _hud.SetTimeOfDay(track.TimeOfDay == TimeOfDay.Twilight ? TimeOfDay.Evening : track.TimeOfDay);
+        _nightShown = false;
         _hud.SetClimate(Climate, track.Weather);
         _engine.SnapshotPublished += OnSnapshot;
         _engine.EventRaised += e =>
@@ -367,7 +368,17 @@ public partial class RaceController : Node3D
             TonemapMode = Godot.Environment.ToneMapper.Linear,
         };
 
-        switch (timeOfDay)
+        if (timeOfDay == TimeOfDay.Twilight)
+        {
+            // Sunset into night: WeatherEffects moves the sky, sun, ambient light and floodlights along
+            // DayCycle as the session goes on (see UpdateDayPhase); start from the sunset look.
+            env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+            DayCycle.Apply(DayCycle.Sample(0), env, sky, _sun);
+            env.GlowEnabled = true;
+            env.GlowBloom = 0.05f;
+            env.GlowHdrThreshold = 1.0f;
+        }
+        else switch (timeOfDay)
         {
             case TimeOfDay.Night:
                 sky.SkyTopColor = new Color("#0b1026");
@@ -412,7 +423,7 @@ public partial class RaceController : Node3D
         env.FogEnabled = true;
         env.FogMode = Godot.Environment.FogModeEnum.Depth;
         env.FogLightColor = sky.SkyHorizonColor;
-        env.FogLightEnergy = timeOfDay == TimeOfDay.Night ? 0.6f : 1f;
+        env.FogLightEnergy = timeOfDay == TimeOfDay.Night ? 0.6f : timeOfDay == TimeOfDay.Twilight ? DayCycle.Sample(0).FogEnergy : 1f;
         env.FogDensity = 1f;
         env.FogSkyAffect = 1f;
         env.FogDepthCurve = 1.0f; // linear: thickens steadily instead of all at the end
@@ -433,6 +444,8 @@ public partial class RaceController : Node3D
     /// A huge flat plane in the fog colour just below the lowest ground, so beyond the terrain's edge the
     /// view meets "more land" melting into the fog rather than empty sky.
     /// </summary>
+    private StandardMaterial3D? _horizonMaterial;
+
     private void AddHorizonPlane(Color color)
     {
         if (_world == null || _layout == null) return;
@@ -443,7 +456,7 @@ public partial class RaceController : Node3D
             Mesh = new PlaneMesh { Size = new Vector2(40000, 40000) },
             Position = new Vector3(_layout.MidPoint.X, y, _layout.MidPoint.Z),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new StandardMaterial3D
+            MaterialOverride = _horizonMaterial = new StandardMaterial3D
             {
                 AlbedoColor = color,
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
@@ -537,8 +550,51 @@ public partial class RaceController : Node3D
         else
             _camera.Follow(followed.Position, followed.Heading, (float)delta);
         UpdateFog();
+        if (_curr != null) UpdateDayPhase(_curr);
         if (_curr != null) _weatherFx.UpdateWeather(_curr.Weather, _camera, delta);
+        // Sunset into night: the land beyond the terrain keeps melting into the (changing) fog colour.
+        if (_layout?.Def.TimeOfDay == TimeOfDay.Twilight && _horizonMaterial != null && _environment.Environment is { } envNow)
+            _horizonMaterial.AlbedoColor = envNow.FogLightColor;
         _pools.UpdateLights(GetViewport().GetCamera3D(), _weatherFx.LightsLevel, _weatherFx.PoolStrength, delta);
+    }
+
+    private bool _nightShown;
+    /// <summary>Debug / screenshots: pins the sunset-to-night phase.</summary>
+    public static float? PhaseOverride { get; set; }
+
+    /// <summary>
+    /// Circuits raced from sunset into the night (Yas Marina): how far into the evening the session is, from
+    /// 0 (the sun on the horizon) to 1 (full night under the floodlights). Practice and the race start at
+    /// sunset, like the real 17:00 sessions, and it is dark well before the flag; qualifying (18:00) starts
+    /// in the blue hour and ends at night.
+    /// </summary>
+    private void UpdateDayPhase(RaceSnapshot snapshot)
+    {
+        if (_layout?.Def.TimeOfDay != TimeOfDay.Twilight) return;
+        float phase;
+        var session = snapshot.Session;
+        if (session == null || session.Type == SessionType.Race)
+        {
+            float laps = snapshot.TotalLaps > 0 ? (snapshot.CurrentLap - 1 + 0.5f) / snapshot.TotalLaps : 0;
+            if (snapshot.Status == RaceStatus.Formation) laps = 0;
+            if (snapshot.Status == RaceStatus.Finished) laps = 1;
+            phase = Mathf.Clamp(laps / 0.6f, 0, 1);
+        }
+        else
+        {
+            double length = session.SegmentLength > 0 ? session.SegmentLength : 3600;
+            float within = Mathf.Clamp(1f - (float)(session.TimeRemaining / length), 0, 1);
+            if (session.Type == SessionType.Qualifying)
+            {
+                int segment = session.Segment.Length > 0 && char.IsDigit(session.Segment[^1]) ? session.Segment[^1] - '1' : 0;
+                phase = 0.55f + 0.45f * Mathf.Clamp((segment + within) / 3f, 0, 1);
+            }
+            else phase = 0.8f * within;
+        }
+        if (PhaseOverride is { } forced) phase = forced;
+        _weatherFx.SetDayPhase(phase);
+        bool night = phase > 0.6f;
+        if (night != _nightShown) { _nightShown = night; _hud.SetTimeOfDay(night ? TimeOfDay.Night : TimeOfDay.Evening); }
     }
 
     private void OnSnapshot(RaceSnapshot snapshot)

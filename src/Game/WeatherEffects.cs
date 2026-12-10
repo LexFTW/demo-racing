@@ -26,8 +26,32 @@ public partial class WeatherEffects : Node3D
     {
         Domain.Track.TimeOfDay.Night => 0.42f,
         Domain.Track.TimeOfDay.Evening => 0.35f,
+        Domain.Track.TimeOfDay.Twilight => Mathf.Lerp(0.35f, 0.42f, _phase),
         _ => 0.32f,
     };
+    private float _phase;
+
+    /// <summary>
+    /// Sunset-into-night circuits: moves the dry baseline (sky, sun, ambient light, fog, glow) along
+    /// <see cref="DayCycle"/>; the weather then works on top of it as usual.
+    /// </summary>
+    public void SetDayPhase(float phase)
+    {
+        if (_timeOfDay != Domain.Track.TimeOfDay.Twilight || _env == null || _sun == null) return;
+        // Eased so a jump (a simulated session, a restart) fades over a few seconds instead of snapping.
+        _phase = _phase < 0 ? phase : Mathf.MoveToward(_phase, phase, 0.02f);
+        var look = DayCycle.Sample(_phase);
+        _sun.LightColor = look.SunColor;
+        _sun.RotationDegrees = look.SunRotation;
+        _env.AmbientLightColor = look.AmbientColor;
+        _env.GlowIntensity = look.Glow;
+        _baseSun = look.SunEnergy;
+        _baseAmbient = look.AmbientEnergy;
+        _baseFogEnergy = look.FogEnergy;
+        _baseFogColor = look.Horizon;
+        _baseTop = look.Top;
+        _baseHorizon = look.Horizon;
+    }
     private Domain.Track.TimeOfDay _timeOfDay;
     private static readonly Color LampOn = new("#fff4d6"), LampOff = new("#3a3d42");
 
@@ -74,6 +98,7 @@ public partial class WeatherEffects : Node3D
     public void Configure(Godot.Environment env, DirectionalLight3D sun, Domain.Track.TimeOfDay timeOfDay, StandardMaterial3D? lamps)
     {
         _timeOfDay = timeOfDay;
+        _phase = -1;
         _lamps = lamps;
         _lightsNow = -1;
         _env = env;
@@ -119,18 +144,27 @@ public partial class WeatherEffects : Node3D
         {
             _sky.SkyTopColor = _baseTop.Lerp(grey.Darkened(0.25f), _cloudNow * 0.8f);
             _sky.SkyHorizonColor = _baseHorizon.Lerp(grey, _cloudNow * 0.75f);
+            // Below the horizon the sky stays the fog's colour (no band where the world ends).
+            _sky.GroundHorizonColor = _sky.SkyHorizonColor;
+            _sky.GroundBottomColor = _sky.SkyHorizonColor;
         }
         // Floodlights: always on at night, half-up at dusk, and switched on when it clouds over or rains.
         // Lit, they give back part of the light the clouds take (a floodlit wet track is not a dark one).
+        float dusk = _timeOfDay switch
+        {
+            Domain.Track.TimeOfDay.Evening => 0.6f,
+            Domain.Track.TimeOfDay.Twilight => Mathf.Lerp(0.6f, 1f, Mathf.SmoothStep(0.1f, 0.6f, Mathf.Max(0, _phase))),
+            _ => 0f,
+        };
         float wantLights = _timeOfDay == Domain.Track.TimeOfDay.Night ? 1
-            : Mathf.Max(_timeOfDay == Domain.Track.TimeOfDay.Evening ? 0.6f : 0, Mathf.Clamp((_cloudNow - 0.3f) / 0.4f, 0, 1));
+            : Mathf.Max(dusk, Mathf.Clamp((_cloudNow - 0.3f) / 0.4f, 0, 1));
         _lightsNow = _lightsNow < 0 ? wantLights : Mathf.MoveToward(_lightsNow, wantLights, (float)delta * 0.5f);
         if (_lamps != null)
         {
             _lamps.EmissionEnergyMultiplier = 4f * _lightsNow;
             _lamps.AlbedoColor = LampOff.Lerp(LampOn, _lightsNow);
         }
-        if (_timeOfDay != Domain.Track.TimeOfDay.Night)
+        if (_timeOfDay != Domain.Track.TimeOfDay.Night && !(_timeOfDay == Domain.Track.TimeOfDay.Twilight && _phase > 0.6f))
         {
             _sun.LightEnergy += _baseSun * 0.3f * _lightsNow * _cloudNow;
             _env.AmbientLightEnergy += _baseAmbient * 0.2f * _lightsNow;

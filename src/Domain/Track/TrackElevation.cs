@@ -35,6 +35,7 @@ public static class TrackElevation
     private const double BahrainRealToWorld = 0.2;
     private const double SpaRealToWorld = 0.17;
     private const double MadringRealToWorld = 0.22;
+    private const double YasMarinaRealToWorld = 0.22;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -58,6 +59,11 @@ public static class TrackElevation
         if (trackId == "barcelona-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BarcelonaLandmarks.Heights, (double)i / samples) * RealToWorld;
+            return heights;
+        }
+        if (trackId == "yasmarina-circuit")
+        {
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(YasMarinaLandmarks.Heights, (double)i / samples) * YasMarinaRealToWorld;
             return heights;
         }
         if (trackId == "madring-circuit")
