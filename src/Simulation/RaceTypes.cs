@@ -134,6 +134,10 @@ public sealed class RaceCarState
     public double Pace { get; set; }
     public double Damage { get; set; }
     public bool Retired { get; set; }
+    /// <summary>A part has broken: the car limps back to its garage, where it retires.</summary>
+    public bool Limping { get; set; }
+    /// <summary>The part that broke (a CarPartType name), for the league result.</summary>
+    public string? FailedPart { get; set; }
     /// <summary>True once the car has slid into a run-off area and parked there.</summary>
     public bool OffTrack { get; set; }
 
@@ -191,7 +195,11 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     IReadOnlyDictionary<string, double>? Setup = null,
     IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSets = null,
     WeatherProfile? Climate = null,
-    IReadOnlyList<Shower>? Showers = null);
+    IReadOnlyList<Shower>? Showers = null,
+    IReadOnlyDictionary<string, MechanicalFailure>? Failures = null);
+
+/// <summary>League races: a car's part breaks at <paramref name="AtDistance"/> (laps of race distance); it limps back to its garage and retires.</summary>
+public sealed record MechanicalFailure(double AtDistance, string Part, string PartName);
 
 /// <summary>
 /// Immutable snapshot published by <see cref="RaceEngine"/> on every tick: the single contract

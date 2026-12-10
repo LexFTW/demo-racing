@@ -51,6 +51,7 @@ public partial class LeagueScreen : MenuScreen
         if (_staff.Count == 0) _staff = await Menu.Call(Menu.Api.GenerateStaff(_leagueId), false) ?? new();
         _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? new();
         _season = await Menu.Call(Menu.Api.GetSeason(_leagueId), false);
+        await LoadCars();
         if (_page == Page.Auctions || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
         Build();
     }
@@ -77,6 +78,10 @@ public partial class LeagueScreen : MenuScreen
             case "DriverAuctionRoundChanged":
                 if (message.Payload.TryGetProperty("round", out var round)) Menu.Toast($"Comienza la ronda {round.GetInt32()}");
                 break;
+            case "PartsBuilt":
+                if (message.Payload.TryGetProperty("leagueTeamId", out var lt) && lt.GetString() == MyTeam?.Id)
+                    Menu.Toast("Piezas nuevas en el almacén: ve a Coches para montarlas", MainMenu.ToastKind.Success);
+                break;
             case "RaceResultRecorded":
                 if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);
                 break;
@@ -102,6 +107,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Finances: BuildFinances(); break;
             case Page.Calendar: BuildCalendar(); break;
             case Page.Standings: BuildStandings(); break;
+            case Page.Cars: BuildCars(); break;
             default: BuildSummary(); break;
         }
     }
@@ -143,7 +149,7 @@ public partial class LeagueScreen : MenuScreen
         }
         Item("Resumen", Page.Summary, true);
         Item("Calendario", Page.Calendar, true);
-        Item("Coches", Page.Cars, false);
+        Item("Coches", Page.Cars, true);
         Item("Personal", Page.Personal, true);
         Item("Clasificación", Page.Standings, true);
         Item("Mercado", Page.Market, true);

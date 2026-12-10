@@ -45,6 +45,13 @@ public interface IGameApi
     // Season
     Task<ApiResult<SeasonResponse>> GetSeason(string leagueId);                                  // GET  /leagues/{id}/season
     Task<ApiResult<RaceReportResponse>> SubmitRaceResult(string leagueId, RaceResultRequest req); // POST /leagues/{id}/races
+
+    // Car development
+    Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId);                    // GET  /leagues/{id}/cars
+    Task<ApiResult<DevelopmentResponse>> GetDevelopment(string leagueId, string leagueTeamId);   // GET  /league-teams/{leagueId}/{leagueTeamId}/development
+    Task<ApiResult<DevelopmentResponse>> StartDesign(string leagueId, string leagueTeamId, DesignRequest req); // POST .../development/designs
+    Task<ApiResult<DevelopmentResponse>> FitPart(string leagueId, string leagueTeamId, string partId, int slot); // POST .../development/parts/{partId}/fit
+    Task<ApiResult<DevelopmentResponse>> RepairPart(string leagueId, string leagueTeamId, string partId);       // POST .../development/parts/{partId}/repair
 }
 
 /// <summary>Live league events (participants joining, bids, auction rounds). WebSocket <c>/ws/leagues/{id}</c> online.</summary>

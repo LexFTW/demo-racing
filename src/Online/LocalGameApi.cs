@@ -69,6 +69,16 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<LeagueDriverResponse> Drivers { get; set; } = new();
         public List<Auction> Auctions { get; set; } = new();
         public List<RaceReportResponse> Races { get; set; } = new();
+        public List<CarPartResponse> Parts { get; set; } = new();
+        public List<StoredProject> Projects { get; set; } = new();
+    }
+
+    /// <summary>A design project with its rolled result (kept server-side).</summary>
+    public sealed class StoredProject
+    {
+        public DesignProjectResponse Public { get; set; } = new();
+        public int Gain { get; set; }
+        public double Reliability { get; set; }
     }
 
     private readonly ILocalStore _store;
@@ -211,11 +221,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         Branding = new TeamBranding { PrimaryColor = t.Color, SecondaryColor = "#15151e", Abbreviation = t.ShortName },
     }).ToList();
 
-    /// <summary>The car every team starts a league with: the same for all.</summary>
-    public const double StartingCar = 1.0;
-
     /// <summary>
-    /// Starting money: the same for every team (and the same car, <see cref="StartingCar"/>). What sets
+    /// Starting money: the same for every team (and the same car: the starting parts, see LocalGameApi.Development). What sets
     /// them apart afterwards is the drivers and staff they sign and what their results earn.
     /// </summary>
     public static TeamFinances StartingFinances(string teamId) => new()
@@ -291,7 +298,6 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 TeamId = t.Id,
                 CarIds = new List<string> { $"{t.Id}-1", $"{t.Id}-2" },
                 Finances = StartingFinances(t.Id),
-                CarPerformance = StartingCar,
             });
         Commit();
         return Done(ApiResult<LeagueResponse>.Ok(league));
@@ -393,6 +399,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 break;
             case LeagueStatus.StaffNegotiations:
                 league.Status = LeagueStatus.Preseason;
+                // The computer-run factories start their first designs in preseason.
+                foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == leagueId && IsAiTeam(t)).ToList()) RunAiFactory(t, leagueId);
                 break;
             case LeagueStatus.Preseason:
                 league.Status = LeagueStatus.Season;

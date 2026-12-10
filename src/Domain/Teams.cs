@@ -64,13 +64,14 @@ public static class Teams
 	public static Team Get(string id) => ById[id];
 
 	/// <summary>
-	/// League races: each team's car as the league has it (every car starts equal and improves with
-	/// development). Null = the default grid (<see cref="Team.CarPerformance"/>), for quick races.
+	/// League races: each car's pace on this circuit, by car id ("{team}-{slot}"), from its developed parts
+	/// (<see cref="CarDevelopment.Pace"/>; every car starts at 1). Null = the default grid
+	/// (<see cref="Team.CarPerformance"/>), for quick races.
 	/// </summary>
 	public static IReadOnlyDictionary<string, double>? CarOverride { get; set; }
 
-	public static double CarPerformanceOf(string teamId) =>
-		CarOverride != null && CarOverride.TryGetValue(teamId, out var p) ? p : Get(teamId).CarPerformance;
+	public static double CarPerformanceOf(string carId, string teamId) =>
+		CarOverride != null ? CarOverride.TryGetValue(carId, out var p) ? p : 1.0 : Get(teamId).CarPerformance;
 }
 
 /// <summary>

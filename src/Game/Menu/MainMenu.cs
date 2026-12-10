@@ -271,7 +271,7 @@ public partial class MainMenu : Control
     // ---------- Scenes ----------
 
     /// <summary>Opens the race scene for a league weekend (or a quick race when <paramref name="leagueId"/> is null).</summary>
-    public void LaunchRace(string? leagueId, string? playerTeamId, Dictionary<string, List<string>>? lineup, string? trackId = null, int? round = null, Dictionary<string, double>? cars = null)
+    public void LaunchRace(string? leagueId, string? playerTeamId, Dictionary<string, List<string>>? lineup, string? trackId = null, int? round = null, List<LeagueCarResponse>? cars = null)
     {
         GameSession.Cars = cars;
         GameSession.LeagueId = leagueId;

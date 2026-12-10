@@ -196,6 +196,7 @@ public sealed class CarSimulator
 			double refKmhHere = _speedKmh.Length > 0 ? SampleLoop(_speedKmh, car.Progress) : _maxKmh;
 			double performance = PerformanceFactor(car, ability, byPosition, refKmhHere, conditions, caution, dt);
 			double effectivePace = Clamp(basePace * performance + noise, 0.75, 1.3);
+			if (car.Limping) effectivePace *= 0.72; // a broken part: crawling back to the pits
 			car.Pace = effectivePace;
 
 			double trackFactor = _cornerFactor.Length > 0 ? SampleLoop(_cornerFactor, car.Progress) : 1;

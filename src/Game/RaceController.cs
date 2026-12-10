@@ -99,8 +99,8 @@ public partial class RaceController : Node3D
         // A league weekend: the menus pass the player's team and the league's driver lineup.
         if (Menu.GameSession.PlayerTeamId is { } team) PlayerTeamId = team;
         if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup);
-        // League cars (equal at the start; quick races keep the default grid).
-        Teams.CarOverride = Menu.GameSession.Cars;
+        // League cars: each car's pace from its developed parts (quick races keep the default grid).
+        Teams.CarOverride = LeagueCarPace(TrackLibrary.Get(TrackId));
         if (Menu.GameSession.TrackId is { } track) TrackId = track;
         // Each league round gets its own weekend (weather, incidents).
         if (Menu.GameSession.Round is { } round) Seed += (uint)(round * 7919);
@@ -287,7 +287,7 @@ public partial class RaceController : Node3D
             _ => null,
         };
         _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
-            session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers), track);
+            session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null), track);
         _hud.SetTimeOfDay(track.TimeOfDay == TimeOfDay.Twilight ? TimeOfDay.Evening : track.TimeOfDay);
         _nightShown = false;
         _hud.SetClimate(Climate, track.Weather);

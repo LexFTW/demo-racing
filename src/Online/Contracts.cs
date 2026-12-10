@@ -142,8 +142,6 @@ public sealed class LeagueTeamResponse
     public List<string> StaffIds { get; set; } = new();
     public TeamFinances Finances { get; set; } = new();
     public string? AssignedPlayerId { get; set; }
-    /// <summary>The team's car in this league (1 = the common starting car; development raises it).</summary>
-    public double CarPerformance { get; set; } = 1.0;
 }
 
 public static class StaffRole
@@ -380,6 +378,8 @@ public sealed class RaceEntry
     public int Position { get; set; }
     public bool Retired { get; set; }
     public int PitStops { get; set; }
+    /// <summary>Mechanical failure: the part that broke (a <c>CarPartType</c> name), or null.</summary>
+    public string? FailedPart { get; set; }
     /// <summary>Filled by the server.</summary>
     public int Points { get; set; }
 }
@@ -445,4 +445,74 @@ public sealed class SeasonResponse
     public List<StandingRow> Drivers { get; set; } = new();
     public List<StandingRow> Teams { get; set; } = new();
     public List<RaceReportResponse> Races { get; set; } = new();
+}
+
+// ---------- Car development (Motorsport Manager style) ----------
+
+public sealed class CarPartResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    /// <summary>A <c>CarPartType</c> name: FrontWing, RearWing, Engine, Gearbox, Suspension, Brakes.</summary>
+    public string Type { get; set; } = "";
+    /// <summary>"Motor Mk3": the design's generation.</summary>
+    public string Name { get; set; } = "";
+    public int Generation { get; set; }
+    /// <summary>Stat points the part adds (0 = the common starting part).</summary>
+    public int Performance { get; set; }
+    public double Reliability { get; set; }
+    /// <summary>1 = new; wears every race.</summary>
+    public double Condition { get; set; } = 1;
+    /// <summary>Car it is fitted to (1 or 2), or null in the parts store.</summary>
+    public int? FittedTo { get; set; }
+}
+
+public sealed class DesignProjectResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    public string Type { get; set; } = "";
+    /// <summary>Conservative, Balanced or Aggressive.</summary>
+    public string Approach { get; set; } = "";
+    public int Units { get; set; }
+    public int RacesLeft { get; set; }
+    public int MinGain { get; set; }
+    public int MaxGain { get; set; }
+    public long Cost { get; set; }
+}
+
+/// <summary>One car of the grid as the race needs it: its stats and the parts that can break.</summary>
+public sealed class LeagueCarResponse
+{
+    public string LeagueTeamId { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    public int Slot { get; set; }
+    /// <summary>Race car id, "{team}-{slot}".</summary>
+    public string CarId { get; set; } = "";
+    /// <summary>CarStat name → points.</summary>
+    public Dictionary<string, double> Stats { get; set; } = new();
+    public List<CarPartResponse> Parts { get; set; } = new();
+}
+
+public sealed class DevelopmentResponse
+{
+    public string LeagueTeamId { get; set; } = "";
+    /// <summary>Development budget plus cash: what designs and repairs can spend.</summary>
+    public long Funds { get; set; }
+    public List<CarPartResponse> Parts { get; set; } = new();
+    public List<DesignProjectResponse> Projects { get; set; } = new();
+    /// <summary>Department → chief's rating (0 = nobody).</summary>
+    public Dictionary<string, int> Chiefs { get; set; } = new();
+}
+
+public sealed class DesignRequest
+{
+    public string Type { get; set; } = "";
+    public string Approach { get; set; } = "Balanced";
+    public int Units { get; set; } = 2;
+}
+
+public sealed class FitPartRequest
+{
+    public int Slot { get; set; } = 1;
 }

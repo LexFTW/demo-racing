@@ -85,6 +85,7 @@ public sealed partial class LocalGameApi
         {
             CarId = e.CarId, TeamId = e.TeamId, DriverId = e.DriverId, Position = e.Position,
             Retired = e.Retired, PitStops = Math.Max(0, e.PitStops), Points = ChampionshipPoints.For(e.Position, e.Retired),
+            FailedPart = e.Retired && Enum.TryParse<CarPartType>(e.FailedPart, out _) ? e.FailedPart : null,
         }).ToList();
 
         // Sponsors pay by the constructors' standings before this race.
@@ -117,6 +118,9 @@ public sealed partial class LocalGameApi
             Classification = classification, Finances = finances,
         };
         _s.Races.Add(report);
+        var built = AdvanceFactories(leagueId, classification);
+        foreach (var (teamId, parts) in built)
+            Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });
         if (next == league.Calendar.Count) league.Status = LeagueStatus.Closed;
         Commit();
         Publish(leagueId, "RaceResultRecorded", new { round = next, trackId = req.TrackId });

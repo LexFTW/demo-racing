@@ -88,4 +88,14 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<SeasonResponse>> GetSeason(string leagueId) => Send<SeasonResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/season");
     public Task<ApiResult<RaceReportResponse>> SubmitRaceResult(string leagueId, RaceResultRequest req) =>
         Send<RaceReportResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/races", req);
+
+    private static string Dev(string leagueId, string leagueTeamId) => $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/development";
+    public Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId) => Send<List<LeagueCarResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/cars");
+    public Task<ApiResult<DevelopmentResponse>> GetDevelopment(string leagueId, string leagueTeamId) => Send<DevelopmentResponse>(HttpMethod.Get, Dev(leagueId, leagueTeamId));
+    public Task<ApiResult<DevelopmentResponse>> StartDesign(string leagueId, string leagueTeamId, DesignRequest req) =>
+        Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + "/designs", req);
+    public Task<ApiResult<DevelopmentResponse>> FitPart(string leagueId, string leagueTeamId, string partId, int slot) =>
+        Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/parts/{E(partId)}/fit", new FitPartRequest { Slot = slot });
+    public Task<ApiResult<DevelopmentResponse>> RepairPart(string leagueId, string leagueTeamId, string partId) =>
+        Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/parts/{E(partId)}/repair");
 }

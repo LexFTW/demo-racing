@@ -592,7 +592,7 @@ La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `Session
 
 ## Menús y ligas (portado de la web `MotorsportManagerSimulatorv2`)
 
-El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga** con su barra inferior: Resumen, Personal, Mercado, Subastas y Finanzas. Calendario, Coches y Clasificación salen desactivados, igual que en la web. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
+El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga** con su barra inferior: Resumen, Personal, Mercado, Subastas y Finanzas. Calendario, Coches y Clasificación ya están activos. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
 
 Usa los recursos de la web: las fuentes Formula1 (Regular/Bold para el texto y Wide para los títulos; si faltan, se usa Titillium), el logo y las fotos de las tarjetas de inicio, en `assets/fonts/f1` y `assets/ui`.
 
@@ -637,6 +637,26 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
   - Gastos: logística (900 K en Europa, 1,8 M fuera), operativa del fin de semana (1,2 M), 60 K por parada, 2 M de reparación por abandono, dos semanas de nómina de personal y la nómina de pilotos repartida entre las carreras del calendario.
   - En **Finanzas** ves el desglose de la última carrera, el neto de cada ronda y el total de la temporada.
 - Endpoints nuevos: `GET /leagues/{id}/season` (calendario, clasificaciones e informes de carrera) y `POST /leagues/{id}/races`.
+
+### Desarrollo del coche (como en Motorsport Manager)
+
+Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada coche (alerón delantero, alerón trasero, motor, caja de cambios, suspensión y frenos), sin bonus y con un 85 % de fiabilidad. Las reglas están en `CarDevelopment` y el servidor local en `LocalGameApi.Development`.
+
+- **Estadísticas**: cada pieza suma puntos a una o dos estadísticas: velocidad punta, aceleración, frenada, curvas rápidas y curvas lentas. Cada circuito las pondera según su perfil de velocidades (`TrackWeights`): Mónaco pide curvas lentas y Spa, velocidad punta. El ritmo del coche en ese circuito es 1 + 0,0008 × la suma ponderada, así que +20 puntos en todo equivalen a un 1,6 %.
+- **Fábrica** (página **Coches**): eliges pieza, enfoque y unidades. Puede haber 2 diseños a la vez y solo uno por pieza.
+  - Conservador: de +3 a +6, 92 % de fiabilidad, 1 carrera y 3 M.
+  - Equilibrado: de +6 a +10, 85 % de fiabilidad, 2 carreras y 5 M.
+  - Arriesgado: de +10 a +16, 72 % de fiabilidad, 3 carreras y 8 M.
+  - Cada unidad cuesta 1 M más. La mejora se suma a la mejor pieza de ese tipo que ya tengas.
+  - El jefe del departamento (Aerodinámica para los alerones, Motor para motor y caja, Chasis para suspensión y frenos) escala la mejora: con media 50 es neutro, con 80 da un +18 %, y sin jefe rinde un 20 % menos. También mueve la fiabilidad.
+  - Se paga del presupuesto de desarrollo y, cuando se acaba, de la caja.
+- **Piezas por coche**: al terminar el diseño, las unidades van al almacén y cada una se monta en un coche (**MONTAR C1/C2**). Los dos coches del mismo equipo pueden llevar piezas distintas y rendir distinto.
+- **Desgaste y averías**: cada carrera las piezas montadas pierden un 6 % de estado más un 25 % de lo que les falta de fiabilidad. Por debajo del 50 % de estado rinden menos. Cada pieza tiene una probabilidad de romperse de (1 − fiabilidad) × 8 %, más un 6 % si está por debajo del 35 % de estado.
+  - En carrera, el coche con la avería vuelve renqueando a su garaje y abandona, sin bandera amarilla.
+  - La pieza rota vuelve muy dañada. **REPARAR** la deja nueva por 400 K.
+- **IA**: los equipos de la IA diseñan desde la pretemporada (un diseño a la vez, normalmente equilibrado y para la pieza más atrasada), montan sus mejores piezas en los dos coches y reparan las muy gastadas.
+- En la página Coches ves lo que pide el próximo circuito, el ritmo previsto de cada coche frente a la media de la parrilla, el riesgo de avería y una tabla con los 22 coches.
+- Endpoints: `GET /leagues/{id}/cars` y `GET|POST /league-teams/{leagueId}/{leagueTeamId}/development` (`/designs`, `/parts/{id}/fit` y `/parts/{id}/repair`).
 
 ## Tests
 

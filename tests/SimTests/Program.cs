@@ -18,6 +18,7 @@ void Check(bool ok, string what)
 
 OnlineChecks();
 WeatherChecks();
+CarDevelopmentChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -811,9 +812,10 @@ void OnlineChecks()
         "round 2 shows the nationality, the overall and three stats as ranges");
     // Every team starts equal: same car, same money, and the payroll fills the staff market.
     var allTeams = api.GetLeagueTeams(league.Id).Result.Value!;
-    Check(allTeams.All(t => t.CarPerformance == LocalGameApi.StartingCar)
+    var startCars = api.GetLeagueCars(league.Id).Result.Value!;
+    Check(startCars.Count == 22 && startCars.All(c => c.Parts.Count == 6 && c.Stats.Values.All(v => v == 0))
         && Teams.All.Select(t => LocalGameApi.StartingFinances(t.Id)).Select(f => (f.TransferBudget, f.DevelopmentBudget, f.Balance, f.StaffPayroll.Available, f.DriverPayroll.Available)).Distinct().Count() == 1,
-        "every team starts the league with the same car and the same budgets");
+        "every team starts the league with the same car (six Mk1 parts per car) and the same budgets");
     long topStaff = StaffRole.All.Sum(role => LocalGameApi.StaffCatalog().Where(x => x.Role == role)
         .Select(x => LocalGameApi.SuggestedWeeklySalary(LocalGameApi.StaffOverall(role, x.BaseStats))).OrderByDescending(x => x).Take(LocalGameApi.MaxSlots(role)).Sum());
     long staffPay = LocalGameApi.StartingFinances("ferrari").StaffPayroll.Available;
@@ -850,6 +852,18 @@ void OnlineChecks()
     Check(picked.Calendar.SequenceEqual(new[] { "bahrain-circuit", "yasmarina-circuit" }), $"the picked circuits become the calendar, in season order ({string.Join(", ", picked.Calendar)})");
     Check(league.Calendar.SequenceEqual(LeagueCalendar.DefaultOrder), "no pick means the full calendar");
 
+    // Car development: designs, units per car, individual cars, wear, repairs and the AI factories.
+    var dev0 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
+    var design = api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Engine", Approach = "Balanced", Units = 2 }).Result;
+    Check(design.IsSuccess && design.Value!.Funds == dev0.Funds - CarDevelopment.Cost(DesignApproach.Balanced, 2) && design.Value.Projects.Count == 1
+        && design.Value.Projects[0].RacesLeft == 2, $"an engine design starts: {CarDevelopment.Cost(DesignApproach.Balanced, 2):N0} paid, two races to build");
+    Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Engine", Approach = "Conservative", Units = 1 }).Result.IsFailure, "one design per part at a time");
+    Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "FrontWing", Approach = "Conservative", Units = 1 }).Result.IsSuccess
+        && api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Brakes", Approach = "Conservative", Units = 1 }).Result.IsFailure,
+        $"the factory runs {CarDevelopment.MaxProjects} designs at once");
+    Check(api.GetLeagueTeams(league.Id).Result.Value!.Count(t => t.Id != ferrari.Id && api.IsAiTeam(t) && api.GetDevelopment(league.Id, t.Id).Result.Value!.Projects.Count > 0) >= 5,
+        "the AI factories start designing in preseason");
+
     List<RaceEntry> Result(int shift)
     {
         Drivers.UseLineup(lineup);
@@ -874,7 +888,31 @@ void OnlineChecks()
     Check(crashed.Lines.Any(l => l.Label.StartsWith("Reparaciones")), "a retirement costs a repair");
     var winnerTeam = report.Classification[0].TeamId;
     Check(report.Finances.First(f => f.TeamId == winnerTeam).Lines.Any(l => l.Label == "Premios por posición" && l.Amount >= RaceEconomy.PrizeMoney[0]), "the winner earns the top prize");
-    for (int r = 2; r <= cal.Count; r++)
+    // Round 1 built the one-race front wing; round 2 builds the engine (two units).
+    var afterR1 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
+    var wing = afterR1.Parts.FirstOrDefault(p => p.Type == "FrontWing" && p.FittedTo == null);
+    Check(wing != null && wing.Performance > 0 && wing.Name.EndsWith("Mk2") && afterR1.Projects.Count == 1,
+        $"a conservative design is built after one race ({wing?.Name} +{wing?.Performance})");
+    Check(afterR1.Parts.Where(p => p.FittedTo != null).All(p => p.Condition < 1), "fitted parts wear in a race");
+    api.FitPart(league.Id, ferrari.Id, wing!.Id, 1).Wait();
+    var cars1 = api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").ToList();
+    Check(cars1.First(c => c.Slot == 1).Stats["HighSpeedCorners"] > 0 && cars1.First(c => c.Slot == 2).Stats["HighSpeedCorners"] == 0,
+        "a new part fitted to car 1 makes car 1 faster and leaves car 2 as it was");
+    var worn = afterR1.Parts.First(p => p.FittedTo == 2);
+    long fundsBefore = afterR1.Funds;
+    var repaired = api.RepairPart(league.Id, ferrari.Id, worn.Id).Result.Value!;
+    Check(repaired.Parts.First(p => p.Id == worn.Id).Condition == 1 && repaired.Funds == fundsBefore - CarDevelopment.RepairCost, "a repair restores the part's condition");
+    var failEntries = Result(1);
+    var failing = failEntries.First(e => e.TeamId == "ferrari" && e.CarId.EndsWith("-2"));
+    failing.Retired = true; failing.FailedPart = "Gearbox";
+    api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 2, TrackId = cal[1], Entries = failEntries }).Wait();
+    var afterR2 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
+    Check(afterR2.Parts.First(p => p.FittedTo == 2 && p.Type == "Gearbox").Condition <= 0.2, "a part that broke in the race comes back badly damaged");
+    Check(afterR2.Parts.Count(p => p.Type == "Engine" && p.FittedTo == null && p.Performance > 0) == 2 && afterR2.Projects.Count == 0,
+        "a two-unit design gives one part for each car");
+    Check(api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId != "ferrari").Any(c => c.Stats.Values.Any(v => v > 0)),
+        "the AI teams fit their new parts");
+    for (int r = 3; r <= cal.Count; r++)
         api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = r, TrackId = cal[r - 1], Entries = Result(r - 1) }).Wait();
     var season = api.GetSeason(league.Id).Result.Value!;
     var r2Money = season.Races[1].Finances;
@@ -937,4 +975,40 @@ void WeatherChecks()
     quali.SnapshotPublished += snap => interLaps += snap.Cars.Count(c => !c.InGarage && c.TyreCompound == TyreCompound.Intermediate);
     quali.SimulateToEnd();
     Check(interLaps > 0 && quali.Classification().Count == 22, "wet qualifying: the teams run intermediates");
+}
+
+// Car development in the race: circuits weigh the stats, better parts are faster, broken parts retire the car.
+void CarDevelopmentChecks()
+{
+    var monaco = CarDevelopment.TrackWeights(TrackLibrary.Get("monaco-circuit").SpeedKmh);
+    var spa = CarDevelopment.TrackWeights(TrackLibrary.Get("spa-circuit").SpeedKmh);
+    Check(Math.Abs(monaco.Values.Sum() - 1) < 1e-9 && monaco[CarStat.LowSpeedCorners] > spa[CarStat.LowSpeedCorners] && spa[CarStat.TopSpeed] > monaco[CarStat.TopSpeed],
+        $"circuits weigh the stats: Monaco slow corners {monaco[CarStat.LowSpeedCorners]:P0} vs Spa {spa[CarStat.LowSpeedCorners]:P0}; top speed Spa {spa[CarStat.TopSpeed]:P0} vs Monaco {monaco[CarStat.TopSpeed]:P0}");
+    var engine = new[] { new CarDevelopment.FittedPart(CarPartType.Engine, 20, 0.85, 1) };
+    var aero = new[] { new CarDevelopment.FittedPart(CarPartType.FrontWing, 20, 0.85, 1) };
+    Check(CarDevelopment.Pace(CarDevelopment.CarStats(engine), spa) - CarDevelopment.Pace(CarDevelopment.CarStats(aero), spa)
+        > CarDevelopment.Pace(CarDevelopment.CarStats(engine), monaco) - CarDevelopment.Pace(CarDevelopment.CarStats(aero), monaco),
+        "an engine upgrade is worth more at Spa than at Monaco, a front wing the other way round");
+    Check(CarDevelopment.Effective(10, 0.2) < CarDevelopment.Effective(10, 0.9) && CarDevelopment.FailureChance(0.72, 0.3) > CarDevelopment.FailureChance(0.92, 1),
+        "worn parts lose performance; unreliable, worn parts break more");
+
+    var track = TrackLibrary.Get("silverstone-circuit");
+    int HaasFinish(double boost)
+    {
+        Teams.CarOverride = Teams.All.SelectMany(t => new[] { $"{t.Id}-1", $"{t.Id}-2" }).ToDictionary(id => id, id => id == "haas-1" ? boost : 1.0);
+        var e = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari"), track);
+        e.SimulateToEnd();
+        return e.LastSnapshot!.Cars.First(c => c.CarId == "haas-1").Position;
+    }
+    int equal = HaasFinish(1.0), better = HaasFinish(1.03);
+    Check(better <= equal - 4, $"league cars: the same car with 3 % better parts finishes P{better} instead of P{equal}");
+    var failures = new Dictionary<string, MechanicalFailure> { ["ferrari-1"] = new(4.3, "Engine", "Motor") };
+    var broken = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 12, "ferrari", Failures: failures), track);
+    var yellows = new List<string>();
+    broken.EventRaised += e => { if (e.Message.StartsWith("Bandera amarilla") && e.CarIds?.Contains("ferrari-1") == true) yellows.Add(e.Message); };
+    broken.SimulateToEnd();
+    var f1 = broken.LastSnapshot!.Cars.First(c => c.CarId == "ferrari-1");
+    Check(f1.Retired && f1.FailedPart == "Engine" && f1.InGarage && RaceMath.RaceDistance(f1) < 6.5 && yellows.Count == 0,
+        $"a broken engine: the car limps to its garage and retires (lap {f1.Lap}, no yellow flag)");
+    Teams.CarOverride = null;
 }

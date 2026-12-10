@@ -15,7 +15,6 @@ public partial class LeagueScreen
     private RaceReportResponse? LastRace => _season?.Races.LastOrDefault();
 
     private Dictionary<string, List<string>> Lineup() => _leagueTeams.ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
-    private Dictionary<string, double> Cars() => _leagueTeams.ToDictionary(t => t.TeamId, t => t.CarPerformance);
 
     private static string Signed(long amount) => (amount >= 0 ? "+" : "−") + Ui.Money(System.Math.Abs(amount));
 

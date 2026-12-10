@@ -400,6 +400,7 @@ public sealed class RaceEngine
 		_order.Recompute(_cars);
 		DetectOvertakes();
 		DetectPitStops();
+		UpdateFailures();
 		UpdateCautionState(dt);
 		_radio.Race(_cars, _status.Status, _weather.Wetness, _elapsed, dt);
 		EmitRadio();
@@ -554,9 +555,10 @@ public sealed class RaceEngine
 			car.Energy = decision.Energy;
 			if (!car.PitLane)
 			{
-				car.PitRequested = decision.Pit;
+				car.PitRequested = decision.Pit || car.Limping;
 				car.NextCompound = decision.NextCompound;
 			}
+			if (car.Limping) car.ReturnToGarage = true;
 		}
 	}
 
@@ -568,6 +570,29 @@ public sealed class RaceEngine
 		TyreCompound.Wet => "lluvia",
 		_ => "medio",
 	};
+
+	/// <summary>League races: a car whose part breaks limps to its garage and retires there (no yellow flag).</summary>
+	private void UpdateFailures()
+	{
+		if (_config.Failures == null || _config.Session != SessionType.Race) return;
+		foreach (var car in _cars)
+		{
+			if (car.Retired || car.Status == CarStatus.Finished || !_config.Failures.TryGetValue(car.CarId, out var f)) continue;
+			if (!car.Limping && RaceMath.RaceDistance(car) >= f.AtDistance)
+			{
+				car.Limping = true;
+				car.FailedPart = f.Part;
+				Emit(RaceEventType.StatusChanged, $"Avería: {f.PartName.ToLowerInvariant()} de {ShortName(car)}, vuelve a boxes", car.CarId);
+			}
+			if (car.Limping && car.InGarage)
+			{
+				car.Retired = true;
+				car.Status = CarStatus.Retired;
+				_retiredCarIds.Add(car.CarId); // retired in the garage: nothing on track to wave a yellow for
+				Emit(RaceEventType.StatusChanged, $"{ShortName(car)} abandona por avería ({f.PartName.ToLowerInvariant()})", car.CarId);
+			}
+		}
+	}
 
 	private void DetectPitStops()
 	{
