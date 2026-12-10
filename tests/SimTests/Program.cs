@@ -797,16 +797,27 @@ void OnlineChecks()
     // Auctions: rounds reveal more, bids follow the rules, every team ends with two drivers.
     var auctions = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!;
     var first = auctions[0];
-    Check(auctions.Count == 22 && first.CurrentPhase == 1 && !first.IdentityRevealed && first.Stats.Values.All(s => s.State == "hidden"),
-        "22 masked auctions, round 1 hides every stat");
+    Check(auctions.Count == 22 && first.CurrentPhase == 1 && !first.IdentityRevealed && first.Stats.Values.All(s => s.State == "hidden")
+        && first.PublicInfo.Country == null && first.PublicInfo.Age == null,
+        "22 masked auctions, round 1 hides every stat, the nationality and the age");
     Check(api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value - 100_000).Result.IsFailure, "a bid below the round minimum is refused");
     var bid = api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value).Result;
     Check(bid.IsSuccess && bid.Value!.YourBid == first.MinBid && bid.Value.BidCount == 1, "a valid bid is stored as yours");
     Check(api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value + 100_000).Result.IsFailure, "raising your own bid needs +500k");
     api.AdvanceAuctionRound(league.Id).Wait();
     var r2 = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.First(a => a.Id == first.Id);
-    Check(r2.CurrentPhase == 2 && r2.PublicInfo.OverallState!.State == "range" && r2.Stats.Values.Count(s => s.State == "range") == 3,
-        "round 2 shows the overall and three stats as ranges");
+    Check(r2.CurrentPhase == 2 && r2.PublicInfo.OverallState!.State == "range" && r2.Stats.Values.Count(s => s.State == "range") == 3
+        && r2.PublicInfo.Country?.Code.Length > 0,
+        "round 2 shows the nationality, the overall and three stats as ranges");
+    // Staff payroll: even the slowest car can fill its six seats with mid-table staff.
+    long midStaff = StaffRole.All.Sum(role => LocalGameApi.MaxSlots(role) * LocalGameApi.StaffCatalog().Where(x => x.Role == role)
+        .Select(x => LocalGameApi.SuggestedWeeklySalary(LocalGameApi.StaffOverall(role, x.BaseStats))).OrderBy(x => x).ElementAt(LocalGameApi.StaffPerRole / 2));
+    long topStaff = StaffRole.All.Sum(role => LocalGameApi.StaffCatalog().Where(x => x.Role == role)
+        .Select(x => LocalGameApi.SuggestedWeeklySalary(LocalGameApi.StaffOverall(role, x.BaseStats))).OrderByDescending(x => x).Take(LocalGameApi.MaxSlots(role)).Sum());
+    long slowest = Teams.All.Min(t => LocalGameApi.StartingFinances(t.Id).StaffPayroll.Available);
+    long fastest = Teams.All.Max(t => LocalGameApi.StartingFinances(t.Id).StaffPayroll.Available);
+    Check(slowest >= midStaff * 1.25 && fastest >= topStaff * 1.1,
+        $"staff payroll fills the market (slowest {slowest:N0}/wk vs {midStaff:N0} mid-table; best {fastest:N0} vs {topStaff:N0} for the stars)");
     var target = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.OrderByDescending(a => a.BidCount).Last();
     api.PlaceBid(league.Id, ferrari.Id, target.Id, 25_000_000).Wait();
     api.AdvanceLeagueStage(league.Id).Wait(); // runs the remaining rounds

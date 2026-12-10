@@ -95,7 +95,7 @@ public partial class LeagueScreen
                 name.AddChild(Ui.Label(w.Amount > 0 ? $"→ {wt?.Name} · {Ui.Money(w.Amount)}" : $"→ {wt?.Name} · asignado sin coste", 16, wonByMe ? Ui.Success : Ui.TextMuted));
             }
             h.AddChild(name);
-            Cell(Ui.Label(a.PublicInfo.Country.Code, 19, Ui.TextSecondary), 70);
+            Cell(Ui.Label(a.PublicInfo.Country?.Code ?? "??", 19, Ui.TextSecondary), 70);
             Cell(Ui.Label(a.PublicInfo.Age?.ToString() ?? "??", 19, Ui.TextSecondary), 70);
             Cell(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 22, Ui.Text, Ui.Black), 120);
             Cell(Ui.Label(InterestLabel(a.InterestLevel), 17, InterestColor(a.InterestLevel), Ui.Bold), 150);
@@ -124,7 +124,7 @@ public partial class LeagueScreen
             var left = Ui.VBox(10, top);
             left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             left.AddChild(Ui.Label(auction.IdentityRevealed ? auction.DriverName ?? "" : $"Piloto #{auction.MaskedCode}", 30, Ui.Text, Ui.Black));
-            left.AddChild(Ui.Label($"{auction.PublicInfo.Country.Code} · {(auction.PublicInfo.Age is { } age ? age + " años" : "edad desconocida")} · media {auction.Overall?.ToString() ?? Reveal(auction.PublicInfo.OverallState)}", 19, Ui.TextMuted));
+            left.AddChild(Ui.Label($"{auction.PublicInfo.Country?.Code ?? "Nacionalidad desconocida"} · {(auction.PublicInfo.Age is { } age ? age + " años" : "edad desconocida")} · media {auction.Overall?.ToString() ?? Reveal(auction.PublicInfo.OverallState)}", 19, Ui.TextMuted));
             left.AddChild(Ui.Caption($"Información descubierta en la ronda {auction.CurrentPhase}", 15));
             foreach (var key in LocalGameApi.DriverStatKeys)
             {

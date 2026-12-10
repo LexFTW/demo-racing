@@ -163,7 +163,7 @@ public sealed partial class LocalGameApi
             MaskedCode = a.MaskedCode,
             PublicInfo = new AuctionPublicInfo
             {
-                Country = d.Identity.Country,
+                Country = phase >= 2 ? d.Identity.Country : null,
                 Age = phase >= 2 ? age : null,
                 OverallState = overallState,
             },

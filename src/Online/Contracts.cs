@@ -294,7 +294,8 @@ public sealed class StatReveal
 
 public sealed class AuctionPublicInfo
 {
-    public Country Country { get; set; } = new();
+    /// <summary>Hidden (null) in the first round; revealed from the second.</summary>
+    public Country? Country { get; set; }
     public int? Age { get; set; }
     public StatReveal? OverallState { get; set; }
 }

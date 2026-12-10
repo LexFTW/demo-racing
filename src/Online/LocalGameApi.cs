@@ -83,6 +83,10 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s = Read(store.Load());
         // Leagues saved before calendars existed race the full season.
         foreach (var l in _s.Leagues.Where(l => l.Calendar.Count == 0)) l.Calendar = LeagueCalendar.Normalize(null);
+        // Staff payrolls were raised: leagues saved with the old (smaller) ones get the new amount.
+        foreach (var t in _s.LeagueTeams)
+            if (Teams.All.Any(x => x.Id == t.TeamId) && StartingFinances(t.TeamId).StaffPayroll.Available is var pay && t.Finances.StaffPayroll.Available < pay)
+                t.Finances.StaffPayroll.Available = pay;
     }
 
     private static State Read(string? json)
@@ -216,7 +220,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         {
             TransferBudget = 60_000_000 - rank * 3_000_000L,
             DriverPayroll = new Payroll { Available = 40_000_000 - rank * 2_000_000L },
-            StaffPayroll = new Payroll { Available = 450_000 - rank * 15_000L },
+            StaffPayroll = new Payroll { Available = 750_000 - rank * 25_000L },
             DevelopmentBudget = 80_000_000 - rank * 4_000_000L,
             Balance = 20_000_000 - rank * 1_000_000L,
         };

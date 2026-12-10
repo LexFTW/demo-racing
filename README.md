@@ -613,7 +613,7 @@ Está preparado para ser online:
 
 Reglas del servidor local: el repo de la API todavía no tiene personal ni subastas, así que estas reglas están aquí y habrá que llevarlas al backend.
 
-- **Equipos**: los 11 de la parrilla. El presupuesto depende del coche: fichajes de 60 a 30 M, nómina de pilotos de 40 a 20 M por temporada, nómina de personal de 450 a 300 K por semana y desarrollo de 80 a 40 M.
+- **Equipos**: los 11 de la parrilla. El presupuesto depende del coche: fichajes de 60 a 30 M, nómina de pilotos de 40 a 20 M por temporada, nómina de personal de 750 a 500 K por semana (las ligas guardadas antes suben a estas cifras al abrirlas) y desarrollo de 80 a 40 M.
 - **Personal**: un catálogo fijo de 72 miembros (24 ingenieros de pista, 24 jefes de departamento y 24 de pit crew). La media se calcula con los mismos pesos que `getStaffOverall` de la web, y el salario sugerido es media × 1.000 por semana. Plazas: 2 ingenieros (uno por piloto), 3 jefes (Aero, Chasis y Motor) y 1 pit crew. Los equipos de la IA empiezan con un miembro de cada rol.
 - **Negociación**: el miembro espera entre el 95 y el 125 % del salario sugerido, un número de temporadas y un puesto concretos. La nota va sobre 100:
   - Salario: hasta 70 puntos. Vale 0 si ofreces el 70 % de lo que espera o menos, y 70 si llegas al 100 %.
@@ -621,7 +621,7 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
   - Puesto: 15 puntos si es el que prefiere, 5 si no.
 
   Firma con 80 o más. Tiene 3 de paciencia: cada oferta rechazada le quita uno y, al llegar a cero, rompe las negociaciones contigo. Despedir a alguien libera su salario, pero ese miembro ya no vuelve a negociar contigo.
-- **Subastas**: los 22 pilotos de la parrilla salen a subasta anónimos, en 4 rondas (Descubrimiento, Investigación, Evaluación y Resolución). Cada ronda revela más: el país, luego la edad, una horquilla de la media y tres atributos, después todos los atributos en horquilla y, al final, el nombre.
+- **Subastas**: los 22 pilotos de la parrilla salen a subasta anónimos, en 4 rondas (Descubrimiento, Investigación, Evaluación y Resolución). Cada ronda revela más: en la primera solo ves el código del piloto; en la segunda, la nacionalidad, la edad, una horquilla de la media y tres atributos; después todos los atributos en horquilla y, al final, el nombre.
   - La puja mínima va del 25 % del valor de mercado en la primera ronda al 80 % en la última. Para subir tu propia puja tienes que añadir al menos 500 K, y la suma de tus pujas no puede pasar del presupuesto de fichajes.
   - Al cerrar cada ronda pujan los equipos de la IA.
   - Al resolver, cada piloto va a la puja más alta de un equipo que aún tenga plaza y dinero. El precio sale del presupuesto de fichajes y una quinta parte de su valor pasa a la nómina de pilotos. Los asientos que queden vacíos se cubren gratis con los pilotos no vendidos.
