@@ -84,13 +84,22 @@ public partial class HqCampus : Control
         void Plane(Vector2 size, Vector3 pos, Material m) => world.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = size }, MaterialOverride = m, Position = pos });
         void Box(Vector3 size, Vector3 pos, Material m) => world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = m, Position = pos });
 
-        // Ground: grass, the campus' asphalt, a lighter pad per plot, lane dashes, the road in front.
-        Plane(new Vector2(700, 600), new Vector3(0, -0.05f, 0), Mat(new Color(0.27f, 0.42f, 0.2f)));
+        // Ground: rolling hills outside, a lawn inside the fence; the plots keep their grid, with
+        // asphalt lanes between the rows and round the edge, and hedges and trees between the columns.
         float campusW = ColStep * 4 + 10, campusD = RowStep * 3 + 34;
+        float roadZ = campusD / 2 + 10 + 14;
+        world.AddChild(new MeshInstance3D { Mesh = Terrain(campusW, campusD, roadZ), MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.95f } });
+        Plane(new Vector2(campusW, campusD), new Vector3(0, 0.0f, 10), Mat(new Color(0.37f, 0.56f, 0.25f)));
         var asphalt = Mat(new Color(0.3f, 0.31f, 0.33f));
-        Plane(new Vector2(campusW, campusD), new Vector3(0, 0.0f, 10), asphalt);
         var pad = Mat(new Color(0.46f, 0.47f, 0.49f));
         var line = Mat(new Color(0.92f, 0.92f, 0.9f), 0.6f);
+        float back = 10 - campusD / 2, frontPlots = RowStep * 1.5f - 3;
+        Plane(new Vector2(campusW - 6, 6), new Vector3(0, 0.01f, back + 7), asphalt);                       // back lane
+        foreach (float sx in new[] { -1f, 1f })                                                                  // side lanes
+            Plane(new Vector2(5, frontPlots - back - 4), new Vector3(sx * (campusW / 2 - 4.5f), 0.01f, (back + 4 + frontPlots) / 2), asphalt);
+        Plane(new Vector2(campusW - 6, campusD / 2 + 10 - frontPlots - 3), new Vector3(0, 0.01f, (frontPlots + campusD / 2 + 7) / 2), asphalt); // front + car park
+        for (int r = 0; r < 2; r++)
+            Plane(new Vector2(campusW - 6, RowStep - PlotD), new Vector3(0, 0.01f, (r - 0.5f) * RowStep), asphalt);
         for (int r = 0; r < 3; r++)
             for (int c = 0; c < 4; c++)
             {
@@ -101,6 +110,18 @@ public partial class HqCampus : Control
         for (int r = 0; r < 2; r++)
             for (float x = -campusW / 2 + 6; x < campusW / 2 - 4; x += 6)
                 Box(new Vector3(3, 0.04f, 0.35f), new Vector3(x, 0.03f, (r - 0.5f) * RowStep), line);
+        // Hedges between the columns, with flower beds at their ends.
+        var hedge = Mat(new Color(0.17f, 0.34f, 0.15f));
+        var flowers = new[] { new Color(0.85f, 0.25f, 0.3f), new Color(0.95f, 0.8f, 0.2f), new Color(0.7f, 0.4f, 0.85f), new Color(0.95f, 0.95f, 0.95f) };
+        int fb = 0;
+        for (int r = 0; r < 3; r++)
+            foreach (float gx in new[] { -ColStep, 0, ColStep })
+            {
+                float z = (r - 1) * RowStep;
+                Box(new Vector3(1.4f, 1.1f, PlotD - 6), new Vector3(gx, 0.55f, z), hedge);
+                foreach (float dz in new[] { -1f, 1f })
+                    Box(new Vector3(2.6f, 0.35f, 2.2f), new Vector3(gx, 0.17f, z + dz * (PlotD / 2 - 1.6f)), Mat(flowers[fb++ % flowers.Length]));
+            }
         // Car park along the front, then the main road.
         float parkZ = RowStep * 1.5f + 9;
         var carModels = new[] { "sedan", "suv", "van", "suv-luxury", "hatchback-sports", "sedan-sports" }
@@ -117,7 +138,6 @@ public partial class HqCampus : Control
                 world.AddChild(car);
             }
         }
-        float roadZ = campusD / 2 + 10 + 14;
         Plane(new Vector2(700, 20), new Vector3(0, 0.01f, roadZ), Mat(new Color(0.22f, 0.22f, 0.24f)));
         var yellow = Mat(new Color(0.95f, 0.78f, 0.15f), 0.6f);
         Box(new Vector3(700, 0.04f, 0.3f), new Vector3(0, 0.03f, roadZ - 0.4f), yellow);
@@ -131,7 +151,10 @@ public partial class HqCampus : Control
         Box(new Vector3(0.2f, 1.2f, campusD), new Vector3(-campusW / 2, 0.6f, 10), fence);
         Box(new Vector3(0.2f, 1.2f, campusD), new Vector3(campusW / 2, 0.6f, 10), fence);
 
-        Trees(world, campusW, campusD, roadZ);
+        // pond off to the side, behind the fence.
+        world.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 15, BottomRadius = 15, Height = 0.1f, RadialSegments = 40 }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.45f, 0.6f), Roughness = 0.1f, Metallic = 0.2f }, Position = new Vector3(campusW / 2 + 30, 0.05f, -20), Scale = new Vector3(0.9f, 1, 1.5f) });
+
+        Trees(world, campusW, campusD, roadZ, parkZ);
 
         // The buildings, each at its level.
         foreach (var (f, p) in _plots)
@@ -187,9 +210,65 @@ public partial class HqCampus : Control
         }
     }
 
-    /// <summary>Woods all round (two tree kinds as multimeshes: two draw calls each).</summary>
-    private static void Trees(Node3D world, float campusW, float campusD, float roadZ)
+    /// <summary>Height of the ground: rolling hills outside the campus, flat inside and along the road.</summary>
+    private static float Height(float x, float z, float campusW, float campusD, float roadZ)
     {
+        float dx = Mathf.Max(0, Mathf.Abs(x) - campusW / 2 - 6);
+        float dz = Mathf.Max(0, Mathf.Max(10 - campusD / 2 - 6 - z, z - roadZ - 14));
+        float edge = Mathf.Clamp(Mathf.Sqrt(dx * dx + dz * dz) / 30, 0, 1);
+        if (Mathf.Abs(z - roadZ) < 14) edge = 0;
+        float hills = 5 * Mathf.Sin(x * 0.022f + 1.3f) * Mathf.Cos(z * 0.028f + 0.4f) + 2.5f * Mathf.Sin(x * 0.05f - z * 0.04f) + 4.5f;
+        return hills * edge - 0.06f;
+    }
+
+    private static ArrayMesh Terrain(float campusW, float campusD, float roadZ)
+    {
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        const float size = 6, half = 330;
+        int n = (int)(2 * half / size);
+        Color Col(float x, float z)
+        {
+            float v = 0.5f + 0.5f * Mathf.Sin(x * 0.1f + z * 0.07f) * Mathf.Cos(z * 0.09f - x * 0.05f);
+            return new Color(0.23f, 0.39f, 0.16f).Lerp(new Color(0.34f, 0.48f, 0.2f), v);
+        }
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+            {
+                float x0 = -half + i * size, z0 = -half + j * size;
+                var q = new[] { (x0, z0), (x0 + size, z0), (x0 + size, z0 + size), (x0, z0 + size) };
+                foreach (int idx in new[] { 0, 2, 1, 0, 3, 2 })
+                {
+                    var (x, z) = q[idx];
+                    st.SetColor(Col(x, z));
+                    st.AddVertex(new Vector3(x, Height(x, z, campusW, campusD, roadZ), z));
+                }
+            }
+        st.GenerateNormals();
+        return st.Commit();
+    }
+
+    /// <summary>
+    /// Woods on the hills all round, plus trees inside the grid: along the hedges between the columns,
+    /// in the lawn margins, in islands in the car park and lining the road (multimeshes: two draw calls per kind).
+    /// </summary>
+    private static void Trees(Node3D world, float campusW, float campusD, float roadZ, float parkZ)
+    {
+        var inner = new List<(Vector3 Pos, float Scale)>();
+        float back = 10 - campusD / 2;
+        for (int r = 0; r < 3; r++)
+            foreach (float gx in new[] { -ColStep, 0, ColStep })
+                foreach (float dz in new[] { -6.5f, 6.5f })
+                    inner.Add((new Vector3(gx, 0, (r - 1) * RowStep + dz), 0.8f));
+        for (float x = -campusW / 2 + 5; x < campusW / 2 - 3; x += 9)          // back margin, behind the lane
+            inner.Add((new Vector3(x, 0, back + 2), 0.9f));
+        for (float x = -campusW / 2 + 22; x < campusW / 2 - 15; x += 22)       // car park islands
+            inner.Add((new Vector3(x, 0, parkZ), 0.85f));
+        for (float x = -300; x < 300; x += 14)                                  // lining the road
+            foreach (float side in new[] { -1f, 1f })
+                if (side > 0 || Mathf.Abs(x) > campusW / 2 + 2)
+                    inner.Add((new Vector3(x, 0, roadZ + side * 13), 1.0f));
+
         foreach (var (kind, salt) in new[] { ("hq_tree_a", 0), ("hq_tree_b", 1) })
         {
             string path = $"res://assets/props/hq/{kind}.glb";
@@ -199,15 +278,24 @@ public partial class HqCampus : Control
             holder.QueueFree();
             if (mesh == null) continue;
             var transforms = new List<Transform3D>();
-            for (int i = 0; transforms.Count < 420 && i < 6000; i++)
+            for (int i = 0; transforms.Count < 520 && i < 8000; i++)
             {
-                float x = (LocalRoll(i * 7 + salt * 9973) - 0.5f) * 420;
-                float z = (LocalRoll(i * 13 + salt * 7919) - 0.5f) * 360;
-                bool inCampus = Mathf.Abs(x) < campusW / 2 + 4 && z > 10 - campusD / 2 - 4 && z < roadZ + 14;
-                bool onRoad = Mathf.Abs(z - roadZ) < 14;
-                if (inCampus || onRoad) continue;
-                float s = 1.4f + LocalRoll(i * 31 + salt) * 1.1f;
-                transforms.Add(new Transform3D(Basis.FromEuler(new Vector3(0, LocalRoll(i * 3) * 6.28f, 0)).Scaled(Vector3.One * s), new Vector3(x, 0, z)));
+                float x = (LocalRoll(i * 7 + salt * 9973) - 0.5f) * 560;
+                float z = (LocalRoll(i * 13 + salt * 7919) - 0.5f) * 460;
+                bool inCampus = Mathf.Abs(x) < campusW / 2 + 4 && z > back - 4 && z < roadZ + 14;
+                bool onRoad = Mathf.Abs(z - roadZ) < 16;
+                bool pond = new Vector2((x - campusW / 2 - 30) / 0.9f, (z + 20) / 1.5f).Length() < 18;
+                // Clearings: a noise field thins the woods into groves.
+                bool clearing = Mathf.Sin(x * 0.03f + 2) * Mathf.Cos(z * 0.035f - 1) > 0.55f;
+                if (inCampus || onRoad || pond || clearing) continue;
+                float s = 1.3f + LocalRoll(i * 31 + salt) * 1.2f;
+                transforms.Add(new Transform3D(Basis.FromEuler(new Vector3(0, LocalRoll(i * 3) * 6.28f, 0)).Scaled(Vector3.One * s), new Vector3(x, Height(x, z, campusW, campusD, roadZ), z)));
+            }
+            for (int i = salt; i < inner.Count; i += 2)
+            {
+                var (pos, sc) = inner[i];
+                float s = sc * (0.85f + LocalRoll(i * 17 + 5) * 0.35f);
+                transforms.Add(new Transform3D(Basis.FromEuler(new Vector3(0, LocalRoll(i * 11) * 6.28f, 0)).Scaled(Vector3.One * s), pos));
             }
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = transforms.Count };
             for (int i = 0; i < transforms.Count; i++) mm.SetInstanceTransform(i, transforms[i]);
