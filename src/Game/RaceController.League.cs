@@ -16,13 +16,23 @@ public partial class RaceController
     private static Dictionary<CarStat, double> StatsOf(LeagueCarResponse car) =>
         CarDevelopment.Stats.ToDictionary(s => s, s => car.Stats.TryGetValue(s.ToString(), out var v) ? v : 0);
 
-    /// <summary>League cars: pace on this circuit from each car's stats (the circuit weighs them by its layout).</summary>
+    /// <summary>
+    /// League cars: pace on this circuit from each car's stats (the circuit and the era weigh them), and how
+    /// much the drivers count in this era. Quick races use the real grid, stretched to the starting era's weights.
+    /// </summary>
     private static Dictionary<string, double>? LeagueCarPace(TrackDefinition track)
     {
+        var era = Eras.Get(Menu.GameSession.EraId);
+        Drivers.SkillScale = era.DriverScale;
+        Teams.QuickCarScale = QuickCarScale;
         if (Menu.GameSession.Cars is not { Count: > 0 } cars) return null;
-        var weights = CarDevelopment.TrackWeights(track.SpeedKmh);
-        return cars.ToDictionary(c => c.CarId, c => CarDevelopment.Pace(StatsOf(c), weights));
+        var weights = CarDevelopment.EraWeights(track.SpeedKmh, era);
+        return CarDevelopment.GridPace(cars.Select(c => (c.CarId, (IReadOnlyDictionary<CarStat, double>)StatsOf(c), c.SimulatorLevel)).ToList(), weights, era);
     }
+
+    /// <summary>The real grid's car gaps (SD ~0.5 %) stretched to the starting era's car share.</summary>
+    private static double QuickCarScale =>
+        Eras.Get(null).PacePerPoint * Era.CarPointsSd / 0.0052;
 
     /// <summary>
     /// League races: which cars break down, where, and what breaks: each car's failure chance comes from

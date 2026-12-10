@@ -83,6 +83,8 @@ public static class GameSession
     public static int? Round;
     /// <summary>League races: every car's developed parts and stats. Null = the default grid.</summary>
     public static List<DemoRacing.Online.LeagueCarResponse>? Cars;
+    /// <summary>League races: the era in force (car/driver weight, stat emphasis). Null = the starting era.</summary>
+    public static string? EraId;
 
     public static void Clear()
     {
@@ -92,6 +94,7 @@ public static class GameSession
         TrackId = null;
         Round = null;
         Cars = null;
+        EraId = null;
     }
 
     public const string MenuScene = "res://scenes/Main.tscn";

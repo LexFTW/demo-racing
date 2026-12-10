@@ -44,9 +44,11 @@ public static class LeagueStatus
     public const string StaffNegotiations = "staff_negotiations";
     public const string Preseason = "preseason";
     public const string Season = "season";
+    /// <summary>Between seasons: final standings, prize money; the next season starts from here.</summary>
+    public const string Offseason = "offseason";
     public const string Closed = "closed";
 
-    public static readonly string[] Order = { Waiting, DriverAuction, StaffNegotiations, Preseason, Season, Closed };
+    public static readonly string[] Order = { Waiting, DriverAuction, StaffNegotiations, Preseason, Season, Offseason, Closed };
 }
 
 public sealed class LeagueResponse
@@ -65,6 +67,13 @@ public sealed class LeagueResponse
     public string CreatedAt { get; set; } = "";
     /// <summary>Track ids of the season's rounds, in order (picked when the league is created).</summary>
     public List<string> Calendar { get; set; } = new();
+    /// <summary>1-based season number (seasons follow one another; eras change every few).</summary>
+    public int SeasonNumber { get; set; } = 1;
+    /// <summary>The regulations in force (<c>Eras</c> id).</summary>
+    public string EraId { get; set; } = DemoRacing.Domain.Eras.StartId;
+    public int EraStartSeason { get; set; } = 1;
+    /// <summary>The era voted for next (from mid-season of the era's last season), or null.</summary>
+    public string? NextEraId { get; set; }
 }
 
 public sealed class CreateLeagueRequest
@@ -142,6 +151,21 @@ public sealed class LeagueTeamResponse
     public List<string> StaffIds { get; set; } = new();
     public TeamFinances Finances { get; set; } = new();
     public string? AssignedPlayerId { get; set; }
+    /// <summary>Facility → level (1..5); missing = 1.</summary>
+    public Dictionary<string, int> Facilities { get; set; } = new();
+    /// <summary>Facility works in progress, or null.</summary>
+    public FacilityWorks? Works { get; set; }
+    /// <summary>Spent this season on designs, repairs and transition work (what the budget cap limits).</summary>
+    public long SeasonSpent { get; set; }
+    /// <summary>Transition work for the next era: department → invested.</summary>
+    public Dictionary<string, long> Prep { get; set; } = new();
+}
+
+public sealed class FacilityWorks
+{
+    public string Facility { get; set; } = "";
+    public int TargetLevel { get; set; }
+    public int RacesLeft { get; set; }
 }
 
 public static class StaffRole
@@ -415,6 +439,7 @@ public sealed class RaceReportResponse
 {
     public string Id { get; set; } = "";
     public string LeagueId { get; set; } = "";
+    public int Season { get; set; } = 1;
     public int Round { get; set; }
     public string TrackId { get; set; } = "";
     public string CreatedAt { get; set; } = "";
@@ -436,9 +461,23 @@ public sealed class StandingRow
     public int Best { get; set; }
 }
 
+public sealed class SeasonSummary
+{
+    public string LeagueId { get; set; } = "";
+    public int Season { get; set; }
+    public string EraId { get; set; } = "";
+    public string DriverChampionId { get; set; } = "";
+    public string DriverChampionTeamId { get; set; } = "";
+    public int DriverPoints { get; set; }
+    public string TeamChampionId { get; set; } = "";
+    public int TeamPoints { get; set; }
+}
+
 public sealed class SeasonResponse
 {
     public string LeagueId { get; set; } = "";
+    public int Season { get; set; } = 1;
+    public List<SeasonSummary> History { get; set; } = new();
     public List<CalendarRound> Calendar { get; set; } = new();
     /// <summary>1-based round to race next; Calendar.Count + 1 once the season is over.</summary>
     public int NextRound { get; set; } = 1;
@@ -487,6 +526,7 @@ public sealed class LeagueCarResponse
     public string LeagueTeamId { get; set; } = "";
     public string TeamId { get; set; } = "";
     public int Slot { get; set; }
+    public int SimulatorLevel { get; set; } = 1;
     /// <summary>Race car id, "{team}-{slot}".</summary>
     public string CarId { get; set; } = "";
     /// <summary>CarStat name → points.</summary>
@@ -503,6 +543,16 @@ public sealed class DevelopmentResponse
     public List<DesignProjectResponse> Projects { get; set; } = new();
     /// <summary>Department → chief's rating (0 = nobody).</summary>
     public Dictionary<string, int> Chiefs { get; set; } = new();
+    public Dictionary<string, int> Facilities { get; set; } = new();
+    public FacilityWorks? Works { get; set; }
+    public long SeasonSpent { get; set; }
+    /// <summary>The era's budget cap (0 = none).</summary>
+    public long BudgetCap { get; set; }
+    public int MaxProjects { get; set; } = 2;
+    public long Cash { get; set; }
+    public Dictionary<string, long> Prep { get; set; } = new();
+    public string EraId { get; set; } = "";
+    public string? NextEraId { get; set; }
 }
 
 public sealed class DesignRequest
@@ -515,4 +565,43 @@ public sealed class DesignRequest
 public sealed class FitPartRequest
 {
     public int Slot { get; set; } = 1;
+}
+
+// ---------- Eras and facilities ----------
+
+public sealed class EraVoteResponse
+{
+    public int Season { get; set; }
+    public List<string> Candidates { get; set; } = new();
+    /// <summary>Era id → votes cast so far.</summary>
+    public Dictionary<string, int> Tally { get; set; } = new();
+    public string? YourVote { get; set; }
+    public int ClosesAfterRound { get; set; }
+    public bool Open { get; set; }
+    public string? WinnerId { get; set; }
+}
+
+public sealed class EraResponse
+{
+    public string LeagueId { get; set; } = "";
+    public string EraId { get; set; } = "";
+    public int Season { get; set; }
+    public int EraStartSeason { get; set; }
+    /// <summary>Seasons of this era still to come after the current one.</summary>
+    public int SeasonsLeft { get; set; }
+    public string? NextEraId { get; set; }
+    public EraVoteResponse? Vote { get; set; }
+}
+
+public sealed class EraVoteRequest
+{
+    public string LeagueTeamId { get; set; } = "";
+    public string EraId { get; set; } = "";
+}
+
+public sealed class PrepRequest
+{
+    /// <summary>AERO, POWERTRAIN or CHASSIS.</summary>
+    public string Department { get; set; } = "";
+    public long Amount { get; set; }
 }

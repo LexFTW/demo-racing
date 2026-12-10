@@ -83,7 +83,6 @@ public static class CarDevelopment
 
     /// <summary>Building each unit of a design (one per car).</summary>
     public const long UnitCost = 1_000_000;
-    public const int MaxProjects = 2;
     public const double StartingReliability = 0.85;
     public const long RepairCost = 400_000;
 
@@ -92,33 +91,44 @@ public static class CarDevelopment
 
     public static double ChiefReliability(int chiefOverall) => chiefOverall <= 0 ? -0.03 : (chiefOverall - 50) / 500.0;
 
-    public static long Cost(DesignApproach a, int units) => Spec(a).DesignCost + Math.Clamp(units, 1, 2) * UnitCost;
+    /// <summary>What a design costs: the design plus each unit (cheaper with a better factory), times the era's cost factor.</summary>
+    public static long Cost(DesignApproach a, int units, Era era, int factoryLevel) =>
+        (long)Math.Round((Spec(a).DesignCost + Math.Clamp(units, 1, 2) * UnitCost * Eras.UnitCostFactor(factoryLevel, era)) * era.CostFactor / 100_000) * 100_000;
 
-    /// <summary>Expected gain over the team's best part of that type: (min, max) after the chief.</summary>
-    public static (int Min, int Max) ExpectedGain(DesignApproach a, int chiefOverall)
+    /// <summary>Everything that scales a design: the chief, the era's rules for the department and the department's facility.</summary>
+    public static double GainFactor(CarPartType type, int chiefOverall, Era era, int facilityLevel)
     {
-        var s = Spec(a);
-        double f = ChiefFactor(chiefOverall);
-        return ((int)Math.Round(s.MinGain * f), (int)Math.Round(s.MaxGain * f));
+        string dept = Department(type);
+        return ChiefFactor(chiefOverall) * era.Gain(dept) * Eras.DesignBonus(facilityLevel, era, Eras.For(dept));
     }
 
-    /// <summary>The design's result, rolled when it starts (<paramref name="roll"/> 0..1) and revealed when it is built.</summary>
-    public static (int Gain, double Reliability) Outcome(DesignApproach a, int chiefOverall, double roll)
+    /// <summary>Expected gain over the team's best part of that type: (min, max).</summary>
+    public static (int Min, int Max) ExpectedGain(DesignApproach a, double gainFactor)
     {
-        var (min, max) = ExpectedGain(a, chiefOverall);
+        var s = Spec(a);
+        return (Math.Max(1, (int)Math.Round(s.MinGain * gainFactor)), Math.Max(1, (int)Math.Round(s.MaxGain * gainFactor)));
+    }
+
+    public static double ExpectedReliability(DesignApproach a, int chiefOverall, Era era) =>
+        Math.Clamp(Spec(a).Reliability + ChiefReliability(chiefOverall) + era.ReliabilityShift, 0.5, 0.98);
+
+    /// <summary>The design's result, rolled when it starts (<paramref name="roll"/> 0..1) and revealed when it is built.</summary>
+    public static (int Gain, double Reliability) Outcome(DesignApproach a, double gainFactor, double reliability, double roll)
+    {
+        var (min, max) = ExpectedGain(a, gainFactor);
         int gain = min + (int)Math.Round((max - min) * Math.Clamp(roll, 0, 1));
-        double rel = Math.Clamp(Spec(a).Reliability + ChiefReliability(chiefOverall) + (roll - 0.5) * 0.04, 0.5, 0.98);
+        double rel = Math.Clamp(reliability + (roll - 0.5) * 0.04, 0.5, 0.98);
         return (Math.Max(1, gain), rel);
     }
 
     // ---------- Wear and failures ----------
 
     /// <summary>Condition lost per race by a fitted part (less reliable parts wear faster).</summary>
-    public static double WearPerRace(double reliability) => 0.06 + (1 - reliability) * 0.25;
+    public static double WearPerRace(double reliability, Era era) => (0.06 + (1 - reliability) * 0.25) * era.WearFactor;
 
-    /// <summary>Performance a worn part gives: full down to 50 % condition, then up to 10 points less.</summary>
+    /// <summary>Performance a worn part gives: full down to 50 % condition, then up to 3 points less (the real risk of a worn part is breaking).</summary>
     public static double Effective(int performance, double condition) =>
-        performance - Math.Max(0, 0.5 - condition) * 20;
+        performance - Math.Max(0, 0.5 - condition) * 6;
 
     /// <summary>Chance (per race) that the part breaks.</summary>
     public static double FailureChance(double reliability, double condition) =>
@@ -165,12 +175,31 @@ public static class CarDevelopment
         return w.ToDictionary(kv => kv.Key, kv => kv.Value / sum);
     }
 
-    /// <summary>Pace gained per weighted stat point: +20 points on every stat is 1.6 %, about the spread of the real grid.</summary>
-    public const double PacePerPoint = 0.0008;
+    /// <summary>The circuit's weights with the era's emphasis (the hybrid era rewards acceleration more everywhere).</summary>
+    public static Dictionary<CarStat, double> EraWeights(IReadOnlyList<double> speedKmh, Era era)
+    {
+        var raw = TrackWeights(speedKmh);
+        var w = Stats.ToDictionary(s => s, s => raw[s] * era.Weight(s));
+        double sum = w.Values.Sum();
+        return w.ToDictionary(kv => kv.Key, kv => kv.Value / sum);
+    }
 
-    /// <summary>Pace multiplier of a car on a circuit (1 = the common starting car).</summary>
-    public static double Pace(IReadOnlyDictionary<CarStat, double> stats, IReadOnlyDictionary<CarStat, double> trackWeights) =>
-        1 + PacePerPoint * Stats.Sum(s => stats.GetValueOrDefault(s) * trackWeights.GetValueOrDefault(s));
+    /// <summary>A car's points on a circuit: its stats weighted by what the circuit (and the era) asks for.</summary>
+    public static double Points(IReadOnlyDictionary<CarStat, double> stats, IReadOnlyDictionary<CarStat, double> weights) =>
+        Stats.Sum(s => stats.GetValueOrDefault(s) * weights.GetValueOrDefault(s));
+
+    /// <summary>
+    /// Every car's pace multiplier on a circuit, relative to the grid's average car (so lap times stay real
+    /// while the gaps grow): <see cref="Era.PacePerPoint"/> per point above or below the average, times the
+    /// team's simulator.
+    /// </summary>
+    public static Dictionary<string, double> GridPace(IReadOnlyList<(string CarId, IReadOnlyDictionary<CarStat, double> Stats, int SimulatorLevel)> cars,
+        IReadOnlyDictionary<CarStat, double> weights, Era era)
+    {
+        if (cars.Count == 0) return new();
+        double mean = cars.Average(c => Points(c.Stats, weights));
+        return cars.ToDictionary(c => c.CarId, c => (1 + era.PacePerPoint * (Points(c.Stats, weights) - mean)) * Eras.SimulatorPace(c.SimulatorLevel, era));
+    }
 
     /// <summary>The car's overall rating on the stats (for tables): the average stat.</summary>
     public static double Rating(IReadOnlyDictionary<CarStat, double> stats) => stats.Values.DefaultIfEmpty(0).Average();
@@ -178,15 +207,18 @@ public static class CarDevelopment
     // ---------- AI factories ----------
 
     /// <summary>
-    /// What a computer-run team designs next: the part furthest behind the rest of its car, balanced
-    /// approach, one unit per car. Null when it cannot afford it.
+    /// What a computer-run team designs next: the part furthest behind the rest of its car, one unit per car.
+    /// <paramref name="risk"/> (0..1, the team's character) sets how often it goes for aggressive designs.
+    /// Null when it cannot afford it.
     /// </summary>
-    public static (CarPartType Type, DesignApproach Approach, int Units)? AiPick(IReadOnlyDictionary<CarPartType, int> best, ISet<CarPartType> busy, long funds, double roll)
+    public static (CarPartType Type, DesignApproach Approach, int Units)? AiPick(IReadOnlyDictionary<CarPartType, int> best, ISet<CarPartType> busy, long funds, double roll, Func<DesignApproach, long> cost, double risk = 0.5)
     {
-        var approach = roll < 0.25 ? DesignApproach.Aggressive : roll < 0.4 ? DesignApproach.Conservative : DesignApproach.Balanced;
+        double aggressive = 0.1 + 0.6 * risk, conservative = 0.35 * (1 - risk);
+        var approach = roll < aggressive ? DesignApproach.Aggressive : roll < aggressive + conservative ? DesignApproach.Conservative : DesignApproach.Balanced;
         // Keep money for repairs and the season: only spend if a fifth of the funds would remain.
-        if (Cost(approach, 2) > funds * 0.8) approach = DesignApproach.Conservative;
-        if (Cost(approach, 2) > funds * 0.8) return null;
+        if (cost(approach) > funds * 0.8) approach = DesignApproach.Balanced;
+        if (cost(approach) > funds * 0.8) approach = DesignApproach.Conservative;
+        if (cost(approach) > funds * 0.8) return null;
         var free = Parts.Where(p => !busy.Contains(p)).ToList();
         if (free.Count == 0) return null;
         int lowest = free.Min(p => best.GetValueOrDefault(p));

@@ -19,14 +19,36 @@ public sealed partial class LocalGameApi
     private void EnsureParts(LeagueTeamResponse team)
     {
         if (_s.Parts.Any(p => p.LeagueTeamId == team.Id)) return;
+        NewEraParts(team, EraOf(team.LeagueId), _ => 0);
+    }
+
+    /// <summary>A fresh car for an era: six Mk1 parts per car, each with the points its department prepared.</summary>
+    private void NewEraParts(LeagueTeamResponse team, Era era, Func<string, int> points)
+    {
         foreach (int slot in new[] { 1, 2 })
             foreach (var type in CarDevelopment.Parts)
                 _s.Parts.Add(new CarPartResponse
                 {
                     Id = NewId(), LeagueTeamId = team.Id, Type = type.ToString(), Name = $"{CarDevelopment.Name(type)} Mk1",
-                    Generation = 1, Performance = 0, Reliability = CarDevelopment.StartingReliability, Condition = 1, FittedTo = slot,
+                    Generation = 1, Performance = points(CarDevelopment.Department(type)),
+                    Reliability = Math.Clamp(CarDevelopment.StartingReliability + era.ReliabilityShift, 0.5, 0.98), Condition = 1, FittedTo = slot,
                 });
     }
+
+    private Era EraOf(string leagueId) => Eras.Get(_s.Leagues.FirstOrDefault(l => l.Id == leagueId)?.EraId);
+
+    private static int Level(LeagueTeamResponse t, Facility f) =>
+        t.Facilities.TryGetValue(f.ToString(), out var l) ? l : Eras.StartLevel;
+
+    private static Dictionary<string, int> Levels(LeagueTeamResponse t) =>
+        Enum.GetValues<Facility>().ToDictionary(f => f.ToString(), f => Level(t, f));
+
+    /// <summary>What the budget cap still allows this season (long.MaxValue without a cap).</summary>
+    private long CapLeft(LeagueTeamResponse t) =>
+        EraOf(t.LeagueId).BudgetCap is var cap && cap > 0 ? Math.Max(0, cap - t.SeasonSpent) : long.MaxValue;
+
+    private long DesignCost(LeagueTeamResponse t, DesignApproach a, int units) =>
+        CarDevelopment.Cost(a, units, EraOf(t.LeagueId), Level(t, Facility.Factory));
 
     private static CarPartType TypeOf(CarPartResponse p) => Enum.Parse<CarPartType>(p.Type);
 
@@ -34,13 +56,24 @@ public sealed partial class LocalGameApi
 
     private static long Funds(LeagueTeamResponse t) => Math.Max(0, t.Finances.DevelopmentBudget) + Math.Max(0, t.Finances.Balance);
 
-    /// <summary>Pays from the development budget first, then from the cash.</summary>
+    /// <summary>Pays from the development budget first, then from the cash; it counts towards the budget cap.</summary>
     private static void Spend(LeagueTeamResponse t, long amount)
     {
         long fromDev = Math.Min(amount, Math.Max(0, t.Finances.DevelopmentBudget));
         t.Finances.DevelopmentBudget -= fromDev;
         t.Finances.Balance -= amount - fromDev;
+        t.SeasonSpent += amount;
     }
+
+    /// <summary>Why the team can't spend <paramref name="amount"/> now (no funds or over the cap), or null.</summary>
+    private string? CanSpend(LeagueTeamResponse t, long amount)
+    {
+        if (Funds(t) < amount) return "No hay fondos suficientes";
+        if (CapLeft(t) < amount) return $"Supera el tope de gasto de la temporada ({Ui(EraOf(t.LeagueId).BudgetCap)})";
+        return null;
+    }
+
+    private static string Ui(long amount) => amount >= 1_000_000 ? $"{amount / 1_000_000.0:0.#} M $".Replace('.', ',') : $"{amount / 1000} K $";
 
     /// <summary>Department → the rating of the chief running it (0 = nobody).</summary>
     private Dictionary<string, int> Chiefs(LeagueTeamResponse team) => Online.Department.All.ToDictionary(d => d, d =>
@@ -50,10 +83,21 @@ public sealed partial class LocalGameApi
     private DevelopmentResponse DevelopmentOf(LeagueTeamResponse team)
     {
         EnsureParts(team);
+        var league = _s.Leagues.First(l => l.Id == team.LeagueId);
+        var era = Eras.Get(league.EraId);
         return new DevelopmentResponse
         {
             LeagueTeamId = team.Id,
             Funds = Funds(team),
+            Cash = team.Finances.Balance,
+            Facilities = Levels(team),
+            Works = team.Works,
+            SeasonSpent = team.SeasonSpent,
+            BudgetCap = era.BudgetCap,
+            MaxProjects = Eras.MaxProjects(Level(team, Facility.Factory)),
+            Prep = new Dictionary<string, long>(team.Prep),
+            EraId = era.Id,
+            NextEraId = league.NextEraId,
             Parts = PartsOf(team.Id).OrderBy(p => p.FittedTo ?? 9).ThenBy(p => TypeOf(p)).ThenByDescending(p => p.Performance).ToList(),
             Projects = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).Select(p => p.Public).ToList(),
             Chiefs = Chiefs(team),
@@ -82,6 +126,7 @@ public sealed partial class LocalGameApi
                 cars.Add(new LeagueCarResponse
                 {
                     LeagueTeamId = team.Id, TeamId = team.TeamId, Slot = slot, CarId = $"{team.TeamId}-{slot}", Parts = parts,
+                    SimulatorLevel = Level(team, Facility.Simulator),
                     Stats = CarDevelopment.CarStats(parts.Select(Fitted)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                 });
             }
@@ -118,14 +163,17 @@ public sealed partial class LocalGameApi
     {
         EnsureParts(team);
         var mine = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList();
-        if (mine.Count >= CarDevelopment.MaxProjects) return $"La fábrica ya tiene {CarDevelopment.MaxProjects} diseños en marcha";
+        int maxProjects = Eras.MaxProjects(Level(team, Facility.Factory));
+        if (mine.Count >= maxProjects) return $"La fábrica ya tiene {maxProjects} diseños en marcha";
         if (mine.Any(p => p.Public.Type == type.ToString())) return $"Ya hay un diseño de {CarDevelopment.Name(type).ToLowerInvariant()} en marcha";
-        long cost = CarDevelopment.Cost(approach, units);
-        if (Funds(team) < cost) return "No hay fondos suficientes para este diseño";
+        long cost = DesignCost(team, approach, units);
+        if (CanSpend(team, cost) is { } why) return why;
+        var era = EraOf(team.LeagueId);
         int chief = Chiefs(team)[CarDevelopment.Department(type)];
+        double factor = CarDevelopment.GainFactor(type, chief, era, Level(team, Eras.For(CarDevelopment.Department(type))));
         string id = NewId();
-        var (gain, rel) = CarDevelopment.Outcome(approach, chief, Roll(id + "design"));
-        var (min, max) = CarDevelopment.ExpectedGain(approach, chief);
+        var (gain, rel) = CarDevelopment.Outcome(approach, factor, CarDevelopment.ExpectedReliability(approach, chief, era), Roll(id + "design"));
+        var (min, max) = CarDevelopment.ExpectedGain(approach, factor);
         Spend(team, cost);
         _s.Projects.Add(new StoredProject
         {
@@ -169,7 +217,7 @@ public sealed partial class LocalGameApi
         var part = _s.Parts.FirstOrDefault(p => p.Id == partId && p.LeagueTeamId == leagueTeamId);
         if (part == null) return Done(NotFound<DevelopmentResponse>("Pieza"));
         if (part.Condition >= 0.999) return Done(Conflict<DevelopmentResponse>("La pieza está como nueva"));
-        if (Funds(team!) < CarDevelopment.RepairCost) return Done(Conflict<DevelopmentResponse>("No hay fondos para la reparación"));
+        if (CanSpend(team!, CarDevelopment.RepairCost) is { } why) return Done(Conflict<DevelopmentResponse>(why));
         Spend(team!, CarDevelopment.RepairCost);
         part.Condition = 1;
         Commit();
@@ -189,7 +237,7 @@ public sealed partial class LocalGameApi
             EnsureParts(team);
             foreach (var part in PartsOf(team.Id).Where(p => p.FittedTo != null))
             {
-                part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability));
+                part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability, EraOf(leagueId)));
                 var entry = classification.FirstOrDefault(e => e.TeamId == team.TeamId && e.CarId.EndsWith("-" + part.FittedTo));
                 if (entry?.FailedPart == part.Type) part.Condition = Math.Min(part.Condition, 0.2);
             }
@@ -209,6 +257,12 @@ public sealed partial class LocalGameApi
                     });
                 (built.TryGetValue(team.Id, out var list) ? list : built[team.Id] = new()).Add($"{CarDevelopment.Name(type)} Mk{generation} (+{project.Gain})");
             }
+            if (team.Works is { } works && --works.RacesLeft <= 0)
+            {
+                team.Facilities[works.Facility] = works.TargetLevel;
+                team.Works = null;
+                Publish(leagueId, "FacilityUpgraded", new { leagueTeamId = team.Id, facility = works.Facility, level = works.TargetLevel });
+            }
             if (IsAiTeam(team)) RunAiFactory(team, leagueId);
         }
         return built;
@@ -224,12 +278,95 @@ public sealed partial class LocalGameApi
             for (int slot = 1; slot <= 2 && slot <= ranked.Count; slot++) Fit(team, ranked[slot - 1], slot);
         }
         foreach (var part in PartsOf(team.Id).Where(p => p.FittedTo != null && p.Condition < 0.4))
-            if (Funds(team) > CarDevelopment.RepairCost * 10) { Spend(team, CarDevelopment.RepairCost); part.Condition = 1; }
+            if (Funds(team) > CarDevelopment.RepairCost * 10 && CanSpend(team, CarDevelopment.RepairCost) == null) { Spend(team, CarDevelopment.RepairCost); part.Condition = 1; }
+        AiFacilities(team);
+        AiPrep(team);
         var best = CarDevelopment.Parts.ToDictionary(t => t, t => PartsOf(team.Id).Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max());
         var busy = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).Select(p => Enum.Parse<CarPartType>(p.Public.Type)).ToHashSet();
-        if (busy.Count >= 1) return; // one project at a time for the AI
+        // Each AI team has its own character: how bold its designs are and how hard it pushes the factory.
+        double risk = Roll(team.Id + "risk"), ambition = Roll(team.Id + "ambition");
+        int wanted = ambition > 0.55 ? 2 : 1;
+        if (busy.Count >= Math.Min(wanted, Eras.MaxProjects(Level(team, Facility.Factory)))) return;
         int done = _s.Races.Count(r => r.LeagueId == leagueId);
-        if (CarDevelopment.AiPick(best, busy, Funds(team), Roll(team.Id + "ai" + done)) is { } pick)
+        long budget = Math.Min(Funds(team), CapLeft(team));
+        if (CarDevelopment.AiPick(best, busy, budget, Roll(team.Id + "ai" + done + busy.Count), a => DesignCost(team, a, 2), risk) is { } pick)
             Design(team, pick.Type, pick.Approach, pick.Units);
+    }
+
+    // ---------- Facilities ----------
+
+    public Task<ApiResult<DevelopmentResponse>> UpgradeFacility(string leagueId, string leagueTeamId, string facility)
+    {
+        var (league, team, error) = DevTeam(leagueId, leagueTeamId);
+        if (error != null) return Done(error);
+        if (!Enum.TryParse<Facility>(facility, out var f)) return Done(Invalid<DevelopmentResponse>("Instalación desconocida"));
+        if (league!.Status == LeagueStatus.Waiting) return Done(Conflict<DevelopmentResponse>("Las obras empiezan cuando arranca la liga"));
+        if (Upgrade(team!, f) is { } why) return Done(Conflict<DevelopmentResponse>(why));
+        Commit();
+        return Done(ApiResult<DevelopmentResponse>.Ok(DevelopmentOf(team!)));
+    }
+
+    /// <summary>Starts the works to raise a facility a level (paid from the cash, outside the budget cap).</summary>
+    private string? Upgrade(LeagueTeamResponse team, Facility f)
+    {
+        if (team.Works != null) return $"Ya hay obras en marcha: {Eras.Name(Enum.Parse<Facility>(team.Works.Facility)).ToLowerInvariant()}";
+        int level = Level(team, f);
+        if (level >= Eras.MaxLevel) return "La instalación ya está al máximo nivel";
+        long cost = Eras.UpgradeCost(level);
+        if (team.Finances.Balance < cost) return "No hay caja suficiente para las obras";
+        team.Finances.Balance -= cost;
+        team.Works = new FacilityWorks { Facility = f.ToString(), TargetLevel = level + 1, RacesLeft = Eras.UpgradeRaces(level) };
+        return null;
+    }
+
+    /// <summary>Upkeep of all the team's facilities per race.</summary>
+    private static long Upkeep(LeagueTeamResponse t) => Enum.GetValues<Facility>().Sum(f => Eras.Upkeep(Level(t, f)));
+
+    /// <summary>AI: builds the facility the era values most (relative to its level) when the cash allows, keeping a reserve.</summary>
+    private void AiFacilities(LeagueTeamResponse team)
+    {
+        if (team.Works != null) return;
+        var era = EraOf(team.LeagueId);
+        var pick = Enum.GetValues<Facility>().Where(f => Level(team, f) < Eras.MaxLevel)
+            .OrderByDescending(f => era.Impact(f) / Level(team, f) + Roll(team.Id + f + team.SeasonSpent) * 0.2).FirstOrDefault();
+        if (team.Finances.Balance > Eras.UpgradeCost(Level(team, pick)) + 8_000_000) Upgrade(team, pick);
+    }
+
+    // ---------- Transition to the next era ----------
+
+    public Task<ApiResult<DevelopmentResponse>> InvestPrep(string leagueId, string leagueTeamId, PrepRequest req)
+    {
+        var (league, team, error) = DevTeam(leagueId, leagueTeamId);
+        if (error != null) return Done(error);
+        if (league!.NextEraId == null) return Done(Conflict<DevelopmentResponse>("Todavía no se ha votado la próxima era"));
+        if (!CarDevelopment.Parts.Select(CarDevelopment.Department).Contains(req.Department)) return Done(Invalid<DevelopmentResponse>("Departamento desconocido"));
+        if (Prep(team!, req.Department, req.Amount) is { } why) return Done(Conflict<DevelopmentResponse>(why));
+        Commit();
+        return Done(ApiResult<DevelopmentResponse>.Ok(DevelopmentOf(team!)));
+    }
+
+    private string? Prep(LeagueTeamResponse team, string department, long amount)
+    {
+        long done = team.Prep.GetValueOrDefault(department);
+        amount = Math.Min(amount, Eras.MaxPrep - done);
+        if (amount <= 0) return "Ese departamento ya ha invertido el máximo en la transición";
+        if (CanSpend(team, amount) is { } why) return why;
+        Spend(team, amount);
+        team.Prep[department] = done + amount;
+        return null;
+    }
+
+    /// <summary>AI: once the next era is known, puts a little into the departments that era rewards most.</summary>
+    private void AiPrep(LeagueTeamResponse team)
+    {
+        var league = _s.Leagues.First(l => l.Id == team.LeagueId);
+        if (league.NextEraId == null) return;
+        var next = Eras.Get(league.NextEraId);
+        // The bolder teams bet on the new car earlier and harder (some barely prepare).
+        double ambition = Roll(team.Id + "ambition");
+        var dept = new[] { "AERO", "POWERTRAIN", "CHASSIS" }
+            .OrderByDescending(d => next.Gain(d) + Roll(team.Id + d) * 0.4 - team.Prep.GetValueOrDefault(d) / 30_000_000.0).First();
+        long amount = (long)Math.Round(1_000_000 + ambition * 5_000_000);
+        if (Funds(team) > 10_000_000 + amount && ambition > 0.2) Prep(team, dept, amount);
     }
 }

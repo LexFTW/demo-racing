@@ -145,6 +145,7 @@ public partial class HomeScreen : MenuScreen
         LeagueStatus.StaffNegotiations => "NEGOCIACIÓN DE PERSONAL",
         LeagueStatus.Preseason => "PRETEMPORADA",
         LeagueStatus.Season => "TEMPORADA",
+        LeagueStatus.Offseason => "FIN DE TEMPORADA",
         LeagueStatus.Closed => "FINALIZADA",
         _ => status.ToUpperInvariant(),
     };

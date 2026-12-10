@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using DemoRacing.Domain;
 using DemoRacing.Online;
 using Godot;
 
@@ -25,6 +26,7 @@ public partial class LeagueScreen : MenuScreen
     private List<LeagueDriverResponse> _drivers = new();
     private List<DriverAuctionResponse> _auctions = new();
     private SeasonResponse? _season;
+    private EraResponse? _era;
     private VBoxContainer _body = null!;
 
     public LeagueScreen(string leagueId, Page page = Page.Summary)
@@ -52,6 +54,7 @@ public partial class LeagueScreen : MenuScreen
         _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? new();
         _season = await Menu.Call(Menu.Api.GetSeason(_leagueId), false);
         await LoadCars();
+        _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
         if (_page == Page.Auctions || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
         Build();
     }
@@ -81,6 +84,12 @@ public partial class LeagueScreen : MenuScreen
             case "PartsBuilt":
                 if (message.Payload.TryGetProperty("leagueTeamId", out var lt) && lt.GetString() == MyTeam?.Id)
                     Menu.Toast("Piezas nuevas en el almacén: ve a Coches para montarlas", MainMenu.ToastKind.Success);
+                break;
+            case "EraVoteClosed":
+                if (message.Payload.TryGetProperty("eraId", out var era)) Menu.Toast($"Nueva era votada: {Eras.Get(era.GetString()).Name}. ¡Prepara el coche!", MainMenu.ToastKind.Success);
+                break;
+            case "EraChanged":
+                if (message.Payload.TryGetProperty("eraId", out var changed)) Menu.Toast($"Empieza la {Eras.Get(changed.GetString()).Name}", MainMenu.ToastKind.Success);
                 break;
             case "RaceResultRecorded":
                 if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);
@@ -117,6 +126,7 @@ public partial class LeagueScreen : MenuScreen
         var h = Ui.HBox(18);
         h.AddChild(Ui.Button("‹", () => Menu.Go(new HomeScreen()), Ui.Variant.Ghost, 64, 60));
         h.AddChild(Ui.Title(_league!.Name, 34));
+        h.AddChild(Ui.Label($"T{_league.SeasonNumber} · {Eras.Get(_league.EraId).Name}", 20, Ui.TextSecondary, Ui.Bold));
         h.AddChild(HomeScreen.StatusPill(_league.Status));
         h.AddChild(Ui.Spacer());
         if (MyTeam is { } mine && Team(mine.TeamId) is { } t)
@@ -185,6 +195,7 @@ public partial class LeagueScreen : MenuScreen
             LeagueStatus.StaffNegotiations => ("La liga está en la fase de negociación del personal. Completa tu ingeniería, departamentos y pit crew.", "IR AL MERCADO", Page.Market),
             LeagueStatus.Preseason => ("La pretemporada está en marcha. Revisa tu plantilla y tus finanzas antes del primer Gran Premio.", "VER PERSONAL", Page.Personal),
             LeagueStatus.Season => (NextRoundText(), "VER CALENDARIO", Page.Calendar),
+            LeagueStatus.Offseason => (ChampionText() + $" Premios de constructores: de {Ui.Money(Eras.ConstructorsPrize(1))} al campeón a {Ui.Money(Eras.ConstructorsPrize(11))} al último.", "VER CLASIFICACIÓN", Page.Standings),
             _ => (ChampionText(), "VER CLASIFICACIÓN", Page.Standings),
         };
         sv.AddChild(Ui.Paragraph(text, 21));
@@ -192,16 +203,17 @@ public partial class LeagueScreen : MenuScreen
         if (action.Length > 0) actions.AddChild(Ui.Button(action + "  ›", () => Go(target), Ui.Variant.Primary, 280, 70));
         if (league.Status == LeagueStatus.Season && mine != null && NextRound is { } next)
             actions.AddChild(Ui.Button($"CORRER RONDA {next.Round}  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                Lineup(), next.TrackId, next.Round, Cars()), Ui.Variant.Primary, 320, 70));
+                Lineup(), next.TrackId, next.Round, Cars(), league.EraId), Ui.Variant.Primary, 320, 70));
         if (league.Status == LeagueStatus.Preseason && mine != null)
             actions.AddChild(Ui.Button("TEST DE PRETEMPORADA  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                Lineup(), _league!.Calendar.FirstOrDefault(), null, Cars()), Ui.Variant.Primary, 340, 70));
+                Lineup(), _league!.Calendar.FirstOrDefault(), null, Cars(), league.EraId), Ui.Variant.Primary, 340, 70));
         if (LastRace is { } last && mine != null) sv.AddChild(LastRaceCard(last, mine));
+        if (_era != null) sv.AddChild(EraCard(_era, mine));
         if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId && league.Status != LeagueStatus.Season)
         {
             sv.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(0, 2) });
             sv.AddChild(Ui.Paragraph("Servidor local: online, los plazos y el resto de managers hacen avanzar la liga. Aquí puedes pasar de fase tú mismo.", 17, Ui.TextMuted));
-            sv.AddChild(Ui.Button("AVANZAR A LA SIGUIENTE FASE", async () =>
+            sv.AddChild(Ui.Button(league.Status is LeagueStatus.Offseason or LeagueStatus.Closed ? $"EMPEZAR LA TEMPORADA {league.SeasonNumber + 1}" : "AVANZAR A LA SIGUIENTE FASE", async () =>
             {
                 var r = await Menu.Call(local.AdvanceLeagueStage(_leagueId));
                 if (r != null) { Menu.Toast($"Fase: {HomeScreen.StatusLabel(r.Status)}", MainMenu.ToastKind.Success); await Refresh(); }

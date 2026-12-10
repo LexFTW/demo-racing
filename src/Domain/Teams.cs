@@ -71,7 +71,13 @@ public static class Teams
 	public static IReadOnlyDictionary<string, double>? CarOverride { get; set; }
 
 	public static double CarPerformanceOf(string carId, string teamId) =>
-		CarOverride != null ? CarOverride.TryGetValue(carId, out var p) ? p : 1.0 : Get(teamId).CarPerformance;
+		CarOverride != null ? CarOverride.TryGetValue(carId, out var p) ? p : 1.0 : 1 + (Get(teamId).CarPerformance - 1) * QuickCarScale;
+
+	/// <summary>
+	/// Quick races (real grid): how much the car gaps of <see cref="Team.CarPerformance"/> are stretched so
+	/// the car weighs as in the starting era (1 = as listed). Set by the game; the tests keep 1.
+	/// </summary>
+	public static double QuickCarScale { get; set; } = 1;
 }
 
 /// <summary>
@@ -97,6 +103,12 @@ public static class Drivers
 	private static Dictionary<string, Driver> _byId = _all.ToDictionary(d => d.Id);
 
 	public static IReadOnlyList<Driver> All => _all;
+
+	/// <summary>
+	/// How much of the drivers' pace rating counts (the era's <see cref="Era.DriverScale"/>; 1 = the
+	/// roster's full spread). Set by the game for each weekend; the tests keep 1.
+	/// </summary>
+	public static double SkillScale { get; set; } = 1;
 
 	public static Driver Get(string id) => _byId[id];
 

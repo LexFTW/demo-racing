@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using DemoRacing.Domain;
@@ -66,7 +67,7 @@ public partial class LeagueScreen
         var head = Ui.HBox(14, _body);
         head.AddChild(Ui.Expand(Ui.Title($"Calendario — {_season.Calendar.Count} Grandes Premios", 32)));
         head.AddChild(Ui.Label($"{_season.Races.Count} disputados", 20, Ui.TextSecondary));
-        if (_league!.Status is not (LeagueStatus.Season or LeagueStatus.Closed))
+        if (_league!.Status is not (LeagueStatus.Season or LeagueStatus.Offseason or LeagueStatus.Closed))
             _body.AddChild(Ui.Paragraph("Las carreras puntúan cuando la liga entra en temporada.", 18, Ui.TextMuted));
         var mine = MyTeam;
         foreach (var round in _season.Calendar)
@@ -111,7 +112,8 @@ public partial class LeagueScreen
         head.AddChild(Ui.Chip("CONSTRUCTORES", _constructors, () => { _constructors = true; Build(); }, 240));
         _body.AddChild(Ui.Paragraph($"Puntos: {string.Join("-", ChampionshipPoints.Table)} del 1º al 10º. Empates: victorias, podios y mejor resultado.", 17, Ui.TextMuted));
         var rows = _constructors ? _season.Teams : _season.Drivers;
-        if (rows.Count == 0) { _body.AddChild(Ui.Paragraph("Todavía no se ha disputado ninguna carrera.")); return; }
+        BuildHistory();
+        if (rows.Count == 0) { _body.AddChild(Ui.Paragraph("Todavía no se ha disputado ninguna carrera de esta temporada.")); return; }
 
         var header = Ui.HBox(14, _body);
         void Col(string text, float width, HorizontalAlignment align = HorizontalAlignment.Center)
@@ -195,5 +197,77 @@ public partial class LeagueScreen
             }
             first = false;
         }
+    }
+
+    /// <summary>Champions of the past seasons, with their era.</summary>
+    private void BuildHistory()
+    {
+        if (_season is not { History.Count: > 0 } season) return;
+        var card = Ui.Card(Ui.Background2, Ui.Border, 18, 10);
+        _body.AddChild(card);
+        var v = Ui.VBox(4, card);
+        v.AddChild(Ui.Caption("Campeones", 16));
+        foreach (var h in season.History.AsEnumerable().Reverse())
+            v.AddChild(Ui.Label($"T{h.Season} · {Eras.Get(h.EraId).Name}: {FullDriverName(h.DriverChampionId)} ({h.DriverPoints} pts) · {Team(h.TeamChampionId)?.Name} ({h.TeamPoints} pts)", 18, Ui.TextSecondary));
+    }
+
+    /// <summary>The era in force, its rules, and the vote for the next one.</summary>
+    private Control EraCard(EraResponse eraInfo, LeagueTeamResponse? mine)
+    {
+        var era = Eras.Get(eraInfo.EraId);
+        var card = Ui.Card(new Color(Ui.Secondary, 0.07f), new Color(Ui.Secondary, 0.45f), 20, 14);
+        var v = Ui.VBox(6, card);
+        v.AddChild(Ui.Caption($"Reglamento · temporada {eraInfo.Season - eraInfo.EraStartSeason + 1} de {Eras.Length} de la era", 16));
+        v.AddChild(Ui.Label($"{era.Name} · {era.ShareLabel}", 22, Ui.Text, Ui.Bold));
+        v.AddChild(Ui.Paragraph(era.Description, 17, Ui.TextSecondary));
+        v.AddChild(Ui.Paragraph(EraRules(era), 16, Ui.TextMuted));
+        if (eraInfo.NextEraId is { } next)
+        {
+            v.AddChild(Ui.Label($"Próxima era (desde la temporada {eraInfo.Season + 1}): {Eras.Get(next).Name}", 19, Ui.Success, Ui.Bold));
+            v.AddChild(Ui.Button("PREPARAR EL COCHE NUEVO  ›", () => Go(Page.Cars), Ui.Variant.Ghost, 0, 56));
+        }
+        else if (eraInfo.Vote is { Open: true } vote)
+        {
+            v.AddChild(Ui.Label($"Votación de la próxima era: se cierra tras la ronda {vote.ClosesAfterRound}", 19, Ui.Warning, Ui.Bold));
+            foreach (var id in vote.Candidates)
+            {
+                var e = Eras.Get(id);
+                var row = Ui.Card(Ui.Panel, vote.YourVote == id ? Ui.Primary : Ui.Border, 14, 8);
+                v.AddChild(row);
+                var h = Ui.HBox(10, row);
+                var info = Ui.VBox(2);
+                info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                h.AddChild(info);
+                info.AddChild(Ui.Label($"{e.Name} · {e.ShareLabel}", 19, Ui.Text, Ui.Bold));
+                var desc = Ui.Paragraph(e.Description, 15, Ui.TextSecondary);
+                info.AddChild(desc);
+                info.AddChild(Ui.Paragraph(EraRules(e), 14, Ui.TextMuted));
+                h.AddChild(Ui.Label($"{vote.Tally.GetValueOrDefault(id)} votos", 17, Ui.TextSecondary, Ui.Bold));
+                if (mine != null)
+                    h.AddChild(Ui.Button(vote.YourVote == id ? "TU VOTO" : "VOTAR", async () =>
+                    {
+                        var r = await Menu.Call(Menu.Api.VoteEra(_leagueId, new EraVoteRequest { LeagueTeamId = mine.Id, EraId = id }));
+                        if (r != null) { Menu.Toast($"Has votado por la {e.Name}", MainMenu.ToastKind.Success); await Refresh(); }
+                    }, vote.YourVote == id ? Ui.Variant.Primary : Ui.Variant.Secondary, 150, 56));
+            }
+            v.AddChild(Ui.Paragraph("Los equipos de la IA votan al cerrar, por la era que más valora sus instalaciones. La nueva era reinicia todos los coches.", 15, Ui.TextMuted));
+        }
+        else if (eraInfo.SeasonsLeft > 0)
+            v.AddChild(Ui.Paragraph($"La votación de la próxima era se abrirá en la temporada {eraInfo.EraStartSeason + Eras.Length - 1}.", 16, Ui.TextMuted));
+        return card;
+    }
+
+    private static string EraRules(Era e)
+    {
+        var parts = new List<string>();
+        var strong = CarDevelopment.Stats.Where(s => e.Weight(s) > 1.05).Select(CarDevelopment.Name).ToList();
+        if (strong.Count > 0) parts.Add("premia " + string.Join(", ", strong).ToLowerInvariant());
+        foreach (var (d, n) in new[] { ("AERO", "aerodinámica"), ("POWERTRAIN", "motor"), ("CHASSIS", "chasis") })
+            if (Math.Abs(e.Gain(d) - 1) > 0.04) parts.Add($"{n} {(e.Gain(d) - 1) * 100:+0;-0} %");
+        if (Math.Abs(e.CostFactor - 1) > 0.01) parts.Add($"piezas {(e.CostFactor - 1) * 100:+0;-0} % de coste");
+        if (Math.Abs(e.ReliabilityShift) > 0.001) parts.Add($"fiabilidad {e.ReliabilityShift * 100:+0;-0} pts");
+        parts.Add(e.BudgetCap > 0 ? $"tope {Ui.Money(e.BudgetCap)}" : "sin tope");
+        parts.Add($"{Ui.Money(e.SeasonAllowance)} de desarrollo por temporada");
+        return char.ToUpper(parts[0][0]) + string.Join(" · ", parts)[1..] + ".";
     }
 }

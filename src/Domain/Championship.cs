@@ -103,7 +103,7 @@ public static class RaceEconomy
     /// <param name="staffWeekly">Staff wages per week (the committed staff payroll).</param>
     /// <param name="driverSeason">Driver wages per season (the committed driver payroll).</param>
     /// <param name="rounds">Races in the league's calendar (the driver payroll is spread over them).</param>
-    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds)
+    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds, long facilitiesUpkeep = 0)
     {
         var lines = new List<Line>
         {
@@ -124,6 +124,7 @@ public static class RaceEconomy
         if (crashes > 0) lines.Add(new($"Reparaciones ({crashes} abandono{(crashes > 1 ? "s" : "")})", -crashes * CrashRepair));
         if (staffWeekly > 0) lines.Add(new("Nómina de personal", -staffWeekly * WeeksPerRound));
         if (driverSeason > 0) lines.Add(new("Nómina de pilotos", -driverSeason / Math.Max(1, rounds)));
+        if (facilitiesUpkeep > 0) lines.Add(new("Mantenimiento de instalaciones", -facilitiesUpkeep));
         return lines;
     }
 }

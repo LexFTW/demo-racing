@@ -98,4 +98,11 @@ public sealed class HttpGameApi : IGameApi
         Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/parts/{E(partId)}/fit", new FitPartRequest { Slot = slot });
     public Task<ApiResult<DevelopmentResponse>> RepairPart(string leagueId, string leagueTeamId, string partId) =>
         Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/parts/{E(partId)}/repair");
+    public Task<ApiResult<DevelopmentResponse>> UpgradeFacility(string leagueId, string leagueTeamId, string facility) =>
+        Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/facilities/{E(facility)}/upgrade");
+    public Task<ApiResult<DevelopmentResponse>> InvestPrep(string leagueId, string leagueTeamId, PrepRequest req) =>
+        Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + "/prep", req);
+    public Task<ApiResult<EraResponse>> GetEra(string leagueId, string? leagueTeamId) =>
+        Send<EraResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/era" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
+    public Task<ApiResult<EraResponse>> VoteEra(string leagueId, EraVoteRequest req) => Send<EraResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/era/votes", req);
 }

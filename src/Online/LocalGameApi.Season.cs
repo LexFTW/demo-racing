@@ -12,8 +12,12 @@ namespace DemoRacing.Online;
 /// </summary>
 public sealed partial class LocalGameApi
 {
-    private List<RaceReportResponse> RacesOf(string leagueId) =>
-        _s.Races.Where(r => r.LeagueId == leagueId).OrderBy(r => r.Round).ToList();
+    /// <summary>The races of the league's current season.</summary>
+    private List<RaceReportResponse> RacesOf(string leagueId)
+    {
+        int season = _s.Leagues.FirstOrDefault(l => l.Id == leagueId)?.SeasonNumber ?? 1;
+        return _s.Races.Where(r => r.LeagueId == leagueId && r.Season == season).OrderBy(r => r.Round).ToList();
+    }
 
     public Task<ApiResult<SeasonResponse>> GetSeason(string leagueId)
     {
@@ -56,7 +60,11 @@ public sealed partial class LocalGameApi
             foreach (var t in Teams.All.Where(t => teams.All(x => x.Id != t.Id)))
                 teams.Add(new StandingRow { Position = teams.Count + 1, Id = t.Id, TeamId = t.Id, Best = 99 });
 
-        return new SeasonResponse { LeagueId = league.Id, Calendar = calendar, NextRound = next, Drivers = drivers, Teams = teams, Races = races };
+        return new SeasonResponse
+        {
+            LeagueId = league.Id, Season = league.SeasonNumber, Calendar = calendar, NextRound = next, Drivers = drivers, Teams = teams, Races = races,
+            History = _s.History.Where(h => h.LeagueId == league.Id).OrderBy(h => h.Season).ToList(),
+        };
     }
 
     private static StandingRow Row(Standings.Row r, int index, string teamId) => new()
@@ -96,7 +104,7 @@ public sealed partial class LocalGameApi
             var cars = classification.Where(c => c.TeamId == team.TeamId).ToList();
             var lines = RaceEconomy.For(next == 1 ? 0 : standing.GetValueOrDefault(team.TeamId), req.TrackId,
                 cars.Select(c => new RaceEconomy.CarResult(c.Position, c.Retired, c.PitStops)).ToList(),
-                team.Finances.StaffPayroll.Committed, team.Finances.DriverPayroll.Committed, league.Calendar.Count);
+                team.Finances.StaffPayroll.Committed, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team));
             long net = lines.Sum(l => l.Amount);
             team.Finances.Balance += net;
             finances.Add(new TeamRaceFinances
@@ -114,17 +122,18 @@ public sealed partial class LocalGameApi
 
         var report = new RaceReportResponse
         {
-            Id = NewId(), LeagueId = leagueId, Round = next, TrackId = req.TrackId, CreatedAt = Now(),
+            Id = NewId(), LeagueId = leagueId, Season = league.SeasonNumber, Round = next, TrackId = req.TrackId, CreatedAt = Now(),
             Classification = classification, Finances = finances,
         };
         _s.Races.Add(report);
         var built = AdvanceFactories(leagueId, classification);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });
-        if (next == league.Calendar.Count) league.Status = LeagueStatus.Closed;
+        CloseEraVoteIfDue(league, next);
+        if (next == league.Calendar.Count) league.Status = LeagueStatus.Offseason;
         Commit();
         Publish(leagueId, "RaceResultRecorded", new { round = next, trackId = req.TrackId });
-        if (league.Status == LeagueStatus.Closed) Publish(leagueId, "LeagueStageChanged", new { status = league.Status });
+        if (league.Status == LeagueStatus.Offseason) Publish(leagueId, "LeagueStageChanged", new { status = league.Status });
         return Done(ApiResult<RaceReportResponse>.Ok(report));
     }
 }

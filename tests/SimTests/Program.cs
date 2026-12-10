@@ -855,12 +855,12 @@ void OnlineChecks()
     // Car development: designs, units per car, individual cars, wear, repairs and the AI factories.
     var dev0 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
     var design = api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Engine", Approach = "Balanced", Units = 2 }).Result;
-    Check(design.IsSuccess && design.Value!.Funds == dev0.Funds - CarDevelopment.Cost(DesignApproach.Balanced, 2) && design.Value.Projects.Count == 1
-        && design.Value.Projects[0].RacesLeft == 2, $"an engine design starts: {CarDevelopment.Cost(DesignApproach.Balanced, 2):N0} paid, two races to build");
+    Check(design.IsSuccess && design.Value!.Funds == dev0.Funds - CarDevelopment.Cost(DesignApproach.Balanced, 2, Eras.Get(null), 1) && design.Value.Projects.Count == 1
+        && design.Value.Projects[0].RacesLeft == 2, $"an engine design starts: {CarDevelopment.Cost(DesignApproach.Balanced, 2, Eras.Get(null), 1):N0} paid, two races to build");
     Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Engine", Approach = "Conservative", Units = 1 }).Result.IsFailure, "one design per part at a time");
     Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "FrontWing", Approach = "Conservative", Units = 1 }).Result.IsSuccess
         && api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Brakes", Approach = "Conservative", Units = 1 }).Result.IsFailure,
-        $"the factory runs {CarDevelopment.MaxProjects} designs at once");
+        $"the factory runs {Eras.MaxProjects(1)} designs at once");
     Check(api.GetLeagueTeams(league.Id).Result.Value!.Count(t => t.Id != ferrari.Id && api.IsAiTeam(t) && api.GetDevelopment(league.Id, t.Id).Result.Value!.Projects.Count > 0) >= 5,
         "the AI factories start designing in preseason");
 
@@ -921,12 +921,62 @@ void OnlineChecks()
         && r2Money.First(f => f.TeamId == lead1).Lines[0].Amount == RaceEconomy.Sponsors(1) && r2Money.Max(f => f.Lines[0].Amount) > r2Money.Min(f => f.Lines[0].Amount),
         "sponsors pay the same at the first race, then by the constructors' standings");
     Check(season.Races.Count == cal.Count && season.Calendar.All(c => c.Status == RoundStatus.Done && c.WinnerDriverId != null)
-        && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.Closed, "the last round closes the season");
+        && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.Offseason, "the last round ends the season (off-season)");
     Check(season.Drivers.Sum(d => d.Points) == 101 * cal.Count && season.Teams.Sum(t => t.Points) == 101 * cal.Count && season.Teams.Count == 11
         && season.Drivers.Zip(season.Drivers.Skip(1)).All(p => p.First.Points >= p.Second.Points),
         $"standings add up and are sorted (champion {season.Drivers[0].Id} {season.Drivers[0].Points} pts)");
     Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = cal.Count + 1, TrackId = cal[0], Entries = Result(0) }).Result.IsFailure, "no results after the season ends");
     Check(new LocalGameApi(store).GetSeason(league.Id).Result.Value!.Races.Count == cal.Count, "the season survives a restart");
+
+    // Seasons and eras.
+    LeagueTeamResponse Fer() => api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id);
+    var champions = api.GetSeason(league.Id).Result.Value!;
+    int ferPos = champions.Teams.First(t => t.Id == "ferrari").Position;
+    long cashS1 = Fer().Finances.Balance, devS1 = Fer().Finances.DevelopmentBudget;
+    var s2 = api.AdvanceLeagueStage(league.Id).Result.Value!;
+    var season2 = api.GetSeason(league.Id).Result.Value!;
+    Check(s2.SeasonNumber == 2 && s2.Status == LeagueStatus.Preseason && season2.Races.Count == 0 && season2.History.Count == 1
+        && season2.History[0].DriverChampionId == champions.Drivers[0].Id, "the off-season leads to season 2 (champions kept in the history)");
+    Check(Fer().Finances.Balance - cashS1 == Eras.ConstructorsPrize(ferPos) && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
+        $"constructors' prize money ({ferPos}º: {Eras.ConstructorsPrize(ferPos):N0}) and the era's development money for the new season");
+    Check(api.GetDevelopment(league.Id, ferrari.Id).Result.Value!.Parts.Where(p => p.FittedTo != null).All(p => p.Condition == 1), "the winter rebuild: fitted parts start the season as new");
+    var eraView = api.GetEra(league.Id, ferrari.Id).Result.Value!;
+    Check(eraView.Vote is { Open: true } v0 && v0.Candidates.Count == 3 && !v0.Candidates.Contains(Eras.StartId),
+        $"the last season of the era opens the vote ({string.Join(", ", eraView.Vote!.Candidates)})");
+    Check(api.VoteEra(league.Id, new EraVoteRequest { LeagueTeamId = ferrari.Id, EraId = Eras.StartId }).Result.IsFailure, "only the proposals can be voted");
+    string myVote = eraView.Vote.Candidates[1];
+    Check(api.VoteEra(league.Id, new EraVoteRequest { LeagueTeamId = ferrari.Id, EraId = myVote }).Result.Value?.Vote?.YourVote == myVote, "a manager votes");
+    Check(api.InvestPrep(league.Id, ferrari.Id, new PrepRequest { Department = "AERO", Amount = 5_000_000 }).Result.IsFailure, "no transition work before the vote closes");
+    Check(api.UpgradeFacility(league.Id, ferrari.Id, "WindTunnel").Result.Value?.Works?.TargetLevel == 2
+        && api.UpgradeFacility(league.Id, ferrari.Id, "Simulator").Result.IsFailure, "facility works: one at a time, paid from the cash");
+    api.AdvanceLeagueStage(league.Id).Wait();
+    var capTeam = api.Snapshot.LeagueTeams.First(t => t.Id == ferrari.Id);
+    long spentBefore = capTeam.SeasonSpent;
+    capTeam.SeasonSpent = Eras.Get(null).BudgetCap - 1_000_000;
+    Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Suspension", Approach = "Conservative", Units = 1 }).Result.Error?.Message.Contains("tope") == true,
+        "the era's budget cap stops a design over it");
+    capTeam.SeasonSpent = spentBefore;
+    var cal2 = api.GetLeague(league.Id).Result.Value!.Calendar;
+    int closes = eraView.Vote.ClosesAfterRound;
+    for (int r = 1; r <= closes; r++)
+        api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = r, TrackId = cal2[r - 1], Entries = Result(r + 3) }).Wait();
+    var voted = api.GetEra(league.Id, ferrari.Id).Result.Value!;
+    Check(voted.NextEraId != null && voted.Vote!.Candidates.Contains(voted.NextEraId) && !voted.Vote.Open && voted.Vote.Tally.Values.Sum() == 10,
+        $"the vote closes at mid-season with every AI team's vote and ours (a manager who didn't vote abstains): next era {voted.NextEraId}");
+    Check(Fer().Facilities.GetValueOrDefault("WindTunnel") == 2 && Fer().Works == null, "the works finish after their races: wind tunnel level 2");
+    var prep = api.InvestPrep(league.Id, ferrari.Id, new PrepRequest { Department = "AERO", Amount = 9_000_000 }).Result;
+    Check(prep.IsSuccess && prep.Value!.Prep["AERO"] == 9_000_000 && Fer().SeasonSpent >= 9_000_000, "transition work for the new car (it counts for the budget cap)");
+    for (int r = closes + 1; r <= cal2.Count; r++)
+        api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = r, TrackId = cal2[r - 1], Entries = Result(r + 3) }).Wait();
+    var s3 = api.AdvanceLeagueStage(league.Id).Result.Value!;
+    var newEra = Eras.Get(voted.NextEraId);
+    var newParts = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!.Parts;
+    int aeroStart = Eras.PrepPoints(9_000_000, newEra, "AERO");
+    Check(s3.SeasonNumber == 3 && s3.EraId == newEra.Id && s3.EraStartSeason == 3 && s3.NextEraId == null && newParts.Count == 12
+        && newParts.Where(p => p.Type is "FrontWing" or "RearWing").All(p => p.Performance == aeroStart && p.Name.EndsWith("Mk1"))
+        && newParts.Where(p => p.Type == "Engine").All(p => p.Performance == 0),
+        $"the new era ({newEra.Name}) resets the cars: prepared aero starts at +{aeroStart}, the rest at 0");
+    Check(api.GetEra(league.Id, null).Result.Value!.Vote == null, "the first season of an era has no vote");
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
@@ -986,9 +1036,23 @@ void CarDevelopmentChecks()
         $"circuits weigh the stats: Monaco slow corners {monaco[CarStat.LowSpeedCorners]:P0} vs Spa {spa[CarStat.LowSpeedCorners]:P0}; top speed Spa {spa[CarStat.TopSpeed]:P0} vs Monaco {monaco[CarStat.TopSpeed]:P0}");
     var engine = new[] { new CarDevelopment.FittedPart(CarPartType.Engine, 20, 0.85, 1) };
     var aero = new[] { new CarDevelopment.FittedPart(CarPartType.FrontWing, 20, 0.85, 1) };
-    Check(CarDevelopment.Pace(CarDevelopment.CarStats(engine), spa) - CarDevelopment.Pace(CarDevelopment.CarStats(aero), spa)
-        > CarDevelopment.Pace(CarDevelopment.CarStats(engine), monaco) - CarDevelopment.Pace(CarDevelopment.CarStats(aero), monaco),
+    Check(CarDevelopment.Points(CarDevelopment.CarStats(engine), spa) - CarDevelopment.Points(CarDevelopment.CarStats(aero), spa)
+        > CarDevelopment.Points(CarDevelopment.CarStats(engine), monaco) - CarDevelopment.Points(CarDevelopment.CarStats(aero), monaco),
         "an engine upgrade is worth more at Spa than at Monaco, a front wing the other way round");
+    foreach (var era in Eras.All)
+    {
+        double c = era.PacePerPoint * Era.CarPointsSd, d = era.DriverScale * Era.RosterSkillSd;
+        if (Math.Abs(c * c / (c * c + d * d) - era.CarShare) > 1e-9 || Math.Abs(Math.Sqrt(c * c + d * d) - Era.TotalSpread) > 1e-9)
+            Check(false, $"{era.Id}: car share does not add up");
+    }
+    var reg = Eras.Get(null);
+    Check(Math.Abs(reg.CarShare - 0.8) < 1e-9 && Eras.Get("hybrid").DriverScale < reg.DriverScale && Eras.Get("v10").DriverScale > reg.DriverScale,
+        $"eras set the car/driver split: {reg.ShareLabel} (driver ×{reg.DriverScale:0.00}, {reg.PacePerPoint * 100:0.00} % per car point); hybrid {Eras.Get("hybrid").ShareLabel}; V10 {Eras.Get("v10").ShareLabel}");
+    var hy = CarDevelopment.EraWeights(TrackLibrary.Get("monaco-circuit").SpeedKmh, Eras.Get("hybrid"));
+    Check(hy[CarStat.Acceleration] > monaco[CarStat.Acceleration], "the hybrid era rewards acceleration even at Monaco");
+    var grid = CarDevelopment.GridPace(new List<(string, IReadOnlyDictionary<CarStat, double>, int)>
+        { ("a", CarDevelopment.CarStats(engine), 1), ("b", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 1), ("c", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 3) }, spa, reg);
+    Check(grid["a"] > 1 && grid["b"] < 1 && grid["c"] > grid["b"], "pace is relative to the grid's average car, and the simulator adds pace");
     Check(CarDevelopment.Effective(10, 0.2) < CarDevelopment.Effective(10, 0.9) && CarDevelopment.FailureChance(0.72, 0.3) > CarDevelopment.FailureChance(0.92, 1),
         "worn parts lose performance; unreliable, worn parts break more");
 

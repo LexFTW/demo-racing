@@ -71,6 +71,20 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<RaceReportResponse> Races { get; set; } = new();
         public List<CarPartResponse> Parts { get; set; } = new();
         public List<StoredProject> Projects { get; set; } = new();
+        public List<StoredVote> EraVotes { get; set; } = new();
+        public List<SeasonSummary> History { get; set; } = new();
+    }
+
+    /// <summary>The vote for the next era (one per league and season).</summary>
+    public sealed class StoredVote
+    {
+        public string LeagueId { get; set; } = "";
+        public int Season { get; set; }
+        public List<string> Candidates { get; set; } = new();
+        /// <summary>League team id → era id.</summary>
+        public Dictionary<string, string> Votes { get; set; } = new();
+        public int ClosesAfterRound { get; set; }
+        public string? Winner { get; set; }
     }
 
     /// <summary>A design project with its rolled result (kept server-side).</summary>
@@ -405,8 +419,12 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             case LeagueStatus.Preseason:
                 league.Status = LeagueStatus.Season;
                 break;
+            case LeagueStatus.Offseason:
+            case LeagueStatus.Closed:
+                NextSeason(league);
+                break;
             default:
-                return Done(Conflict<LeagueResponse>("La liga no tiene más fases por ahora"));
+                return Done(Conflict<LeagueResponse>("Termina las carreras de la temporada para pasar a la siguiente"));
         }
         Commit();
         Publish(leagueId, "LeagueStageChanged", new { status = league.Status });

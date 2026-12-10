@@ -642,7 +642,7 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
 
 Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada coche (alerón delantero, alerón trasero, motor, caja de cambios, suspensión y frenos), sin bonus y con un 85 % de fiabilidad. Las reglas están en `CarDevelopment` y el servidor local en `LocalGameApi.Development`.
 
-- **Estadísticas**: cada pieza suma puntos a una o dos estadísticas: velocidad punta, aceleración, frenada, curvas rápidas y curvas lentas. Cada circuito las pondera según su perfil de velocidades (`TrackWeights`): Mónaco pide curvas lentas y Spa, velocidad punta. El ritmo del coche en ese circuito es 1 + 0,0008 × la suma ponderada, así que +20 puntos en todo equivalen a un 1,6 %.
+- **Estadísticas**: cada pieza suma puntos a una o dos estadísticas: velocidad punta, aceleración, frenada, curvas rápidas y curvas lentas. Cada circuito las pondera según su perfil de velocidades (`TrackWeights`), y la era aplica además su propio énfasis (`EraWeights`): Mónaco pide curvas lentas y Spa, velocidad punta. El ritmo de cada coche se mide frente al coche medio de la parrilla (`GridPace`), así que los tiempos por vuelta siguen siendo reales aunque las diferencias crezcan.
 - **Fábrica** (página **Coches**): eliges pieza, enfoque y unidades. Puede haber 2 diseños a la vez y solo uno por pieza.
   - Conservador: de +3 a +6, 92 % de fiabilidad, 1 carrera y 3 M.
   - Equilibrado: de +6 a +10, 85 % de fiabilidad, 2 carreras y 5 M.
@@ -651,12 +651,45 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
   - El jefe del departamento (Aerodinámica para los alerones, Motor para motor y caja, Chasis para suspensión y frenos) escala la mejora: con media 50 es neutro, con 80 da un +18 %, y sin jefe rinde un 20 % menos. También mueve la fiabilidad.
   - Se paga del presupuesto de desarrollo y, cuando se acaba, de la caja.
 - **Piezas por coche**: al terminar el diseño, las unidades van al almacén y cada una se monta en un coche (**MONTAR C1/C2**). Los dos coches del mismo equipo pueden llevar piezas distintas y rendir distinto.
-- **Desgaste y averías**: cada carrera las piezas montadas pierden un 6 % de estado más un 25 % de lo que les falta de fiabilidad. Por debajo del 50 % de estado rinden menos. Cada pieza tiene una probabilidad de romperse de (1 − fiabilidad) × 8 %, más un 6 % si está por debajo del 35 % de estado.
+- **Desgaste y averías**: cada carrera las piezas montadas pierden un 6 % de estado más un 25 % de lo que les falta de fiabilidad. Por debajo del 50 % de estado rinden algo menos (hasta 3 puntos); el riesgo de verdad es la avería. En invierno las piezas montadas se reconstruyen y empiezan la temporada como nuevas. **REPARAR TODAS** arregla de una vez las que bajan del 70 %. Cada pieza tiene una probabilidad de romperse de (1 − fiabilidad) × 8 %, más un 6 % si está por debajo del 35 % de estado.
   - En carrera, el coche con la avería vuelve renqueando a su garaje y abandona, sin bandera amarilla.
   - La pieza rota vuelve muy dañada. **REPARAR** la deja nueva por 400 K.
 - **IA**: los equipos de la IA diseñan desde la pretemporada (un diseño a la vez, normalmente equilibrado y para la pieza más atrasada), montan sus mejores piezas en los dos coches y reparan las muy gastadas.
 - En la página Coches ves lo que pide el próximo circuito, el ritmo previsto de cada coche frente a la media de la parrilla, el riesgo de avería y una tabla con los 22 coches.
 - Endpoints: `GET /leagues/{id}/cars` y `GET|POST /league-teams/{leagueId}/{leagueTeamId}/development` (`/designs`, `/parts/{id}/fit` y `/parts/{id}/repair`).
+
+### Temporadas, eras e instalaciones
+
+- **Temporadas encadenadas**: la liga ya no se cierra. La última carrera lleva al **fin de temporada**, que muestra a los campeones (quedan en el historial de la Clasificación). Después, **EMPEZAR LA TEMPORADA N**:
+  - Se pagan los premios de constructores, de 30 M al campeón a 10 M al último.
+  - Cada equipo recibe el dinero de desarrollo de la era.
+  - El gasto de la temporada vuelve a cero y las piezas montadas se reconstruyen.
+  - Se vuelve a la pretemporada. Los pilotos y el personal siguen en sus equipos.
+- **Reparto coche / piloto**: lo fija cada era como el porcentaje de la varianza del ritmo que viene del coche.
+  - Con una dispersión total de 2 % (σ), el coche vale `0,02 × √reparto / 2,4` por punto. El 2,4 es la σ medida de los puntos de coche de la parrilla a mitad de era, con las fábricas de la IA.
+  - El ritmo del piloto (`Drivers.SkillScale`) se escala a `0,02 × √(1 − reparto) / 0,017`. El 0,017 es la σ del roster.
+  - En el reglamento inicial es un 80 % coche y un 20 % piloto: el piloto pesa ×0,53 y cada punto de coche vale un 0,75 %.
+  - Las carreras rápidas estiran las diferencias de coche de la parrilla real para mantener el mismo reparto.
+- **Eras** (`Eras`, cada 2 temporadas):
+  - Reglamento 2026: 80 / 20, sin énfasis y con un tope de 70 M.
+  - Era V10: 65 / 35, premia la velocidad punta; motores baratos y frágiles; sin tope.
+  - V8 congelados: 75 / 25; el motor rinde un 65 % menos, la aerodinámica un 30 % más; piezas fiables.
+  - Era híbrida: 88 / 12, premia motor y aceleración; piezas un 40 % más caras y delicadas.
+  - Efecto suelo: 80 / 20, premia curvas rápidas y frenada; tope de 50 M.
+  - Combustible sostenible: 72 / 28, premia frenada y aceleración; tope de 40 M; el simulador vale más.
+  - Cada era cambia también cuánto vale cada instalación y cuánto dinero de desarrollo da por temporada.
+- **Votación**: en la última temporada de cada era se abre una votación entre 3 propuestas (en el Resumen). Se cierra tras la ronda central. Los equipos de la IA votan al cerrar, por la era que más valora sus instalaciones. Un manager que no vota se abstiene.
+- **Transición**: con la próxima era ya votada, en Coches puedes invertir en cada departamento (aerodinámica, motor y chasis) para el coche nuevo. Lo invertido se convierte en los puntos de partida de sus piezas Mk1: 4 M dan +4, 9 M dan +6 y 25 M (el máximo) dan +10, escalados por la era. Cuenta para el tope de gasto.
+  - Al empezar la nueva era todos los coches vuelven a Mk1 con esos puntos, y los diseños en marcha se pierden.
+- **Tope de gasto**: los diseños, las reparaciones y la transición de una temporada no pueden superar el tope de la era (si la era lo tiene).
+- **Instalaciones** (nivel 1 a 5, todos empiezan en 1): se pagan con la caja, no cuentan para el tope y cuestan 80 K por nivel y carrera de mantenimiento.
+  - Coste de las obras: 7,9 M, 13,9 M, 20,9 M y 28,5 M. Tardan tantas carreras como el nivel actual, y solo puede haber una obra a la vez.
+  - Túnel de viento, centro de motores y taller de chasis: +6 % en los diseños de su departamento por nivel.
+  - Simulador: +0,12 % de ritmo en carrera por nivel.
+  - Fábrica: unidades un 8 % más baratas por nivel y, a nivel 3, un tercer diseño a la vez.
+  - Todo esto se multiplica por lo que la era valora cada instalación.
+- **IA**: cada equipo tiene su carácter, que decide cuánto arriesga en los diseños, si lleva uno o dos a la vez y cuánto prepara la nueva era. Además amplía la instalación que más valora la era cuando le sobra caja.
+- Endpoints: `GET /leagues/{id}/era`, `POST /leagues/{id}/era/votes`, `POST .../development/facilities/{facility}/upgrade` y `POST .../development/prep`.
 
 ## Tests
 
