@@ -50,12 +50,6 @@ public partial class LeagueScreen
         var weights = CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra);
         var paces = GridPace(weights);
 
-        var head = Ui.HBox(14, _body);
-        head.AddChild(Ui.Expand(Ui.Title($"Coches — {Team(mine.TeamId)?.Name}", 32)));
-        head.AddChild(Ui.Label($"Fondos: {Ui.Money(_dev.Funds)}", 22, Ui.Success, Ui.Bold));
-        _body.AddChild(Ui.Paragraph("Fondos = presupuesto de desarrollo + caja. Cada diseño se fabrica en una o dos unidades y cada unidad va a un coche: tus dos coches pueden llevar piezas distintas.", 17, Ui.TextMuted));
-        string cap = _dev.BudgetCap > 0 ? $"Tope de gasto de la temporada: {Ui.Money(_dev.SeasonSpent)} de {Ui.Money(_dev.BudgetCap)}" : "Esta era no tiene tope de gasto";
-        _body.AddChild(Ui.Label($"{CurrentEra.Name} ({CurrentEra.ShareLabel}) · {cap}", 18, Ui.Warning, Ui.Bold));
 
         // What the next circuit asks for.
         var track = Ui.Card(Ui.Background2, Ui.Border, 20, 14);
@@ -131,10 +125,37 @@ public partial class LeagueScreen
             card.AddChild(PartRow(part, mine, fitted: false));
         }
 
-        BuildFactory(mine);
-        BuildFacilities(mine);
+    }
+
+    private bool CarsReady(out LeagueTeamResponse mine)
+    {
+        mine = MyTeam!;
+        if (mine != null && _dev != null && _cars.Count > 0) return true;
+        _body.AddChild(Ui.Paragraph("Todavía no hay coches en esta liga."));
+        return false;
+    }
+
+    private void BuildFactoryPage()
+    {
+        if (!CarsReady(out var mine)) return;
+        var head = Ui.HBox(14, _body);
+        string cap = _dev!.BudgetCap > 0 ? $"Tope de gasto: {Ui.Money(_dev.SeasonSpent)} de {Ui.Money(_dev.BudgetCap)}" : "Sin tope de gasto en esta era";
+        head.AddChild(Ui.Expand(Ui.Label(cap, 19, Ui.Warning, Ui.Bold)));
+        head.AddChild(Ui.Label($"Fondos {Ui.Money(_dev.Funds)}", 21, Ui.Success, Ui.Bold));
         BuildTransition(mine);
-        BuildGridComparison(paces);
+        BuildFactory(mine);
+    }
+
+    private void BuildGridPage()
+    {
+        if (!CarsReady(out _)) return;
+        BuildGridComparison(GridPace(CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra)));
+    }
+
+    private void BuildFacilitiesPage()
+    {
+        if (!CarsReady(out var mine)) return;
+        BuildFacilities(mine);
     }
 
     /// <summary>One part: name, performance, reliability, wear, and what you can do with it.</summary>
@@ -175,7 +196,7 @@ public partial class LeagueScreen
 
     private void BuildFactory(LeagueTeamResponse mine)
     {
-        _body.AddChild(Ui.Title("Fábrica", 26));
+
         foreach (var p in _dev!.Projects)
         {
             var card = Ui.Card(new Color(Ui.Secondary, 0.08f), new Color(Ui.Secondary, 0.5f), 18, 10);
@@ -268,27 +289,33 @@ public partial class LeagueScreen
 
     private void BuildFacilities(LeagueTeamResponse mine)
     {
-        _body.AddChild(Ui.Title("Instalaciones", 26));
-        _body.AddChild(Ui.Paragraph($"Se pagan con la caja ({Ui.Money(_dev!.Cash)}) y no cuentan para el tope de gasto. Cada nivel cuesta {Ui.Money(Eras.Upkeep(1))} por carrera de mantenimiento. "
-            + $"{CurrentEra.Name} hace que unas valgan más que otras.", 17, Ui.TextMuted));
+        _body.AddChild(Ui.Label($"Las obras se pagan con la caja ({Ui.Money(_dev!.Cash)}) · {Ui.Money(Eras.Upkeep(1))} por nivel y carrera de mantenimiento", 18, Ui.TextMuted));
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 14);
+        grid.AddThemeConstantOverride("v_separation", 14);
+        _body.AddChild(grid);
         foreach (var f in Enum.GetValues<Facility>())
         {
             int level = _dev.Facilities.GetValueOrDefault(f.ToString(), 1);
             double impact = CurrentEra.Impact(f);
-            var card = Ui.Card(Ui.Panel, Ui.Border, 18, 10);
-            _body.AddChild(card);
-            var h = Ui.HBox(14, card);
-            var info = Ui.VBox(2);
-            info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            var card = Ui.Card(Ui.Panel, Ui.Border, 18, 12);
+            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            grid.AddChild(card);
+            var h = Ui.VBox(8, card);
+            var info = Ui.VBox(4);
             h.AddChild(info);
-            info.AddChild(Ui.Label($"{Eras.Name(f)} · nivel {level}/{Eras.MaxLevel}", 21, Ui.Text, Ui.Bold));
+            var title = Ui.HBox(10, info);
+            title.AddChild(Ui.Expand(Ui.Label(Eras.Name(f), 22, Ui.Text, Ui.Bold)));
+            var pips = Ui.HBox(4, title);
+            for (int i = 1; i <= Eras.MaxLevel; i++)
+                pips.AddChild(new ColorRect { Color = i <= level ? Ui.Secondary : new Color(1, 1, 1, 0.12f), CustomMinimumSize = new Vector2(22, 12) });
             string effect = f switch
             {
                 Facility.Simulator => $"+{(Eras.SimulatorPace(level, CurrentEra) - 1) * 100:0.00} % de ritmo en carrera",
                 Facility.Factory => $"unidades un {(1 - Eras.UnitCostFactor(level, CurrentEra)) * 100:0} % más baratas, {Eras.MaxProjects(level)} diseños a la vez",
                 _ => $"+{(Eras.DesignBonus(level, CurrentEra, f) - 1) * 100:0} % en los diseños",
             };
-            info.AddChild(Ui.Label($"{char.ToUpper(Eras.What(f)[0])}{Eras.What(f)[1..]}: ahora {effect}.", 17, Ui.TextSecondary));
+            info.AddChild(Ui.Paragraph($"{char.ToUpper(Eras.What(f)[0])}{Eras.What(f)[1..]}: ahora {effect}.", 17, Ui.TextSecondary));
             if (Math.Abs(impact - 1) > 0.01)
                 info.AddChild(Ui.Label($"En esta era vale ×{impact:0.##}", 16, impact > 1 ? Ui.Success : Ui.Warning, Ui.Bold));
             if (_dev.Works?.Facility == f.ToString())
@@ -296,7 +323,7 @@ public partial class LeagueScreen
             else if (level < Eras.MaxLevel)
             {
                 long cost = Eras.UpgradeCost(level);
-                var b = Ui.Button($"AMPLIAR ({Ui.Money(cost)}, {Eras.UpgradeRaces(level)} carr.)", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Secondary, 0, 56);
+                var b = Ui.Button($"AMPLIAR A NIVEL {level + 1} · {Ui.Money(cost)} · {Eras.UpgradeRaces(level)} carr.", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Secondary, 0, 64);
                 b.Disabled = _dev.Works != null || _dev.Cash < cost;
                 h.AddChild(b);
             }

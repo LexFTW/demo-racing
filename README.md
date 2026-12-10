@@ -592,7 +592,17 @@ La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `Session
 
 ## Menús y ligas (portado de la web `MotorsportManagerSimulatorv2`)
 
-El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga** con su barra inferior: Resumen, Personal, Mercado, Subastas y Finanzas. Calendario, Coches y Clasificación ya están activos. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
+El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga**, pensada para el móvil (al estilo de Motorsport Manager Mobile y F1 Clash):
+
+- Una cabecera fina con la caja y el presupuesto de desarrollo siempre a la vista.
+- Una barra inferior con cinco iconos:
+  - **Paddock**: el inicio.
+  - **Coche**: Piezas, Fábrica y Parrilla.
+  - **Equipo**: Plantilla, Mercado y Subastas.
+  - **Campeonato**: Calendario, Clasificación y Reglamento.
+  - **Sede**: Instalaciones y Finanzas.
+- Las secciones con varias páginas las muestran como pestañas arriba, en lugar de apilarlo todo.
+- El Paddock enseña lo único que toca hacer ahora: el próximo GP con el trazado y un botón **CORRER** grande, o la fase en curso con su acción. Al lado van avisos que llevan directos a su página (piezas nuevas sin montar, piezas gastadas, fábrica parada, votación de era, puestos de personal libres…). Los avisos que piden acción ponen un número en el icono de su sección. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
 
 Usa los recursos de la web: las fuentes Formula1 (Regular/Bold para el texto y Wide para los títulos; si faltan, se usa Titillium), el logo y las fotos de las tarjetas de inicio, en `assets/fonts/f1` y `assets/ui`.
 

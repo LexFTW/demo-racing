@@ -224,7 +224,7 @@ public partial class LeagueScreen
         if (eraInfo.NextEraId is { } next)
         {
             v.AddChild(Ui.Label($"Próxima era (desde la temporada {eraInfo.Season + 1}): {Eras.Get(next).Name}", 19, Ui.Success, Ui.Bold));
-            v.AddChild(Ui.Button("PREPARAR EL COCHE NUEVO  ›", () => Go(Page.Cars), Ui.Variant.Ghost, 0, 56));
+            v.AddChild(Ui.Button("PREPARAR EL COCHE NUEVO  ›", () => Go(Page.Factory), Ui.Variant.Ghost, 0, 56));
         }
         else if (eraInfo.Vote is { Open: true } vote)
         {

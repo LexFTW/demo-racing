@@ -9,12 +9,39 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// The league (the web's LeagueLayout): header with the league and your team, the page, and the
-/// bottom navigation (Resumen, Calendario, Coches, Personal, Clasificación, Mercado, Subastas, Finanzas).
+/// The league, laid out for phones (as Motorsport Manager Mobile / F1 Clash): a slim header with your
+/// money, the page, and a bottom bar of five icons: Paddock (home), Coche, Equipo, Campeonato and Sede.
+/// Sections with several pages show a segmented control at the top instead of stacking everything.
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances }
+    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules }
+
+    /// <summary>The five sections of the bottom bar, each with its pages (the first one opens by default).</summary>
+    private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
+    {
+        ("Paddock", "home", new[] { Page.Summary }),
+        ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid }),
+        ("Equipo", "users", new[] { Page.Personal, Page.Market, Page.Auctions }),
+        ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
+        ("Sede", "factory", new[] { Page.Facilities, Page.Finances }),
+    };
+
+    private static string PageName(Page p) => p switch
+    {
+        Page.Cars => "Piezas",
+        Page.Factory => "Fábrica",
+        Page.Grid => "Parrilla",
+        Page.Personal => "Plantilla",
+        Page.Market => "Mercado",
+        Page.Auctions => "Subastas",
+        Page.Calendar => "Calendario",
+        Page.Standings => "Clasificación",
+        Page.Rules => "Reglamento",
+        Page.Facilities => "Instalaciones",
+        Page.Finances => "Finanzas",
+        _ => "Paddock",
+    };
 
     private readonly string _leagueId;
     private Page _page;
@@ -105,11 +132,17 @@ public partial class LeagueScreen : MenuScreen
         Ui.Clear(this);
         AddChild(BuildHeader());
         _body = Ui.VBox(16);
+        var section = Sections.First(x => x.Pages.Contains(_page));
+        if (section.Pages.Length > 1) AddChild(BuildTabs(section.Pages));
         var scroll = Ui.Scroll(_body);
         AddChild(scroll);
         AddChild(BuildNav());
         switch (_page)
         {
+            case Page.Factory: BuildFactoryPage(); break;
+            case Page.Grid: BuildGridPage(); break;
+            case Page.Facilities: BuildFacilitiesPage(); break;
+            case Page.Rules: BuildRules(); break;
             case Page.Personal: BuildPersonal(); break;
             case Page.Market: BuildMarket(); break;
             case Page.Auctions: BuildAuctions(); break;
@@ -125,47 +158,92 @@ public partial class LeagueScreen : MenuScreen
     {
         var h = Ui.HBox(18);
         h.AddChild(Ui.Button("‹", () => Menu.Go(new HomeScreen()), Ui.Variant.Ghost, 64, 60));
-        h.AddChild(Ui.Title(_league!.Name, 34));
+        h.AddChild(Ui.Title(_league!.Name, 30));
         h.AddChild(Ui.Label($"T{_league.SeasonNumber} · {Eras.Get(_league.EraId).Name}", 20, Ui.TextSecondary, Ui.Bold));
         h.AddChild(HomeScreen.StatusPill(_league.Status));
         h.AddChild(Ui.Spacer());
         if (MyTeam is { } mine && Team(mine.TeamId) is { } t)
         {
             h.AddChild(Ui.TeamTag(t.Branding.Abbreviation, t.Branding.PrimaryColor, t.Name, 22));
-            h.AddChild(Ui.Label("  " + Ui.Money(mine.Finances.TransferBudget), 22, Ui.Success, Ui.Bold));
+            h.AddChild(MoneyPill("CAJA", mine.Finances.Balance, Ui.Success));
+            h.AddChild(MoneyPill("DESARROLLO", mine.Finances.DevelopmentBudget, Ui.Secondary));
         }
         return h;
     }
 
+    /// <summary>Money always in sight (as the currencies of a mobile game).</summary>
+    private static Control MoneyPill(string label, long amount, Color color)
+    {
+        var card = Ui.Card(new Color(color, 0.12f), new Color(color, 0.5f), 14, 4);
+        var v = Ui.VBox(0, card);
+        v.AddChild(Ui.Label(label, 13, Ui.TextMuted, Ui.Bold));
+        v.AddChild(Ui.Label(Ui.Money(amount), 21, color, Ui.Bold));
+        return card;
+    }
+
+    /// <summary>The bottom bar: five big icon buttons.</summary>
     private Control BuildNav()
     {
-        var bar = Ui.Card(new Color(0.05f, 0.07f, 0.1f, 0.98f), Ui.Border, 10, 6);
+        var bar = Ui.Card(new Color(0.05f, 0.07f, 0.1f, 0.98f), Ui.Border, 10, 4);
         var h = Ui.HBox(6, bar);
-        void Item(string label, Page page, bool enabled)
+        var current = Sections.First(x => x.Pages.Contains(_page));
+        foreach (var section in Sections)
         {
-            bool active = page == _page;
-            var b = new Button { Text = label.ToUpperInvariant(), FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 66), Disabled = !enabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            var bg = active ? new Color(Ui.Primary, 0.18f) : new Color(0, 0, 0, 0);
-            foreach (var s in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+            bool active = section.Name == current.Name;
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 84), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
             {
-                var box = Ui.Box(s == "hover" && !active ? new Color(1, 1, 1, 0.05f) : bg, 8, 6, 6);
-                if (active) { box.BorderColor = Ui.Primary; box.BorderWidthBottom = 4; }
-                b.AddThemeStyleboxOverride(s, box);
+                var box = Ui.Box(active ? new Color(Ui.Primary, 0.16f) : st == "hover" ? new Color(1, 1, 1, 0.05f) : new Color(0, 0, 0, 0), 10, 6, 6);
+                if (active) { box.BorderColor = Ui.Primary; box.BorderWidthTop = 4; }
+                b.AddThemeStyleboxOverride(st, box);
             }
-            b.AddThemeFontSizeOverride("font_size", 19);
-            b.AddThemeColorOverride("font_color", active ? Ui.Text : Ui.TextSecondary);
-            b.Pressed += () => { _page = page; _ = Refresh(); };
+            var v = Ui.VBox(2);
+            v.MouseFilter = MouseFilterEnum.Ignore;
+            v.SetAnchorsPreset(LayoutPreset.FullRect);
+            v.Alignment = BoxContainer.AlignmentMode.Center;
+            var icon = new TextureRect
+            {
+                Texture = GD.Load<Texture2D>($"res://assets/ui/icons/{section.Icon}.png"),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = new Vector2(0, 38),
+                Modulate = active ? Ui.Text : Ui.TextSecondary,
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            v.AddChild(icon);
+            var label = Ui.Label(section.Name.ToUpperInvariant(), 16, active ? Ui.Text : Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center);
+            label.MouseFilter = MouseFilterEnum.Ignore;
+            v.AddChild(label);
+            int badge = Badge(section.Name);
+            if (badge > 0)
+            {
+                var dot = Ui.Card(Ui.Primary, Ui.Primary, 8, 0);
+                dot.MouseFilter = MouseFilterEnum.Ignore;
+                dot.AddChild(Ui.Label(badge.ToString(), 14, Colors.White, Ui.Bold, HorizontalAlignment.Center));
+                dot.SetAnchorsPreset(LayoutPreset.CenterTop);
+                dot.OffsetLeft = 22; dot.OffsetTop = 6;
+                b.AddChild(v);
+                b.AddChild(dot);
+            }
+            else b.AddChild(v);
+            var target = section.Pages[0];
+            b.Pressed += () => Go(target);
             h.AddChild(b);
         }
-        Item("Resumen", Page.Summary, true);
-        Item("Calendario", Page.Calendar, true);
-        Item("Coches", Page.Cars, true);
-        Item("Personal", Page.Personal, true);
-        Item("Clasificación", Page.Standings, true);
-        Item("Mercado", Page.Market, true);
-        Item("Subastas", Page.Auctions, true);
-        Item("Finanzas", Page.Finances, true);
         return bar;
+    }
+
+    /// <summary>The section's pages as a segmented control.</summary>
+    private Control BuildTabs(Page[] pages)
+    {
+        var h = Ui.HBox(8);
+        foreach (var p in pages)
+        {
+            var chip = Ui.Chip(PageName(p).ToUpperInvariant(), p == _page, () => Go(p), 220);
+            chip.CustomMinimumSize = new Vector2(220, 60);
+            h.AddChild(chip);
+        }
+        return h;
     }
 
     private void Go(Page page)
@@ -174,101 +252,8 @@ public partial class LeagueScreen : MenuScreen
         _ = Refresh();
     }
 
-    // ---------- Resumen ----------
-
-    private void BuildSummary()
-    {
-        var league = _league!;
-        var mine = MyTeam;
-        var row = Ui.HBox(18, _body);
-
-        var stage = Ui.Card(Ui.Panel, new Color(Ui.Primary, 0.4f), 28, 22);
-        stage.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        stage.SizeFlagsStretchRatio = 1.4f;
-        row.AddChild(stage);
-        var sv = Ui.VBox(14, stage);
-        sv.AddChild(Ui.Caption("Fase actual", 16));
-        sv.AddChild(Ui.Title(HomeScreen.StatusLabel(league.Status), 34));
-        var (text, action, target) = league.Status switch
-        {
-            LeagueStatus.DriverAuction => ("Los 22 pilotos salen a subasta a ciegas. Cada ronda revela más datos: puja con cabeza, solo puedes fichar a dos.", "IR A SUBASTAS", Page.Auctions),
-            LeagueStatus.StaffNegotiations => ("La liga está en la fase de negociación del personal. Completa tu ingeniería, departamentos y pit crew.", "IR AL MERCADO", Page.Market),
-            LeagueStatus.Preseason => ("La pretemporada está en marcha. Revisa tu plantilla y tus finanzas antes del primer Gran Premio.", "VER PERSONAL", Page.Personal),
-            LeagueStatus.Season => (NextRoundText(), "VER CALENDARIO", Page.Calendar),
-            LeagueStatus.Offseason => (ChampionText() + $" Premios de constructores: de {Ui.Money(Eras.ConstructorsPrize(1))} al campeón a {Ui.Money(Eras.ConstructorsPrize(11))} al último.", "VER CLASIFICACIÓN", Page.Standings),
-            _ => (ChampionText(), "VER CLASIFICACIÓN", Page.Standings),
-        };
-        sv.AddChild(Ui.Paragraph(text, 21));
-        var actions = Ui.HBox(14, sv);
-        if (action.Length > 0) actions.AddChild(Ui.Button(action + "  ›", () => Go(target), Ui.Variant.Primary, 280, 70));
-        if (league.Status == LeagueStatus.Season && mine != null && NextRound is { } next)
-            actions.AddChild(Ui.Button($"CORRER RONDA {next.Round}  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                Lineup(), next.TrackId, next.Round, Cars(), league.EraId), Ui.Variant.Primary, 320, 70));
-        if (league.Status == LeagueStatus.Preseason && mine != null)
-            actions.AddChild(Ui.Button("TEST DE PRETEMPORADA  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                Lineup(), _league!.Calendar.FirstOrDefault(), null, Cars(), league.EraId), Ui.Variant.Primary, 340, 70));
-        if (LastRace is { } last && mine != null) sv.AddChild(LastRaceCard(last, mine));
-        if (_era != null) sv.AddChild(EraCard(_era, mine));
-        if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId && league.Status != LeagueStatus.Season)
-        {
-            sv.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(0, 2) });
-            sv.AddChild(Ui.Paragraph("Servidor local: online, los plazos y el resto de managers hacen avanzar la liga. Aquí puedes pasar de fase tú mismo.", 17, Ui.TextMuted));
-            sv.AddChild(Ui.Button(league.Status is LeagueStatus.Offseason or LeagueStatus.Closed ? $"EMPEZAR LA TEMPORADA {league.SeasonNumber + 1}" : "AVANZAR A LA SIGUIENTE FASE", async () =>
-            {
-                var r = await Menu.Call(local.AdvanceLeagueStage(_leagueId));
-                if (r != null) { Menu.Toast($"Fase: {HomeScreen.StatusLabel(r.Status)}", MainMenu.ToastKind.Success); await Refresh(); }
-            }, Ui.Variant.Ghost, 0, 62));
-        }
-
-        var side = Ui.VBox(18, row);
-        side.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        if (mine == null) { side.AddChild(Ui.Paragraph("No se ha encontrado la escudería asignada a tu usuario.")); return; }
-        var f = mine.Finances;
-        side.AddChild(SummaryCard("Finanzas", new[]
-        {
-            ("Caja", Ui.Money(f.Balance)),
-            ("Presupuesto de fichajes", Ui.Money(f.TransferBudget)),
-            ("Presupuesto de desarrollo", Ui.Money(f.DevelopmentBudget)),
-            ("Nómina de pilotos disponible", Ui.Money(f.DriverPayroll.Remaining)),
-            ("Nómina de personal disponible", Ui.Money(f.StaffPayroll.Remaining) + " / sem."),
-        }, "VER FINANZAS", () => Go(Page.Finances)));
-        var myStaff = _staff.Where(s => s.LeagueTeamId == mine.Id).ToList();
-        side.AddChild(SummaryCard("Personal", new[]
-        {
-            ("Pilotos en plantilla", $"{mine.DriverIds.Count} / 2"),
-            ("Empleados", $"{myStaff.Count} / 6"),
-            ("Pilotos", mine.DriverIds.Count == 0 ? "—" : string.Join(", ", mine.DriverIds.Select(DriverName))),
-        }, "VER PLANTILLA", () => Go(Page.Personal)));
-        if (_season is { } season)
-        {
-            var me = season.Teams.FirstOrDefault(t => t.Id == mine.TeamId);
-            side.AddChild(SummaryCard("Temporada", new[]
-            {
-                ("Carreras", $"{season.Races.Count} / {season.Calendar.Count}"),
-                ("Constructores", me == null ? "—" : $"{me.Position}º · {me.Points} pts"),
-                ("Líder", season.Teams.FirstOrDefault() is { } lead ? $"{Team(lead.Id)?.Name} · {lead.Points} pts" : "—"),
-            }, "CLASIFICACIÓN", () => Go(Page.Standings)));
-        }
-    }
-
     private string DriverName(string driverId) =>
         _drivers.FirstOrDefault(d => d.DriverId == driverId) is { } d ? $"{d.Identity.FirstName[..1]}. {d.Identity.LastName}" : driverId;
-
-    private static Control SummaryCard(string title, IEnumerable<(string Label, string Value)> rows, string action, Action onPressed)
-    {
-        var card = Ui.Card();
-        var v = Ui.VBox(8, card);
-        var head = Ui.HBox(10, v);
-        head.AddChild(Ui.Expand(Ui.Title(title, 26)));
-        head.AddChild(Ui.Button(action + "  ›", onPressed, Ui.Variant.Ghost, 0, 52));
-        foreach (var (label, value) in rows)
-        {
-            var h = Ui.HBox(10, v);
-            h.AddChild(Ui.Expand(Ui.Label(label, 20, Ui.TextSecondary)));
-            h.AddChild(Ui.Label(value, 21, Ui.Text, Ui.Bold));
-        }
-        return card;
-    }
 
     // ---------- Finanzas ----------
 
