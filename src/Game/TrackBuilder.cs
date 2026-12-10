@@ -420,7 +420,7 @@ public static partial class TrackBuilder
     /// <summary>How much the track shines on its own (0 by day, up to 1 at night).</summary>
     public static void SetTrackGlow(float glow)
     {
-        foreach (var (m, weight) in _glowMaterials) m.EmissionEnergyMultiplier = 0.3f * weight * glow;
+        foreach (var (m, weight) in _glowMaterials) m.EmissionEnergyMultiplier = 0.16f * weight * glow;
     }
 
     /// <summary>
