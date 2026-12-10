@@ -22,7 +22,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 uniform vec4 lights[48];
 uniform int count = 0;
 uniform float strength = 0.0;
-uniform vec3 tint : source_color = vec3(1.0, 0.93, 0.80);
+uniform vec3 tint : source_color = vec3(1.0, 0.97, 0.92);
 // What is already drawn there: the pool brightens it (keeping its colour: a red kerb stays red under the
 // lights) instead of washing a flat warm grey over everything.
 uniform sampler2D screen : hint_screen_texture, filter_linear;
@@ -42,9 +42,11 @@ void fragment() {
         float dist = length(d);
         float reach = lights[i].w;
         if (dist < reach) {
-            float a = 1.0 - dist / reach;
+            // Broad pools (bright most of the way out, fading at the rim) so the lamps along the track
+            // overlap into an evenly floodlit circuit rather than a string of spots.
+            float a = 1.0 - (dist * dist) / (reach * reach);
             float facing = max(dot(world_normal, d / dist), 0.0);
-            sum += a * a * (0.3 + 0.7 * facing);
+            sum += a * (0.45 + 0.55 * facing);
         }
     }
     vec3 below = texture(screen, SCREEN_UV).rgb;

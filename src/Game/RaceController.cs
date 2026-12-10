@@ -391,7 +391,7 @@ public partial class RaceController : Node3D
                 env.AmbientLightEnergy = 0.4f;
                 // Floodlit circuit: a cool white key light from high above, the surroundings left darker.
                 _sun.LightColor = new Color("#eef2ff");
-                _sun.LightEnergy = 1.0f;
+                _sun.LightEnergy = 1.2f;
                 _sun.RotationDegrees = new Vector3(-75, 20, 0);
                 // It stands for the floodlights: no sun drawn in the night sky.
                 _sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;

@@ -24,9 +24,9 @@ public partial class WeatherEffects : Node3D
     /// <summary>How strongly their pools show: plain at night, softer at dusk or under a grey day sky.</summary>
     public float PoolStrength => _timeOfDay switch
     {
-        Domain.Track.TimeOfDay.Night => 0.42f,
+        Domain.Track.TimeOfDay.Night => 0.6f,
         Domain.Track.TimeOfDay.Evening => 0.35f,
-        Domain.Track.TimeOfDay.Twilight => Mathf.Lerp(0.35f, 0.42f, Mathf.Max(0, _phase)),
+        Domain.Track.TimeOfDay.Twilight => Mathf.Lerp(0.35f, 0.6f, Mathf.Max(0, _phase)),
         _ => 0.32f,
     };
     private float _phase;

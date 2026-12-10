@@ -81,6 +81,9 @@ public static partial class TrackBuilder
         hotel.Name = "Hotel";
         hotel.Transform = new Transform3D(basis.Scaled(Vector3.One * YasScale), c with { Y = c.Y - 0.05f });
         root.AddChild(hotel);
+        // The canopy's lattice would print a chequerboard of shadow over the road under the floodlights.
+        foreach (var g in hotel.FindChildren("*", "GeometryInstance3D", true, false))
+            ((GeometryInstance3D)g).CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         var lights = new HotelLights();
         root.AddChild(lights);
         lights.Attach(hotel);

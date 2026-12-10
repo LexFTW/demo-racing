@@ -41,7 +41,7 @@ public static class DayCycle
     };
     private static readonly (float At, Color Color, float Energy)[] FloodKeys =
     {
-        (Sunset, new Color("#d0d0f4"), 0.12f), (0.6f, new Color("#e2e8ff"), 0.6f), (1f, new Color("#eef2ff"), 1.0f),
+        (Sunset, new Color("#d0d0f4"), 0.12f), (0.6f, new Color("#e2e8ff"), 0.7f), (1f, new Color("#eef2ff"), 1.2f),
     };
 
     public static Look Sample(float phase)
