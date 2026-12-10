@@ -86,7 +86,7 @@ public partial class Showroom : SubViewportContainer
             cam.HOffset = 0.38f;
             cam.VOffset = -0.05f;
         }
-        else cam.LookAtFromPosition(new Vector3(2.9f, 1.15f, 3.2f), new Vector3(-0.75f, 0.3f, 0), Vector3.Up);
+        else cam.LookAtFromPosition(new Vector3(2.35f, 1.0f, 2.6f), new Vector3(-0.55f, 0.28f, 0), Vector3.Up);
     }
 
     public override void _Process(double delta)

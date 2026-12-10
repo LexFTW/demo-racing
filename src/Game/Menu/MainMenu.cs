@@ -56,7 +56,7 @@ public partial class MainMenu : Control
         GameServices.Init();
         GraphicsSettings.Load();
         if (GetViewport() is Window w && (OS.HasFeature("mobile") || Array.IndexOf(OS.GetCmdlineUserArgs(), "--mobile") >= 0))
-            w.ContentScaleFactor = GraphicsSettings.UiScale;
+            w.ContentScaleFactor = MenuScale();
         Engine.MaxFps = 60;
 
         SetAnchorsPreset(LayoutPreset.FullRect);
@@ -97,6 +97,24 @@ public partial class MainMenu : Control
         GameServices.Realtime.MessageReceived -= OnRealtime;
         // The race scene applies its own scale; hand it a clean window.
         if (GetViewport() is Window w) w.ContentScaleFactor = 1f;
+    }
+
+    /// <summary>Canvas width the menus are laid out for (the Paddock's three columns, the garage and its sheet).</summary>
+    private const float MenuDesignWidth = 2350;
+
+    /// <summary>
+    /// Phones: the menus are scaled so the part of the screen outside the notch is about
+    /// <see cref="MenuDesignWidth"/> canvas pixels wide. Wide phones such as a 20:9 screen with a punch-hole
+    /// otherwise get the race HUD's 1.12 and the columns crowd each other.
+    /// </summary>
+    private static float MenuScale()
+    {
+        var screen = DisplayServer.ScreenGetSize();
+        var safe = DisplayServer.GetDisplaySafeArea();
+        if (screen.Y <= 0) return 1f;
+        float usable = safe.Size.X > 0 ? safe.Size.X : screen.X;
+        float stretch = screen.Y / 1080f;
+        return Mathf.Clamp(usable / (stretch * MenuDesignWidth), 0.82f, GraphicsSettings.UiScale);
     }
 
     private void ApplySafeArea()
