@@ -27,162 +27,242 @@ public partial class LeagueScreen
 
     // ---------- Subastas ----------
 
-    private void BuildAuctions()
+    private string? _auctionSel;
+    private long _bidAmount;
+    private VBoxContainer? _auctionDetail;
+    private readonly Dictionary<string, Button> _auctionCards = new();
+    private static readonly string[] RoundHints =
     {
+        "Solo sabes el país de cada piloto. Las primeras pujas son las más baratas.",
+        "Ya ves la edad, una horquilla de la media y tres habilidades.",
+        "Todas las habilidades en horquillas estrechas.",
+        "Se revela quién es cada piloto. Última oportunidad de pujar.",
+    };
+
+    /// <summary>
+    /// Subastas for the phone: the round and the budget on top; the drivers as big cards on the left (photo once
+    /// revealed, media or its range, demand, your bid); the chosen one on the right with everything known
+    /// about them and the bid right there, no dialog.
+    /// </summary>
+    private Control BuildAuctionStage()
+    {
+        var stage = Ui.VBox(12);
+        stage.SizeFlagsVertical = SizeFlags.ExpandFill;
         var mine = MyTeam;
         var open = _auctions.FirstOrDefault(a => a.Status == "OPEN");
         int phase = open?.CurrentPhase ?? 4;
 
-        var head = Ui.HBox(18, _body);
-        var hv = Ui.VBox(4, head);
-        hv.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        hv.AddChild(Ui.Title("Subasta de pilotos", 32));
-        hv.AddChild(Ui.Label(open != null
-            ? $"RONDA {phase} DE 4 · {LocalGameApi.PhaseNames[phase - 1].ToUpperInvariant()}"
-            : _auctions.Count == 0 ? "LAS SUBASTAS EMPIEZAN AL INICIAR LA LIGA" : "SUBASTAS CERRADAS", 20, open != null ? Ui.Warning : Ui.TextMuted, Ui.Bold));
+        // Top: the four rounds, the budget, closing the round in local leagues.
+        var top = Ui.HBox(14, stage);
+        var rounds = Ui.Expand(Ui.VBox(6));
+        top.AddChild(rounds);
+        var steps = Ui.HBox(8, rounds);
+        for (int i = 1; i <= 4; i++)
+        {
+            bool cur = open != null && i == phase, done = open == null || i < phase;
+            var c = Ui.Card(cur ? new Color(Ui.Warning, 0.2f) : done ? new Color(1, 1, 1, 0.06f) : Ui.Panel, cur ? Ui.Warning : Ui.Border, 14, 8);
+            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            var cv = Ui.VBox(0, c);
+            cv.AddChild(Ui.Label($"RONDA {i}", 14, cur ? Ui.Warning : Ui.TextMuted, Ui.Bold));
+            cv.AddChild(Ui.Label(LocalGameApi.PhaseNames[i - 1], 20, cur ? Ui.Text : done ? Ui.TextSecondary : Ui.TextMuted, Ui.Bold));
+            steps.AddChild(c);
+        }
+        rounds.AddChild(Ui.Label(open != null ? RoundHints[phase - 1]
+            : _auctions.Count == 0 ? "Las subastas empiezan al iniciar la liga." : "Subastas cerradas: cada piloto fue para la puja más alta con plaza libre y presupuesto.", 19, Ui.TextSecondary));
         if (mine != null)
         {
             long pledged = _auctions.Where(a => a.Status == "OPEN").Sum(a => a.YourBid ?? 0);
             var budget = Ui.Card(Ui.Surface, null, 20, 10);
-            var bv = Ui.VBox(2, budget);
-            bv.AddChild(Ui.Caption("Presupuesto de fichajes", 15));
-            bv.AddChild(Ui.Label(Ui.Money(mine.Finances.TransferBudget), 30, Ui.Success, Ui.Black));
-            bv.AddChild(Ui.Label($"En pujas: {Ui.Money(pledged)} · Pilotos: {mine.DriverIds.Count}/2", 17, Ui.TextMuted));
-            head.AddChild(budget);
+            budget.CustomMinimumSize = new Vector2(380, 0);
+            var bv = Ui.VBox(0, budget);
+            bv.AddChild(Ui.Caption("Presupuesto de fichajes", 14));
+            bv.AddChild(Ui.Label(Ui.Money(mine.Finances.TransferBudget - pledged), 32, Ui.Success, Ui.Black));
+            bv.AddChild(Ui.Label($"libre · {Ui.Money(pledged)} en pujas · pilotos {mine.DriverIds.Count}/2", 16, Ui.TextMuted));
+            top.AddChild(budget);
         }
         if (open != null && GameServices.Local is { } local)
-            head.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA  ›" : "RESOLVER SUBASTAS  ›", async () =>
+            top.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA  ›" : "RESOLVER  ›", async () =>
             {
                 var r = await Menu.Call(local.AdvanceAuctionRound(_leagueId));
                 if (r != null) await Refresh();
-            }, Ui.Variant.Ghost, 300, 70));
+            }, Ui.Variant.Ghost, 260, 74));
 
-        _body.AddChild(Ui.Paragraph(phase switch
-        {
-            1 => "Descubrimiento: solo sabes el país de cada piloto. Las primeras pujas son las más baratas.",
-            2 => "Investigación: ya ves la edad, una horquilla de la media y tres atributos.",
-            3 => "Evaluación: todos los atributos en horquillas estrechas.",
-            _ => open != null ? "Resolución: se revela quién es cada piloto. Última oportunidad de pujar." : "Cada piloto fue para la puja más alta con plaza libre y presupuesto.",
-        }, 18, Ui.TextMuted));
+        var ordered = _auctions.OrderBy(a => a.Status == "OPEN" ? 0 : 1).ThenByDescending(a => a.YourBid ?? 0).ThenByDescending(a => a.Overall ?? a.PublicInfo.OverallState?.Max ?? 0).ThenByDescending(a => a.BidCount).ToList();
+        if (ordered.Count == 0) { stage.AddChild(Ui.Paragraph("No hay subastas todavía.", 22, Ui.TextMuted)); return stage; }
+        if (_auctionSel == null || ordered.All(a => a.Id != _auctionSel)) { _auctionSel = ordered[0].Id; _bidAmount = 0; }
 
-        var colsPad = new MarginContainer();
-        colsPad.AddThemeConstantOverride("margin_left", 18);
-        colsPad.AddThemeConstantOverride("margin_right", 18);
-        _body.AddChild(colsPad);
-        var cols = Ui.HBox(12, colsPad);
-        void Col(string text, float w, bool expand = false)
+        var row = Ui.HBox(14, stage);
+        row.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var grid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 12);
+        grid.AddThemeConstantOverride("v_separation", 12);
+        var scroll = Ui.Scroll(grid);
+        scroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(scroll);
+        _auctionCards.Clear();
+        foreach (var a in ordered) grid.AddChild(AuctionCard(a, mine));
+
+        var detail = Ui.Card(Ui.Panel, Ui.Border, 24, 14);
+        detail.CustomMinimumSize = new Vector2(760, 0);
+        row.AddChild(detail);
+        _auctionDetail = Ui.VBox(10);
+        var detailScroll = Ui.Scroll(_auctionDetail);
+        detailScroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled;
+        detail.AddChild(detailScroll);
+        FillAuctionDetail();
+        return stage;
+    }
+
+    private string AuctionName(DriverAuctionResponse a) => a.IdentityRevealed ? a.DriverName ?? "" : $"Piloto #{a.MaskedCode}";
+
+    private static Texture2D? AuctionPhoto(DriverAuctionResponse a) =>
+        (a.IdentityRevealed ? DriverArt.Portrait(a.DriverId, "", a.DriverName ?? "") : null) ?? DriverArt.Portrait("", "", "");
+
+    /// <summary>A driver up for auction: photo (a silhouette until revealed), name or code, media, demand and your bid.</summary>
+    private Button AuctionCard(DriverAuctionResponse a, LeagueTeamResponse? mine)
+    {
+        bool sel = a.Id == _auctionSel;
+        bool wonByMe = a.Winner != null && mine != null && a.Winner.TeamId == mine.Id;
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 190), SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        StyleAuctionCard(b, sel, wonByMe, a.YourBid != null && a.Winner == null);
+        var photo = new TextureRect { Texture = AuctionPhoto(a), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
+        photo.SetAnchorsPreset(LayoutPreset.LeftWide);
+        photo.OffsetRight = 140; photo.OffsetTop = 4; photo.OffsetBottom = -4; photo.OffsetLeft = 4;
+        if (!a.IdentityRevealed) photo.Modulate = new Color(0.25f, 0.27f, 0.32f);
+        b.AddChild(photo);
+        if (!a.IdentityRevealed)
         {
-            var l = Ui.Caption(text, 15);
-            l.CustomMinimumSize = new Vector2(w, 0);
-            if (expand) l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            cols.AddChild(l);
+            var q = Ui.Label("?", 70, new Color(1, 1, 1, 0.75f), Ui.Black, HorizontalAlignment.Center);
+            q.SetAnchorsPreset(LayoutPreset.LeftWide);
+            q.OffsetRight = 140;
+            q.VerticalAlignment = VerticalAlignment.Center;
+            b.AddChild(q);
         }
-        Col("Piloto", 0, true); Col("País", 70); Col("Edad", 70); Col("Media", 120); Col("Interés", 150); Col("Pujas", 80); Col("Tu puja", 150); Col("Mínima", 150); Col("", 180);
-
-        foreach (var a in _auctions.OrderBy(a => a.Status == "OPEN" ? 0 : 1).ThenByDescending(a => a.YourBid ?? 0).ThenByDescending(a => a.BidCount))
+        var v = Ui.VBox(2);
+        v.MouseFilter = MouseFilterEnum.Ignore;
+        v.SetAnchorsPreset(LayoutPreset.FullRect);
+        v.OffsetLeft = 156; v.OffsetRight = -14; v.OffsetTop = 10; v.OffsetBottom = -10;
+        b.AddChild(v);
+        var nh = Ui.HBox(8, v);
+        nh.AddChild(Ui.Expand(Ui.Label(AuctionName(a), 21, Ui.Text, Ui.Black)));
+        if (a.PublicInfo.Country?.Code is { } code)
         {
-            bool wonByMe = a.Winner != null && mine != null && a.Winner.TeamId == mine.Id;
-            var r = Ui.Card(wonByMe ? new Color(Ui.Success, 0.1f) : a.YourBid != null ? new Color(Ui.Secondary, 0.08f) : Ui.Surface, null, 16, 8);
-            var h = Ui.HBox(12, r);
-            void Cell(Control c, float w) { c.CustomMinimumSize = new Vector2(w, c.CustomMinimumSize.Y); h.AddChild(c); }
-            var name = Ui.VBox(0);
-            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            name.Alignment = BoxContainer.AlignmentMode.Center;
-            name.AddChild(Ui.Label(a.IdentityRevealed ? a.DriverName ?? "" : $"Piloto #{a.MaskedCode}", 22, Ui.Text, Ui.Bold));
-            if (a.Winner is { } w)
+            var flag = Ui.Card(new Color(1, 1, 1, 0.9f), new Color(1, 1, 1, 0.9f), 6, 1);
+            flag.AddChild(Ui.Label(code, 14, new Color(0.08f, 0.09f, 0.12f), Ui.Black));
+            nh.AddChild(flag);
+        }
+        v.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 40, Ui.Text, Ui.Black));
+        v.AddChild(Ui.Label(a.Winner is { } w
+            ? (wonByMe ? "¡ES TUYO! " : $"→ {TeamOfLeagueTeam(w.TeamId)?.Name} ") + (w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")
+            : $"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 17, a.Winner != null ? (wonByMe ? Ui.Success : Ui.TextMuted) : InterestColor(a.InterestLevel), Ui.Bold));
+        if (a.YourBid is { } yb)
+            v.AddChild(a.Winner != null && !wonByMe ? Ui.Label($"Tu puja {Ui.Money(yb)} · superada", 17, Ui.TextMuted) : Ui.Label($"Tu puja {Ui.Money(yb)}", 18, Ui.Secondary, Ui.Bold));
+        foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+        b.Pressed += () =>
+        {
+            _auctionSel = a.Id;
+            _bidAmount = 0;
+            foreach (var (id, card) in _auctionCards)
             {
-                var wt = TeamOfLeagueTeam(w.TeamId);
-                name.AddChild(Ui.Label(w.Amount > 0 ? $"→ {wt?.Name} · {Ui.Money(w.Amount)}" : $"→ {wt?.Name} · asignado sin coste", 16, wonByMe ? Ui.Success : Ui.TextMuted));
+                var x = _auctions.First(y => y.Id == id);
+                StyleAuctionCard(card, id == a.Id, x.Winner != null && mine != null && x.Winner.TeamId == mine.Id, x.YourBid != null && x.Winner == null);
             }
-            h.AddChild(name);
-            Cell(Ui.Label(a.PublicInfo.Country?.Code ?? "??", 19, Ui.TextSecondary), 70);
-            Cell(Ui.Label(a.PublicInfo.Age?.ToString() ?? "??", 19, Ui.TextSecondary), 70);
-            Cell(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 22, Ui.Text, Ui.Black), 120);
-            Cell(Ui.Label(InterestLabel(a.InterestLevel), 17, InterestColor(a.InterestLevel), Ui.Bold), 150);
-            Cell(Ui.Label(a.BidCount.ToString(), 19, Ui.TextSecondary), 80);
-            Cell(Ui.Label(a.YourBid is { } yb ? Ui.Money(yb) : "—", 19, a.YourBid != null ? Ui.Secondary : Ui.TextMuted, Ui.Bold), 150);
-            Cell(Ui.Label(a.MinBid is { } mb ? Ui.Money(mb) : "—", 19, Ui.TextSecondary), 150);
-            var auction = a;
-            Control action = a.Status == "OPEN" && mine != null && mine.DriverIds.Count < 2
-                ? Ui.Button(a.YourBid != null ? "SUBIR" : "PUJAR", () => OpenBid(auction), Ui.Variant.Primary, 180, 54)
-                : new Control { CustomMinimumSize = new Vector2(180, 54) };
-            h.AddChild(action);
-            _body.AddChild(r);
+            FillAuctionDetail();
+        };
+        _auctionCards[a.Id] = b;
+        return b;
+    }
+
+    private static void StyleAuctionCard(Button b, bool selected, bool won, bool bid)
+    {
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var box = Ui.Box(won ? new Color(Ui.Success, 0.12f) : bid ? new Color(Ui.Secondary, 0.1f) : st == "hover" ? Ui.SurfaceHover : Ui.Panel, 10, 0, 0,
+                selected ? Ui.Primary : won ? Ui.Success : bid ? new Color(Ui.Secondary, 0.6f) : Ui.Border, selected ? 4 : 2);
+            b.AddThemeStyleboxOverride(st, box);
         }
     }
 
-    private void OpenBid(DriverAuctionResponse auction)
+    /// <summary>The chosen driver: what is known after this round, the demand and the bid with big buttons.</summary>
+    private void FillAuctionDetail()
     {
-        var mine = MyTeam!;
-        long min = auction.YourBid is { } yb ? Math.Max(yb + LocalGameApi.MinRaise, auction.MinBid ?? 0) : auction.MinBid ?? 0;
-        long amount = min;
-        var root = Ui.VBox(16);
-        void Render()
-        {
-            Ui.Clear(root);
-            var top = Ui.HBox(24, root);
-            var left = Ui.VBox(10, top);
-            left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            left.AddChild(Ui.Label(auction.IdentityRevealed ? auction.DriverName ?? "" : $"Piloto #{auction.MaskedCode}", 30, Ui.Text, Ui.Black));
-            left.AddChild(Ui.Label($"{auction.PublicInfo.Country?.Code ?? "Nacionalidad desconocida"} · {(auction.PublicInfo.Age is { } age ? age + " años" : "edad desconocida")} · media {auction.Overall?.ToString() ?? Reveal(auction.PublicInfo.OverallState)}", 19, Ui.TextMuted));
-            left.AddChild(Ui.Caption($"Información descubierta en la ronda {auction.CurrentPhase}", 15));
-            foreach (var key in LocalGameApi.DriverStatKeys)
-            {
-                var reveal = auction.Stats.GetValueOrDefault(key);
-                var h = Ui.HBox(10, left);
-                var l = Ui.Label(StatLabels[key], 19, Ui.TextSecondary);
-                l.CustomMinimumSize = new Vector2(190, 0);
-                h.AddChild(l);
-                double lo = reveal?.State switch { "exact" => reveal.Value ?? 0, "range" => reveal.Min ?? 0, _ => 0 };
-                double hi = reveal?.State switch { "exact" => reveal.Value ?? 0, "range" => reveal.Max ?? 0, _ => 0 };
-                var bar = Ui.Meter(reveal?.State == "hidden" ? 0 : (hi - 60) / 40.0, reveal?.State == "exact" ? Ui.Success : Ui.Warning, 0, 10);
-                bar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-                h.AddChild(bar);
-                var vl = Ui.Label(Reveal(reveal), 20, reveal?.State == "hidden" ? Ui.TextMuted : Ui.Text, Ui.Bold, HorizontalAlignment.Right);
-                vl.CustomMinimumSize = new Vector2(90, 0);
-                h.AddChild(vl);
-            }
+        if (_auctionDetail == null || !IsInstanceValid(_auctionDetail)) return;
+        var v = _auctionDetail;
+        Ui.Clear(v);
+        var a = _auctions.FirstOrDefault(x => x.Id == _auctionSel);
+        var mine = MyTeam;
+        if (a == null) return;
 
-            var right = Ui.VBox(12, top);
-            right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            var demand = Ui.Card(Ui.Surface, null, 18, 12);
-            var dv = Ui.VBox(4, demand);
-            dv.AddChild(Ui.Caption("Demanda", 15));
-            dv.AddChild(Ui.Label($"{InterestLabel(auction.InterestLevel)} · {auction.BidCount} pujas", 24, InterestColor(auction.InterestLevel), Ui.Black));
-            right.AddChild(demand);
-            right.AddChild(Ui.Caption($"Puja mínima (ronda {auction.CurrentPhase}): {Ui.Money(auction.MinBid ?? 0)}", 16));
-            if (auction.YourBid is { } mineBid) right.AddChild(Ui.Label($"Tu puja actual: {Ui.Money(mineBid)} (sube al menos 500 K $)", 18, Ui.Secondary));
-            var stepper = Ui.HBox(10, right);
-            stepper.AddChild(Ui.Button("−", () => { amount = Math.Max(min, amount - 500_000); Render(); }, Ui.Variant.Secondary, 76, 66));
-            stepper.AddChild(Ui.Expand(Ui.Label(Ui.Money(amount), 38, Ui.Text, Ui.Black, HorizontalAlignment.Center)));
-            stepper.AddChild(Ui.Button("+", () => { amount += 500_000; Render(); }, Ui.Variant.Secondary, 76, 66));
-            var quick = Ui.HBox(10, right);
-            foreach (var step in new[] { 1_000_000L, 2_500_000L, 5_000_000L })
-            {
-                long s = step;
-                quick.AddChild(Ui.Expand(Ui.Chip("+" + Ui.Money(step), false, () => { amount += s; Render(); })));
-            }
-            long pledged = _auctions.Where(a => a.Status == "OPEN" && a.Id != auction.Id).Sum(a => a.YourBid ?? 0);
-            long room = mine.Finances.TransferBudget - pledged;
-            right.AddChild(Ui.Label($"Margen de presupuesto: {Ui.Money(room)}", 18, amount > room ? Ui.Danger : Ui.TextMuted));
-            right.AddChild(Ui.Paragraph("Si ganas, la puja se descuenta del presupuesto de fichajes al resolver la subasta. Si te superan, no pagas nada.", 16, Ui.TextMuted));
-        }
-        Render();
-        var foot = Ui.HBox(14);
-        foot.AddChild(Ui.Spacer());
-        foot.AddChild(Ui.Button("CANCELAR", Menu.CloseDialog, Ui.Variant.Secondary, 200, 68));
-        foot.AddChild(Ui.Button("CONFIRMAR PUJA", async () =>
+        var head = Ui.HBox(14, v);
+        var hv = Ui.Expand(Ui.VBox(0));
+        head.AddChild(hv);
+        hv.AddChild(Ui.Label(AuctionName(a), 32, Ui.Text, Ui.Black));
+        hv.AddChild(Ui.Label($"{a.PublicInfo.Country?.Name ?? "País oculto"} · {(a.PublicInfo.Age is { } age ? age + " años" : "edad oculta")}", 20, Ui.TextSecondary));
+        var ov = Ui.VBox(0, head);
+        ov.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 48, Ui.Text, Ui.Black, HorizontalAlignment.Right));
+        ov.AddChild(Ui.Label("MEDIA", 13, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+
+        foreach (var key in LocalGameApi.DriverStatKeys)
         {
-            var r = await Menu.Call(Menu.Api.PlaceBid(_leagueId, mine.Id, auction.Id, amount));
+            var reveal = a.Stats.GetValueOrDefault(key);
+            var h = Ui.HBox(12, v);
+            var l = Ui.Label(StatLabels[key], 20, Ui.TextSecondary);
+            l.CustomMinimumSize = new Vector2(170, 0);
+            h.AddChild(l);
+            bool hidden = reveal == null || reveal.State == "hidden";
+            int lo = reveal?.State == "exact" ? reveal.Value ?? 0 : reveal?.Min ?? 0;
+            int hi = reveal?.State == "exact" ? reveal.Value ?? 0 : reveal?.Max ?? 0;
+            h.AddChild(new SegmentBar
+            {
+                Value = hidden ? 0 : SkillScale(lo), Potential = hidden ? 0 : SkillScale(hi),
+                FillColor = reveal?.State == "exact" ? Ui.Success : Ui.Warning,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            });
+            var val = Ui.Label(hidden ? "??" : Reveal(reveal), 22, hidden ? Ui.TextMuted : Ui.Text, Ui.Black, HorizontalAlignment.Right);
+            val.CustomMinimumSize = new Vector2(96, 0);
+            h.AddChild(val);
+        }
+
+        if (a.Winner is { } w)
+        {
+            bool won = mine != null && w.TeamId == mine.Id;
+            v.AddChild(Ui.Label(won ? $"Fichado por tu equipo · {(w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")}" : $"Fichado por {TeamOfLeagueTeam(w.TeamId)?.Name} · {(w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")}", 22, won ? Ui.Success : Ui.TextSecondary, Ui.Bold));
+            return;
+        }
+        var demand = Ui.HBox(10, v);
+        demand.AddChild(Ui.Expand(Ui.Label($"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 20, InterestColor(a.InterestLevel), Ui.Bold)));
+        demand.AddChild(Ui.Label($"Mínima {Ui.Money(a.MinBid ?? 0)}", 20, Ui.TextSecondary, Ui.Bold));
+        if (a.Status != "OPEN" || mine == null) return;
+        if (mine.DriverIds.Count >= 2) { v.AddChild(Ui.Label("Ya tienes tus dos pilotos.", 20, Ui.TextMuted)); return; }
+
+        long min = a.YourBid is { } yb ? Math.Max(yb + LocalGameApi.MinRaise, a.MinBid ?? 0) : a.MinBid ?? 0;
+        if (_bidAmount < min) _bidAmount = min;
+        long room = mine.Finances.TransferBudget - _auctions.Where(x => x.Status == "OPEN" && x.Id != a.Id).Sum(x => x.YourBid ?? 0);
+        var stepper = Ui.HBox(10, v);
+        stepper.AddChild(Ui.Button("−", () => { _bidAmount = Math.Max(min, _bidAmount - 500_000); FillAuctionDetail(); }, Ui.Variant.Secondary, 84, 70));
+        var amount = Ui.Expand(Ui.VBox(0));
+        stepper.AddChild(amount);
+        amount.AddChild(Ui.Label(Ui.Money(_bidAmount), 38, _bidAmount > room ? Ui.Danger : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        amount.AddChild(Ui.Label(a.YourBid is { } current ? $"tu puja actual {Ui.Money(current)}" : $"margen {Ui.Money(room)}", 15, Ui.TextMuted, null, HorizontalAlignment.Center));
+        stepper.AddChild(Ui.Button("+", () => { _bidAmount += 500_000; FillAuctionDetail(); }, Ui.Variant.Secondary, 84, 70));
+        var quick = Ui.HBox(10, v);
+        foreach (var step in new[] { 1_000_000L, 2_500_000L, 5_000_000L })
+        {
+            long s2 = step;
+            var chip = Ui.Chip("+" + Ui.Money(step), false, () => { _bidAmount += s2; FillAuctionDetail(); });
+            chip.CustomMinimumSize = new Vector2(0, 58);
+            quick.AddChild(Ui.Expand(chip));
+        }
+        var go = Ui.Button(a.YourBid != null ? $"SUBIR A {Ui.Money(_bidAmount)}" : $"PUJAR {Ui.Money(_bidAmount)}", async () =>
+        {
+            var r = await Menu.Call(Menu.Api.PlaceBid(_leagueId, mine.Id, a.Id, _bidAmount));
             if (r == null) return;
-            Menu.CloseDialog();
-            Menu.Toast($"Puja de {Ui.Money(amount)} por el piloto #{auction.MaskedCode}", MainMenu.ToastKind.Success);
+            Menu.Toast($"Puja de {Ui.Money(_bidAmount)} por {AuctionName(a)}", MainMenu.ToastKind.Success);
+            _bidAmount = 0;
             await Refresh();
-        }, Ui.Variant.Primary, 300, 68));
-        var wrap = Ui.VBox(16);
-        wrap.AddChild(root);
-        wrap.AddChild(foot);
-        Menu.OpenDialog(wrap, 1500, "Pujar");
+        }, Ui.Variant.Primary, 0, 72);
+        go.Disabled = _bidAmount > room;
+        v.AddChild(go);
+        v.AddChild(Ui.Paragraph("Si ganas, se descuenta del presupuesto al resolver. Si te superan, no pagas nada.", 16, Ui.TextMuted));
     }
 }

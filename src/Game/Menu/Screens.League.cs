@@ -141,6 +141,7 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Facilities) AddChild(BuildHq());
         else if (_page == Page.Cars) AddChild(BuildCarStage());
         else if (_page == Page.Drivers) AddChild(BuildDrivers());
+        else if (_page == Page.Auctions) AddChild(BuildAuctionStage());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
         switch (_page)
@@ -151,7 +152,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Rules: BuildRules(); break;
             case Page.Personal: BuildPersonal(); break;
             case Page.Market: BuildMarket(); break;
-            case Page.Auctions: BuildAuctions(); break;
+            case Page.Auctions: break;
             case Page.Finances: BuildFinances(); break;
             case Page.Calendar: BuildCalendar(); break;
             case Page.Standings: BuildStandings(); break;

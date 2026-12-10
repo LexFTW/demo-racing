@@ -611,6 +611,10 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
         - **Contrato:** salario por temporada (una quinta parte de su valor) y por carrera, valor de mercado, fichaje, duración e ingeniero de pista.
         - **Coche:** estado medio, ritmo frente a la parrilla, riesgo de avería, las seis piezas y un acceso al garaje con ese coche.
     - **Personal:** la nómina y los tres departamentos con sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
+    - **Subastas** (`BuildAuctionStage`):
+      - Arriba, las cuatro rondas (la actual resaltada) con lo que se descubre en ella, el presupuesto libre y, en ligas locales, el botón para cerrar la ronda.
+      - A la izquierda, los pilotos en tarjetas grandes: una silueta con «?» hasta que se revela quién es y su foto después; la media o su horquilla, el país cuando se conoce, el interés, las pujas y tu puja; al cerrar, quién lo fichó y por cuánto.
+      - A la derecha, el piloto elegido con sus habilidades en barras de segmentos (el tramo de la horquilla en contorno, «??» si aún están ocultas) y la puja ahí mismo, sin diálogo: botones − y + grandes, atajos de +1, +2,5 y +5 M $, y **PUJAR** o **SUBIR**, que se desactiva si no te llega el presupuesto.
     - **Mercado:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
     - **Calendario:** una tira horizontal de Grandes Premios, centrada en el siguiente, con un punto de progreso por ronda. Cada tarjeta lleva la fecha de juego, el país, el trazado del circuito y el ganador con lo que sumó tu equipo, o **CORRER** cuando el GP está abierto.
