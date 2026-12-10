@@ -7,6 +7,8 @@ Bahrain International Circuit scenery for the game, built procedurally in Blende
                  at the ends.
 - pumpjack     : an oil-field pumpjack ("nodding donkey"); the Sakhir desert around the circuit is an oil field.
 - majlis_tent  : a Bedouin-style hospitality tent (black and white striped canvas on poles).
+- sakhir_tower : the Sakhir Tower (BIC Tower) outside Turn 1: nine barrel-shaped floors with LED-lit white
+                 parapets, a glazed lobby under a wide canopy and a spired tent roof with the flag.
 
 Run:  python make_bahrain.py -- <output folder>     (bpy module, Blender 4.x / 5.x)
 Units: metres, Z up in Blender (exported +Y up). Front (towards the track) is -Y in Blender (= +Z in glTF).
@@ -242,8 +244,92 @@ def majlis_tent():
     export("majlis_tent", [b.finish()])
 
 
+# ---------------------------------------------------------------- Sakhir Tower (BIC Tower)
+
+def sakhir_tower():
+    """
+    The Sakhir Tower (BIC Tower), the VIP tower outside Turn 1 (~58 m with the flag mast), after reference photos:
+    a round, slightly barrel-shaped tower of nine stacked hospitality floors, each a cantilevered slab with a
+    white parapet band (LED-lit at night) in front of dark recessed glass; the floors widen towards the top.
+    A glazed lobby under a thin wide canopy at the base, and on the roof a tent canopy with a ring of sharp
+    spikes around a taller central one, flying the flag. Front (towards the track) is -Y.
+    """
+    reset()
+    stone = material("SakhirStone", (0.80, 0.74, 0.62), 0.7)
+    white = material("SakhirWhite", (0.95, 0.95, 0.93), 0.4)
+    band_m = material("SakhirBand", (0.96, 0.96, 0.95), 0.4, emit=(1.0, 0.96, 0.9), strength=1.2)
+    glass = material("SakhirGlass", (0.08, 0.12, 0.16), 0.15, 0.5)
+    lobby = material("SakhirLobby", (0.55, 0.62, 0.66), 0.2, 0.3, emit=(1.0, 0.9, 0.7), strength=0.6)
+    tent = material("SakhirTent", (0.93, 0.89, 0.80), 0.8)
+    steel = material("SakhirSteel", (0.75, 0.76, 0.78), 0.4, 0.6)
+    red = material("SakhirFlagRed", (0.80, 0.06, 0.10), 0.7)
+    b = Builder("SakhirTower")
+    SEG = 32
+
+    def circ(z, r):
+        return [(r * math.cos(2 * math.pi * k / SEG), r * math.sin(2 * math.pi * k / SEG), z) for k in range(SEG)]
+
+    def band(z0, z1, r0, r1, m, cap=False):
+        hi = circ(z1, r1)
+        b.loft(circ(z0, r0), hi, m)
+        if cap: b.face(hi, m)
+
+    # podium: stone plinth, glazed lobby, thin wide canopy disc
+    band(0, 1.0, 13.0, 13.0, stone, cap=True)
+    band(1.0, 5.0, 10.5, 10.5, lobby)
+    band(5.0, 5.5, 17.0, 17.0, white)
+    b.loft(circ(5.0, 10.5), circ(5.0, 17.0), white)        # canopy underside
+    b.face(circ(5.5, 17.0), white)
+    # nine floors, widening towards the top (barrel profile)
+    FLOORS, H = 9, 4.2
+    z = 5.5
+    for k in range(FLOORS):
+        t = k / (FLOORS - 1)
+        r = 11.5 + 3.6 * math.sin(t * math.pi * 0.62)      # widest near the top
+        band(z, z + H, r - 1.8, r - 1.8, glass)               # recessed glazing
+        band(z, z + 0.35, r - 1.8, r, white)                  # slab underside / edge
+        band(z + 0.35, z + 0.55, r, r, white, cap=False)
+        b.loft(circ(z + 0.55, r), circ(z + 0.55, r - 0.25), white)
+        band(z + 0.55, z + 1.9, r, r, band_m)                 # lit parapet band
+        b.loft(circ(z + 1.9, r), circ(z + 1.9, r - 0.25), white)
+        z += H
+    # roof slab
+    rtop = 11.5 + 3.6 * math.sin(math.pi * 0.62) - 0.3
+    band(z, z + 0.6, rtop - 1.1, rtop, white, cap=True)
+    roof = z + 0.6
+    # tent canopy: a ring of eight sharp spires on posts, valleys between them, a taller spire in the middle
+    P = 8
+    R = rtop - 0.6
+    ang = lambda u: 2 * math.pi * u / P
+    rim = [(R * math.cos(ang(k / 2)), R * math.sin(ang(k / 2)), roof + 1.6) for k in range(2 * P)]
+    tips = [(0.8 * R * math.cos(ang(k)), 0.8 * R * math.sin(ang(k)), roof + 8.5) for k in range(P)]
+    vals = [(0.5 * R * math.cos(ang(k + 0.5)), 0.5 * R * math.sin(ang(k + 0.5)), roof + 4.0) for k in range(P)]
+    centre = (0, 0, roof + 11.0)
+    def tri(p, q, r_):
+        b.face([p, q, r_], tent); b.face([r_, q, p], tent)
+    for k in range(P):
+        t, a0, a1, a2 = tips[k], rim[(2 * k - 1) % (2 * P)], rim[2 * k], rim[2 * k + 1]
+        tri(a0, a1, t); tri(a1, a2, t)
+        tri(a2, vals[k], t); tri(vals[(k - 1) % P], a0, t)
+        tri(t, vals[k], centre); tri(vals[(k - 1) % P], t, centre)
+    for k in range(P):
+        # the rim between two spires dips to the valley: close that gap
+        a2, a3 = rim[2 * k + 1], rim[(2 * k + 2) % (2 * P)]
+        tri(a2, a3, vals[k])
+    for k in range(0, 2 * P):
+        b.box((rim[k][0], rim[k][1], roof + 0.8), (0.3, 0.3, 1.6), steel)
+    for x, y, zz in tips + [centre]:
+        b.box((x, y, zz + 1.2), (0.16, 0.16, 2.6), steel)    # spire tips
+    # flag mast and the flag (red with a white band at the hoist)
+    b.box((0, 0, roof + 14.5), (0.3, 0.3, 7.0), steel)
+    b.box((0.9, 0, roof + 16.6), (1.6, 0.12, 2.6), white)
+    b.box((3.5, 0, roof + 16.6), (3.6, 0.12, 2.6), red)
+    export("sakhir_tower", [b.finish()])
+
+
 pits_bay()
 pits_end("bhr_pits_end_a", -1)
 pits_end("bhr_pits_end_b", +1)
 pumpjack()
 majlis_tent()
+sakhir_tower()

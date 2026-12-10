@@ -105,4 +105,45 @@ public static partial class TrackBuilder
             }
         }
     }
+
+    /// <summary>
+    /// The Sakhir Tower (BIC Tower), the VIP tower overlooking Turn 1: on the outside of the corner, behind the
+    /// Turn 1 grandstand, turned to face the braking zone. Model: sakhir_tower.glb (~70 m with the mast).
+    /// </summary>
+    private static bool AddSakhirTower(Node3D root, TrackLayout l, List<Structure> structures)
+    {
+        const string path = BahrainDir + "sakhir_tower.glb";
+        if (!ResourceLoader.Exists(path)) return false;
+        var reach = SurfaceReach(l);
+        float radius = 17.6f * BahrainScale;                 // podium half-length
+        int n = l.N;
+        double apex = BahrainLandmarks.T1;
+        // Which side is the outside of Turn 1.
+        double curv = 0;
+        int c = l.IndexOf(apex);
+        for (int d = -8; d <= 8; d++) curv += l.Def.Curvature[((c + d) % n + n) % n];
+        float side = curv > 0 ? -1f : 1f;
+        foreach (double shift in new[] { -0.012, -0.008, -0.016, -0.004, -0.020, 0.0, -0.024 })
+        {
+            int i = l.IndexOf(apex + shift);
+            for (float d = 22f; d < 75f; d += 3f)
+            {
+                var pos = l.Center[i] + l.Side[i] * (side * d);
+                float clear = Mathf.Sqrt(l.DistanceSqToLine(pos, 2)) - reach(pos);
+                if (clear < radius + 6f) continue;
+                if (structures.Any(o => new Vector2(o.Position.X - pos.X, o.Position.Z - pos.Z).Length() < o.Size * 0.55f + radius + 1f)) continue;
+                pos.Y = l.TerrainHeight(pos.X, pos.Z) - 0.1f;
+                // Front (-Y in Blender = +Z here) towards the apex of the corner.
+                var target = l.Center[l.IndexOf(apex - 0.006)];
+                var model = ModelLibrary.Instance(path, BahrainScale);
+                model.Name = "SakhirTower";
+                model.Position = pos;
+                model.Rotation = new Vector3(0, Mathf.Atan2(target.X - pos.X, target.Z - pos.Z), 0);
+                root.AddChild(model);
+                structures.Add(new Structure(pos, 0, radius * 2, 70f * BahrainScale, false));
+                return true;
+            }
+        }
+        return false;
+    }
 }

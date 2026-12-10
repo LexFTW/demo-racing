@@ -1243,6 +1243,7 @@ public static partial class TrackBuilder
         if (IsSilverstone(layout.Def)) { AddSilverstoneLandmarks(root, layout, structures); return; }
         if (IsBarcelona(layout.Def)) { AddBarcelonaLandmarks(root, layout, structures); return; }
         if (layout.Def.Id != "bahrain-circuit") return;
+        if (AddSakhirTower(root, layout, structures)) return;
         var pit = layout.Def.PitLane;
         int i = layout.IndexOf(pit.CenterProgress);
         float garageOut = layout.PitLaneOffset + PitPieceWidth(layout) / 2f + 3.2f + 0.2f;
