@@ -121,6 +121,25 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Madring: real GPS layout, lowest at Turn 3, highest at the Turn 8 crest, La Monumental raised, pits in the infield.
+    var md = TrackLibrary.Get("madring-circuit");
+    double metres = md.Length / 1.3;
+    int n = md.CenterLine.Count;
+    double top = (double)Array.IndexOf(md.Elevation, md.Elevation.Max()) / n, low = (double)Array.IndexOf(md.Elevation, md.Elevation.Min()) / n;
+    Check(Math.Abs(metres - 5474) < 150, $"Madring: real lap length ({metres:0} m drawn, 5474 m real)");
+    Check(Math.Abs(top - MadringLandmarks.T8) < 0.03 && Math.Abs(low - MadringLandmarks.T3) < 0.03,
+        $"Madring: highest at the Turn 8 crest ({top:0.000}), lowest at Turn 3 ({low:0.000})");
+    double H(double p) => md.Elevation[(int)(p * n) % n];
+    Check(H(MadringLandmarks.T12) > H(MadringLandmarks.MonumentalEntry) && H(MadringLandmarks.T12) > H(MadringLandmarks.MonumentalExit),
+        "Madring: La Monumental is built up above its entry and its blind exit");
+    int pi = (int)(md.PitLane.CenterProgress * n);
+    double cx = md.CenterLine.Average(c => c.X), cy = md.CenterLine.Average(c => c.Y);
+    var pp = md.CenterLine[pi];
+    double towardsInfield = -Math.Sin(md.Headings[pi]) * (cx - pp.X) + Math.Cos(md.Headings[pi]) * (cy - pp.Y);
+    Check(Math.Sign(towardsInfield) == Math.Sign(md.PitSide), "Madring: the pit garages are on the infield side of the main straight");
+}
+
+{
     // Spa: real GPS layout, highest at Les Combes, lowest at Stavelot, Eau Rouge climbing to Raidillon, pits in the infield.
     var sp = TrackLibrary.Get("spa-circuit");
     double metres = sp.Length / 1.3;

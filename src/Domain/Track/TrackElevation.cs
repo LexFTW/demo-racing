@@ -24,7 +24,6 @@ public static class TrackElevation
     {
         ["austria-circuit"] = 4.5,
         ["brasil-circuit"] = 3.5,
-        ["madring-circuit"] = 1.0,
         ["summit-circuit"] = 2.0,
     };
 
@@ -35,6 +34,7 @@ public static class TrackElevation
     /// <summary>Bahrain: like Silverstone, a little exaggerated so its gentle slopes show.</summary>
     private const double BahrainRealToWorld = 0.2;
     private const double SpaRealToWorld = 0.17;
+    private const double MadringRealToWorld = 0.22;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -58,6 +58,11 @@ public static class TrackElevation
         if (trackId == "barcelona-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BarcelonaLandmarks.Heights, (double)i / samples) * RealToWorld;
+            return heights;
+        }
+        if (trackId == "madring-circuit")
+        {
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MadringLandmarks.Heights, (double)i / samples) * MadringRealToWorld;
             return heights;
         }
         if (trackId == "spa-circuit")

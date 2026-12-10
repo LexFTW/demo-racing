@@ -85,6 +85,18 @@ public static class TrackLibrary
             Escape(BahrainLandmarks.T13, 0.010, 0.010),
             Escape(BahrainLandmarks.T14, 0.008, 0.006),
         },
+        // Madring: limited run-off (walls along the IFEMA streets): T1, T5, the T8 crest, the T10 chicane,
+        // T13 after La Monumental, T17 and T20.
+        ["madring-circuit"] = new[]
+        {
+            Escape(MadringLandmarks.T1, 0.008, 0.006),
+            Escape(MadringLandmarks.T5, 0.008, 0.006),
+            Escape(MadringLandmarks.T8, 0.008, 0.006),
+            Escape(MadringLandmarks.T10, 0.008, 0.006),
+            Escape(MadringLandmarks.T13, 0.008, 0.006),
+            Escape(MadringLandmarks.T17, 0.006, 0.006),
+            Escape(MadringLandmarks.T20, 0.008, 0.006),
+        },
         // Spa: run-offs at La Source, Raidillon, Les Combes, Malmedy, Rivage, Pouhon, Fagnes, Stavelot and the Bus Stop.
         ["spa-circuit"] = new[]
         {
@@ -159,6 +171,15 @@ public static class TrackLibrary
                 new DrsZone(BahrainLandmarks.Straight2Start + 0.004, BahrainLandmarks.Straight2End - 0.004),
                 new DrsZone(BahrainLandmarks.Straight3Start + 0.008, BahrainLandmarks.Straight3End - 0.006),
             }),
+        // Madring: the long pit lane along the main straight on the infield side, garages in the IFEMA halls;
+        // in after Turn 22, out before Turn 1. Overtaking on the main straight and along Hortaleza to Turn 5.
+        ["madring-circuit"] = (
+            new PitLaneDefinition(MadringLandmarks.PitEntry, MadringLandmarks.PitExit, (MadringLandmarks.PitEntry + 1 + MadringLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(MadringLandmarks.LastCornerExit + 0.006, MadringLandmarks.T1 - 0.008),
+                new DrsZone(MadringLandmarks.HortalezaStart + 0.006, MadringLandmarks.HortalezaEnd - 0.008),
+            }),
         // Spa: pit lane on the infield of the start straight, in before the Bus Stop, out before La Source (the
         // real exit loops inside the hairpin, which an offset lane can't follow). Overtaking on the Kemmel straight and into La Source.
         ["spa-circuit"] = (
@@ -189,7 +210,7 @@ public static class TrackLibrary
     };
 
     /// <summary>Circuits whose pit building stands in the infield (Silverstone's Wing, inside the Hamilton Straight).</summary>
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
@@ -198,7 +219,8 @@ public static class TrackLibrary
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
         ["bahrain-circuit"] = 32,       // real GPS layout
-        ["spa-circuit"] = 30,           // real GPS layout: La Source and the Bus Stop are tight
+        ["spa-circuit"] = 30,
+        ["madring-circuit"] = 30,       // real GPS layout: T2, the T5-T6 chicane and T20 are tight           // real GPS layout: La Source and the Bus Stop are tight
     };
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>

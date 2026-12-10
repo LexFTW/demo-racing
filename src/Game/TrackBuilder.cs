@@ -71,6 +71,7 @@ public static partial class TrackBuilder
         else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
         else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
         else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
+        else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
         else AddScenery(root, layout, structures);
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
@@ -823,6 +824,17 @@ public static partial class TrackBuilder
             new(0.226, 0.250, StandSide.Outside, MonacoLandmarks.Casino, Open, 4.5f),             // B, Casino Square
             new(0.712, 0.785, StandSide.OppositePits, 0, Open, 4.5f),                             // N, O, P along the swimming pool (pits side)
         },
+        ["madring-circuit"] = new StandBlock[]
+        {
+            new(MadringLandmarks.LastCornerExit + 0.010, MadringLandmarks.T1 - 0.010, StandSide.OppositePits, 0, Covered, 6.5f),       // main grandstand
+            new(MadringLandmarks.T1 - 0.008, MadringLandmarks.T2 + 0.004, StandSide.Outside, MadringLandmarks.T1, Open, 5.5f),       // T1-T2
+            new(MadringLandmarks.T5 - 0.012, MadringLandmarks.T6 + 0.004, StandSide.Outside, MadringLandmarks.T5, Open, 5.0f),       // end of Hortaleza, T5-T6
+            new(MadringLandmarks.T8 - 0.010, MadringLandmarks.T8 + 0.004, StandSide.Outside, MadringLandmarks.T8, Open, 5.0f),       // the T8 crest
+            new(MadringLandmarks.MonumentalEntry, MadringLandmarks.MonumentalExit, StandSide.Outside, MadringLandmarks.T12, Covered, 6.5f), // La Monumental, the bullring
+            new(MadringLandmarks.T13 - 0.010, MadringLandmarks.T13 + 0.004, StandSide.Outside, MadringLandmarks.T13, Open, 5.0f),    // T13
+            new(MadringLandmarks.T17 - 0.008, MadringLandmarks.T17 + 0.006, StandSide.Outside, MadringLandmarks.T17, Open, 5.0f),    // park section
+            new(MadringLandmarks.T20 - 0.010, MadringLandmarks.T20 + 0.006, StandSide.Outside, MadringLandmarks.T20, Open, 5.0f),    // T20
+        },
         ["spa-circuit"] = new StandBlock[]
         {
             new(SpaLandmarks.BusStopExit + 0.008, SpaLandmarks.LaSource - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),     // Gold 1-2, the start straight
@@ -1477,6 +1489,32 @@ public static partial class TrackBuilder
     /// <summary>(prop list, how many to scatter, whether to cluster them into woods) for one layer of scenery.</summary>
     private static IEnumerable<(Prop[] Props, int Count, bool Clustered)> SceneryFor(TrackDefinition def)
     {
+        if (IsMadring(def))
+        {
+            // Valdebebas park and the IFEMA avenues: pines, plane trees and oaks, lawns; Madrid's towers far off.
+            yield return (new[]
+            {
+                new Prop(NatureKit + "tree_pineRoundA.glb", 4.6f, 3),
+                new Prop(NatureKit + "tree_pineRoundC.glb", 4.8f, 2),
+                new Prop(NatureKit + "tree_default.glb", 3.8f, 3),
+                new Prop(NatureKit + "tree_oak.glb", 4.6f, 2),
+                new Prop(NatureKit + "tree_detailed.glb", 4.2f, 1),
+            }, 420, true);
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.4f, 3),
+                new Prop(NatureKit + "plant_bushLarge.glb", 4.0f, 2),
+            }, 160, true);
+            yield return (new[]
+            {
+                new Prop(CityKit + "building-skyscraper-a.glb", 7f, 1, 150),
+                new Prop(CityKit + "building-skyscraper-b.glb", 7f, 1, 150),
+                new Prop(CityKit + "low-detail-building-wide-a.glb", 7f, 2, 120),
+                new Prop(CityKit + "low-detail-building-e.glb", 7f, 2, 120),
+            }, 40, false);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 400, false);
+            yield break;
+        }
         if (IsSpa(def))
         {
             // The Ardennes: dark spruce forest with some beech and birch, ferns and bushes at the edges.

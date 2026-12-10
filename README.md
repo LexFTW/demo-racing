@@ -455,6 +455,19 @@ Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`S
   - Si se acumulan más de 4, se descarta la charla más antigua y se conservan las preguntas.
 - **Sonido**: un pitido de radio con estática (generado en código) al abrir el canal.
 
+## Madring (`madring-circuit`)
+
+Rehecho desde cero con el trazado real (`tools/madring/make_madring.py`), con el mismo método que Spa, Bahrain, Barcelona y Silverstone:
+
+- **Trazado**: línea central real (5,47 km, 22 curvas), del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido horario, spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales. La meta está en la recta principal, 90 m antes de la T1, con la parrilla detrás. Carrera de día, como el GP real.
+- **Altimetría real** (26 m, datos de madring.com): lo más bajo es la T3 (671 m); se sube por la curva rápida de Hortaleza y la T5-T7 hasta la cresta ciega de la T8 (697 m, lo más alto). La Monumental (T12, 550 m) está elevada sobre tierra de relleno y cae en su salida ciega; la zona del parque y las calles de IFEMA bajan suavemente hasta la meta. Las curvas están en `MadringLandmarks`. El peralte del 24 % de La Monumental no se modela (la pista del juego no tiene peralte).
+- **Boxes**: el pit lane largo va por el interior de la recta principal, con los garajes en los pabellones de IFEMA. Entra después de la T22 y sale antes de la T1. Zonas de adelantamiento en la recta principal y en Hortaleza hasta la T5. Escapatorias solo en T1, T5, T8, la chicane T10, T13, T17 y T20 (el resto son muros). Gradas: principal, T1-T2, T5-T6, T8, el anillo de La Monumental, T13, T17 y T20.
+- **Escenario** (`TrackBuilder.Madring.cs`, modelos en `assets/props/madring`, generados con `tools/blender/make_madring.py`):
+  - Los **garajes** en módulos, de pabellón de IFEMA: blanco, cristal y lamas azules y bóveda de chapa curva (mismo `PitBuildingSpec` / `AddPitChain`).
+  - **Pabellones de IFEMA** detrás de la recta, dentro del bucle de la zona urbana y junto a la T21.
+  - La **bandera de España** gigante al final del pit lane.
+  - **Bloques de viviendas** de ladrillo de Hortaleza y Valdebebas, los árboles del parque de Valdebebas y las torres de Madrid a lo lejos.
+
 ## Circuit de Spa-Francorchamps (`spa-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/spa/make_spa.py`), con el mismo método que Bahrain, Barcelona y Silverstone:
