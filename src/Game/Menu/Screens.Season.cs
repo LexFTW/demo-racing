@@ -15,6 +15,7 @@ public partial class LeagueScreen
     private RaceReportResponse? LastRace => _season?.Races.LastOrDefault();
 
     private Dictionary<string, List<string>> Lineup() => _leagueTeams.ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
+    private Dictionary<string, double> Cars() => _leagueTeams.ToDictionary(t => t.TeamId, t => t.CarPerformance);
 
     private static string Signed(long amount) => (amount >= 0 ? "+" : "−") + Ui.Money(System.Math.Abs(amount));
 
@@ -94,7 +95,7 @@ public partial class LeagueScreen
                     col.AddChild(Ui.Label($"Tu equipo: +{money.Points} pts · {Signed(money.Net)}", 17, money.Net >= 0 ? Ui.Success : Ui.Danger, null, HorizontalAlignment.Right));
             }
             else if (next && mine != null)
-                h.AddChild(Ui.Button("CORRER  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), round.TrackId, round.Round), Ui.Variant.Primary, 200, 62));
+                h.AddChild(Ui.Button("CORRER  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), round.TrackId, round.Round, Cars()), Ui.Variant.Primary, 200, 62));
             else
                 h.AddChild(Ui.Label(round.Status == RoundStatus.Next ? "SIGUIENTE" : "PRÓXIMAMENTE", 16, Ui.TextMuted, Ui.Bold));
         }
@@ -163,8 +164,8 @@ public partial class LeagueScreen
         {
             _body.AddChild(Ui.Paragraph("Cada Gran Premio de la temporada suma a la caja: patrocinadores, derechos de TV, premios por posición y "
                 + "bonus por batir el objetivo de los patrocinadores; y resta logística, operativa, neumáticos, reparaciones y las nóminas.", 18, Ui.TextMuted));
-            _body.AddChild(Ui.Paragraph($"Tus patrocinadores pagan {Ui.Money(RaceEconomy.Sponsors(mine.TeamId))} por carrera y esperan a tus pilotos "
-                + $"en el top {RaceEconomy.Target(mine.TeamId)}.", 18, Ui.TextSecondary));
+            _body.AddChild(Ui.Paragraph($"Todos los equipos empiezan con el mismo coche y el mismo dinero. Los patrocinadores pagan {Ui.Money(RaceEconomy.SponsorBase)} "
+                + $"por carrera, más cuanto más arriba estés en constructores, y {Ui.Money(RaceEconomy.PointsBonus)} extra por cada coche en los puntos.", 18, Ui.TextSecondary));
             return;
         }
         long income = mineByRace.Sum(x => x.Money!.Income), expenses = mineByRace.Sum(x => x.Money!.Expenses);

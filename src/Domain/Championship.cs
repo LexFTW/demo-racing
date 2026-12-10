@@ -58,11 +58,11 @@ public static class ChampionshipPoints
 }
 
 /// <summary>
-/// What a Grand Prix earns and costs a team. Income: sponsors (bigger for the stronger cars, which
-/// attract better deals), a fixed share of the TV rights, prize money per car by finishing position and a
-/// sponsor bonus for each car that beats the team's target. Expenses: freight (a fly-away round costs
-/// double), running the weekend, tyres and pit stops, crash repairs, and the share of both payrolls the
-/// round has to pay.
+/// What a Grand Prix earns and costs a team. Every team starts a league equal, so income comes from
+/// results: sponsors pay more the higher the team sits in the constructors' championship, a fixed share of
+/// the TV rights, prize money per car by finishing position and a sponsor bonus for each car in the points.
+/// Expenses: freight (a fly-away round costs double), running the weekend, tyres and pit stops, crash
+/// repairs, and the share of both payrolls the round has to pay.
 /// </summary>
 public static class RaceEconomy
 {
@@ -72,9 +72,11 @@ public static class RaceEconomy
     public sealed record CarResult(int Position, bool Retired, int PitStops);
 
     public const long TvRights = 1_500_000;
-    public const long SponsorBest = 4_500_000;
-    public const long SponsorStep = 200_000;
-    public const long TargetBonus = 300_000;
+    /// <summary>Sponsors before any race (and the middle of the scale).</summary>
+    public const long SponsorBase = 3_500_000;
+    /// <summary>Per place in the constructors' championship: the leader gets 5 steps above the base, the last 5 below.</summary>
+    public const long SponsorStep = 100_000;
+    public const long PointsBonus = 300_000;
     public const long FreightEurope = 900_000;
     public const long FreightFlyAway = 1_800_000;
     public const long WeekendOperations = 1_200_000;
@@ -93,33 +95,28 @@ public static class RaceEconomy
     public static long Prize(int position, bool retired) =>
         retired || position < 1 ? 0 : PrizeMoney[Math.Min(position, PrizeMoney.Count) - 1];
 
-    /// <summary>0 = fastest car on the grid … 10 = slowest.</summary>
-    public static int CarRank(string teamId) =>
-        Teams.All.OrderByDescending(t => t.CarPerformance).ThenBy(t => t.Id, StringComparer.Ordinal)
-            .Select((t, i) => (t.Id, i)).FirstOrDefault(x => x.Id == teamId).i;
+    /// <param name="constructorsPosition">Where the team stands before the race (1..11); 0 = no race yet.</param>
+    public static long Sponsors(int constructorsPosition) =>
+        constructorsPosition <= 0 ? SponsorBase : SponsorBase + (6 - Math.Min(constructorsPosition, 11)) * SponsorStep;
 
-    public static long Sponsors(string teamId) => SponsorBest - CarRank(teamId) * SponsorStep;
-
-    /// <summary>The finishing position the sponsors expect from each car (P2 for the best car, P22 for the slowest).</summary>
-    public static int Target(string teamId) => CarRank(teamId) * 2 + 2;
-
+    /// <param name="constructorsPosition">The team's place in the constructors' championship before this race (0 = first race).</param>
     /// <param name="staffWeekly">Staff wages per week (the committed staff payroll).</param>
     /// <param name="driverSeason">Driver wages per season (the committed driver payroll).</param>
     /// <param name="rounds">Races in the league's calendar (the driver payroll is spread over them).</param>
-    public static List<Line> For(string teamId, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds)
+    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds)
     {
         var lines = new List<Line>
         {
-            new("Patrocinadores", Sponsors(teamId)),
+            new(constructorsPosition > 0 ? $"Patrocinadores ({constructorsPosition}º en constructores)" : "Patrocinadores", Sponsors(constructorsPosition)),
             new("Derechos de TV", TvRights),
         };
         long prizes = cars.Sum(c => Prize(c.Position, c.Retired));
         if (prizes > 0) lines.Add(new("Premios por posición", prizes));
-        int target = Target(teamId);
-        int beat = cars.Count(c => !c.Retired && c.Position <= target);
-        if (beat > 0) lines.Add(new($"Bonus de patrocinador ({beat}× top {target})", beat * TargetBonus));
+        int scored = cars.Count(c => ChampionshipPoints.For(c.Position, c.Retired) > 0);
+        if (scored > 0) lines.Add(new($"Bonus de patrocinador ({scored}× en los puntos)", scored * PointsBonus));
 
-        lines.Add(new(LeagueCalendar.Get(trackId).FlyAway ? "Logística (fuera de Europa)" : "Logística", -(LeagueCalendar.Get(trackId).FlyAway ? FreightFlyAway : FreightEurope)));
+        bool flyAway = LeagueCalendar.Get(trackId).FlyAway;
+        lines.Add(new(flyAway ? "Logística (fuera de Europa)" : "Logística", -(flyAway ? FreightFlyAway : FreightEurope)));
         lines.Add(new("Operativa del fin de semana", -WeekendOperations));
         int stops = cars.Sum(c => c.PitStops);
         if (stops > 0) lines.Add(new($"Neumáticos y paradas ({stops})", -stops * PerPitStop));

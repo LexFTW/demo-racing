@@ -297,10 +297,11 @@ public sealed partial class LocalGameApi
         var unsold = auctions.Where(a => a.Winner == null)
             .Select(a => _s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == a.DriverId))
             .OrderByDescending(d => d.Overall).ToList();
-        var byCar = teams.Values.OrderByDescending(t => Teams.Get(t.TeamId).CarPerformance).ToList();
+        // Free seats go round the teams in a league-specific order (every car is equal).
+        var order = teams.Values.OrderBy(t => Roll(league.Id + t.TeamId)).ToList();
         foreach (var d in unsold)
         {
-            var team = byCar.FirstOrDefault(t => t.DriverIds.Count < 2);
+            var team = order.Where(t => t.DriverIds.Count < 2).OrderBy(t => t.DriverIds.Count).FirstOrDefault();
             if (team == null) break;
             Seat(team, d.DriverId);
             var a = auctions.First(x => x.DriverId == d.DriverId);

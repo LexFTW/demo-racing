@@ -99,6 +99,8 @@ public partial class RaceController : Node3D
         // A league weekend: the menus pass the player's team and the league's driver lineup.
         if (Menu.GameSession.PlayerTeamId is { } team) PlayerTeamId = team;
         if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup);
+        // League cars (equal at the start; quick races keep the default grid).
+        Teams.CarOverride = Menu.GameSession.Cars;
         if (Menu.GameSession.TrackId is { } track) TrackId = track;
         // Each league round gets its own weekend (weather, incidents).
         if (Menu.GameSession.Round is { } round) Seed += (uint)(round * 7919);

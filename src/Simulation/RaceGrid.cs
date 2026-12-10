@@ -35,7 +35,7 @@ public static class RaceGrid
                 // Staggered grid behind the line: pole sits on it, the rest start on "lap 0".
                 Lap = gridIndex == 0 || slotLaps <= 0 ? 1 : 0,
                 Progress = gridIndex == 0 || slotLaps <= 0 ? 0 : 1 - gridIndex * slotLaps,
-                Pace = team.CarPerformance * driver.Skill,
+                Pace = Teams.CarPerformanceOf(team.Id) * driver.Skill,
             };
         }).ToList();
     }

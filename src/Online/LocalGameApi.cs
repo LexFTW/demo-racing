@@ -85,8 +85,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         foreach (var l in _s.Leagues.Where(l => l.Calendar.Count == 0)) l.Calendar = LeagueCalendar.Normalize(null);
         // Staff payrolls were raised: leagues saved with the old (smaller) ones get the new amount.
         foreach (var t in _s.LeagueTeams)
-            if (Teams.All.Any(x => x.Id == t.TeamId) && StartingFinances(t.TeamId).StaffPayroll.Available is var pay && t.Finances.StaffPayroll.Available < pay)
-                t.Finances.StaffPayroll.Available = pay;
+            if (t.Finances.StaffPayroll.Available < StartingFinances(t.TeamId).StaffPayroll.Available)
+                t.Finances.StaffPayroll.Available = StartingFinances(t.TeamId).StaffPayroll.Available;
     }
 
     private static State Read(string? json)
@@ -211,20 +211,21 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         Branding = new TeamBranding { PrimaryColor = t.Color, SecondaryColor = "#15151e", Abbreviation = t.ShortName },
     }).ToList();
 
-    /// <summary>Starting money by car rank (best car = smallest budget boost, as in the web seed's spirit).</summary>
-    public static TeamFinances StartingFinances(string teamId)
+    /// <summary>The car every team starts a league with: the same for all.</summary>
+    public const double StartingCar = 1.0;
+
+    /// <summary>
+    /// Starting money: the same for every team (and the same car, <see cref="StartingCar"/>). What sets
+    /// them apart afterwards is the drivers and staff they sign and what their results earn.
+    /// </summary>
+    public static TeamFinances StartingFinances(string teamId) => new()
     {
-        int rank = Teams.All.OrderByDescending(t => t.CarPerformance).ThenBy(t => t.Id, StringComparer.Ordinal)
-            .Select((t, i) => (t.Id, i)).First(x => x.Id == teamId).i;
-        return new TeamFinances
-        {
-            TransferBudget = 60_000_000 - rank * 3_000_000L,
-            DriverPayroll = new Payroll { Available = 40_000_000 - rank * 2_000_000L },
-            StaffPayroll = new Payroll { Available = 750_000 - rank * 25_000L },
-            DevelopmentBudget = 80_000_000 - rank * 4_000_000L,
-            Balance = 20_000_000 - rank * 1_000_000L,
-        };
-    }
+        TransferBudget = 45_000_000,
+        DriverPayroll = new Payroll { Available = 30_000_000 },
+        StaffPayroll = new Payroll { Available = 650_000 },
+        DevelopmentBudget = 60_000_000,
+        Balance = 15_000_000,
+    };
 
     public Task<ApiResult<List<TeamResponse>>> GetTeams() => Done(ApiResult<List<TeamResponse>>.Ok(TeamCatalog()));
 
@@ -290,6 +291,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 TeamId = t.Id,
                 CarIds = new List<string> { $"{t.Id}-1", $"{t.Id}-2" },
                 Finances = StartingFinances(t.Id),
+                CarPerformance = StartingCar,
             });
         Commit();
         return Done(ApiResult<LeagueResponse>.Ok(league));

@@ -81,6 +81,8 @@ public static class GameSession
     public static string? TrackId;
     /// <summary>League round (1-based) this weekend scores for; null for a test or a quick race.</summary>
     public static int? Round;
+    /// <summary>League races: each team's car (all equal at the start of a league). Null = the default grid.</summary>
+    public static Dictionary<string, double>? Cars;
 
     public static void Clear()
     {
@@ -89,6 +91,7 @@ public static class GameSession
         LeagueId = null;
         TrackId = null;
         Round = null;
+        Cars = null;
     }
 
     public const string MenuScene = "res://scenes/Main.tscn";

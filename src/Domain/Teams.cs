@@ -62,6 +62,15 @@ public static class Teams
 	private static readonly Dictionary<string, Team> ById = All.ToDictionary(t => t.Id);
 
 	public static Team Get(string id) => ById[id];
+
+	/// <summary>
+	/// League races: each team's car as the league has it (every car starts equal and improves with
+	/// development). Null = the default grid (<see cref="Team.CarPerformance"/>), for quick races.
+	/// </summary>
+	public static IReadOnlyDictionary<string, double>? CarOverride { get; set; }
+
+	public static double CarPerformanceOf(string teamId) =>
+		CarOverride != null && CarOverride.TryGetValue(teamId, out var p) ? p : Get(teamId).CarPerformance;
 }
 
 /// <summary>

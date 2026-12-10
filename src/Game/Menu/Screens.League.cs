@@ -186,10 +186,10 @@ public partial class LeagueScreen : MenuScreen
         if (action.Length > 0) actions.AddChild(Ui.Button(action + "  ›", () => Go(target), Ui.Variant.Primary, 280, 70));
         if (league.Status == LeagueStatus.Season && mine != null && NextRound is { } next)
             actions.AddChild(Ui.Button($"CORRER RONDA {next.Round}  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                Lineup(), next.TrackId, next.Round), Ui.Variant.Primary, 320, 70));
+                Lineup(), next.TrackId, next.Round, Cars()), Ui.Variant.Primary, 320, 70));
         if (league.Status == LeagueStatus.Preseason && mine != null)
             actions.AddChild(Ui.Button("TEST DE PRETEMPORADA  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                Lineup(), _league!.Calendar.FirstOrDefault()), Ui.Variant.Primary, 340, 70));
+                Lineup(), _league!.Calendar.FirstOrDefault(), null, Cars()), Ui.Variant.Primary, 340, 70));
         if (LastRace is { } last && mine != null) sv.AddChild(LastRaceCard(last, mine));
         if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId && league.Status != LeagueStatus.Season)
         {

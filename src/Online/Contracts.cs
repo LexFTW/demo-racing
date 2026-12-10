@@ -142,6 +142,8 @@ public sealed class LeagueTeamResponse
     public List<string> StaffIds { get; set; } = new();
     public TeamFinances Finances { get; set; } = new();
     public string? AssignedPlayerId { get; set; }
+    /// <summary>The team's car in this league (1 = the common starting car; development raises it).</summary>
+    public double CarPerformance { get; set; } = 1.0;
 }
 
 public static class StaffRole

@@ -809,15 +809,15 @@ void OnlineChecks()
     Check(r2.CurrentPhase == 2 && r2.PublicInfo.OverallState!.State == "range" && r2.Stats.Values.Count(s => s.State == "range") == 3
         && r2.PublicInfo.Country?.Code.Length > 0,
         "round 2 shows the nationality, the overall and three stats as ranges");
-    // Staff payroll: even the slowest car can fill its six seats with mid-table staff.
-    long midStaff = StaffRole.All.Sum(role => LocalGameApi.MaxSlots(role) * LocalGameApi.StaffCatalog().Where(x => x.Role == role)
-        .Select(x => LocalGameApi.SuggestedWeeklySalary(LocalGameApi.StaffOverall(role, x.BaseStats))).OrderBy(x => x).ElementAt(LocalGameApi.StaffPerRole / 2));
+    // Every team starts equal: same car, same money, and the payroll fills the staff market.
+    var allTeams = api.GetLeagueTeams(league.Id).Result.Value!;
+    Check(allTeams.All(t => t.CarPerformance == LocalGameApi.StartingCar)
+        && Teams.All.Select(t => LocalGameApi.StartingFinances(t.Id)).Select(f => (f.TransferBudget, f.DevelopmentBudget, f.Balance, f.StaffPayroll.Available, f.DriverPayroll.Available)).Distinct().Count() == 1,
+        "every team starts the league with the same car and the same budgets");
     long topStaff = StaffRole.All.Sum(role => LocalGameApi.StaffCatalog().Where(x => x.Role == role)
         .Select(x => LocalGameApi.SuggestedWeeklySalary(LocalGameApi.StaffOverall(role, x.BaseStats))).OrderByDescending(x => x).Take(LocalGameApi.MaxSlots(role)).Sum());
-    long slowest = Teams.All.Min(t => LocalGameApi.StartingFinances(t.Id).StaffPayroll.Available);
-    long fastest = Teams.All.Max(t => LocalGameApi.StartingFinances(t.Id).StaffPayroll.Available);
-    Check(slowest >= midStaff * 1.25 && fastest >= topStaff * 1.1,
-        $"staff payroll fills the market (slowest {slowest:N0}/wk vs {midStaff:N0} mid-table; best {fastest:N0} vs {topStaff:N0} for the stars)");
+    long staffPay = LocalGameApi.StartingFinances("ferrari").StaffPayroll.Available;
+    Check(staffPay >= topStaff * 1.25, $"the staff payroll ({staffPay:N0}/wk) can sign the six best even at their top asking price ({topStaff:N0})");
     var target = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.OrderByDescending(a => a.BidCount).Last();
     api.PlaceBid(league.Id, ferrari.Id, target.Id, 25_000_000).Wait();
     api.AdvanceLeagueStage(league.Id).Wait(); // runs the remaining rounds
@@ -877,6 +877,11 @@ void OnlineChecks()
     for (int r = 2; r <= cal.Count; r++)
         api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = r, TrackId = cal[r - 1], Entries = Result(r - 1) }).Wait();
     var season = api.GetSeason(league.Id).Result.Value!;
+    var r2Money = season.Races[1].Finances;
+    var lead1 = season.Races[0].Classification.GroupBy(c => c.TeamId).OrderByDescending(g => g.Sum(c => c.Points)).First().Key;
+    Check(season.Races[0].Finances.All(f => f.Lines[0].Amount == RaceEconomy.SponsorBase)
+        && r2Money.First(f => f.TeamId == lead1).Lines[0].Amount == RaceEconomy.Sponsors(1) && r2Money.Max(f => f.Lines[0].Amount) > r2Money.Min(f => f.Lines[0].Amount),
+        "sponsors pay the same at the first race, then by the constructors' standings");
     Check(season.Races.Count == cal.Count && season.Calendar.All(c => c.Status == RoundStatus.Done && c.WinnerDriverId != null)
         && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.Closed, "the last round closes the season");
     Check(season.Drivers.Sum(d => d.Points) == 101 * cal.Count && season.Teams.Sum(t => t.Points) == 101 * cal.Count && season.Teams.Count == 11
