@@ -14,7 +14,7 @@ public static class ModelLibrary
 
     private static readonly Dictionary<string, PackedScene> Scenes = new();
 
-    private static PackedScene Scene(string path)
+    public static PackedScene Scene(string path)
     {
         if (!Scenes.TryGetValue(path, out var scene))
         {

@@ -577,9 +577,11 @@ public sealed class TrackLayout
             {
                 var d = new Vector3(_terrainOrigin.X + gx * TerrainCell - c.X, 0, _terrainOrigin.Z + gz * TerrainCell - c.Z);
                 float along = Mathf.Abs(d.Dot(fwd));
-                if (along >= nearest[gx, gz] || d.Length() > extent) continue;
+                if (along >= nearest[gx, gz] || along > _sampleSpacing * 0.75f + TerrainCell * 0.75f || d.Length() > extent) continue;
                 float across = d.Dot(Side[i]) * _bankOutside[i] + HalfWidth;
-                if (across < 0) continue;                       // the inside stays as it is
+                // Only a full ground cell or more in from the inside edge: the ground mesh is coarser than the road,
+                // and a raised cell nearer the inside would show through the low inside edge between cells.
+                if (across < TerrainCell) continue;
                 nearest[gx, gz] = along;
                 target[gx, gz] = across <= BankTop
                     ? c.Y + _bank[i] * across - below

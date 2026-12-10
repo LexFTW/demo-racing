@@ -63,6 +63,23 @@ public static class TracksideSigns
             parent.AddChild(node);
         }
 
+        // Where a barrier runs close to the road (street circuits, walls without run-off), the board is hung on
+        // the barrier itself instead of standing on the verge: the bay nearest to that arc, on that side.
+        Transform3D? OnWall(float s, float side)
+        {
+            if (!ResourceLoader.Exists(Dir + "wall_brake_100.glb")) return null;
+            s = (s % lap + lap) % lap;
+            float best = float.MaxValue;
+            Transform3D? frame = null;
+            foreach (var bay in TrackBuilder.WallBays)
+            {
+                if (bay.Side != side || bay.Distance > roadEdge + 1.4f) continue;
+                float d = Mathf.Abs(Mathf.PosMod(bay.Arc - s + lap / 2, lap) - lap / 2);
+                if (d < best) { best = d; frame = bay.Frame; }
+            }
+            return best < 2.5f ? frame : null;
+        }
+
         // ---- braking boards: before every corner reached from a fast straight with a big drop in speed.
         if (ResourceLoader.Exists(Dir + "brake_100.glb"))
         {
@@ -70,8 +87,19 @@ public static class TracksideSigns
             root.AddChild(boards);
             foreach (var (refArc, side) in BrakingPoints(layout))
                 foreach (int metres in new[] { 150, 100, 50 })
-                    if (Spot(refArc - metres * perMetre, side, 0.45f) is { } at)
+                {
+                    float s = refArc - metres * perMetre;
+                    if (OnWall(s, side) is { } frame)
+                    {
+                        // Raw model (not re-centred): it is modelled in the barrier's own frame.
+                        var node = ModelLibrary.Scene(Dir + $"wall_brake_{metres}.glb").Instantiate<Node3D>();
+                        node.Transform = new Transform3D(frame.Basis.Scaled(Vector3.One * TrackBuilder.WallScale), frame.Origin);
+                        boards.AddChild(node);
+                        occupied.Add(frame.Origin);
+                    }
+                    else if (Spot(s, side, 0.45f) is { } at)
                         Place($"brake_{metres}.glb", at, boards);
+                }
         }
 
         // ---- 2026-style boards: OT where each Overtake Mode zone starts, SM at the start of the long straights

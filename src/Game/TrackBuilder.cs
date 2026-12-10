@@ -683,13 +683,21 @@ public static partial class TrackBuilder
     /// Bays are chained point to point so the barrier follows the bends; the colours alternate.
     /// </summary>
     /// <returns>False if the models aren't installed.</returns>
+    /// <summary>The barrier bays laid by <see cref="AddTrackWalls"/>: arc where each ends, side, distance from
+    /// the centre line and the bay's frame (+X along the lap, +Z towards the track, at the foot of the barrier),
+    /// for the signs hung on the barriers.</summary>
+    public static readonly List<(float Arc, float Side, float Distance, Transform3D Frame)> WallBays = new();
+
+    /// <summary>Scale of the barrier models (modelled in metres).</summary>
+    public const float WallScale = 0.42f;
+
     private static bool AddTrackWalls(Node3D root, TrackLayout layout, List<Structure> structures)
     {
         string red = PropsDir + "tyre_wall_red.glb", white = PropsDir + "tyre_wall_white.glb";
         // Street circuit: steel guardrail with advertising bands right at the edge of the road (no verge).
         if (_street) { red = MonacoDir + "armco_green.glb"; white = MonacoDir + "armco_white.glb"; }
         if (!ResourceLoader.Exists(red) || !ResourceLoader.Exists(white)) return false;
-        const float scale = 0.42f, bay = 4f * scale;
+        const float scale = WallScale, bay = 4f * scale;
         var def = layout.Def;
         var pit = def.PitLane;
         var reach = SurfaceReach(layout);
@@ -697,6 +705,7 @@ public static partial class TrackBuilder
         int n = layout.N;
         var bays = new List<Transform3D>();
         var baysWhite = new List<Transform3D>();
+        WallBays.Clear();
         int count = 0;
         foreach (float side in new[] { -1f, 1f })
         {
@@ -732,6 +741,7 @@ public static partial class TrackBuilder
                 // Tyre walls alternate every bay; the guardrail's advertising runs in blocks of three.
                 bool first = _street ? (count++ / 3) % 2 == 0 : count++ % 2 == 0;
                 (first ? bays : baysWhite).Add(new Transform3D(basis, mid));
+                WallBays.Add((s % layout.LapLength, side, dist, new Transform3D(new Basis(x, Vector3.Up, z), mid)));
                 last = pos;
             }
         }
