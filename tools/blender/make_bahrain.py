@@ -277,9 +277,9 @@ def sakhir_tower():
     # podium: stone plinth, glazed lobby, thin wide canopy disc
     band(0, 1.0, 13.0, 13.0, stone, cap=True)
     band(1.0, 5.0, 10.5, 10.5, lobby)
-    band(5.0, 5.5, 17.0, 17.0, white)
-    b.loft(circ(5.0, 10.5), circ(5.0, 17.0), white)        # canopy underside
-    b.face(circ(5.5, 17.0), white)
+    band(5.0, 5.5, 15.0, 15.0, white)
+    b.loft(circ(5.0, 10.5), circ(5.0, 15.0), white)        # canopy underside
+    b.face(circ(5.5, 15.0), white)
     # nine floors, widening towards the top (barrel profile)
     FLOORS, H = 9, 4.2
     z = 5.5

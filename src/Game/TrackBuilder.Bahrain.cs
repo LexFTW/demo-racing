@@ -115,7 +115,7 @@ public static partial class TrackBuilder
         const string path = BahrainDir + "sakhir_tower.glb";
         if (!ResourceLoader.Exists(path)) return false;
         var reach = SurfaceReach(l);
-        float radius = 17.6f * BahrainScale;                 // podium half-length
+        float radius = 13f * BahrainScale;                   // stone plinth (the canopy above it is 15 m)
         int n = l.N;
         double apex = BahrainLandmarks.T1;
         // Which side is the inside of Turn 1.
@@ -136,7 +136,7 @@ public static partial class TrackBuilder
                 var pos = l.Center[i] + l.Side[i] * (side * d);
                 if (!PointInPolygon(outline, new Vector2(pos.X, pos.Z))) break;
                 float clear = Mathf.Sqrt(l.DistanceSqToLine(pos, 2)) - reach(pos);
-                if (clear < radius + 0.3f) continue;
+                if (clear < radius + 1.2f) continue;   // leaves room for the barriers in front
                 if (structures.Any(o => new Vector2(o.Position.X - pos.X, o.Position.Z - pos.Z).Length() < o.Size * 0.5f + radius)) continue;
                 float score = new Vector2(pos.X - aim.X, pos.Z - aim.Z).Length();
                 if (score < bestScore) { bestScore = score; best = pos; }

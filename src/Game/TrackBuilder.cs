@@ -703,7 +703,9 @@ public static partial class TrackBuilder
             {
                 var (i, _) = layout.AtArc(s % layout.LapLength);
                 double p = (double)i / n;
-                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025)) { last = null; continue; }
+                // Where the pit wall stands the track is open to the pit lane; along the entry and exit tapers the
+                // barrier runs on the far side of the pit lane (SurfaceReach includes it).
+                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f) { last = null; continue; }
                 bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && layout.EscapeSign(z) == side);
                 var probe = layout.Center[i] + layout.Side[i] * (side * roadEdge);
                 float dist = _street
