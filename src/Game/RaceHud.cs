@@ -1531,35 +1531,11 @@ public partial class RaceHud : CanvasLayer
         _podiumNote.Visible = text.Length > 0;
     }
 
-    /// <summary>
-    /// Driver photo: from the art pack, the driver in the race suit of the team he drives for, else his
-    /// default photo, else the anonymous driver in that team's suit; then <see cref="PortraitFolder"/>
-    /// by roster id or surname. Cached.
-    /// </summary>
+    /// <summary>Driver photo (<see cref="DriverArt.Portrait"/>), cached.</summary>
     private Texture2D? Portrait(Driver driver)
     {
         if (_portraits.TryGetValue(driver.Id + driver.Name, out var cached)) return cached;
-        string team = Teams.Get(driver.TeamId).AssetId;
-        var paths = new List<string>();
-        if (!string.IsNullOrEmpty(driver.RosterId))
-        {
-            string dir = $"{ArtPack}drivers/{driver.RosterId}/{driver.RosterId}";
-            if (team != "") paths.Add($"{dir}_{team}.png");
-            paths.Add($"{dir}_default.png");
-        }
-        if (team != "") paths.Add($"{ArtPack}drivers/default/default_{team}.png");
-        foreach (string key in new[] { driver.RosterId, Slug(driver.Name.Split(' ')[^1]), Slug(driver.Name) })
-            if (!string.IsNullOrEmpty(key))
-                foreach (string ext in new[] { ".png", ".jpg", ".jpeg", ".webp" }) paths.Add(PortraitFolder + key + ext);
-        if (string.IsNullOrEmpty(driver.RosterId)) paths.Add($"{ArtPack}drivers/default/default_default.png");
-
-        Texture2D? found = null;
-        foreach (string path in paths)
-        {
-            if (!ResourceLoader.Exists(path)) continue;
-            found = GD.Load<Texture2D>(path);
-            break;
-        }
+        var found = DriverArt.Portrait(driver.RosterId, driver.TeamId, driver.Name);
         _portraits[driver.Id + driver.Name] = found;
         return found;
     }
@@ -1580,19 +1556,6 @@ public partial class RaceHud : CanvasLayer
             }
         _portraits[key] = found;
         return found;
-    }
-
-    /// <summary>"Hülkenberg" -> "hulkenberg", "Max Verstappen" -> "max-verstappen".</summary>
-    private static string Slug(string text)
-    {
-        var normalized = text.Normalize(System.Text.NormalizationForm.FormD);
-        var sb = new System.Text.StringBuilder();
-        foreach (char c in normalized)
-        {
-            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
-            sb.Append(char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '-');
-        }
-        return sb.ToString().Trim('-');
     }
 
     private void FillPodium(List<RaceCarState> ordered)

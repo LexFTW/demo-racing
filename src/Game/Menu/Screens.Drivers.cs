@@ -54,8 +54,16 @@ public partial class LeagueScreen
             var bv = Ui.VBox(2);
             bv.MouseFilter = MouseFilterEnum.Ignore;
             bv.SetAnchorsPreset(LayoutPreset.FullRect);
-            bv.OffsetLeft = 24; bv.OffsetRight = -14; bv.OffsetTop = 12; bv.OffsetBottom = -10;
+            bv.OffsetLeft = 24; bv.OffsetRight = -104; bv.OffsetTop = 12; bv.OffsetBottom = -10;
             b.AddChild(bv);
+            var xd = Drivers.All.FirstOrDefault(y => y.Key == x.DriverId || y.RosterId == x.DriverId);
+            if (DriverArt.Portrait(xd?.RosterId ?? x.DriverId, team.Id, $"{x.Identity.FirstName} {x.Identity.LastName}") is { } thumb)
+            {
+                var t = new TextureRect { Texture = thumb, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore, ClipContents = true };
+                t.SetAnchorsPreset(LayoutPreset.RightWide);
+                t.OffsetLeft = -96; t.OffsetRight = -4; t.OffsetTop = 4; t.OffsetBottom = -4;
+                b.AddChild(t);
+            }
             bv.AddChild(Ui.Caption($"Piloto {seat}", 14));
             var nh = Ui.HBox(8, bv);
             nh.AddChild(Ui.Expand(Ui.Label(x.Identity.LastName.ToUpperInvariant(), 24, Ui.Text, Ui.Black)));
@@ -75,9 +83,35 @@ public partial class LeagueScreen
         portrait.AddThemeStyleboxOverride("panel", pbox);
         row.AddChild(portrait);
         var pv = Ui.VBox(0, portrait);
-        // The helmet's stripe colour is keyed on the driver's id: the league driver's key gives it.
-        var domainDriver = Drivers.All.FirstOrDefault(x => x.Key == d.DriverId || x.Id == d.DriverId) ?? Drivers.All[0] with { Id = d.DriverId };
-        pv.AddChild(new HelmetPortrait(team, domainDriver) { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 300) });
+        // The driver's photo in the suit of the team, over a backdrop in its colour.
+        var photoBox = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 300), ClipContents = true };
+        pv.AddChild(photoBox);
+        var glow = new TextureRect
+        {
+            Texture = new GradientTexture2D
+            {
+                Gradient = new Gradient { Colors = new[] { new Color(color, 0.75f), new Color(color.Darkened(0.6f), 0.0f) }, Offsets = new[] { 0f, 1f } },
+                Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.75f), FillTo = new Vector2(0.5f, 0f), Width = 256, Height = 256,
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        glow.SetAnchorsPreset(LayoutPreset.FullRect);
+        photoBox.AddChild(glow);
+        var domainDriver = Drivers.All.FirstOrDefault(x => x.Key == d.DriverId || x.RosterId == d.DriverId);
+        if (DriverArt.Portrait(domainDriver?.RosterId ?? d.DriverId, team.Id, $"{d.Identity.FirstName} {d.Identity.LastName}") is { } photo)
+        {
+            var img = new TextureRect { Texture = photo, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+            img.SetAnchorsPreset(LayoutPreset.FullRect);
+            img.OffsetTop = 12;
+            photoBox.AddChild(img);
+        }
+        else
+        {
+            var initials = Ui.Label(Ui.Initials($"{d.Identity.FirstName} {d.Identity.LastName}"), 120, new Color(1, 1, 1, 0.5f), Ui.Black, HorizontalAlignment.Center);
+            initials.SetAnchorsPreset(LayoutPreset.FullRect);
+            initials.VerticalAlignment = VerticalAlignment.Center;
+            photoBox.AddChild(initials);
+        }
         var name = Ui.Card(new Color(0, 0, 0, 0.35f), new Color(0, 0, 0, 0), 22, 12);
         pv.AddChild(name);
         var nv = Ui.VBox(2, name);

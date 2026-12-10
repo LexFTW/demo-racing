@@ -140,8 +140,6 @@ void fragment() {
     /// </summary>
     /// <summary>Driver's helmet (Blender, tools/blender/make_circuit_props.py) sitting in the cockpit under the halo.</summary>
     public const string HelmetModel = "res://assets/props/driver_helmet.glb";
-    /// <summary>The close-up helmet of the Pilotos portrait (tools/blender/make_helmet_hd.py).</summary>
-    public const string HelmetPortraitModel = "res://assets/props/driver_helmet_hd.glb";
     /// <summary>Where the helmet sits in the F1 model's own frame (glTF units: the car is ~12 long, 1 m = 2.17).</summary>
     private static readonly Vector3 HelmetSeat = new(0, 1.78f, 1.3f);
 
@@ -156,17 +154,6 @@ void fragment() {
         uint h = 2166136261u;
         foreach (char c in driver.Id) h = (h ^ c) * 16777619u;
         return HelmetColours[h % (uint)HelmetColours.Length];
-    }
-
-    /// <summary>The driver's helmet alone, in the team's colour and the driver's stripe (the Pilotos portrait).</summary>
-    public static Node3D? Helmet(Team team, Driver driver)
-    {
-        string path = ResourceLoader.Exists(HelmetPortraitModel) ? HelmetPortraitModel : HelmetModel;
-        if (!ResourceLoader.Exists(path)) return null;
-        var helmet = GD.Load<PackedScene>(path).Instantiate<Node3D>();
-        var paint = new Dictionary<string, Color> { ["HelmetPaint"] = CarLivery.For(team).Main, ["HelmetAccent"] = HelmetAccent(driver) };
-        Repaint(helmet, paint, new Dictionary<string, StandardMaterial3D>());
-        return helmet;
     }
 
     private static Node? FindNode(Node node, string prefix)
