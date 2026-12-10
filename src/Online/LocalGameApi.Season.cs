@@ -21,6 +21,7 @@ public sealed partial class LocalGameApi
 
     public Task<ApiResult<SeasonResponse>> GetSeason(string leagueId)
     {
+        Sync(leagueId);
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<SeasonResponse>("Liga"));
         return Done(ApiResult<SeasonResponse>.Ok(BuildSeason(league)));
@@ -104,7 +105,7 @@ public sealed partial class LocalGameApi
             var cars = classification.Where(c => c.TeamId == team.TeamId).ToList();
             var lines = RaceEconomy.For(next == 1 ? 0 : standing.GetValueOrDefault(team.TeamId), req.TrackId,
                 cars.Select(c => new RaceEconomy.CarResult(c.Position, c.Retired, c.PitStops)).ToList(),
-                team.Finances.StaffPayroll.Committed, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team));
+                0, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team));
             long net = lines.Sum(l => l.Amount);
             team.Finances.Balance += net;
             finances.Add(new TeamRaceFinances
@@ -126,9 +127,6 @@ public sealed partial class LocalGameApi
             Classification = classification, Finances = finances,
         };
         _s.Races.Add(report);
-        // The calendar moves to the Monday after the race (a sponsor event skipped on the way is still held).
-        if (league.LastSponsorRound < next) PaySponsors(league, next);
-        league.CurrentDate = Iso(LeagueCalendar.Date(req.TrackId, league.SeasonNumber).AddDays(1));
         var built = AdvanceFactories(leagueId, classification);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });

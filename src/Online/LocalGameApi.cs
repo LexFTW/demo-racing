@@ -107,7 +107,15 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s = Read(store.Load());
         // Leagues saved before calendars existed race the full season.
         foreach (var l in _s.Leagues.Where(l => l.Calendar.Count == 0)) l.Calendar = LeagueCalendar.Normalize(null);
-        foreach (var l in _s.Leagues.Where(l => string.IsNullOrEmpty(l.CurrentDate))) l.CurrentDate = Iso(DefaultDate(l));
+        // Leagues saved before the real-time calendar: it starts today, the remaining races from today.
+        foreach (var l in _s.Leagues.Where(l => l.Status != LeagueStatus.Waiting && string.IsNullOrEmpty(l.StartDate)))
+        {
+            StartCalendar(l);
+            if (l.RaceWeekdays.Count == 0) l.RaceWeekdays = new() { 0 };
+            int done = _s.Races.Count(r => r.LeagueId == l.Id && r.Season == l.SeasonNumber);
+            if (l.Status is LeagueStatus.Season or LeagueStatus.Offseason)
+                l.RaceDays = Enumerable.Repeat(-1, done).Concat(LeagueSchedule.RaceDays(StartOf(l), 0, l.Calendar.Count - done, l.RaceWeekdays)).ToList();
+        }
         // Staff payrolls were raised: leagues saved with the old (smaller) ones get the new amount.
         foreach (var t in _s.LeagueTeams)
             if (t.Finances.StaffPayroll.Available < StartingFinances(t.TeamId).StaffPayroll.Available)
@@ -251,10 +259,13 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
 
     public Task<ApiResult<List<TeamResponse>>> GetTeams() => Done(ApiResult<List<TeamResponse>>.Ok(TeamCatalog()));
 
-    public Task<ApiResult<List<LeagueTeamResponse>>> GetLeagueTeams(string leagueId) =>
-        Done(_s.Leagues.Any(l => l.Id == leagueId)
+    public Task<ApiResult<List<LeagueTeamResponse>>> GetLeagueTeams(string leagueId)
+    {
+        Sync(leagueId);
+        return Done(_s.Leagues.Any(l => l.Id == leagueId)
             ? ApiResult<List<LeagueTeamResponse>>.Ok(_s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToList())
             : NotFound<List<LeagueTeamResponse>>("Liga"));
+    }
 
     public Task<ApiResult<LeagueTeamResponse>> AssignPlayer(string leagueId, string leagueTeamId, string playerId)
     {
@@ -303,7 +314,11 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             CurrentSeasonId = NewId(),
             CreatedAt = Now(),
             Calendar = LeagueCalendar.Normalize(request.Calendar),
-            CurrentDate = Iso(LeagueCalendar.Winter(1)),
+            RaceWeekdays = request.RaceWeekdays.Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).DefaultIfEmpty(0).ToList(),
+            RaceHour = Math.Clamp(request.RaceHour, 0, 23),
+            AuctionDays = Math.Clamp(request.AuctionDays, 1, 14),
+            StaffDays = Math.Clamp(request.StaffDays, 1, 14),
+            PreseasonDays = Math.Clamp(request.PreseasonDays, 1, 21),
         };
         _s.Leagues.Add(league);
         foreach (var t in Teams.All)
@@ -319,13 +334,20 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         return Done(ApiResult<LeagueResponse>.Ok(league));
     }
 
-    public Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId) =>
-        Done(ApiResult<List<LeagueResponse>>.Ok(_s.Leagues
+    public Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId)
+    {
+        CatchUpAll();
+        return Done(ApiResult<List<LeagueResponse>>.Ok(_s.Leagues
             .Where(l => playerId == null || l.Players.Contains(playerId))
             .OrderByDescending(l => l.CreatedAt, StringComparer.Ordinal).ToList()));
+    }
 
-    public Task<ApiResult<LeagueResponse>> GetLeague(string leagueId) =>
-        Done(_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is { } l ? ApiResult<LeagueResponse>.Ok(l) : NotFound<LeagueResponse>("Liga"));
+    public Task<ApiResult<LeagueResponse>> GetLeague(string leagueId)
+    {
+        if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is not { } l) return Done(NotFound<LeagueResponse>("Liga"));
+        CatchUp(l);
+        return Done(ApiResult<LeagueResponse>.Ok(l));
+    }
 
     public Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId)
     {
@@ -364,6 +386,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         if (league.Players.Any(p => teams.All(t => t.AssignedPlayerId != p)))
             return Done(Conflict<LeagueResponse>("No se puede iniciar la liga hasta que todos los jugadores hayan elegido equipo"));
         league.Status = LeagueStatus.DriverAuction;
+        StartCalendar(league);
         SeedLeagueDrivers(league);
         SeedLeagueStaff(league);
         CreateAuctions(league);
@@ -414,18 +437,14 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 while (league.Status == LeagueStatus.DriverAuction) AdvanceRound(league);
                 break;
             case LeagueStatus.StaffNegotiations:
-                league.Status = LeagueStatus.Preseason;
-                // The computer-run factories start their first designs in preseason.
-                foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == leagueId && IsAiTeam(t)).ToList()) RunAiFactory(t, leagueId);
+                EnterPreseason(league);
                 break;
             case LeagueStatus.Preseason:
-                league.Status = LeagueStatus.Season;
-                league.CurrentDate = Iso(SeasonStart(league));
-                league.LastSponsorRound = 0;
+                EnterSeason(league, TodayOf(league));
                 break;
             case LeagueStatus.Offseason:
             case LeagueStatus.Closed:
-                NextSeason(league);
+                NextSeason(league, TodayOf(league));
                 break;
             default:
                 return Done(Conflict<LeagueResponse>("Termina las carreras de la temporada para pasar a la siguiente"));

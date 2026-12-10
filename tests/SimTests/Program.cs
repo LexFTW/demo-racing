@@ -19,6 +19,7 @@ void Check(bool ok, string what)
 OnlineChecks();
 WeatherChecks();
 CarDevelopmentChecks();
+CalendarChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -747,7 +748,9 @@ return failures == 0 ? 0 : 1;
 void OnlineChecks()
 {
     var store = new MemoryStore();
-    var api = new LocalGameApi(store);
+    // A fixed clock: Monday 4 January 2027, 10:00 (the league's calendar runs on real days).
+    var now = new DateTime(2027, 1, 4, 10, 0, 0);
+    var api = new LocalGameApi(store) { Clock = () => now };
     var me = api.RegisterUser("user-1", "Alexis");
     var bad = api.CreateLeague(new CreateLeagueRequest { Name = "X", MaxPlayers = 4, OwnerId = me.UserId }).Result;
     Check(bad.IsFailure, "league validation: a 1-letter name is rejected");
@@ -856,7 +859,7 @@ void OnlineChecks()
     var dev0 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
     var design = api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Engine", Approach = "Balanced", Units = 2 }).Result;
     Check(design.IsSuccess && design.Value!.Funds == dev0.Funds - CarDevelopment.Cost(DesignApproach.Balanced, 2, Eras.Get(null), 1) && design.Value.Projects.Count == 1
-        && design.Value.Projects[0].RacesLeft == 2, $"an engine design starts: {CarDevelopment.Cost(DesignApproach.Balanced, 2, Eras.Get(null), 1):N0} paid, two races to build");
+        && design.Value.Projects[0].DaysLeft == CarDevelopment.Spec(DesignApproach.Balanced).Days, $"an engine design starts: {CarDevelopment.Cost(DesignApproach.Balanced, 2, Eras.Get(null), 1):N0} paid, {CarDevelopment.Spec(DesignApproach.Balanced).Days} days to build");
     Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Engine", Approach = "Conservative", Units = 1 }).Result.IsFailure, "one design per part at a time");
     Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "FrontWing", Approach = "Conservative", Units = 1 }).Result.IsSuccess
         && api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Brakes", Approach = "Conservative", Units = 1 }).Result.IsFailure,
@@ -875,17 +878,21 @@ void OnlineChecks()
     var cal = league.Calendar;
     Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 2, TrackId = cal[1], Entries = Result(0) }).Result.IsFailure, "results must come in calendar order");
     Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[1], Entries = Result(0) }).Result.IsFailure, "and for the round's circuit");
-    // The calendar in days: sponsor event on the Wednesday, the Grand Prix on the Sunday, where time stops.
+    // Real days: the season entered today (a Monday), Grand Prix on Sundays, the sponsor event on Wednesday.
     var tl0 = api.GetTimeline(league.Id, ferrari.Id).Result.Value!;
-    var gp1 = LeagueCalendar.Date(cal[0], 1);
-    Check(tl0.Today == gp1.AddDays(-10).ToString("yyyy-MM-dd") && tl0.Entries[0].Kind == TimelineKind.Sponsor && tl0.Entries.Any(e => e.Kind == TimelineKind.GrandPrix && e.Date == tl0.NextGpDate) && !tl0.AtGrandPrix,
-        $"the season starts ten days before the first GP ({tl0.Today}; GP on {tl0.NextGpDate})");
-    long cashT = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
-    var tl1 = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!;
-    Check(tl1.Today == LeagueCalendar.SponsorDay(gp1).ToString("yyyy-MM-dd") && api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance - cashT == LeagueCalendar.SponsorEventFee,
-        "advancing reaches the sponsor event (paid to every team)");
-    var tl2 = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!;
-    Check(tl2.AtGrandPrix && tl2.Today == tl2.NextGpDate && api.AdvanceTime(league.Id, ferrari.Id).Result.IsFailure, "then the Grand Prix, where time stops until it is raced");
+    Check(tl0.NextGpInDays == 6 && !tl0.RaceToday && tl0.Entries.Any(e => e.Kind == TimelineKind.GrandPrix && e.InDays == 6) && tl0.Entries.Any(e => e.Kind == TimelineKind.Sponsor && e.InDays == 2),
+        $"the calendar: first GP on Sunday (in {tl0.NextGpInDays} days), sponsor event on Wednesday");
+    long cashT = 0;
+    TimelineResponse tl = tl0;
+    for (int i = 0; i < 2; i++) { cashT = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance; tl = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!; }
+    Check(tl.Weekday == 3 && api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance - cashT == LeagueCalendar.SponsorEventFee,
+        "a day at a time: Wednesday's sponsor event pays every team");
+    while (!tl.RaceToday) tl = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!;
+    Check(tl.Weekday == 0 && tl.RaceOpen && api.AdvanceTime(league.Id, ferrari.Id).Result.IsFailure, "race day: the Grand Prix is open and time stops until it is raced");
+    var built1 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
+    var wing = built1.Parts.FirstOrDefault(p => p.Type == "FrontWing" && p.FittedTo == null);
+    Check(wing != null && wing.Performance > 0 && wing.Name.EndsWith("Mk2") && built1.Projects.Count == 1 && built1.Projects[0].DaysLeft == CarDevelopment.Spec(DesignApproach.Balanced).Days - 6,
+        $"parts are built in days: the conservative wing after {CarDevelopment.Spec(DesignApproach.Conservative).Days} ({wing?.Name} +{wing?.Performance}), the engine still on its way");
     long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     var round1 = api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[0], Entries = Result(0) }).Result;
     var report = round1.Value!;
@@ -899,12 +906,7 @@ void OnlineChecks()
     Check(crashed.Lines.Any(l => l.Label.StartsWith("Reparaciones")), "a retirement costs a repair");
     var winnerTeam = report.Classification[0].TeamId;
     Check(report.Finances.First(f => f.TeamId == winnerTeam).Lines.Any(l => l.Label == "Premios por posición" && l.Amount >= RaceEconomy.PrizeMoney[0]), "the winner earns the top prize");
-    // Round 1 built the one-race front wing; round 2 builds the engine (two units).
-    Check(api.GetLeague(league.Id).Result.Value!.CurrentDate == gp1.AddDays(1).ToString("yyyy-MM-dd"), "after the race the calendar moves to the Monday");
     var afterR1 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
-    var wing = afterR1.Parts.FirstOrDefault(p => p.Type == "FrontWing" && p.FittedTo == null);
-    Check(wing != null && wing.Performance > 0 && wing.Name.EndsWith("Mk2") && afterR1.Projects.Count == 1,
-        $"a conservative design is built after one race ({wing?.Name} +{wing?.Performance})");
     Check(afterR1.Parts.Where(p => p.FittedTo != null).All(p => p.Condition < 1), "fitted parts wear in a race");
     api.FitPart(league.Id, ferrari.Id, wing!.Id, 1).Wait();
     var cars1 = api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").ToList();
@@ -914,6 +916,8 @@ void OnlineChecks()
     long fundsBefore = afterR1.Funds;
     var repaired = api.RepairPart(league.Id, ferrari.Id, worn.Id).Result.Value!;
     Check(repaired.Parts.First(p => p.Id == worn.Id).Condition == 1 && repaired.Funds == fundsBefore - CarDevelopment.RepairCost, "a repair restores the part's condition");
+    for (int i = 0; i < 7; i++) tl = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!;
+    Check(tl.RaceToday && tl.NextGpRound == 2, "a week later, the second Grand Prix");
     var failEntries = Result(1);
     var failing = failEntries.First(e => e.TeamId == "ferrari" && e.CarId.EndsWith("-2"));
     failing.Retired = true; failing.FailedPart = "Gearbox";
@@ -975,7 +979,12 @@ void OnlineChecks()
     var voted = api.GetEra(league.Id, ferrari.Id).Result.Value!;
     Check(voted.NextEraId != null && voted.Vote!.Candidates.Contains(voted.NextEraId) && !voted.Vote.Open && voted.Vote.Tally.Values.Sum() == 10,
         $"the vote closes at mid-season with every AI team's vote and ours (a manager who didn't vote abstains): next era {voted.NextEraId}");
-    Check(Fer().Facilities.GetValueOrDefault("WindTunnel") == 2 && Fer().Works == null, "the works finish after their races: wind tunnel level 2");
+    var works = api.Snapshot.LeagueTeams.First(t => t.Id == ferrari.Id).Works!;
+    Check(works.DaysLeft == Eras.UpgradeDays(1), $"facility works take days ({works.DaysLeft})");
+    works.DaysLeft = 1;
+    while (api.GetTimeline(league.Id, ferrari.Id).Result.Value!.RaceToday) { int rr = api.GetSeason(league.Id).Result.Value!.Races.Count + 1; api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = rr, TrackId = cal2[rr - 1], Entries = Result(rr + 3) }).Wait(); }
+    api.AdvanceTime(league.Id, ferrari.Id).Wait();
+    Check(Fer().Facilities.GetValueOrDefault("WindTunnel") == 2 && Fer().Works == null, "the works finish: wind tunnel level 2");
     var prep = api.InvestPrep(league.Id, ferrari.Id, new PrepRequest { Department = "AERO", Amount = 9_000_000 }).Result;
     Check(prep.IsSuccess && prep.Value!.Prep["AERO"] == 9_000_000 && Fer().SeasonSpent >= 9_000_000, "transition work for the new car (it counts for the budget cap)");
     for (int r = closes + 1; r <= cal2.Count; r++)
@@ -1087,4 +1096,42 @@ void CarDevelopmentChecks()
     Check(f1.Retired && f1.FailedPart == "Engine" && f1.InGarage && RaceMath.RaceDistance(f1) < 6.5 && yellows.Count == 0,
         $"a broken engine: the car limps to its garage and retires (lap {f1.Lap}, no yellow flag)");
     Teams.CarOverride = null;
+}
+
+// The real-time calendar: a league of bots left alone for weeks runs itself day by day.
+void CalendarChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0); // a Monday
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-cal", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Diaria", MaxPlayers = 2, OwnerId = me.UserId,
+        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit", "brasil-circuit" }, RaceWeekdays = new() { 3, 0 }, RaceHour = 20,
+        AuctionDays = 3, StaffDays = 2, PreseasonDays = 4 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    var day0 = api.GetTimeline(league.Id, team.Id).Result.Value!;
+    Check(day0.Day == 0 && day0.Today == "2026-01-01" && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.DriverAuction
+        && day0.Entries.Any(e => e.Kind == TimelineKind.Phase && e.InDays == 3), "day 1 of the league is 1 January: the auction runs for its days");
+    now = now.AddDays(1);
+    Check(api.GetDriverAuctions(league.Id, null).Result.Value!.First().CurrentPhase == 2, "one auction round a day");
+    now = now.AddDays(4);
+    var l5 = api.GetLeague(league.Id).Result.Value!;
+    Check(l5.Status == LeagueStatus.Preseason && api.GetLeagueTeams(league.Id).Result.Value!.All(t => t.DriverIds.Count == 2),
+        "the auction closes on its day, the staff market after its days, then the preseason");
+    // Day 9 = auction 3 + market 2 + preseason 4: the season opens on Wednesday 10 March, the first race that day.
+    now = now.AddDays(4);
+    var open = api.GetTimeline(league.Id, team.Id).Result.Value!;
+    Check(api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.Season && open.RaceToday && open.Weekday == 3 && open.Today == "2026-01-10",
+        $"the season opens on day {open.Day + 1}: Grand Prix today (Wednesday) at 20:00");
+    now = now.AddDays(1);
+    var after = api.GetSeason(league.Id).Result.Value!;
+    Check(after.Races.Count == 1 && after.Races[0].Classification.Count == 22 && after.Races[0].Classification.Sum(c => c.Points) == 101,
+        "a Grand Prix nobody raced is simulated the next day");
+    now = now.AddDays(30);
+    var end = api.GetLeague(league.Id).Result.Value!;
+    var history = api.GetSeason(league.Id).Result.Value!;
+    Check(end.SeasonNumber == 2 && end.Status is LeagueStatus.Preseason or LeagueStatus.Season && history.History.Count == 1,
+        $"after the last race and the winter break the next season starts on its own (season {end.SeasonNumber}, {end.Status}, {end.CurrentDate})");
 }

@@ -34,13 +34,13 @@ public partial class LeagueScreen
             if (factoryOpen && _dev.Projects.Count == 0) list.Add(new("Coche", "La fábrica está parada", Ui.Warning, Page.Factory));
             else if (factoryOpen && _dev.Projects.Count > 0)
             {
-                int soonest = _dev.Projects.Min(p => p.RacesLeft);
-                list.Add(new("Coche", $"{_dev.Projects.Count} diseño{(_dev.Projects.Count > 1 ? "s" : "")} en marcha · {(soonest == 1 ? "listo tras la carrera" : $"{soonest} carreras")}", Ui.TextSecondary, Page.Factory));
+                int soonest = _dev.Projects.Min(p => p.DaysLeft);
+                list.Add(new("Coche", $"{_dev.Projects.Count} diseño{(_dev.Projects.Count > 1 ? "s" : "")} en marcha · {(soonest <= 1 ? "llega mañana" : $"{soonest} días")}", Ui.TextSecondary, Page.Factory));
             }
             if (league.NextEraId != null && _dev.Prep.Values.Sum() == 0)
                 list.Add(new("Coche", $"Prepara el coche de la {Eras.Get(league.NextEraId).Name.ToLowerInvariant()}", Ui.Secondary, Page.Factory));
             if (_dev.Works is { } works)
-                list.Add(new("Sede", $"Obras: {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({works.RacesLeft} carr.)", Ui.TextSecondary, Page.Facilities));
+                list.Add(new("Sede", $"Obras: {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({works.DaysLeft} días)", Ui.TextSecondary, Page.Facilities));
         }
         if (_era?.Vote is { Open: true, YourVote: null })
             list.Add(new("Campeonato", "Vota la próxima era", Ui.Secondary, Page.Rules));
@@ -105,53 +105,43 @@ public partial class LeagueScreen
         return stage;
     }
 
-    /// <summary>AVANZAR: today's date in big type and the one action that moves the league on.</summary>
+    /// <summary>
+    /// The day card: today's date in big type and what it allows: the Grand Prix on race day (from its hour,
+    /// live for everyone), otherwise the countdown to it; local leagues can skip to the next day.
+    /// </summary>
     private Control AdvanceCard()
     {
         var league = _league!;
         var mine = MyTeam;
-        var today = ParseDate(_timeline?.Today ?? league.CurrentDate);
-        string title, sub = "";
+        var tl = _timeline;
+        var today = ParseDate(tl?.Today ?? league.CurrentDate);
+        string title, sub;
         Action? action = null;
         bool primary = true;
-        if (league.Status == LeagueStatus.Season && _timeline != null && NextRound is { } next)
+        if (league.Status == LeagueStatus.Season && tl is { RaceToday: true } && NextRound is { } next)
         {
-            if (_timeline.AtGrandPrix && mine != null)
-            {
-                title = "IR AL GRAN PREMIO";
-                sub = next.Name;
+            title = tl.RaceOpen ? "IR AL GRAN PREMIO" : $"GRAN PREMIO HOY · {tl.RaceHour:00}:00";
+            sub = next.Name;
+            if (tl.RaceOpen && mine != null)
                 action = () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId);
-            }
-            else
+        }
+        else
+        {
+            var gp = tl?.Entries.FirstOrDefault(e => e.Kind == TimelineKind.GrandPrix);
+            sub = league.Status == LeagueStatus.Season && tl?.NextGpInDays is { } days && gp != null
+                ? $"{Cap(gp.Title.ToLowerInvariant())} en {days} día{(days > 1 ? "s" : "")} · {tl.RaceHour:00}:00"
+                : PhaseText(league);
+            if (tl is { CanSkip: true } && league.Status != LeagueStatus.Waiting)
             {
-                title = "AVANZAR TIEMPO";
-                sub = _timeline.Entries.FirstOrDefault() is { } e ? $"Siguiente: {e.Title.ToLowerInvariant()}" : "";
+                title = "AVANZAR UN DÍA";
                 action = async () =>
                 {
                     var r = await Menu.Call(Menu.Api.AdvanceTime(_leagueId, MyTeam?.Id));
-                    if (r == null) return;
-                    if (r.AtGrandPrix) Menu.Toast($"Fin de semana de carrera: {next.Name}", MainMenu.ToastKind.Success);
-                    else Menu.Toast($"Acto de patrocinador: +{Ui.Money(LeagueCalendar.SponsorEventFee)}", MainMenu.ToastKind.Success);
-                    await Refresh();
+                    if (r != null) await Refresh();
                 };
             }
+            else { title = "HOY"; primary = false; }
         }
-        else if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId)
-        {
-            title = league.Status switch
-            {
-                LeagueStatus.Offseason or LeagueStatus.Closed => $"EMPEZAR TEMPORADA {league.SeasonNumber + 1}",
-                LeagueStatus.Preseason => "EMPEZAR LA TEMPORADA",
-                _ => "SIGUIENTE FASE",
-            };
-            sub = PhaseText(league);
-            action = async () =>
-            {
-                var r = await Menu.Call(local.AdvanceLeagueStage(_leagueId));
-                if (r != null) { Menu.Toast($"Fase: {HomeScreen.StatusLabel(r.Status)}", MainMenu.ToastKind.Success); await Refresh(); }
-            };
-        }
-        else { title = HomeScreen.StatusLabel(league.Status).ToUpperInvariant(); sub = PhaseText(league); primary = false; }
 
         var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 190) };
         foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
@@ -171,7 +161,7 @@ public partial class LeagueScreen
         info.Alignment = BoxContainer.AlignmentMode.Center;
         h.AddChild(info);
         info.AddChild(Ui.Title(title, 38));
-        if (sub.Length > 0) { var l = Ui.Paragraph(sub, 19, Ui.TextSecondary); info.AddChild(l); }
+        if (sub.Length > 0) info.AddChild(Ui.Paragraph(sub, 19, Ui.TextSecondary));
         if (today is { } d)
         {
             var date = Ui.HBox(10, info);
@@ -179,9 +169,9 @@ public partial class LeagueScreen
             var md = Ui.VBox(0, date);
             md.Alignment = BoxContainer.AlignmentMode.Center;
             md.AddChild(Ui.Label(Cap(Months[d.Month - 1]), 22, Ui.Text, Ui.Bold));
-            md.AddChild(Ui.Label(Cap(Weekdays[(int)d.DayOfWeek]) + $" · {d.Year}", 20, Ui.TextSecondary));
+            md.AddChild(Ui.Label($"{Cap(Weekdays[tl?.Weekday ?? (int)d.DayOfWeek])} · día {(tl?.Day ?? 0) + 1}", 20, Ui.TextSecondary));
         }
-        h.AddChild(Ui.Label("›", 80, primary ? Ui.Primary : Ui.TextMuted, Ui.Black));
+        if (action != null) h.AddChild(Ui.Label("›", 80, primary ? Ui.Primary : Ui.TextMuted, Ui.Black));
         foreach (var c in h.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
         b.AddChild(h);
         if (action != null) b.Pressed += action; else b.Disabled = true;
@@ -190,9 +180,9 @@ public partial class LeagueScreen
 
     private string PhaseText(LeagueResponse league) => league.Status switch
     {
-        LeagueStatus.DriverAuction => "Subasta de pilotos: puja en Equipo › Subastas.",
+        LeagueStatus.DriverAuction => $"Subasta de pilotos, ronda {Math.Min(4, 1 + ((_timeline?.Day ?? 0) - league.SeasonStartDay) * 4 / Math.Max(1, league.AuctionDays))} de 4: puja en Equipo › Subastas.",
         LeagueStatus.StaffNegotiations => "Ficha a tu personal en Equipo › Mercado.",
-        LeagueStatus.Preseason => $"Pretemporada: prepara el coche. Primera carrera: {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
+        LeagueStatus.Preseason => $"Pretemporada: prepara el coche para el {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
         LeagueStatus.Offseason or LeagueStatus.Closed => ChampionText(),
         _ => "",
     };
@@ -209,13 +199,14 @@ public partial class LeagueScreen
             return card;
         }
         string? lastDate = null;
-        foreach (var e in entries.Take(5))
+        foreach (var e in entries.Take(6))
         {
             var row = Ui.HBox(14, v);
             row.CustomMinimumSize = new Vector2(0, 50);
             var d = ParseDate(e.Date);
-            var day = Ui.Label(e.Date == lastDate || d == null ? "" : $"{d.Value.Day} {Months[d.Value.Month - 1][..3]}", 20, Ui.TextSecondary, Ui.Bold);
-            day.CustomMinimumSize = new Vector2(84, 0);
+            string when = e.InDays == 0 ? "HOY" : e.InDays == 1 ? "MAÑANA" : d == null ? "" : $"{d.Value.Day} {Months[d.Value.Month - 1][..3]}";
+            var day = Ui.Label(e.Date == lastDate ? "" : when, 19, e.InDays == 0 ? Ui.Primary : Ui.TextSecondary, Ui.Bold);
+            day.CustomMinimumSize = new Vector2(104, 0);
             day.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             row.AddChild(day);
             lastDate = e.Date;
@@ -225,6 +216,8 @@ public partial class LeagueScreen
                 TimelineKind.Sponsor => Ui.Success,
                 TimelineKind.Vote => Ui.Secondary,
                 TimelineKind.SeasonEnd => Ui.Warning,
+                TimelineKind.Phase => Ui.Warning,
+                TimelineKind.Payroll => Ui.Danger,
                 _ => Ui.TextSecondary,
             };
             row.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 36), SizeFlagsVertical = SizeFlags.ShrinkCenter });
@@ -241,19 +234,19 @@ public partial class LeagueScreen
     private Control? NextGpCard()
     {
         var league = _league!;
-        string? trackId = league.Status == LeagueStatus.Season ? NextRound?.TrackId : league.Status == LeagueStatus.Preseason ? league.Calendar.FirstOrDefault() : null;
-        if (trackId == null) return null;
+        var entry = _timeline?.Entries.FirstOrDefault(e => e.Kind == TimelineKind.GrandPrix);
+        string? trackId = league.Status == LeagueStatus.Season ? NextRound?.TrackId : league.Calendar.FirstOrDefault();
+        if (trackId == null || entry == null || ParseDate(entry.Date) is not { } date) return null;
         var e = LeagueCalendar.Get(trackId);
-        var date = LeagueCalendar.Date(trackId, league.SeasonNumber);
         var card = Ui.Card(PanelBg, Ui.Primary, 22, 12);
         var v = Ui.VBox(6, card);
-        v.AddChild(Ui.Caption("Próximo Gran Premio", 17));
+        v.AddChild(Ui.Caption($"Próximo Gran Premio · {(entry.InDays == 0 ? "hoy" : entry.InDays == 1 ? "mañana" : $"en {entry.InDays} días")} a las {league.RaceHour:00}:00", 17));
         var h = Ui.HBox(14, v);
         h.AddChild(Ui.Label(date.Day.ToString(), 52, Ui.Text, Ui.Black));
         var md = Ui.VBox(0, h);
         md.Alignment = BoxContainer.AlignmentMode.Center;
         md.AddChild(Ui.Label(Cap(Months[date.Month - 1]), 19, Ui.Text, Ui.Bold));
-        md.AddChild(Ui.Label(Cap(Weekdays[(int)date.DayOfWeek]), 17, Ui.TextSecondary));
+        md.AddChild(Ui.Label(Cap(Weekdays[entry.Weekday]), 17, Ui.TextSecondary));
         h.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(3, 50), SizeFlagsVertical = SizeFlags.ShrinkCenter });
         var flag = Ui.Card(new Color(1, 1, 1, 0.9f), new Color(1, 1, 1, 0.9f), 8, 2);
         flag.SizeFlagsVertical = SizeFlags.ShrinkCenter;

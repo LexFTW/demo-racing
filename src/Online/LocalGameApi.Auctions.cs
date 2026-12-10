@@ -89,6 +89,7 @@ public sealed partial class LocalGameApi
     public Task<ApiResult<List<DriverAuctionResponse>>> GetDriverAuctions(string leagueId, string? leagueTeamId)
     {
         if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<List<DriverAuctionResponse>>("Liga"));
+        Sync(leagueId);
         return Done(ApiResult<List<DriverAuctionResponse>>.Ok(_s.Auctions.Where(a => a.LeagueId == leagueId).Select(a => View(a, leagueTeamId)).ToList()));
     }
 

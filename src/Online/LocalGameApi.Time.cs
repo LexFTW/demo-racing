@@ -4,103 +4,283 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using DemoRacing.Domain;
+using DemoRacing.Domain.Track;
+using DemoRacing.Simulation;
 
 namespace DemoRacing.Online;
 
 /// <summary>
-/// The league's calendar in days (as F1's My Team): the managers advance time event by event; each round
-/// has its sponsor event on the Wednesday and its Grand Prix on the Sunday, where time stops until it is
-/// raced; designs, works, the era vote and the season's end land on the Monday after their race.
+/// Real-time league calendar (<see cref="LeagueSchedule"/>): one real day is one day of the game. Every
+/// call that reads a league first catches it up to today, day by day: the first season's auction rounds
+/// (one a day) and market, the preseason, the race days (a Grand Prix nobody raced is simulated the next
+/// day), parts and works that take days, the Wednesday sponsor event, Monday's staff wages, the AI
+/// factories, and the winter break into the next season. Local leagues can skip days by hand.
 /// </summary>
 public sealed partial class LocalGameApi
 {
+    /// <summary>The clock (local time). Tests replace it.</summary>
+    public Func<DateTime> Clock { get; set; } = () => DateTime.Now;
+
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static DateOnly ParseDate(string s) => DateOnly.ParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>Ten days before the first Grand Prix: the season's first week.</summary>
-    private static DateOnly SeasonStart(LeagueResponse l) =>
-        LeagueCalendar.Date(l.Calendar.FirstOrDefault() ?? LeagueCalendar.DefaultOrder[0], l.SeasonNumber).AddDays(-10);
+    private DateOnly StartOf(LeagueResponse l) => string.IsNullOrEmpty(l.StartDate) ? DateOnly.FromDateTime(Clock()) : ParseDate(l.StartDate);
 
-    /// <summary>For leagues saved before the calendar had days.</summary>
-    private DateOnly DefaultDate(LeagueResponse l)
+    /// <summary>Today as a day index of the league (0 = the day it started).</summary>
+    private int TodayOf(LeagueResponse l) => LeagueSchedule.DayIndex(StartOf(l), DateOnly.FromDateTime(Clock())) + l.DayOffset;
+
+    private void UpdateGameDate(LeagueResponse l) =>
+        l.CurrentDate = Iso(LeagueSchedule.GameDate(l.SeasonNumber, l.SeasonStartDay, TodayOf(l)));
+
+    /// <summary>Catches the league up to today (processing every day in between).</summary>
+    private void CatchUp(LeagueResponse league)
     {
-        if (l.Status != LeagueStatus.Season) return LeagueCalendar.Winter(l.SeasonNumber);
-        var last = RacesOf(l.Id).LastOrDefault();
-        return last == null ? SeasonStart(l) : LeagueCalendar.Date(last.TrackId, l.SeasonNumber).AddDays(1);
+        if (league.Status == LeagueStatus.Waiting || string.IsNullOrEmpty(league.StartDate)) return;
+        int today = TodayOf(league);
+        bool changed = false;
+        while (league.ProcessedDay < today)
+        {
+            ProcessDay(league, ++league.ProcessedDay);
+            changed = true;
+        }
+        string date = league.CurrentDate;
+        UpdateGameDate(league);
+        if (changed || date != league.CurrentDate) Commit();
     }
 
-    private void PaySponsors(LeagueResponse league, int round)
+    /// <summary>Catches a league up before reading it.</summary>
+    private void Sync(string leagueId)
     {
-        foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == league.Id)) t.Finances.Balance += LeagueCalendar.SponsorEventFee;
-        league.LastSponsorRound = round;
+        if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is { } l) CatchUp(l);
     }
+
+    private void CatchUpAll() { foreach (var l in _s.Leagues.ToList()) CatchUp(l); }
+
+    /// <summary>Starts the calendar when the league starts (day 0 = today, the season's 1 January).</summary>
+    private void StartCalendar(LeagueResponse league)
+    {
+        league.StartDate = Iso(DateOnly.FromDateTime(Clock()));
+        league.DayOffset = 0;
+        league.SeasonStartDay = 0;
+        league.ProcessedDay = 0;
+        UpdateGameDate(league);
+    }
+
+    /// <summary>The season's racing part starts on <paramref name="day"/>: its race days from there.</summary>
+    private void EnterSeason(LeagueResponse league, int day)
+    {
+        league.Status = LeagueStatus.Season;
+        league.RaceDays = LeagueSchedule.RaceDays(StartOf(league), day, league.Calendar.Count, league.RaceWeekdays);
+        Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
+    }
+
+    private void ProcessDay(LeagueResponse league, int day)
+    {
+        var start = StartOf(league);
+        int rel = day - league.SeasonStartDay;
+        bool first = league.SeasonNumber == 1;
+
+        // A Grand Prix whose day has passed without being raced is simulated (the AI runs every team).
+        while (league.Status == LeagueStatus.Season && RacesOf(league.Id).Count is var done && done < league.RaceDays.Count && league.RaceDays[done] < day)
+            AutoRace(league);
+
+        switch (league.Status)
+        {
+            case LeagueStatus.DriverAuction:
+                int target = Math.Min(4, 1 + rel * 4 / Math.Max(1, league.AuctionDays));
+                while (league.Status == LeagueStatus.DriverAuction && Extra(league.Id).AuctionRound < target) AdvanceRound(league);
+                if (rel >= league.AuctionDays) while (league.Status == LeagueStatus.DriverAuction) AdvanceRound(league);
+                break;
+            case LeagueStatus.StaffNegotiations:
+                if (rel >= league.AuctionDays + league.StaffDays) EnterPreseason(league);
+                break;
+            case LeagueStatus.Preseason:
+                if (day >= LeagueSchedule.Opening(league.SeasonStartDay, first, league.AuctionDays, league.StaffDays, league.PreseasonDays)) EnterSeason(league, day);
+                break;
+            case LeagueStatus.Offseason:
+                if (league.RaceDays.Count > 0 && day > league.RaceDays[^1] + LeagueSchedule.OffseasonDays) NextSeason(league, day);
+                break;
+        }
+
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
+        if (league.Status is LeagueStatus.Waiting or LeagueStatus.DriverAuction) return;
+        BuildDay(league);
+        if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season && LeagueSchedule.IsSponsorDay(start, day, league.RaceWeekdays))
+        {
+            foreach (var t in teams) t.Finances.Balance += LeagueCalendar.SponsorEventFee;
+            Publish(league.Id, "SponsorEvent", new { day, fee = LeagueCalendar.SponsorEventFee });
+        }
+        if (LeagueSchedule.RealDate(start, day).DayOfWeek == LeagueSchedule.PayrollWeekday)
+            foreach (var t in teams) t.Finances.Balance -= t.Finances.StaffPayroll.Committed;
+        foreach (var t in teams.Where(IsAiTeam)) RunAiFactory(t, league.Id);
+    }
+
+    private void EnterPreseason(LeagueResponse league)
+    {
+        league.Status = LeagueStatus.Preseason;
+        foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)).ToList()) RunAiFactory(t, league.Id);
+        Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
+    }
+
+    /// <summary>A day at the factories: designs and works get a day closer; finished ones arrive.</summary>
+    private void BuildDay(LeagueResponse league)
+    {
+        foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList())
+        {
+            EnsureParts(team);
+            foreach (var project in _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList())
+            {
+                if (--project.Public.DaysLeft > 0) continue;
+                _s.Projects.Remove(project);
+                var type = Enum.Parse<CarPartType>(project.Public.Type);
+                var same = PartsOf(team.Id).Where(p => p.Type == project.Public.Type).ToList();
+                int best = same.Select(p => p.Performance).DefaultIfEmpty(0).Max();
+                int generation = same.Select(p => p.Generation).DefaultIfEmpty(1).Max() + 1;
+                for (int u = 0; u < project.Public.Units; u++)
+                    _s.Parts.Add(new CarPartResponse
+                    {
+                        Id = NewId(), LeagueTeamId = team.Id, Type = project.Public.Type, Name = $"{CarDevelopment.Name(type)} Mk{generation}",
+                        Generation = generation, Performance = best + project.Gain, Reliability = project.Reliability, Condition = 1,
+                    });
+                Publish(league.Id, "PartsBuilt", new { leagueTeamId = team.Id, parts = new[] { $"{CarDevelopment.Name(type)} Mk{generation} (+{project.Gain})" } });
+            }
+            if (team.Works is { } works && --works.DaysLeft <= 0)
+            {
+                team.Facilities[works.Facility] = works.TargetLevel;
+                team.Works = null;
+                Publish(league.Id, "FacilityUpgraded", new { leagueTeamId = team.Id, facility = works.Facility, level = works.TargetLevel });
+            }
+        }
+    }
+
+    /// <summary>Simulates a Grand Prix nobody raced (every car run by the AI) and records it.</summary>
+    private void AutoRace(LeagueResponse league)
+    {
+        int round = RacesOf(league.Id).Count + 1;
+        string trackId = league.Calendar[round - 1];
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
+        var lineup = teams.ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
+        var era = Eras.Get(league.EraId);
+        var track = TrackLibrary.Get(trackId);
+        var cars = new List<(string, IReadOnlyDictionary<CarStat, double>, int)>();
+        foreach (var t in teams)
+        {
+            EnsureParts(t);
+            foreach (int slot in new[] { 1, 2 })
+                cars.Add(($"{t.TeamId}-{slot}", CarDevelopment.CarStats(PartsOf(t.Id).Where(p => p.FittedTo == slot).Select(Fitted)), Level(t, Facility.Simulator)));
+        }
+        var (prevCars, prevSkill) = (Teams.CarOverride, Drivers.SkillScale);
+        List<RaceEntry> entries;
+        try
+        {
+            Drivers.UseLineup(lineup);
+            Teams.CarOverride = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
+            Drivers.SkillScale = era.DriverScale;
+            var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, 30, teams[0].TeamId), track);
+            engine.SimulateToEnd();
+            entries = engine.LastSnapshot!.Cars.OrderBy(c => c.Position).Select((c, i) =>
+            {
+                var parts = c.CarId.Split('-');
+                string team = string.Join('-', parts[..^1]);
+                int slot = int.TryParse(parts[^1], out var s) ? s : 1;
+                string key = lineup.TryGetValue(team, out var ds) && ds.Count >= slot ? ds[slot - 1] : Drivers.KeyOf(Drivers.Get(c.DriverId));
+                return new RaceEntry { CarId = c.CarId, TeamId = c.TeamId, DriverId = key, Position = i + 1, Retired = c.Retired, PitStops = c.PitStopCount };
+            }).ToList();
+        }
+        finally
+        {
+            Teams.CarOverride = prevCars;
+            Drivers.SkillScale = prevSkill;
+        }
+        // Keys must be unique: a driver missing from the lineup could repeat; fall back to the car id.
+        foreach (var dup in entries.GroupBy(e => e.DriverId).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1))) dup.DriverId = "car-" + dup.CarId;
+        SubmitRaceResult(league.Id, new RaceResultRequest { Round = round, TrackId = trackId, Entries = entries }).Wait();
+        Publish(league.Id, "RaceSimulated", new { round });
+    }
+
+    // ---------- Timeline ----------
 
     public Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId)
     {
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<TimelineResponse>("Liga"));
+        CatchUp(league);
         return Done(ApiResult<TimelineResponse>.Ok(Timeline(league, leagueTeamId)));
     }
 
     private TimelineResponse Timeline(LeagueResponse league, string? leagueTeamId)
     {
-        var today = ParseDate(league.CurrentDate);
-        var r = new TimelineResponse { LeagueId = league.Id, Today = league.CurrentDate };
-        int done = RacesOf(league.Id).Count, n = league.Calendar.Count;
-        var entries = new List<(DateOnly Date, TimelineEntry Entry)>();
-        void Add(DateOnly d, string kind, string title, string detail = "") =>
-            entries.Add((d, new TimelineEntry { Date = Iso(d), Kind = kind, Title = title, Detail = detail }));
-
-        if (league.Status is LeagueStatus.Season or LeagueStatus.Preseason && done < n)
+        var start = StartOf(league);
+        int today = TodayOf(league);
+        var r = new TimelineResponse
         {
-            var team = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId);
-            var vote = VoteOf(league);
-            for (int round = done + 1; round <= Math.Min(n, done + 2); round++)
-            {
-                string track = league.Calendar[round - 1];
-                var gp = LeagueCalendar.Date(track, league.SeasonNumber);
-                if (round > league.LastSponsorRound) Add(LeagueCalendar.SponsorDay(gp), TimelineKind.Sponsor, "Acto de patrocinador", $"+{LeagueCalendar.SponsorEventFee / 1000} K para cada equipo");
-                Add(gp, TimelineKind.GrandPrix, LeagueCalendar.Get(track).Name.ToUpperInvariant(), $"Ronda {round} de {n}");
-                var after = gp.AddDays(1);
-                if (team != null)
-                {
-                    foreach (var p in _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id && p.Public.RacesLeft == round - done))
-                        Add(after, TimelineKind.Design, $"Llega: {CarDevelopment.Name(Enum.Parse<CarPartType>(p.Public.Type)).ToLowerInvariant()}", $"{p.Public.Units} unidad{(p.Public.Units > 1 ? "es" : "")}");
-                    if (team.Works is { } w && w.RacesLeft == round - done)
-                        Add(after, TimelineKind.Works, $"Terminan las obras: {Eras.Name(Enum.Parse<Facility>(w.Facility)).ToLowerInvariant()}", $"Nivel {w.TargetLevel}");
-                }
-                if (vote is { Winner: null } && vote.ClosesAfterRound == round) Add(after, TimelineKind.Vote, "Se cierra la votación de la era");
-                if (round == n) Add(after, TimelineKind.SeasonEnd, "Fin de temporada", "Premios de constructores");
-            }
-            var nextGp = LeagueCalendar.Date(league.Calendar[done], league.SeasonNumber);
-            r.NextGpDate = Iso(nextGp);
-            r.NextGpRound = done + 1;
-            r.AtGrandPrix = league.Status == LeagueStatus.Season && today >= nextGp;
+            LeagueId = league.Id, Today = league.CurrentDate, Day = today, RaceHour = league.RaceHour, CanSkip = true,
+            Weekday = (int)LeagueSchedule.RealDate(start, today).DayOfWeek,
+        };
+        if (league.Status == LeagueStatus.Waiting) return r;
+        var entries = new List<(int Day, int Order, TimelineEntry Entry)>();
+        void Add(int day, string kind, string title, string detail = "", int order = 1) => entries.Add((day, order, new TimelineEntry
+        {
+            Date = Iso(LeagueSchedule.GameDate(league.SeasonNumber, league.SeasonStartDay, day)), Weekday = (int)LeagueSchedule.RealDate(start, day).DayOfWeek,
+            InDays = day - today, Kind = kind, Title = title, Detail = detail,
+        }));
+
+        bool first = league.SeasonNumber == 1;
+        int opening = LeagueSchedule.Opening(league.SeasonStartDay, first, league.AuctionDays, league.StaffDays, league.PreseasonDays);
+        var raceDays = league.Status == LeagueStatus.Season || league.Status == LeagueStatus.Offseason ? league.RaceDays
+            : LeagueSchedule.RaceDays(start, opening, league.Calendar.Count, league.RaceWeekdays);
+        int done = RacesOf(league.Id).Count;
+        if (league.Status == LeagueStatus.DriverAuction) Add(league.SeasonStartDay + league.AuctionDays, TimelineKind.Phase, "Se cierran las subastas", "Mercado de personal");
+        if (league.Status is LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations && first)
+            Add(league.SeasonStartDay + league.AuctionDays + league.StaffDays, TimelineKind.Phase, "Empieza la pretemporada");
+        if (league.Status is not (LeagueStatus.Season or LeagueStatus.Offseason)) Add(opening, TimelineKind.Phase, "Empieza la temporada");
+        var vote = VoteOf(league);
+        for (int round = done + 1; round <= raceDays.Count; round++)
+        {
+            int d = raceDays[round - 1];
+            Add(d, TimelineKind.GrandPrix, LeagueCalendar.Get(league.Calendar[round - 1]).Name.ToUpperInvariant(), $"Ronda {round} de {raceDays.Count} · {league.RaceHour:00}:00", 0);
+            if (vote is { Winner: null } && vote.ClosesAfterRound == round) Add(d, TimelineKind.Vote, "Se cierra la votación de la era", "Tras la carrera");
+            if (round == raceDays.Count) Add(d + 1, TimelineKind.SeasonEnd, "Fin de temporada", "Premios de constructores");
         }
-        r.Entries = entries.Where(e => e.Date >= today).OrderBy(e => e.Date).ThenBy(e => e.Entry.Kind == TimelineKind.GrandPrix ? 0 : 1)
-            .Take(6).Select(e => e.Entry).ToList();
+        if (done < raceDays.Count && league.Status == LeagueStatus.Season)
+        {
+            r.NextGpRound = done + 1;
+            r.NextGpInDays = raceDays[done] - today;
+            r.NextGpDate = Iso(LeagueSchedule.GameDate(league.SeasonNumber, league.SeasonStartDay, raceDays[done]));
+            r.RaceToday = raceDays[done] == today;
+            // Live at the race hour for everyone; local leagues can race any time of the race day.
+            r.RaceOpen = r.RaceToday && (r.CanSkip || Clock().Hour >= league.RaceHour);
+        }
+        int horizon = today + 14;
+        for (int d = today; d <= horizon; d++)
+        {
+            if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season && LeagueSchedule.IsSponsorDay(start, d, league.RaceWeekdays) && d > today - 1)
+                Add(d, TimelineKind.Sponsor, "Acto de patrocinador", $"+{LeagueCalendar.SponsorEventFee / 1000} K para cada equipo");
+            if (LeagueSchedule.RealDate(start, d).DayOfWeek == LeagueSchedule.PayrollWeekday && d > today)
+                Add(d, TimelineKind.Payroll, "Nómina del personal", "Se paga cada lunes", 2);
+        }
+        if (_s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId) is { } team)
+        {
+            foreach (var p in _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id))
+                Add(today + p.Public.DaysLeft, TimelineKind.Design, $"Llega: {CarDevelopment.Name(Enum.Parse<CarPartType>(p.Public.Type)).ToLowerInvariant()}", $"{p.Public.Units} unidad{(p.Public.Units > 1 ? "es" : "")}");
+            if (team.Works is { } w)
+                Add(today + w.DaysLeft, TimelineKind.Works, $"Terminan las obras: {Eras.Name(Enum.Parse<Facility>(w.Facility)).ToLowerInvariant()}", $"Nivel {w.TargetLevel}");
+        }
+        r.Entries = entries.Where(e => e.Day >= today).OrderBy(e => e.Day).ThenBy(e => e.Order).Take(8).Select(e => e.Entry).ToList();
         return r;
     }
 
-    /// <summary>Moves the calendar to the next event (the sponsor event, then the Grand Prix, where it stops).</summary>
+    /// <summary>Local leagues: skips to the next day (not past a Grand Prix still to race today).</summary>
     public Task<ApiResult<TimelineResponse>> AdvanceTime(string leagueId, string? leagueTeamId)
     {
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<TimelineResponse>("Liga"));
-        if (league.Status != LeagueStatus.Season) return Done(Conflict<TimelineResponse>("El calendario avanza durante la temporada"));
-        int done = RacesOf(leagueId).Count;
-        if (done >= league.Calendar.Count) return Done(Conflict<TimelineResponse>("La temporada ha terminado"));
-        var today = ParseDate(league.CurrentDate);
-        var gp = LeagueCalendar.Date(league.Calendar[done], league.SeasonNumber);
-        if (today >= gp) return Done(Conflict<TimelineResponse>("Hoy hay Gran Premio: córrelo para seguir"));
-        var sponsor = LeagueCalendar.SponsorDay(gp);
-        if (league.LastSponsorRound < done + 1 && today < sponsor)
-        {
-            league.CurrentDate = Iso(sponsor);
-            PaySponsors(league, done + 1);
-            Publish(leagueId, "SponsorEvent", new { round = done + 1, fee = LeagueCalendar.SponsorEventFee });
-        }
-        else league.CurrentDate = Iso(gp);
+        if (league.Status == LeagueStatus.Waiting) return Done(Conflict<TimelineResponse>("La liga todavía no ha empezado"));
+        CatchUp(league);
+        var t = Timeline(league, leagueTeamId);
+        if (t.RaceToday) return Done(Conflict<TimelineResponse>("Hoy hay Gran Premio: córrelo para seguir"));
+        league.DayOffset++;
+        CatchUp(league);
         Commit();
         return Done(ApiResult<TimelineResponse>.Ok(Timeline(league, leagueTeamId)));
     }

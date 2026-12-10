@@ -115,6 +115,7 @@ public sealed partial class LocalGameApi
 
     public Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId)
     {
+        Sync(leagueId);
         if (_s.Leagues.All(l => l.Id != leagueId)) return Done(NotFound<List<LeagueCarResponse>>("Liga"));
         var cars = new List<LeagueCarResponse>();
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == leagueId))
@@ -136,6 +137,7 @@ public sealed partial class LocalGameApi
 
     public Task<ApiResult<DevelopmentResponse>> GetDevelopment(string leagueId, string leagueTeamId)
     {
+        Sync(leagueId);
         var (_, team, error) = DevTeam(leagueId, leagueTeamId);
         if (error != null) return Done(error);
         var r = DevelopmentOf(team!);
@@ -182,7 +184,7 @@ public sealed partial class LocalGameApi
             Public = new DesignProjectResponse
             {
                 Id = id, LeagueTeamId = team.Id, Type = type.ToString(), Approach = approach.ToString(), Units = units,
-                RacesLeft = CarDevelopment.Spec(approach).Races, MinGain = min, MaxGain = max, Cost = cost,
+                DaysLeft = CarDevelopment.Spec(approach).Days, MinGain = min, MaxGain = max, Cost = cost,
             },
         });
         return null;
@@ -224,11 +226,7 @@ public sealed partial class LocalGameApi
         return Done(ApiResult<DevelopmentResponse>.Ok(DevelopmentOf(team!)));
     }
 
-    /// <summary>
-    /// After a race: fitted parts wear (a broken part is left badly damaged), projects move a race closer
-    /// and finished designs are built; the computer-run teams fit their new parts, repair and design again.
-    /// Returns the parts each team finished (league team id → part names).
-    /// </summary>
+    /// <summary>After a race: fitted parts wear (a broken part is left badly damaged).</summary>
     private Dictionary<string, List<string>> AdvanceFactories(string leagueId, IReadOnlyList<RaceEntry> classification)
     {
         var built = new Dictionary<string, List<string>>();
@@ -241,29 +239,7 @@ public sealed partial class LocalGameApi
                 var entry = classification.FirstOrDefault(e => e.TeamId == team.TeamId && e.CarId.EndsWith("-" + part.FittedTo));
                 if (entry?.FailedPart == part.Type) part.Condition = Math.Min(part.Condition, 0.2);
             }
-            foreach (var project in _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList())
-            {
-                if (--project.Public.RacesLeft > 0) continue;
-                _s.Projects.Remove(project);
-                var type = Enum.Parse<CarPartType>(project.Public.Type);
-                var same = PartsOf(team.Id).Where(p => p.Type == project.Public.Type).ToList();
-                int best = same.Select(p => p.Performance).DefaultIfEmpty(0).Max();
-                int generation = same.Select(p => p.Generation).DefaultIfEmpty(1).Max() + 1;
-                for (int u = 0; u < project.Public.Units; u++)
-                    _s.Parts.Add(new CarPartResponse
-                    {
-                        Id = NewId(), LeagueTeamId = team.Id, Type = project.Public.Type, Name = $"{CarDevelopment.Name(type)} Mk{generation}",
-                        Generation = generation, Performance = best + project.Gain, Reliability = project.Reliability, Condition = 1,
-                    });
-                (built.TryGetValue(team.Id, out var list) ? list : built[team.Id] = new()).Add($"{CarDevelopment.Name(type)} Mk{generation} (+{project.Gain})");
-            }
-            if (team.Works is { } works && --works.RacesLeft <= 0)
-            {
-                team.Facilities[works.Facility] = works.TargetLevel;
-                team.Works = null;
-                Publish(leagueId, "FacilityUpgraded", new { leagueTeamId = team.Id, facility = works.Facility, level = works.TargetLevel });
-            }
-            if (IsAiTeam(team)) RunAiFactory(team, leagueId);
+            // Designs, works and the AI factories move by days (LocalGameApi.Time).
         }
         return built;
     }
@@ -315,7 +291,7 @@ public sealed partial class LocalGameApi
         long cost = Eras.UpgradeCost(level);
         if (team.Finances.Balance < cost) return "No hay caja suficiente para las obras";
         team.Finances.Balance -= cost;
-        team.Works = new FacilityWorks { Facility = f.ToString(), TargetLevel = level + 1, RacesLeft = Eras.UpgradeRaces(level) };
+        team.Works = new FacilityWorks { Facility = f.ToString(), TargetLevel = level + 1, DaysLeft = Eras.UpgradeDays(level) };
         return null;
     }
 

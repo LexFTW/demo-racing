@@ -231,6 +231,11 @@ public partial class CreateLeagueScreen : MenuScreen
     private int _maxPlayers = 10;
     private string _visibility = "public";
     private readonly HashSet<string> _calendar = new(LeagueCalendar.DefaultOrder);
+    private readonly HashSet<int> _raceWeekdays = new() { 0 };
+    private int _raceHour = LeagueSchedule.DefaultRaceHour;
+    private int _auctionDays = LeagueSchedule.DefaultAuctionDays;
+    private int _staffDays = LeagueSchedule.DefaultStaffDays;
+    private int _preseasonDays = LeagueSchedule.DefaultPreseasonDays;
 
     public override Task Refresh()
     {
@@ -285,6 +290,7 @@ public partial class CreateLeagueScreen : MenuScreen
 
         Button create = null!;
         BuildCalendar(content, () => create);
+        BuildSchedule(content, () => create);
 
         var foot = Ui.HBox(14, outer);
         foot.AddChild(Ui.Spacer());
@@ -300,12 +306,68 @@ public partial class CreateLeagueScreen : MenuScreen
                 MaxPlayers = _maxPlayers,
                 OwnerId = Menu.User!.UserId,
                 Calendar = LeagueCalendar.DefaultOrder.Where(_calendar.Contains).ToList(),
+                RaceWeekdays = _raceWeekdays.OrderBy(d => d).ToList(),
+                RaceHour = _raceHour,
+                AuctionDays = _auctionDays,
+                StaffDays = _staffDays,
+                PreseasonDays = _preseasonDays,
             }));
-            create.Disabled = _calendar.Count == 0;
+            create.Disabled = _calendar.Count == 0 || _raceWeekdays.Count == 0;
             if (league != null) Menu.Go(new LobbyScreen(league.Id));
         }, Ui.Variant.Primary, 260, 70);
         foot.AddChild(create);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// When the league races: one real day is one day of the game. The weekdays with a Grand Prix, its
+    /// hour (live for everyone) and how long the first season's auction, market and preseason last.
+    /// </summary>
+    private void BuildSchedule(VBoxContainer parent, Func<Button> createButton)
+    {
+        parent.AddChild(Section("Días de carrera", "Cada día real es un día de la liga. Elige qué días hay Gran Premio y a qué hora se corre, en directo para todos"));
+        var days = Ui.HBox(10, parent);
+        var summary = Ui.Label("", 20, Ui.TextSecondary, Ui.Bold);
+        void Summary()
+        {
+            int perWeek = _raceWeekdays.Count;
+            int races = Math.Max(1, _calendar.Count);
+            int weeks = perWeek == 0 ? 0 : (int)Math.Ceiling(races / (double)perWeek);
+            summary.Text = perWeek == 0 ? "Elige al menos un día"
+                : $"{perWeek} carrera{(perWeek > 1 ? "s" : "")} por semana · temporada de unas {weeks} semana{(weeks > 1 ? "s" : "")} tras {_auctionDays + _staffDays + _preseasonDays} días de subasta, fichajes y pretemporada";
+            if (createButton() is { } create) create.Disabled = _calendar.Count == 0 || _raceWeekdays.Count == 0;
+        }
+        // Monday first, as calendars in Spain.
+        foreach (int d in new[] { 1, 2, 3, 4, 5, 6, 0 })
+        {
+            Button chip = null!;
+            chip = Ui.Chip(LeagueSchedule.WeekdayNames[d][..3].ToUpperInvariant(), _raceWeekdays.Contains(d), () =>
+            {
+                if (!_raceWeekdays.Remove(d)) _raceWeekdays.Add(d);
+                Ui.SetChip(chip, _raceWeekdays.Contains(d));
+                Summary();
+            }, 110);
+            chip.CustomMinimumSize = new Vector2(110, 64);
+            days.AddChild(chip);
+        }
+        var row = Ui.HBox(30, parent);
+        void Stepper(string label, Func<int> get, Action<int> set, int min, int max, Func<int, string> show)
+        {
+            var box = Ui.VBox(6, row);
+            box.AddChild(Ui.Caption(label, 16));
+            var h = Ui.HBox(8, box);
+            var value = Ui.Label(show(get()), 30, Ui.Text, Ui.Black, HorizontalAlignment.Center);
+            value.CustomMinimumSize = new Vector2(110, 0);
+            h.AddChild(Ui.Button("−", () => { set(Math.Max(min, get() - 1)); value.Text = show(get()); Summary(); }, Ui.Variant.Secondary, 64, 60));
+            h.AddChild(value);
+            h.AddChild(Ui.Button("+", () => { set(Math.Min(max, get() + 1)); value.Text = show(get()); Summary(); }, Ui.Variant.Secondary, 64, 60));
+        }
+        Stepper("Hora de la carrera", () => _raceHour, v => _raceHour = v, 0, 23, v => $"{v:00}:00");
+        Stepper("Subasta", () => _auctionDays, v => _auctionDays = v, 1, 14, v => $"{v} d");
+        Stepper("Fichajes", () => _staffDays, v => _staffDays = v, 1, 14, v => $"{v} d");
+        Stepper("Pretemporada", () => _preseasonDays, v => _preseasonDays = v, 1, 21, v => $"{v} d");
+        parent.AddChild(summary);
+        Callable.From(Summary).CallDeferred();
     }
 
     /// <summary>The season: one toggle per Grand Prix, numbered in calendar order.</summary>

@@ -74,10 +74,23 @@ public sealed class LeagueResponse
     public int EraStartSeason { get; set; } = 1;
     /// <summary>The era voted for next (from mid-season of the era's last season), or null.</summary>
     public string? NextEraId { get; set; }
-    /// <summary>Today in the league's calendar (yyyy-MM-dd): advanced by the managers, stopped by each Grand Prix.</summary>
+    /// <summary>Today in the game's calendar (yyyy-MM-dd): the season's 1 January plus the real days since it started.</summary>
     public string CurrentDate { get; set; } = "";
-    /// <summary>Last round whose sponsor event has been held (this season).</summary>
-    public int LastSponsorRound { get; set; }
+    public List<int> RaceWeekdays { get; set; } = new() { 0 };
+    public int RaceHour { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultRaceHour;
+    public int AuctionDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultAuctionDays;
+    public int StaffDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultStaffDays;
+    public int PreseasonDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultPreseasonDays;
+    /// <summary>Real date (yyyy-MM-dd) of day 0: the day the league started.</summary>
+    public string StartDate { get; set; } = "";
+    /// <summary>Day (since the start) the current season began.</summary>
+    public int SeasonStartDay { get; set; }
+    /// <summary>Last day whose events have been processed.</summary>
+    public int ProcessedDay { get; set; }
+    /// <summary>The current season's race days (day indices), one per round.</summary>
+    public List<int> RaceDays { get; set; } = new();
+    /// <summary>Days skipped by hand (local leagues and tests only).</summary>
+    public int DayOffset { get; set; }
 }
 
 public sealed class CreateLeagueRequest
@@ -89,6 +102,13 @@ public sealed class CreateLeagueRequest
     public string OwnerId { get; set; } = "";
     /// <summary>Circuits to race (track ids). Empty = the full calendar; the server keeps the season order.</summary>
     public List<string> Calendar { get; set; } = new();
+    /// <summary>Weekdays with a Grand Prix (0 = Sunday … 6 = Saturday). Empty = Sundays.</summary>
+    public List<int> RaceWeekdays { get; set; } = new();
+    /// <summary>Local hour the Grand Prix starts, live for everyone.</summary>
+    public int RaceHour { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultRaceHour;
+    public int AuctionDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultAuctionDays;
+    public int StaffDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultStaffDays;
+    public int PreseasonDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultPreseasonDays;
 }
 
 public sealed class AddParticipantRequest
@@ -169,7 +189,7 @@ public sealed class FacilityWorks
 {
     public string Facility { get; set; } = "";
     public int TargetLevel { get; set; }
-    public int RacesLeft { get; set; }
+    public int DaysLeft { get; set; }
 }
 
 public static class StaffRole
@@ -518,7 +538,8 @@ public sealed class DesignProjectResponse
     /// <summary>Conservative, Balanced or Aggressive.</summary>
     public string Approach { get; set; } = "";
     public int Units { get; set; }
-    public int RacesLeft { get; set; }
+    /// <summary>Days of manufacturing left (the parts arrive when it reaches 0).</summary>
+    public int DaysLeft { get; set; }
     public int MinGain { get; set; }
     public int MaxGain { get; set; }
     public long Cost { get; set; }
@@ -620,11 +641,18 @@ public static class TimelineKind
     public const string Works = "works";
     public const string Vote = "vote";
     public const string SeasonEnd = "season-end";
+    public const string Payroll = "payroll";
+    public const string Phase = "phase";
 }
 
 public sealed class TimelineEntry
 {
+    /// <summary>Game date (yyyy-MM-dd).</summary>
     public string Date { get; set; } = "";
+    /// <summary>Real weekday (0 = Sunday).</summary>
+    public int Weekday { get; set; }
+    /// <summary>Days from today (0 = today).</summary>
+    public int InDays { get; set; }
     public string Kind { get; set; } = "";
     public string Title { get; set; } = "";
     public string Detail { get; set; } = "";
@@ -635,8 +663,17 @@ public sealed class TimelineResponse
     public string LeagueId { get; set; } = "";
     public string Today { get; set; } = "";
     public List<TimelineEntry> Entries { get; set; } = new();
+    /// <summary>Real weekday of today (0 = Sunday).</summary>
+    public int Weekday { get; set; }
+    public int Day { get; set; }
     public string? NextGpDate { get; set; }
     public int? NextGpRound { get; set; }
-    /// <summary>Today is the next Grand Prix: time stops until it is raced.</summary>
-    public bool AtGrandPrix { get; set; }
+    public int? NextGpInDays { get; set; }
+    public int RaceHour { get; set; }
+    /// <summary>Today has a Grand Prix still to race.</summary>
+    public bool RaceToday { get; set; }
+    /// <summary>The Grand Prix can be raced now (race day, from its hour; any time in local leagues).</summary>
+    public bool RaceOpen { get; set; }
+    /// <summary>Days can be skipped by hand (local leagues).</summary>
+    public bool CanSkip { get; set; }
 }

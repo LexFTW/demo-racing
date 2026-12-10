@@ -136,8 +136,8 @@ public static class Eras
     /// <summary>Cost to take a facility from <paramref name="level"/> to the next (paid from the cash).</summary>
     public static long UpgradeCost(int level) => (long)Math.Round(3_000_000 * Math.Pow(level + 1, 1.4) / 100_000) * 100_000;
 
-    /// <summary>Races the works take.</summary>
-    public static int UpgradeRaces(int level) => Math.Max(1, level);
+    /// <summary>Days the works take: a week per level.</summary>
+    public static int UpgradeDays(int level) => 7 * Math.Max(1, level);
 
     /// <summary>Upkeep per race of a facility.</summary>
     public static long Upkeep(int level) => level * 80_000L;

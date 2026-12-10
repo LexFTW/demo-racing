@@ -39,21 +39,7 @@ public static class LeagueCalendar
     /// <summary>First year of a league's first season.</summary>
     public const int FirstYear = 2026;
 
-    /// <summary>The Grand Prix's Sunday in the given season (its usual weekend of the year).</summary>
-    public static DateOnly Date(string trackId, int season)
-    {
-        var e = Get(trackId);
-        var d = new DateOnly(FirstYear + season - 1, e.Month, e.Day);
-        return d.AddDays(((int)DayOfWeek.Sunday - (int)d.DayOfWeek + 7) % 7);
-    }
-
-    /// <summary>The team's sponsor event of each round: the Wednesday of the race week.</summary>
-    public static DateOnly SponsorDay(DateOnly gp) => gp.AddDays(-4);
-
-    /// <summary>Where the calendar sits before the season (and after the winter break): early January.</summary>
-    public static DateOnly Winter(int season) => new(FirstYear + season - 1, 1, 12);
-
-    /// <summary>Paid to every team at each round's sponsor event.</summary>
+    /// <summary>Paid to every team at each week's sponsor event.</summary>
     public const long SponsorEventFee = 300_000;
 
     /// <summary>

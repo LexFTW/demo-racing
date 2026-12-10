@@ -54,6 +54,7 @@ public sealed partial class LocalGameApi
 
     public Task<ApiResult<EraResponse>> GetEra(string leagueId, string? leagueTeamId)
     {
+        Sync(leagueId);
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<EraResponse>("Liga"));
         if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season) OpenEraVoteIfDue(league);
@@ -105,7 +106,7 @@ public sealed partial class LocalGameApi
     /// a new era (if one was voted) resets every car to its prepared Mk1 parts, every team gets the era's
     /// development money, and the spending count restarts.
     /// </summary>
-    private void NextSeason(LeagueResponse league)
+    private void NextSeason(LeagueResponse league, int day)
     {
         var season = BuildSeason(league);
         if (season.Races.Count > 0)
@@ -148,8 +149,10 @@ public sealed partial class LocalGameApi
         }
         league.SeasonNumber++;
         league.Status = LeagueStatus.Preseason;
-        league.CurrentDate = Iso(LeagueCalendar.Winter(league.SeasonNumber));
-        league.LastSponsorRound = 0;
+        league.SeasonStartDay = day;
+        league.RaceDays = new();
+        UpdateGameDate(league);
+        Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
         OpenEraVoteIfDue(league);
         foreach (var team in teams.Where(IsAiTeam)) RunAiFactory(team, league.Id);
     }

@@ -204,7 +204,7 @@ public partial class LeagueScreen
             var h = Ui.HBox(12, card);
             h.AddChild(Ui.Expand(Ui.Label($"{PartName(p.Type)} · {CarDevelopment.Name(Enum.Parse<DesignApproach>(p.Approach))} · {p.Units} unidad{(p.Units > 1 ? "es" : "")}", 19, Ui.Text, Ui.Bold)));
             h.AddChild(Ui.Label($"+{p.MinGain} a +{p.MaxGain}", 18, Ui.Success));
-            h.AddChild(Ui.Label(p.RacesLeft == 1 ? "lista tras la próxima carrera" : $"faltan {p.RacesLeft} carreras", 18, Ui.TextSecondary, Ui.Bold));
+            h.AddChild(Ui.Label(p.DaysLeft <= 1 ? "llega mañana" : $"faltan {p.DaysLeft} días", 18, Ui.TextSecondary, Ui.Bold));
         }
         bool open = _league!.Status is not (LeagueStatus.Waiting or LeagueStatus.Closed);
         bool full = _dev.Projects.Count >= _dev.MaxProjects;
@@ -242,7 +242,7 @@ public partial class LeagueScreen
         double rel = CarDevelopment.ExpectedReliability(_designApproach, chief, CurrentEra);
         string deptName = dept switch { "AERO" => "Aerodinámica", "POWERTRAIN" => "Motor", _ => "Chasis" };
         v.AddChild(Ui.Paragraph($"Tu mejor {CarDevelopment.Name(_designType).ToLowerInvariant()} da +{best}. Este diseño: +{min} a +{max} sobre ella, fiabilidad ~{rel:P0}, "
-            + $"{spec.Races} carrera{(spec.Races > 1 ? "s" : "")} de fabricación, {_designUnits} unidad{(_designUnits > 1 ? "es" : "")}.", 18, Ui.TextSecondary));
+            + $"{spec.Days} días de fabricación, {_designUnits} unidad{(_designUnits > 1 ? "es" : "")}.", 18, Ui.TextSecondary));
         v.AddChild(Ui.Paragraph(chief > 0 ? $"Jefe de {deptName}: media {chief} ({(CarDevelopment.ChiefFactor(chief) - 1) * 100:+0;-0} % de mejora)."
             : $"Sin jefe de {deptName}: el diseño rinde un 20 % menos. Fíchalo en el Mercado.", 17, chief > 0 ? Ui.TextMuted : Ui.Warning));
         if (Math.Abs(CurrentEra.Gain(dept) - 1) > 0.01)
@@ -319,11 +319,11 @@ public partial class LeagueScreen
             if (Math.Abs(impact - 1) > 0.01)
                 info.AddChild(Ui.Label($"En esta era vale ×{impact:0.##}", 16, impact > 1 ? Ui.Success : Ui.Warning, Ui.Bold));
             if (_dev.Works?.Facility == f.ToString())
-                h.AddChild(Ui.Label($"EN OBRAS → nivel {_dev.Works.TargetLevel} ({_dev.Works.RacesLeft} carrera{(_dev.Works.RacesLeft > 1 ? "s" : "")})", 18, Ui.Warning, Ui.Bold));
+                h.AddChild(Ui.Label($"EN OBRAS → nivel {_dev.Works.TargetLevel} ({_dev.Works.DaysLeft} día{(_dev.Works.DaysLeft > 1 ? "s" : "")})", 18, Ui.Warning, Ui.Bold));
             else if (level < Eras.MaxLevel)
             {
                 long cost = Eras.UpgradeCost(level);
-                var b = Ui.Button($"AMPLIAR A NIVEL {level + 1} · {Ui.Money(cost)} · {Eras.UpgradeRaces(level)} carr.", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Secondary, 0, 64);
+                var b = Ui.Button($"AMPLIAR A NIVEL {level + 1} · {Ui.Money(cost)} · {Eras.UpgradeDays(level)} días", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Secondary, 0, 64);
                 b.Disabled = _dev.Works != null || _dev.Cash < cost;
                 h.AddChild(b);
             }

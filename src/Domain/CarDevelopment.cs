@@ -72,13 +72,13 @@ public static class CarDevelopment
 
     // ---------- Design ----------
 
-    public sealed record DesignSpec(int MinGain, int MaxGain, double Reliability, int Races, long DesignCost);
+    public sealed record DesignSpec(int MinGain, int MaxGain, double Reliability, int Days, long DesignCost);
 
     public static DesignSpec Spec(DesignApproach a) => a switch
     {
-        DesignApproach.Conservative => new(3, 6, 0.92, 1, 3_000_000),
-        DesignApproach.Balanced => new(6, 10, 0.85, 2, 5_000_000),
-        _ => new(10, 16, 0.72, 3, 8_000_000),
+        DesignApproach.Conservative => new(3, 6, 0.92, 5, 3_000_000),
+        DesignApproach.Balanced => new(6, 10, 0.85, 9, 5_000_000),
+        _ => new(10, 16, 0.72, 14, 8_000_000),
     };
 
     /// <summary>Building each unit of a design (one per car).</summary>
