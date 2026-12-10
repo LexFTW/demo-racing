@@ -602,8 +602,12 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
     - Arriba a la izquierda se cambia entre el coche 1 y el 2, que muestran su piloto y su ritmo. Abajo a la izquierda están las estadísticas del coche frente a lo que pide el próximo circuito y el riesgo de avería.
     - Al tocar una pieza se desliza un panel a la derecha. Muestra qué estadísticas mejora, la pieza montada con su estado, su fiabilidad y el botón de reparar, la del otro coche, los repuestos del almacén con su diferencia y el botón **MONTAR**. Si esa pieza no se está diseñando, también hay un acceso directo a **NUEVO DISEÑO**, que abre la Fábrica con esa pieza elegida.
     - Sin ninguna pieza tocada, el panel resume las seis piezas montadas, el botón para reparar las gastadas, el almacén y los diseños en curso.
-  - **Equipo**: Plantilla, Mercado y Subastas.
-    - **Plantilla:** la nómina arriba y los dos pilotos como fichas grandes, con su media, su perfil, su potencial, el ingeniero que trabaja con cada uno y un radar de sus seis habilidades (`RadarChart`). Cada departamento muestra sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
+  - **Equipo**: Pilotos, Personal, Mercado y Subastas.
+    - **Pilotos** (`Screens.Drivers.cs`), al estilo del Motorsport Manager:
+      - A la izquierda se elige el piloto 1 o el 2.
+      - En el centro está su retrato: su casco girando (`HelmetPortrait`, con el modelo `driver_helmet_hd.glb` de `tools/blender/make_helmet_hd.py`) pintado con el color del equipo y la franja propia del piloto. Debajo van el nombre, el país, la edad, las estrellas actuales y de potencial y su valor.
+      - A la derecha, sus siete habilidades en barras de 20 segmentos (`SegmentBar`), con lo que le queda por crecer en contorno. Debajo, su temporada (puesto en el Mundial, puntos, victorias, podios y abandonos), sus últimas carreras en fichas de color, el ingeniero de pista y sus puntos fuertes y mejorables.
+    - **Personal:** la nómina y los tres departamentos con sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
     - **Mercado:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
     - **Calendario:** una tira horizontal de Grandes Premios, centrada en el siguiente, con un punto de progreso por ronda. Cada tarjeta lleva la fecha de juego, el país, el trazado del circuito y el ganador con lo que sumó tu equipo, o **CORRER** cuando el GP está abierto.

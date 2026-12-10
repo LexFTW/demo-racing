@@ -48,11 +48,9 @@ public partial class LeagueScreen
 
     // ---------- Personal ----------
 
-    private Color MyColor => MyTeam is { } m && Team(m.TeamId) is { } t ? new Color(t.Branding.PrimaryColor) : Ui.Primary;
-
     /// <summary>
-    /// Plantilla as a team sheet: the payroll on top, the two drivers as big cards (overall, profile, a radar of
-    /// their six skills) and the three departments as rows of seats, empty seats leading to the market.
+    /// Personal: the payroll on top and the three departments as rows of seats, empty seats leading to the
+    /// market (the drivers have their own page, Pilotos).
     /// </summary>
     private void BuildPersonal()
     {
@@ -65,8 +63,8 @@ public partial class LeagueScreen
         var header = Ui.HBox(18, _body);
         var hl = Ui.Expand(Ui.VBox(2));
         header.AddChild(hl);
-        hl.AddChild(Ui.Title("Plantilla", 34));
-        hl.AddChild(Ui.Label($"2 pilotos · {myStaff.Count} de {seats} puestos de personal cubiertos", 19, Ui.TextSecondary));
+        hl.AddChild(Ui.Title("Personal", 34));
+        hl.AddChild(Ui.Label($"{myStaff.Count} de {seats} puestos cubiertos · los pilotos están en Equipo › Pilotos", 19, Ui.TextSecondary));
         var pc = Ui.Card(Ui.Surface, null, 20, 10);
         pc.CustomMinimumSize = new Vector2(620, 0);
         var pv = Ui.VBox(4, pc);
@@ -76,15 +74,6 @@ public partial class LeagueScreen
         ph.AddChild(Ui.Label($"{Ui.Money(payroll.Committed)} de {Ui.Money(payroll.Available)}", 20, Ui.Text, Ui.Bold));
         pv.AddChild(Ui.Meter(usage, usage > 0.9 ? Ui.Danger : Ui.Secondary, 0, 12));
         header.AddChild(pc);
-
-        var drow = Ui.HBox(16, _body);
-        if (mine.DriverIds.Count == 0)
-            drow.AddChild(Ui.Paragraph(_league!.Status == LeagueStatus.DriverAuction ? "Todavía no tienes pilotos: consíguelos en las subastas." : "Sin pilotos en plantilla."));
-        for (int i = 0; i < mine.DriverIds.Count; i++)
-        {
-            var d = _drivers.FirstOrDefault(x => x.DriverId == mine.DriverIds[i]);
-            if (d != null) drow.AddChild(DriverCard(d, i + 1, myStaff));
-        }
 
         var deps = Ui.HBox(16, _body);
         foreach (var dep in Departments)
@@ -140,50 +129,6 @@ public partial class LeagueScreen
         b.AddThemeColorOverride("font_color", Ui.TextSecondary);
         b.Pressed += () => { _marketFilter = role; Go(Page.Market); };
         return b;
-    }
-
-    /// <summary>A driver as a big card: seat, overall, profile, the race engineer working with them, a skills radar.</summary>
-    private Control DriverCard(LeagueDriverResponse d, int seat, List<LeagueStaffMarketItemResponse> myStaff)
-    {
-        var color = MyColor;
-        var card = Ui.Card(Ui.Panel, new Color(color, 0.7f), 22, 16);
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var h = Ui.HBox(18, card);
-        var left = Ui.Expand(Ui.VBox(8));
-        h.AddChild(left);
-        var top = Ui.HBox(14, left);
-        var ovr = Ui.Card(new Color(color, 0.25f), color, 10, 4);
-        ovr.CustomMinimumSize = new Vector2(96, 96);
-        var ov = Ui.VBox(0, ovr);
-        ov.Alignment = BoxContainer.AlignmentMode.Center;
-        ov.AddChild(Ui.Label(d.Overall.ToString(), 44, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-        ov.AddChild(Ui.Label($"PILOTO {seat}", 13, Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center));
-        top.AddChild(ovr);
-        var info = Ui.Expand(Ui.VBox(0));
-        top.AddChild(info);
-        info.AddChild(Ui.Label(d.Identity.FirstName, 20, Ui.TextSecondary));
-        info.AddChild(Ui.Label(d.Identity.LastName.ToUpperInvariant(), 32, Ui.Text, Ui.Black));
-        info.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años · valor {Ui.Money(d.MarketValue)}", 16, Ui.TextMuted));
-        if (d.Potential > d.Overall) left.AddChild(Ui.Label($"Potencial {d.Potential}", 17, Ui.Success, Ui.Bold));
-        var engineer = myStaff.FirstOrDefault(s => s.Role == StaffRole.RaceEngineer && s.Assignment?.Kind == "driver" && s.Assignment.DriverSlot == seat);
-        left.AddChild(Ui.Label(engineer != null ? $"Ingeniero: {StaffName(engineer)} ({Overall(engineer)})" : "Sin ingeniero de pista", 17, engineer != null ? Ui.TextSecondary : Ui.Warning));
-        var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", 18);
-        grid.AddThemeConstantOverride("v_separation", 2);
-        foreach (var key in LocalGameApi.DriverStatKeys)
-        {
-            var row = Ui.HBox(8);
-            row.CustomMinimumSize = new Vector2(220, 0);
-            row.AddChild(Ui.Expand(Ui.Label(StatLabels[key], 16, Ui.TextSecondary)));
-            int val = d.Stats.GetValueOrDefault(key);
-            row.AddChild(Ui.Label(val.ToString(), 17, Ui.Tone((val - 60) * 3), Ui.Bold));
-            grid.AddChild(row);
-        }
-        left.AddChild(grid);
-        h.AddChild(new RadarChart(LocalGameApi.DriverStatKeys.Select(k => StatLabels[k]).ToArray(),
-            LocalGameApi.DriverStatKeys.Select(k => (d.Stats.GetValueOrDefault(k) - 55) / 45f).ToArray(), color)
-            { CustomMinimumSize = new Vector2(330, 300) });
-        return card;
     }
 
     private static Control StatRow(string label, int value, double meter)

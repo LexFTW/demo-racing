@@ -43,7 +43,7 @@ public partial class LeagueScreen
         var car = _cars.FirstOrDefault(c => c.LeagueTeamId == mine.Id && c.Slot == _carSlot) ?? _cars.First(c => c.LeagueTeamId == mine.Id);
         _carSlot = car.Slot;
         var driverId = mine.DriverIds.Count >= _carSlot ? mine.DriverIds[_carSlot - 1] : null;
-        var driver = Drivers.All.FirstOrDefault(d => d.Id == driverId) ?? Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
+        var driver = Drivers.All.FirstOrDefault(d => d.Key == driverId || d.Id == driverId) ?? Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
 
         // The garage with a marker per part: gain and condition, coloured by wear.
         var markers = new Dictionary<CarPartType, (string, Color)>();
