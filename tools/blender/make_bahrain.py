@@ -7,7 +7,7 @@ Bahrain International Circuit scenery for the game, built procedurally in Blende
                  at the ends.
 - pumpjack     : an oil-field pumpjack ("nodding donkey"); the Sakhir desert around the circuit is an oil field.
 - majlis_tent  : a Bedouin-style hospitality tent (black and white striped canvas on poles).
-- sakhir_tower : the Sakhir Tower (BIC Tower) outside Turn 1: nine barrel-shaped floors with LED-lit white
+- sakhir_tower : the Sakhir Tower (BIC Tower) inside Turn 1-2: nine barrel-shaped floors with LED-lit white
                  parapets, a glazed lobby under a wide canopy and a spired tent roof with the flag.
 
 Run:  python make_bahrain.py -- <output folder>     (bpy module, Blender 4.x / 5.x)

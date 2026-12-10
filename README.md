@@ -464,7 +464,7 @@ Rehecho desde cero con el trazado real (`tools/bahrain/make_bahrain.py`), con el
 - **Boxes**: pit lane en el interior de la recta principal, con el paddock dentro del circuito. Entra en la T15 y sale antes de la T1. Tres zonas de adelantamiento (recta principal, recta hacia la T4 y recta de atrás). Escapatorias en T1, T4, T8, T10, T11, T13 y T14. Gradas: Principal (con toldos de vela), T1, University (hacia la T4), la horquilla de la T8 y Victory (T13-T14).
 - **Escenario** (`TrackBuilder.Bahrain.cs`, modelos en `assets/props/bahrain`, generados con `tools/blender/make_bahrain.py`):
   - El **edificio de boxes** en módulos y tonos arena, con una celosía tipo mashrabiya en la planta acristalada (mismo `PitBuildingSpec` / `AddPitChain` que Barcelona y Silverstone).
-  - La **Torre Sakhir** (BIC Tower) por fuera de la T1, hecha a partir de fotos de referencia: nueve plantas redondas que se ensanchan hacia arriba, con barandillas blancas que se iluminan de noche, vestíbulo acristalado bajo una marquesina ancha y una cubierta de carpa con agujas y la bandera.
+  - La **Torre Sakhir** (BIC Tower) en el interior de la T1, casi en la T2, hecha a partir de fotos de referencia: nueve plantas redondas que se ensanchan hacia arriba, con barandillas blancas que se iluminan de noche, vestíbulo acristalado bajo una marquesina ancha y una cubierta de carpa con agujas y la bandera.
   - **Jaimas** de hospitalidad a rayas detrás de la tribuna principal.
   - El **campo petrolífero de Sakhir**: grupos de bombas de varilla (pumpjacks) por las dunas, además de las palmeras, los cactus y las rocas del bioma de desierto y los focos de la carrera nocturna.
 
