@@ -43,90 +43,6 @@ public partial class LeagueScreen
 
     private static string PartName(string type) => Enum.TryParse<CarPartType>(type, out var t) ? CarDevelopment.Name(t) : type;
 
-    private void BuildCars()
-    {
-        var mine = MyTeam;
-        if (mine == null || _dev == null || _cars.Count == 0) { _body.AddChild(Ui.Paragraph("Todavía no hay coches en esta liga.")); return; }
-        var weights = CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra);
-        var paces = GridPace(weights);
-
-
-        // What the next circuit asks for.
-        var track = Ui.Card(Ui.Background2, Ui.Border, 20, 14);
-        _body.AddChild(track);
-        var tv = Ui.VBox(6, track);
-        tv.AddChild(Ui.Caption($"Lo que pide {LeagueCalendar.Get(NextTrackId).Name}", 16));
-        var th = Ui.HBox(18, tv);
-        foreach (var s in CarDevelopment.Stats.OrderByDescending(s => weights[s]))
-        {
-            var col = Ui.VBox(4, th);
-            col.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            col.AddChild(Ui.Label($"{CarDevelopment.Name(s)}  {weights[s]:P0}", 17, Ui.TextSecondary));
-            col.AddChild(Ui.Meter(weights[s] / weights.Values.Max(), Ui.Secondary, 0, 10));
-        }
-
-        // The two cars.
-        double statMax = Math.Max(15, _cars.SelectMany(c => c.Stats.Values).DefaultIfEmpty(0).Max());
-        var row = Ui.HBox(18, _body);
-        foreach (int slot in new[] { 1, 2 })
-        {
-            var car = _cars.FirstOrDefault(c => c.LeagueTeamId == mine.Id && c.Slot == slot);
-            if (car == null) continue;
-            var card = Ui.Card();
-            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(card);
-            var v = Ui.VBox(6, card);
-            var h = Ui.HBox(10, v);
-            string driver = mine.DriverIds.Count >= slot ? DriverName(mine.DriverIds[slot - 1]) : "sin piloto";
-            h.AddChild(Ui.Expand(Ui.Label($"Coche {slot} · {driver}", 24, Ui.Text, Ui.Bold)));
-            double delta = (paces[car.CarId] - 1) * 100;
-            h.AddChild(Ui.Label($"{(delta >= 0 ? "+" : "")}{delta:0.00} % ritmo", 19, delta >= 0 ? Ui.Success : Ui.Danger, Ui.Bold));
-            double fail = CarDevelopment.CarFailureChance(car.Parts.Select(p => new CarDevelopment.FittedPart(Enum.Parse<CarPartType>(p.Type), p.Performance, p.Reliability, p.Condition)));
-            v.AddChild(Ui.Label($"Riesgo de avería por carrera: {fail:P0}", 16, fail > 0.15 ? Ui.Danger : fail > 0.09 ? Ui.Warning : Ui.TextMuted));
-            foreach (var s in CarDevelopment.Stats)
-            {
-                var sh = Ui.HBox(10, v);
-                var name = Ui.Label(CarDevelopment.Name(s), 17, Ui.TextSecondary);
-                name.CustomMinimumSize = new Vector2(170, 0);
-                sh.AddChild(name);
-                var m = Ui.Meter(StatsOf(car)[s] / statMax, Ui.Secondary, 0, 10);
-                m.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                m.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-                sh.AddChild(m);
-                sh.AddChild(Ui.Label($"{StatsOf(car)[s]:0.0}", 17, Ui.Text, Ui.Bold));
-            }
-            v.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(0, 2) });
-            foreach (var part in _dev.Parts.Where(p => p.FittedTo == slot).OrderBy(p => Enum.Parse<CarPartType>(p.Type)))
-                v.AddChild(PartRow(part, mine, fitted: true));
-        }
-
-        var worn = _dev.Parts.Where(p => p.FittedTo != null && p.Condition < 0.7).ToList();
-        if (worn.Count > 0)
-        {
-            var rh = Ui.HBox(12, _body);
-            rh.AddChild(Ui.Expand(Ui.Label($"{worn.Count} pieza{(worn.Count > 1 ? "s" : "")} por debajo del 70 %: más riesgo de avería.", 18, Ui.Warning, Ui.Bold)));
-            rh.AddChild(Ui.Button($"REPARAR TODAS ({Ui.Money(worn.Count * CarDevelopment.RepairCost)})", async () =>
-            {
-                foreach (var part in worn)
-                    if (await Menu.Call(Menu.Api.RepairPart(_leagueId, mine.Id, part.Id)) == null) break;
-                Menu.Toast("Piezas reparadas", MainMenu.ToastKind.Success);
-                await Refresh();
-            }, Ui.Variant.Primary, 0, 58));
-        }
-
-        // Parts store.
-        var spares = _dev.Parts.Where(p => p.FittedTo == null).ToList();
-        _body.AddChild(Ui.Title("Almacén de piezas", 26));
-        if (spares.Count == 0) _body.AddChild(Ui.Paragraph("No hay piezas de repuesto. Las nuevas piezas llegan aquí al terminar su diseño.", 17, Ui.TextMuted));
-        foreach (var part in spares.OrderBy(p => Enum.Parse<CarPartType>(p.Type)).ThenByDescending(p => p.Performance))
-        {
-            var card = Ui.Card(Ui.Panel, Ui.Border, 18, 8);
-            _body.AddChild(card);
-            card.AddChild(PartRow(part, mine, fitted: false));
-        }
-
-    }
-
     private bool CarsReady(out LeagueTeamResponse mine)
     {
         mine = MyTeam!;
@@ -226,31 +142,6 @@ public partial class LeagueScreen
     }
 
     /// <summary>One part: name, performance, reliability, wear, and what you can do with it.</summary>
-    private Control PartRow(CarPartResponse part, LeagueTeamResponse mine, bool fitted)
-    {
-        var h = Ui.HBox(10);
-        var name = Ui.Label(part.Name, 18, Ui.Text, Ui.Bold);
-        name.CustomMinimumSize = new Vector2(250, 0);
-        h.AddChild(name);
-        var perf = Ui.Label(part.Performance > 0 ? $"+{part.Performance}" : "0", 18, part.Performance > 0 ? Ui.Success : Ui.TextSecondary, Ui.Bold);
-        perf.CustomMinimumSize = new Vector2(52, 0);
-        h.AddChild(perf);
-        var rel = Ui.Label($"Fiab. {part.Reliability:P0}", 16, part.Reliability < 0.78 ? Ui.Warning : Ui.TextSecondary);
-        rel.CustomMinimumSize = new Vector2(120, 0);
-        h.AddChild(rel);
-        var cond = Ui.Meter(part.Condition, part.Condition < 0.35 ? Ui.Danger : part.Condition < 0.6 ? Ui.Warning : Ui.Success, 0, 10);
-        cond.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        cond.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        h.AddChild(cond);
-        h.AddChild(Ui.Label($"{part.Condition:P0}", 16, Ui.TextSecondary));
-        if (part.Condition < 0.7)
-            h.AddChild(Ui.Button($"REPARAR ({Ui.Money(CarDevelopment.RepairCost)})", () => DevAction(Menu.Api.RepairPart(_leagueId, mine.Id, part.Id), "Pieza reparada"), Ui.Variant.Ghost, 0, 48));
-        if (!fitted)
-            foreach (int slot in new[] { 1, 2 })
-                h.AddChild(Ui.Button($"MONTAR C{slot}", () => DevAction(Menu.Api.FitPart(_leagueId, mine.Id, part.Id, slot), $"{part.Name} montado en el coche {slot}"), Ui.Variant.Secondary, 0, 48));
-        return h;
-    }
-
     private async void DevAction(System.Threading.Tasks.Task<ApiResult<DevelopmentResponse>> call, string ok)
     {
         var r = await Menu.Call(call);

@@ -138,6 +138,7 @@ public partial class LeagueScreen : MenuScreen
         if (section.Pages.Length > 1) AddChild(BuildTabs(section.Pages));
         if (_page == Page.Summary) AddChild(BuildPaddock());
         else if (_page == Page.Facilities) AddChild(BuildHq());
+        else if (_page == Page.Cars) AddChild(BuildCarStage());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
         switch (_page)
@@ -152,7 +153,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Finances: BuildFinances(); break;
             case Page.Calendar: BuildCalendar(); break;
             case Page.Standings: BuildStandings(); break;
-            case Page.Cars: BuildCars(); break;
+            case Page.Cars: break;
             case Page.Summary: break;
             default: break;
         }

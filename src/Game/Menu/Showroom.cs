@@ -10,9 +10,19 @@ namespace DemoRacing.Game.Menu;
 public partial class Showroom : SubViewportContainer
 {
     private readonly Node3D _turntable = new();
+    private readonly bool _spin;
 
-    public Showroom(Team team, Driver driver)
+    /// <summary>The studio camera (the garage projects its part markers through it).</summary>
+    public Camera3D Camera { get; }
+    /// <summary>The car on the turntable.</summary>
+    public Node3D Car { get; }
+    /// <summary>Turntable angle in degrees (the garage turns it by dragging).</summary>
+    public float Yaw { get => _turntable.RotationDegrees.Y; set => _turntable.RotationDegrees = new Vector3(0, value, 0); }
+
+    /// <param name="garage">Still car framed in the middle-left (the car screen), instead of turning slowly behind the Paddock.</param>
+    public Showroom(Team team, Driver driver, bool garage = false)
     {
+        _spin = !garage;
         Stretch = true;
         MouseFilter = MouseFilterEnum.Ignore;
         var vp = new SubViewport { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa2X, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
@@ -58,7 +68,8 @@ public partial class Showroom : SubViewportContainer
         _turntable.Position = new Vector3(0, 0.05f, 0);
         var car = CarView.Showroom(team, driver);
         _turntable.AddChild(car);
-        _turntable.RotationDegrees = new Vector3(0, 35, 0);
+        Car = car;
+        _turntable.RotationDegrees = new Vector3(0, garage ? 108 : 35, 0);
 
         world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-58, 30, 0), LightEnergy = 1.25f, ShadowEnabled = true, ShadowBlur = 2.5f });
         world.AddChild(new OmniLight3D { Position = new Vector3(-3, 3.5f, 3), OmniRange = 12, LightEnergy = 1.1f, LightColor = new Color(0.95f, 0.97f, 1f) });
@@ -66,9 +77,20 @@ public partial class Showroom : SubViewportContainer
 
         var cam = new Camera3D { Fov = 31, Current = true };
         world.AddChild(cam);
-        cam.Position = new Vector3(2.9f, 1.15f, 3.2f);
-        cam.LookAtFromPosition(cam.Position, new Vector3(-0.75f, 0.3f, 0), Vector3.Up);
+        Camera = cam;
+        if (garage)
+        {
+            // Close, a little from above, the car left of centre (the sheet takes the right).
+            cam.Fov = 34;
+            cam.LookAtFromPosition(new Vector3(1.75f, 1.45f, 2.3f), new Vector3(0, 0.25f, 0), Vector3.Up);
+            cam.HOffset = 0.38f;
+            cam.VOffset = -0.05f;
+        }
+        else cam.LookAtFromPosition(new Vector3(2.9f, 1.15f, 3.2f), new Vector3(-0.75f, 0.3f, 0), Vector3.Up);
     }
 
-    public override void _Process(double delta) => _turntable.RotateY((float)delta * 0.22f);
+    public override void _Process(double delta)
+    {
+        if (_spin) _turntable.RotateY((float)delta * 0.22f);
+    }
 }
