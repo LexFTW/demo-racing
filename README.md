@@ -603,7 +603,12 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
     - Al tocar una pieza se desliza un panel a la derecha. Muestra qué estadísticas mejora, la pieza montada con su estado, su fiabilidad y el botón de reparar, la del otro coche, los repuestos del almacén con su diferencia y el botón **MONTAR**. Si esa pieza no se está diseñando, también hay un acceso directo a **NUEVO DISEÑO**, que abre la Fábrica con esa pieza elegida.
     - Sin ninguna pieza tocada, el panel resume las seis piezas montadas, el botón para reparar las gastadas, el almacén y los diseños en curso.
   - **Equipo**: Plantilla, Mercado y Subastas.
+    - **Plantilla:** la nómina arriba y los dos pilotos como fichas grandes, con su media, su perfil, su potencial, el ingeniero que trabaja con cada uno y un radar de sus seis habilidades (`RadarChart`). Cada departamento muestra sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
+    - **Mercado:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
+    - **Calendario:** una tira horizontal de Grandes Premios, centrada en el siguiente, con un punto de progreso por ronda. Cada tarjeta lleva la fecha de juego, el país, el trazado del circuito y el ganador con lo que sumó tu equipo, o **CORRER** cuando el GP está abierto.
+    - **Clasificación:** el podio de los tres primeros con el color de su equipo y, debajo, la tabla completa con la diferencia con el líder.
+    - **Reglamento:** la era en vigor con la barra coche/piloto, las temporadas de la era, el tope de gasto, el dinero de desarrollo y el coste de las piezas, y las barras de lo que premian los circuitos y de cómo rinde cada departamento. Durante la votación, las eras candidatas aparecen lado a lado con su barra de votos.
   - **Sede**: Instalaciones y Finanzas.
 - Las secciones con varias páginas las muestran como pestañas arriba, en lugar de apilarlo todo.
 - El **Paddock** es como el centro de operaciones del modo Mi Equipo de los F1 de Codemasters:

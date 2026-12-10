@@ -48,93 +48,141 @@ public partial class LeagueScreen
 
     // ---------- Personal ----------
 
+    private Color MyColor => MyTeam is { } m && Team(m.TeamId) is { } t ? new Color(t.Branding.PrimaryColor) : Ui.Primary;
+
+    /// <summary>
+    /// Plantilla as a team sheet: the payroll on top, the two drivers as big cards (overall, profile, a radar of
+    /// their six skills) and the three departments as rows of seats, empty seats leading to the market.
+    /// </summary>
     private void BuildPersonal()
     {
         var mine = MyTeam;
         if (mine == null) { _body.AddChild(Ui.Paragraph("No se ha encontrado la escudería asignada a tu usuario.")); return; }
         var myStaff = _staff.Where(s => s.LeagueTeamId == mine.Id).ToList();
         var payroll = mine.Finances.StaffPayroll;
+        int seats = Departments.Sum(d => LocalGameApi.MaxSlots(d.Role));
 
         var header = Ui.HBox(18, _body);
-        var hl = Ui.VBox(4, header);
-        hl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        hl.AddChild(Ui.Title("Personal", 34));
-        hl.AddChild(Ui.Label($"{myStaff.Count} / {Departments.Sum(d => LocalGameApi.MaxSlots(d.Role))} empleados", 20, Ui.TextSecondary));
-        var pc = Ui.Card(Ui.Surface, null, 20, 12);
-        pc.CustomMinimumSize = new Vector2(640, 0);
-        var pv = Ui.VBox(6, pc);
-        var ph = Ui.HBox(10, pv);
-        ph.AddChild(Ui.Expand(Ui.Caption("Presupuesto de personal", 16)));
+        var hl = Ui.Expand(Ui.VBox(2));
+        header.AddChild(hl);
+        hl.AddChild(Ui.Title("Plantilla", 34));
+        hl.AddChild(Ui.Label($"2 pilotos · {myStaff.Count} de {seats} puestos de personal cubiertos", 19, Ui.TextSecondary));
+        var pc = Ui.Card(Ui.Surface, null, 20, 10);
+        pc.CustomMinimumSize = new Vector2(620, 0);
+        var pv = Ui.VBox(4, pc);
         double usage = payroll.Available > 0 ? (double)payroll.Committed / payroll.Available : 0;
-        ph.AddChild(Ui.Label($"{Math.Round(usage * 100)}%", 20, Ui.Text, Ui.Bold));
-        pv.AddChild(Ui.Label($"{Ui.Money(payroll.Committed)} / {Ui.Money(payroll.Available)} sem.", 26, Ui.Text, Ui.Black));
-        pv.AddChild(Ui.Meter(usage, usage > 0.9 ? Ui.Danger : Ui.Primary, 0, 12));
+        var ph = Ui.HBox(10, pv);
+        ph.AddChild(Ui.Expand(Ui.Caption("Nómina semanal", 15)));
+        ph.AddChild(Ui.Label($"{Ui.Money(payroll.Committed)} de {Ui.Money(payroll.Available)}", 20, Ui.Text, Ui.Bold));
+        pv.AddChild(Ui.Meter(usage, usage > 0.9 ? Ui.Danger : Ui.Secondary, 0, 12));
         header.AddChild(pc);
 
-        // Drivers first: they are what the auctions bought.
-        _body.AddChild(Ui.Caption("Pilotos", 18));
         var drow = Ui.HBox(16, _body);
         if (mine.DriverIds.Count == 0)
             drow.AddChild(Ui.Paragraph(_league!.Status == LeagueStatus.DriverAuction ? "Todavía no tienes pilotos: consíguelos en las subastas." : "Sin pilotos en plantilla."));
         for (int i = 0; i < mine.DriverIds.Count; i++)
         {
             var d = _drivers.FirstOrDefault(x => x.DriverId == mine.DriverIds[i]);
-            if (d != null) drow.AddChild(DriverCard(d, i + 1));
+            if (d != null) drow.AddChild(DriverCard(d, i + 1, myStaff));
         }
 
-        _body.AddChild(Ui.Caption("Departamentos", 18));
         var deps = Ui.HBox(16, _body);
         foreach (var dep in Departments)
         {
             var members = myStaff.Where(s => s.Role == dep.Role).ToList();
-            var card = Ui.Card();
+            int max = LocalGameApi.MaxSlots(dep.Role);
+            var card = Ui.Card(Ui.Panel, Ui.Border, 20, 14);
             card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             deps.AddChild(card);
             var v = Ui.VBox(10, card);
             var head = Ui.HBox(10, v);
-            var ht = Ui.VBox(2, head);
-            ht.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            ht.AddChild(Ui.Label(dep.Title, 24, Ui.Text, Ui.Bold));
-            ht.AddChild(Ui.Paragraph(dep.Description, 16, Ui.TextMuted));
-            head.AddChild(Ui.Label($"{members.Count} / {LocalGameApi.MaxSlots(dep.Role)}", 24, Ui.TextSecondary, Ui.Black));
-            if (members.Count == 0) v.AddChild(Ui.Label("Sin personal asignado.", 19, Ui.TextMuted));
-            foreach (var m in members)
-            {
-                var r = Ui.Card(Ui.Surface, null, 14, 8);
-                var h = Ui.HBox(12, r);
-                int ovr = Overall(m);
-                h.AddChild(Ui.Badge(Ui.Initials(StaffName(m)), Ui.Tone(ovr), 48));
-                var info = Ui.VBox(0, h);
-                info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                info.AddChild(Ui.Label(StaffName(m), 21, Ui.Text, Ui.Bold));
-                info.AddChild(Ui.Label($"{AssignmentLabel(m.Assignment)} · {StaffAge(m)} años · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 16, Ui.TextMuted));
-                h.AddChild(Ui.Label(ovr.ToString(), 26, Ui.Tone(ovr), Ui.Black));
-                var member = m;
-                h.AddChild(Ui.Button("×", () => ConfirmFire(member), Ui.Variant.Danger, 56, 52));
-                v.AddChild(r);
-            }
-            if (members.Count < LocalGameApi.MaxSlots(dep.Role))
-                v.AddChild(Ui.Button("FICHAR EN EL MERCADO  ›", () => { _marketFilter = dep.Role; Go(Page.Market); }, Ui.Variant.Ghost, 0, 54));
+            var ht = Ui.Expand(Ui.VBox(0));
+            head.AddChild(ht);
+            ht.AddChild(Ui.Label(dep.Title, 23, Ui.Text, Ui.Bold));
+            ht.AddChild(Ui.Paragraph(dep.Description, 15, Ui.TextMuted));
+            head.AddChild(Ui.Label($"{members.Count}/{max}", 24, members.Count == max ? Ui.Success : Ui.Warning, Ui.Black));
+            for (int i = 0; i < max; i++)
+                v.AddChild(i < members.Count ? StaffSeat(members[i]) : EmptySeat(dep.Role));
         }
     }
 
-    private Control DriverCard(LeagueDriverResponse d, int seat)
+    /// <summary>A filled seat: initials in the member's tone, name, where they work, rating, fire.</summary>
+    private Control StaffSeat(LeagueStaffMarketItemResponse m)
     {
-        var card = Ui.Card(Ui.Panel, new Color(Ui.Secondary, 0.4f));
+        int ovr = Overall(m);
+        var r = Ui.Card(Ui.Surface, new Color(Ui.Tone(ovr), 0.35f), 12, 8);
+        var h = Ui.HBox(12, r);
+        h.AddChild(Ui.Badge(Ui.Initials(StaffName(m)), Ui.Tone(ovr), 52));
+        var info = Ui.Expand(Ui.VBox(0));
+        h.AddChild(info);
+        info.AddChild(Ui.Label(StaffName(m), 20, Ui.Text, Ui.Bold));
+        info.AddChild(Ui.Label($"{AssignmentLabel(m.Assignment)} · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 15, Ui.TextMuted));
+        var rv = Ui.VBox(0, h);
+        rv.AddChild(Ui.Label(ovr.ToString(), 28, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
+        rv.AddChild(Ui.Stars(ovr, 14));
+        var member = m;
+        h.AddChild(Ui.Button("×", () => ConfirmFire(member), Ui.Variant.Ghost, 52, 52));
+        return r;
+    }
+
+    /// <summary>An empty seat: a dashed slot that opens the market on that role.</summary>
+    private Control EmptySeat(string role)
+    {
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 72) };
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var box = Ui.Box(st == "hover" ? new Color(1, 1, 1, 0.06f) : new Color(1, 1, 1, 0.02f), 10, 0, 0, new Color(1, 1, 1, st == "hover" ? 0.35f : 0.18f), 2);
+            b.AddThemeStyleboxOverride(st, box);
+        }
+        b.Text = "+  PUESTO LIBRE · FICHAR";
+        b.AddThemeFontOverride("font", Ui.Bold);
+        b.AddThemeFontSizeOverride("font_size", 18);
+        b.AddThemeColorOverride("font_color", Ui.TextSecondary);
+        b.Pressed += () => { _marketFilter = role; Go(Page.Market); };
+        return b;
+    }
+
+    /// <summary>A driver as a big card: seat, overall, profile, the race engineer working with them, a skills radar.</summary>
+    private Control DriverCard(LeagueDriverResponse d, int seat, List<LeagueStaffMarketItemResponse> myStaff)
+    {
+        var color = MyColor;
+        var card = Ui.Card(Ui.Panel, new Color(color, 0.7f), 22, 16);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var v = Ui.VBox(8, card);
-        var h = Ui.HBox(14, v);
-        h.AddChild(Ui.Badge(seat.ToString(), Ui.Secondary, 56, true));
-        var info = Ui.VBox(0, h);
-        info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        info.AddChild(Ui.Label($"{d.Identity.FirstName} {d.Identity.LastName}", 26, Ui.Text, Ui.Bold));
-        info.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años · valor {Ui.Money(d.MarketValue)}", 17, Ui.TextMuted));
-        h.AddChild(Ui.Label(d.Overall.ToString(), 40, Ui.Tone((d.Overall - 60) * 3), Ui.Black));
+        var h = Ui.HBox(18, card);
+        var left = Ui.Expand(Ui.VBox(8));
+        h.AddChild(left);
+        var top = Ui.HBox(14, left);
+        var ovr = Ui.Card(new Color(color, 0.25f), color, 10, 4);
+        ovr.CustomMinimumSize = new Vector2(96, 96);
+        var ov = Ui.VBox(0, ovr);
+        ov.Alignment = BoxContainer.AlignmentMode.Center;
+        ov.AddChild(Ui.Label(d.Overall.ToString(), 44, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        ov.AddChild(Ui.Label($"PILOTO {seat}", 13, Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center));
+        top.AddChild(ovr);
+        var info = Ui.Expand(Ui.VBox(0));
+        top.AddChild(info);
+        info.AddChild(Ui.Label(d.Identity.FirstName, 20, Ui.TextSecondary));
+        info.AddChild(Ui.Label(d.Identity.LastName.ToUpperInvariant(), 32, Ui.Text, Ui.Black));
+        info.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años · valor {Ui.Money(d.MarketValue)}", 16, Ui.TextMuted));
+        if (d.Potential > d.Overall) left.AddChild(Ui.Label($"Potencial {d.Potential}", 17, Ui.Success, Ui.Bold));
+        var engineer = myStaff.FirstOrDefault(s => s.Role == StaffRole.RaceEngineer && s.Assignment?.Kind == "driver" && s.Assignment.DriverSlot == seat);
+        left.AddChild(Ui.Label(engineer != null ? $"Ingeniero: {StaffName(engineer)} ({Overall(engineer)})" : "Sin ingeniero de pista", 17, engineer != null ? Ui.TextSecondary : Ui.Warning));
         var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", 22);
+        grid.AddThemeConstantOverride("h_separation", 18);
+        grid.AddThemeConstantOverride("v_separation", 2);
         foreach (var key in LocalGameApi.DriverStatKeys)
-            grid.AddChild(StatRow(StatLabels[key], d.Stats.GetValueOrDefault(key), (d.Stats.GetValueOrDefault(key) - 50) * 2));
-        v.AddChild(grid);
+        {
+            var row = Ui.HBox(8);
+            row.CustomMinimumSize = new Vector2(220, 0);
+            row.AddChild(Ui.Expand(Ui.Label(StatLabels[key], 16, Ui.TextSecondary)));
+            int val = d.Stats.GetValueOrDefault(key);
+            row.AddChild(Ui.Label(val.ToString(), 17, Ui.Tone((val - 60) * 3), Ui.Bold));
+            grid.AddChild(row);
+        }
+        left.AddChild(grid);
+        h.AddChild(new RadarChart(LocalGameApi.DriverStatKeys.Select(k => StatLabels[k]).ToArray(),
+            LocalGameApi.DriverStatKeys.Select(k => (d.Stats.GetValueOrDefault(k) - 55) / 45f).ToArray(), color)
+            { CustomMinimumSize = new Vector2(330, 300) });
         return card;
     }
 
@@ -186,55 +234,50 @@ public partial class LeagueScreen
             head.AddChild(Ui.Chip(label, _marketFilter == id, () => { _marketFilter = f; Build(); }, 140));
         }
 
-        var colsPad = new MarginContainer();
-        colsPad.AddThemeConstantOverride("margin_left", 18);
-        colsPad.AddThemeConstantOverride("margin_right", 18);
-        _body.AddChild(colsPad);
-        var cols = Ui.HBox(12, colsPad);
-        void Col(string text, float w, bool expand = false)
-        {
-            var l = Ui.Caption(text, 15);
-            l.CustomMinimumSize = new Vector2(w, 0);
-            if (expand) l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            cols.AddChild(l);
-        }
-        Col("Nombre", 0, true); Col("Rol", 230); Col("País", 70); Col("Edad", 70); Col("Valoración", 140); Col("Media", 80); Col("Salario sugerido", 190); Col("Estado", 200); Col("", 180);
-
-        var visible = _staff.Where(s => _marketFilter == "ALL" || s.Role == _marketFilter).OrderByDescending(Overall).ToList();
+        var visible = _staff.Where(s => _marketFilter == "ALL" || s.Role == _marketFilter).OrderByDescending(s => s.LeagueTeamId == null).ThenByDescending(Overall).ToList();
         if (visible.Count == 0) _body.AddChild(Ui.Paragraph("No hay personal disponible en esta categoría."));
-        foreach (var s in visible)
-        {
-            bool isMine = mine != null && s.LeagueTeamId == mine.Id;
-            bool free = s.LeagueTeamId == null;
-            var r = Ui.Card(isMine ? new Color(Ui.Secondary, 0.1f) : Ui.Surface, null, 16, 8);
-            var h = Ui.HBox(12, r);
-            void Cell(Control c, float w) { c.CustomMinimumSize = new Vector2(w, c.CustomMinimumSize.Y); h.AddChild(c); }
-            h.AddChild(Ui.Expand(Ui.Label(StaffName(s), 22, Ui.Text, Ui.Bold)));
-            Cell(Ui.Label(RoleLabels[s.Role], 19, Ui.TextSecondary), 230);
-            Cell(Ui.Label(Catalog(s)?.Country.Code ?? "—", 19, Ui.TextSecondary), 70);
-            Cell(Ui.Label(StaffAge(s).ToString(), 19, Ui.TextSecondary), 70);
-            var stars = new CenterContainer();
-            stars.AddChild(Ui.Stars(Overall(s), 22));
-            Cell(stars, 140);
-            Cell(Ui.Label(Overall(s).ToString(), 24, Ui.Tone(Overall(s)), Ui.Black), 80);
-            Cell(Ui.Label(Ui.Money(LocalGameApi.SuggestedWeeklySalary(Overall(s))), 19, Ui.TextSecondary), 190);
-            var owner = TeamOfLeagueTeam(s.LeagueTeamId);
-            Control status = free ? Ui.Label("AGENTE LIBRE", 17, Ui.Success, Ui.Bold)
-                : isMine ? Ui.Label("TU EQUIPO", 17, Ui.Secondary, Ui.Bold)
-                : owner != null ? Ui.TeamTag(owner.Branding.Abbreviation, owner.Branding.PrimaryColor, null, 19) : Ui.Label("OTRO EQUIPO", 17, Ui.TextMuted);
-            var sc = Ui.HBox(0);
-            sc.CustomMinimumSize = new Vector2(200, 50);
-            status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            sc.AddChild(status);
-            h.AddChild(sc);
-            var item = s;
-            var action = free && mine != null
-                ? Ui.Button("NEGOCIAR", () => OpenNegotiation(item), Ui.Variant.Primary, 180, 54)
-                : (Control)new Control { CustomMinimumSize = new Vector2(180, 54) };
-            h.AddChild(action);
-            _body.AddChild(r);
-        }
+        var grid = new GridContainer { Columns = 3 };
+        grid.AddThemeConstantOverride("h_separation", 14);
+        grid.AddThemeConstantOverride("v_separation", 14);
+        _body.AddChild(grid);
+        foreach (var s in visible) grid.AddChild(StaffCard(s, mine));
         _body.AddChild(Ui.Paragraph("El salario sugerido se calcula a partir de la media del miembro. Puedes ajustarlo al negociar.", 17, Ui.TextMuted));
+    }
+
+    /// <summary>A member of the market as a card: initials, name, role, rating and stars, salary, owner or NEGOCIAR.</summary>
+    private Control StaffCard(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine)
+    {
+        bool isMine = mine != null && s.LeagueTeamId == mine.Id;
+        bool free = s.LeagueTeamId == null;
+        int ovr = Overall(s);
+        var card = Ui.Card(isMine ? new Color(Ui.Secondary, 0.1f) : Ui.Panel, isMine ? new Color(Ui.Secondary, 0.6f) : free ? Ui.Border : new Color(1, 1, 1, 0.04f), 18, 12);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        if (!free && !isMine) card.Modulate = new Color(1, 1, 1, 0.6f);
+        var v = Ui.VBox(8, card);
+        var h = Ui.HBox(12, v);
+        h.AddChild(Ui.Badge(Ui.Initials(StaffName(s)), Ui.Tone(ovr), 58));
+        var info = Ui.Expand(Ui.VBox(0));
+        h.AddChild(info);
+        info.AddChild(Ui.Label(StaffName(s), 21, Ui.Text, Ui.Bold));
+        info.AddChild(Ui.Label($"{RoleLabels[s.Role]} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años", 15, Ui.TextMuted));
+        var rv = Ui.VBox(0, h);
+        rv.AddChild(Ui.Label(ovr.ToString(), 34, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
+        rv.AddChild(Ui.Stars(ovr, 15));
+        var keys = LocalGameApi.StatOrder[s.Role].OrderByDescending(k => s.Stats.GetValueOrDefault(k)).Take(2);
+        v.AddChild(Ui.Label("Destaca en " + string.Join(" y ", keys.Select(k => $"{StatLabels[k].ToLowerInvariant()} ({s.Stats.GetValueOrDefault(k)})")), 15, Ui.TextSecondary));
+        var foot = Ui.HBox(10, v);
+        var owner = TeamOfLeagueTeam(s.LeagueTeamId);
+        if (free)
+        {
+            var sv = Ui.Expand(Ui.VBox(0));
+            foot.AddChild(sv);
+            sv.AddChild(Ui.Label("Pide unos", 13, Ui.TextMuted));
+            sv.AddChild(Ui.Label($"{Ui.Money(LocalGameApi.SuggestedWeeklySalary(ovr))}/sem", 19, Ui.Text, Ui.Bold));
+            if (mine != null) foot.AddChild(Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, 170, 52));
+        }
+        else if (isMine) foot.AddChild(Ui.Label($"EN TU EQUIPO · {AssignmentLabel(s.Assignment)}", 16, Ui.Secondary, Ui.Bold));
+        else if (owner != null) foot.AddChild(Ui.TeamTag(owner.Branding.Abbreviation, owner.Branding.PrimaryColor, owner.Name, 17));
+        return card;
     }
 
     // ---------- Negociación ----------

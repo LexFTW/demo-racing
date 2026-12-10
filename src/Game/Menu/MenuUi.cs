@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using Godot;
 
@@ -355,5 +356,47 @@ public partial class GradientShade : Control
     public override void _Notification(int what)
     {
         if (what == NotificationResized) QueueRedraw();
+    }
+}
+
+/// <summary>A radar of skills (0..1 each): the drivers' profile in Plantilla.</summary>
+public partial class RadarChart : Control
+{
+    private readonly string[] _labels;
+    private readonly float[] _values;
+    private readonly Color _color;
+
+    public RadarChart(string[] labels, float[] values, Color color)
+    {
+        _labels = labels;
+        _values = values;
+        _color = color;
+        MouseFilter = MouseFilterEnum.Ignore;
+    }
+
+    public override void _Draw()
+    {
+        int n = _labels.Length;
+        if (n < 3) return;
+        var c = Size / 2 + new Vector2(0, 6);
+        float r = Mathf.Min(Size.X, Size.Y) / 2 - 46;
+        Vector2 P(int i, float k) => c + new Vector2(Mathf.Sin(Mathf.Tau * i / n), -Mathf.Cos(Mathf.Tau * i / n)) * r * k;
+        foreach (float k in new[] { 0.25f, 0.5f, 0.75f, 1f })
+        {
+            var ring = Enumerable.Range(0, n + 1).Select(i => P(i % n, k)).ToArray();
+            DrawPolyline(ring, new Color(1, 1, 1, k == 1 ? 0.22f : 0.08f), 2, true);
+        }
+        for (int i = 0; i < n; i++) DrawLine(c, P(i, 1), new Color(1, 1, 1, 0.08f), 2, true);
+        var pts = Enumerable.Range(0, n).Select(i => P(i, Mathf.Clamp(_values[i], 0.05f, 1))).ToArray();
+        DrawColoredPolygon(pts, new Color(_color, 0.35f));
+        DrawPolyline(pts.Append(pts[0]).ToArray(), _color.Lightened(0.2f), 3, true);
+        foreach (var p in pts) DrawCircle(p, 5, _color.Lightened(0.35f));
+        var font = Ui.Bold;
+        for (int i = 0; i < n; i++)
+        {
+            var at = P(i, 1.17f);
+            var size = font.GetStringSize(_labels[i], HorizontalAlignment.Left, -1, 15);
+            DrawString(font, at - new Vector2(size.X / 2, -size.Y / 3), _labels[i], HorizontalAlignment.Left, -1, 15, Ui.TextSecondary);
+        }
     }
 }

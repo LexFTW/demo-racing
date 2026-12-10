@@ -298,13 +298,6 @@ public partial class LeagueScreen
         _ => "",
     };
 
-    // ---------- Reglamento ----------
-
-    private void BuildRules()
-    {
-        if (_era == null) { _body.AddChild(Ui.Paragraph("No se ha podido cargar el reglamento.")); return; }
-        _body.AddChild(EraCard(_era, MyTeam));
-    }
 }
 
 /// <summary>The circuit's outline, drawn from its centre line (the Paddock's next Grand Prix).</summary>
