@@ -9,6 +9,7 @@ namespace DemoRacing.Game;
 /// and the circuit and the ground are single big meshes, so instead of light nodes every surface of the
 /// world (track, ground, walls, grandstands, crowd, cars) gets one shared overlay pass that adds the pools
 /// of the nearest floodlights: a soft round pool under each mast, brighter on faces turned towards the lamp.
+/// The pool scales what is already drawn (read back from the screen), so lit surfaces keep their colours.
 /// </summary>
 public partial class FloodlightPools : Node
 {
@@ -22,6 +23,9 @@ uniform vec4 lights[48];
 uniform int count = 0;
 uniform float strength = 0.0;
 uniform vec3 tint : source_color = vec3(1.0, 0.93, 0.80);
+// What is already drawn there: the pool brightens it (keeping its colour: a red kerb stays red under the
+// lights) instead of washing a flat warm grey over everything.
+uniform sampler2D screen : hint_screen_texture, filter_linear;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -43,7 +47,8 @@ void fragment() {
             sum += a * a * (0.3 + 0.7 * facing);
         }
     }
-    ALBEDO = tint * min(sum, 1.3) * strength;
+    vec3 below = texture(screen, SCREEN_UV).rgb;
+    ALBEDO = (below * tint * 2.2 + tint * 0.04) * min(sum, 1.3) * strength;
 }
 ";
 

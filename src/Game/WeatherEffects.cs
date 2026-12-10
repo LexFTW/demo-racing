@@ -26,7 +26,7 @@ public partial class WeatherEffects : Node3D
     {
         Domain.Track.TimeOfDay.Night => 0.42f,
         Domain.Track.TimeOfDay.Evening => 0.35f,
-        Domain.Track.TimeOfDay.Twilight => Mathf.Lerp(0.35f, 0.42f, _phase),
+        Domain.Track.TimeOfDay.Twilight => Mathf.Lerp(0.35f, 0.42f, Mathf.Max(0, _phase)),
         _ => 0.32f,
     };
     private float _phase;
@@ -41,11 +41,12 @@ public partial class WeatherEffects : Node3D
         // Eased so a jump (a simulated session, a restart) fades over a few seconds instead of snapping.
         _phase = _phase < 0 ? phase : Mathf.MoveToward(_phase, phase, 0.02f);
         var look = DayCycle.Sample(_phase);
-        _sun.LightColor = look.SunColor;
-        _sun.RotationDegrees = look.SunRotation;
+        _sun.LightColor = look.LightColor;
+        _sun.RotationDegrees = look.LightRotation;
+        _sun.SkyMode = look.IsSun ? DirectionalLight3D.SkyModeEnum.LightAndSky : DirectionalLight3D.SkyModeEnum.LightOnly;
         _env.AmbientLightColor = look.AmbientColor;
         _env.GlowIntensity = look.Glow;
-        _baseSun = look.SunEnergy;
+        _baseSun = look.LightEnergy;
         _baseAmbient = look.AmbientEnergy;
         _baseFogEnergy = look.FogEnergy;
         _baseFogColor = look.Horizon;
@@ -164,7 +165,7 @@ public partial class WeatherEffects : Node3D
             _lamps.EmissionEnergyMultiplier = 4f * _lightsNow;
             _lamps.AlbedoColor = LampOff.Lerp(LampOn, _lightsNow);
         }
-        if (_timeOfDay != Domain.Track.TimeOfDay.Night && !(_timeOfDay == Domain.Track.TimeOfDay.Twilight && _phase > 0.6f))
+        if (_timeOfDay != Domain.Track.TimeOfDay.Night && !(_timeOfDay == Domain.Track.TimeOfDay.Twilight && _phase > DayCycle.Sunset))
         {
             _sun.LightEnergy += _baseSun * 0.3f * _lightsNow * _cloudNow;
             _env.AmbientLightEnergy += _baseAmbient * 0.2f * _lightsNow;

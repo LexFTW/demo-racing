@@ -368,6 +368,7 @@ public partial class RaceController : Node3D
             TonemapMode = Godot.Environment.ToneMapper.Linear,
         };
 
+        _sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightAndSky;
         if (timeOfDay == TimeOfDay.Twilight)
         {
             // Sunset into night: WeatherEffects moves the sky, sun, ambient light and floodlights along
@@ -386,17 +387,19 @@ public partial class RaceController : Node3D
                 sky.GroundHorizonColor = new Color("#1d2a4a");
                 sky.GroundBottomColor = new Color("#05070f");
                 env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
-                env.AmbientLightColor = new Color("#6f86c0");
-                env.AmbientLightEnergy = 0.5f;
-                // Floodlit circuit: a cool key light from high above.
-                _sun.LightColor = new Color("#dfe8ff");
-                _sun.LightEnergy = 0.75f;
+                env.AmbientLightColor = new Color("#5a6ca6");
+                env.AmbientLightEnergy = 0.4f;
+                // Floodlit circuit: a cool white key light from high above, the surroundings left darker.
+                _sun.LightColor = new Color("#eef2ff");
+                _sun.LightEnergy = 1.0f;
                 _sun.RotationDegrees = new Vector3(-75, 20, 0);
+                // It stands for the floodlights: no sun drawn in the night sky.
+                _sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
                 break;
             case TimeOfDay.Evening:
                 sky.SkyTopColor = new Color("#3b4f8a");
-                sky.SkyHorizonColor = new Color("#f2a46b");
-                sky.GroundHorizonColor = new Color("#f2a46b");
+                sky.SkyHorizonColor = new Color("#eeac7c");
+                sky.GroundHorizonColor = new Color("#eeac7c");
                 env.AmbientLightEnergy = 0.8f;
                 _sun.LightColor = new Color("#ffc58a");
                 _sun.LightEnergy = 1.1f;
@@ -423,7 +426,13 @@ public partial class RaceController : Node3D
         env.FogEnabled = true;
         env.FogMode = Godot.Environment.FogModeEnum.Depth;
         env.FogLightColor = sky.SkyHorizonColor;
-        env.FogLightEnergy = timeOfDay == TimeOfDay.Night ? 0.6f : timeOfDay == TimeOfDay.Twilight ? DayCycle.Sample(0).FogEnergy : 1f;
+        env.FogLightEnergy = timeOfDay switch
+        {
+            TimeOfDay.Night => 0.45f,
+            TimeOfDay.Evening => 0.8f,      // a warm haze, not an orange wall
+            TimeOfDay.Twilight => DayCycle.Sample(0).FogEnergy,
+            _ => 1f,
+        };
         env.FogDensity = 1f;
         env.FogSkyAffect = 1f;
         env.FogDepthCurve = 1.0f; // linear: thickens steadily instead of all at the end

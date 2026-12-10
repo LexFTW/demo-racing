@@ -285,16 +285,15 @@ public static partial class TrackBuilder
         int n = l.N;
         float lap = l.LapLength;
 
-        // Start/finish piece (with its gantry) straddling the line, grid pieces behind it.
+        // Start/finish piece (with its gantry) straddling the line. The grid behind it is painted onto the
+        // ordinary asphalt (GridMarkings), slot by slot where the cars actually line up, so it follows the
+        // road where the grid reaches back into the last corner (the kit's straight grid pieces could not).
         float startFrom = -unit;
-        // Enough grid pieces for the 20-car staggered grid behind the line (see RaceEngine.GridSlotTrackUnits).
-        int gridPieces = Mathf.Clamp((int)Mathf.Ceil((Teams.All.Count * 2 * RaceEngine.GridSlotTrackUnits * TrackLayout.Scale + 4f) / (2 * unit)), 2, 8);
-        float gridFrom = startFrom - gridPieces * 2 * unit;
+        float gridFrom = startFrom;
         // With the F1 gantry, only the road of the kit's start piece (its arch is replaced).
         var start = StartLightsGantry.FullGantry ? FlatOnly(Piece("roadStart.glb")) : Piece("roadStart.glb");
         batch.Add(start, StraightByArc(l, startFrom, unit, xOffset: 0.13f));
-        for (int k = 0; k < gridPieces; k++)
-            batch.Add(Piece("roadStartPositions.glb"), StraightByArc(l, gridFrom + k * 2 * unit, unit));
+        if (GridMarkings(l, Piece("roadStraight.glb")) is { } marks) batch.Add(marks, v => v);
 
         bool CoveredByStart(int i)
         {
@@ -385,6 +384,55 @@ public static partial class TrackBuilder
         var circuit = batch.Commit("Circuit");
         circuit.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; // flat: it only receives shadows
         return circuit;
+    }
+
+    /// <summary>
+    /// The starting grid painted on the road: for every slot (staggered left / right, one every
+    /// <see cref="RaceEngine.GridSlotTrackUnits"/> behind the line, where RaceGrid and TrafficModel put the
+    /// cars) a white box open at the back, its front bar just ahead of the car's nose. Laid along the road's own centre line, so on a bend the
+    /// boxes follow it. In world coordinates; uses the kit road's line material.
+    /// </summary>
+    private static List<Surface>? GridMarkings(TrackLayout l, List<Surface> road)
+    {
+        var paint = road.FirstOrDefault(r => r.Material?.ResourceName == "grey")?.Material;
+        if (paint == null) return null;
+        // Just above the kit road's own painted lines (its pieces are scaled up by Thickness).
+        float top = road.Where(r => r.Material?.ResourceName is "road" or "grey").SelectMany(r => r.Vertices).Max(v => v.Y) * Thickness;
+        var def = l.Def;
+        double laneUnits = Math.Min(Math.Max(def.TrackWidth * 0.3, Simulation.TrafficModel.CarWidth + 1), def.TrackWidth / 2 + 1);
+        float lane = (float)laneUnits * TrackLayout.Scale;
+        float slotArc = (float)(RaceEngine.GridSlotTrackUnits / def.Length) * l.LapLength;
+        const float width = 1.25f, length = 1.9f, bar = 0.09f;
+        float lift = top + 0.01f;
+        var verts = new List<Vector3>();
+        var idx = new List<int>();
+        // A strip along the road from arc a to arc b at lateral x0..x1, in steps so it bends with the road.
+        void Strip(float a, float b, float x0, float x1)
+        {
+            int steps = Math.Max(1, (int)Mathf.Ceil(Mathf.Abs(b - a) / 0.4f));
+            int first = verts.Count;
+            for (int k = 0; k <= steps; k++)
+            {
+                float s = Mathf.Lerp(a, b, (float)k / steps);
+                verts.Add(l.PointAt(s, x0) + Vector3.Up * lift);
+                verts.Add(l.PointAt(s, x1) + Vector3.Up * lift);
+                if (k == 0) continue;
+                int q = first + 2 * (k - 1);
+                // Both windings: MeshBatch keeps whichever faces up.
+                idx.AddRange(new[] { q, q + 1, q + 3, q, q + 3, q + 2, q, q + 3, q + 1, q, q + 2, q + 3 });
+            }
+        }
+        int slots = Teams.All.Count * 2;
+        for (int k = 0; k < slots; k++)
+        {
+            float s = -k * slotArc;
+            float x = (k % 2 == 0 ? 1 : -1) * lane;
+            float front = s + length * 0.5f;
+            Strip(front - bar, front, x - width / 2, x + width / 2);                   // front bar
+            Strip(front - length, front - bar, x - width / 2, x - width / 2 + bar);    // sides, open at the back
+            Strip(front - length, front - bar, x + width / 2 - bar, x + width / 2);
+        }
+        return new List<Surface> { new(verts.ToArray(), idx.ToArray(), paint) };
     }
 
     /// <summary>
