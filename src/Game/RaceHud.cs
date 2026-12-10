@@ -80,6 +80,7 @@ public partial class RaceHud : CanvasLayer
     private Button _fpsButton = null!;
     private PanelContainer _podium = null!;
     private VBoxContainer _podiumRows = null!;
+    private Label _podiumNote = null!;
     private Label _podiumTitle = null!;
     private Button _podiumButton = null!;
     private PanelContainer _results = null!;
@@ -867,6 +868,11 @@ public partial class RaceHud : CanvasLayer
         inner.AddChild(title);
         _podiumRows = Box(new VBoxContainer(), 6);
         inner.AddChild(_podiumRows);
+        _podiumNote = Text("", _semi, 17, Colors.White);
+        _podiumNote.HorizontalAlignment = HorizontalAlignment.Center;
+        _podiumNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _podiumNote.Visible = false;
+        inner.AddChild(_podiumNote);
         var again = Pill("NUEVO GRAN PREMIO", () => RestartRequested?.Invoke(), 320);
         _podiumButton = again;
         again.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
@@ -1517,6 +1523,13 @@ public partial class RaceHud : CanvasLayer
 
     /// <summary>Race podium button: the weekend is over.</summary>
     public void SetPodiumButton(string text) => _podiumButton.Text = text;
+
+    /// <summary>League weekends: points and race finances under the podium (empty hides it).</summary>
+    public void SetPodiumNote(string text)
+    {
+        _podiumNote.Text = text;
+        _podiumNote.Visible = text.Length > 0;
+    }
 
     /// <summary>
     /// Driver photo: from the art pack, the driver in the race suit of the team he drives for, else his

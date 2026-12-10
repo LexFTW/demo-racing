@@ -41,6 +41,10 @@ public interface IGameApi
     Task<ApiResult<List<DriverAuctionResponse>>> GetDriverAuctions(string leagueId, string? leagueTeamId); // GET  /leagues/{id}/driver-auctions
     Task<ApiResult<List<DriverAuctionResponse>>> GenerateDriverAuctions(string leagueId);        // POST /leagues/{id}/driver-auctions/generate
     Task<ApiResult<DriverAuctionResponse>> PlaceBid(string leagueId, string leagueTeamId, string auctionId, long amount); // POST .../bids
+
+    // Season
+    Task<ApiResult<SeasonResponse>> GetSeason(string leagueId);                                  // GET  /leagues/{id}/season
+    Task<ApiResult<RaceReportResponse>> SubmitRaceResult(string leagueId, RaceResultRequest req); // POST /leagues/{id}/races
 }
 
 /// <summary>Live league events (participants joining, bids, auction rounds). WebSocket <c>/ws/leagues/{id}</c> online.</summary>

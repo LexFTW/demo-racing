@@ -24,6 +24,7 @@ public partial class LeagueScreen : MenuScreen
     private List<LeagueStaffMarketItemResponse> _staff = new();
     private List<LeagueDriverResponse> _drivers = new();
     private List<DriverAuctionResponse> _auctions = new();
+    private SeasonResponse? _season;
     private VBoxContainer _body = null!;
 
     public LeagueScreen(string leagueId, Page page = Page.Summary)
@@ -49,6 +50,7 @@ public partial class LeagueScreen : MenuScreen
         _staff = await Menu.Call(Menu.Api.GetStaffMarket(_leagueId)) ?? new();
         if (_staff.Count == 0) _staff = await Menu.Call(Menu.Api.GenerateStaff(_leagueId), false) ?? new();
         _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? new();
+        _season = await Menu.Call(Menu.Api.GetSeason(_leagueId), false);
         if (_page == Page.Auctions || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
         Build();
     }
@@ -75,6 +77,9 @@ public partial class LeagueScreen : MenuScreen
             case "DriverAuctionRoundChanged":
                 if (message.Payload.TryGetProperty("round", out var round)) Menu.Toast($"Comienza la ronda {round.GetInt32()}");
                 break;
+            case "RaceResultRecorded":
+                if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);
+                break;
             case "DriverAuctionsResolved":
                 Menu.Toast("Subastas resueltas: ya conoces a tus pilotos", MainMenu.ToastKind.Success);
                 break;
@@ -95,6 +100,8 @@ public partial class LeagueScreen : MenuScreen
             case Page.Market: BuildMarket(); break;
             case Page.Auctions: BuildAuctions(); break;
             case Page.Finances: BuildFinances(); break;
+            case Page.Calendar: BuildCalendar(); break;
+            case Page.Standings: BuildStandings(); break;
             default: BuildSummary(); break;
         }
     }
@@ -135,10 +142,10 @@ public partial class LeagueScreen : MenuScreen
             h.AddChild(b);
         }
         Item("Resumen", Page.Summary, true);
-        Item("Calendario", Page.Calendar, false);
+        Item("Calendario", Page.Calendar, true);
         Item("Coches", Page.Cars, false);
         Item("Personal", Page.Personal, true);
-        Item("Clasificación", Page.Standings, false);
+        Item("Clasificación", Page.Standings, true);
         Item("Mercado", Page.Market, true);
         Item("Subastas", Page.Auctions, true);
         Item("Finanzas", Page.Finances, true);
@@ -171,15 +178,19 @@ public partial class LeagueScreen : MenuScreen
             LeagueStatus.DriverAuction => ("Los 22 pilotos salen a subasta a ciegas. Cada ronda revela más datos: puja con cabeza, solo puedes fichar a dos.", "IR A SUBASTAS", Page.Auctions),
             LeagueStatus.StaffNegotiations => ("La liga está en la fase de negociación del personal. Completa tu ingeniería, departamentos y pit crew.", "IR AL MERCADO", Page.Market),
             LeagueStatus.Preseason => ("La pretemporada está en marcha. Revisa tu plantilla y tus finanzas antes del primer Gran Premio.", "VER PERSONAL", Page.Personal),
-            LeagueStatus.Season => ("La temporada está en marcha. Corre el Gran Premio con tus pilotos.", "", Page.Summary),
-            _ => ("Esta liga ha finalizado.", "", Page.Summary),
+            LeagueStatus.Season => (NextRoundText(), "VER CALENDARIO", Page.Calendar),
+            _ => (ChampionText(), "VER CLASIFICACIÓN", Page.Standings),
         };
         sv.AddChild(Ui.Paragraph(text, 21));
         var actions = Ui.HBox(14, sv);
         if (action.Length > 0) actions.AddChild(Ui.Button(action + "  ›", () => Go(target), Ui.Variant.Primary, 280, 70));
-        if (league.Status is LeagueStatus.Season or LeagueStatus.Preseason && mine != null)
-            actions.AddChild(Ui.Button("CORRER GRAN PREMIO  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
-                _leagueTeams.ToDictionary(t => t.TeamId, t => t.DriverIds.ToList())), Ui.Variant.Primary, 340, 70));
+        if (league.Status == LeagueStatus.Season && mine != null && NextRound is { } next)
+            actions.AddChild(Ui.Button($"CORRER RONDA {next.Round}  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
+                Lineup(), next.TrackId, next.Round), Ui.Variant.Primary, 320, 70));
+        if (league.Status == LeagueStatus.Preseason && mine != null)
+            actions.AddChild(Ui.Button("TEST DE PRETEMPORADA  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId,
+                Lineup(), _league!.Calendar.FirstOrDefault()), Ui.Variant.Primary, 340, 70));
+        if (LastRace is { } last && mine != null) sv.AddChild(LastRaceCard(last, mine));
         if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId && league.Status != LeagueStatus.Season)
         {
             sv.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(0, 2) });
@@ -197,6 +208,7 @@ public partial class LeagueScreen : MenuScreen
         var f = mine.Finances;
         side.AddChild(SummaryCard("Finanzas", new[]
         {
+            ("Caja", Ui.Money(f.Balance)),
             ("Presupuesto de fichajes", Ui.Money(f.TransferBudget)),
             ("Presupuesto de desarrollo", Ui.Money(f.DevelopmentBudget)),
             ("Nómina de pilotos disponible", Ui.Money(f.DriverPayroll.Remaining)),
@@ -209,6 +221,16 @@ public partial class LeagueScreen : MenuScreen
             ("Empleados", $"{myStaff.Count} / 6"),
             ("Pilotos", mine.DriverIds.Count == 0 ? "—" : string.Join(", ", mine.DriverIds.Select(DriverName))),
         }, "VER PLANTILLA", () => Go(Page.Personal)));
+        if (_season is { } season)
+        {
+            var me = season.Teams.FirstOrDefault(t => t.Id == mine.TeamId);
+            side.AddChild(SummaryCard("Temporada", new[]
+            {
+                ("Carreras", $"{season.Races.Count} / {season.Calendar.Count}"),
+                ("Constructores", me == null ? "—" : $"{me.Position}º · {me.Points} pts"),
+                ("Líder", season.Teams.FirstOrDefault() is { } lead ? $"{Team(lead.Id)?.Name} · {lead.Points} pts" : "—"),
+            }, "CLASIFICACIÓN", () => Go(Page.Standings)));
+        }
     }
 
     private string DriverName(string driverId) =>
@@ -242,10 +264,12 @@ public partial class LeagueScreen : MenuScreen
         grid.AddThemeConstantOverride("h_separation", 18);
         grid.AddThemeConstantOverride("v_separation", 18);
         _body.AddChild(grid);
+        grid.AddChild(MoneyCard("Caja", f.Balance, "Lo que dejan las carreras: ingresos menos gastos de cada Gran Premio."));
         grid.AddChild(MoneyCard("Presupuesto de fichajes", f.TransferBudget, "Para pujar por pilotos en las subastas."));
         grid.AddChild(MoneyCard("Presupuesto de desarrollo", f.DevelopmentBudget, "Para desarrollar las piezas del coche."));
         grid.AddChild(PayrollCard("Nómina de pilotos", f.DriverPayroll, "por temporada"));
         grid.AddChild(PayrollCard("Nómina de personal", f.StaffPayroll, "por semana"));
+        BuildRaceFinances(mine);
     }
 
     private static Control MoneyCard(string title, long amount, string note)

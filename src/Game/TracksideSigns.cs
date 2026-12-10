@@ -257,6 +257,7 @@ public partial class FlagPanels : Node3D
         _blink = status is RaceStatus.SafetyCar or RaceStatus.Vsc;
         for (int i = 0; i < _panels.Count; i++)
         {
+            if (!_panels[i].Node.IsInsideTree()) continue; // the circuit is being rebuilt between sessions
             var pos = _panels[i].Node.GlobalPosition;
             Color c = Dark;
             if (status == RaceStatus.RedFlag) c = Red;

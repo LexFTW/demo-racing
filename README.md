@@ -627,6 +627,17 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
   - Al resolver, cada piloto va a la puja más alta de un equipo que aún tenga plaza y dinero. El precio sale del presupuesto de fichajes y una quinta parte de su valor pasa a la nómina de pilotos. Los asientos que queden vacíos se cubren gratis con los pilotos no vendidos.
 - **Carrera**: `Drivers.UseLineup` sienta la parrilla según la liga, y `Drivers.KeyOf` es el id estable de cada piloto.
 
+### Temporada: calendario, puntos y dinero por carrera
+
+- **Calendario**: al crear la liga eliges qué Grandes Premios se corren (todos marcados por defecto, mínimo uno). Las rondas siguen siempre el orden del campeonato real (`LeagueCalendar`): Baréin, Mónaco, Barcelona, Austria, Gran Bretaña, Bélgica, España (Madring), Summit, São Paulo y Abu Dabi. Las ligas guardadas antes de esto corren el calendario completo.
+- **Correr una ronda**: en temporada, el Resumen y el Calendario tienen **CORRER RONDA N**, que abre el fin de semana en el circuito de esa ronda. Al caer la bandera a cuadros el resultado se envía a la liga (`POST /leagues/{id}/races`) y el podio muestra tus puntos, ingresos, gastos y la caja; **VOLVER A LA LIGA** te devuelve al menú. En pretemporada hay un **TEST DE PRETEMPORADA** que no puntúa. La última ronda cierra la liga.
+- **Puntos**: 25-18-15-12-10-8-6-4-2-1 del 1º al 10º, como en la F1 actual (sin punto por vuelta rápida desde 2025). Los abandonos no puntúan. Empates en la clasificación: victorias, podios y mejor resultado. Las páginas **Calendario** y **Clasificación** (pilotos y constructores) ya están activas.
+- **Dinero por carrera** (`RaceEconomy`), para los 11 equipos, se suma a la nueva **Caja** de cada escudería (empieza en 20 M para el mejor coche y baja 1 M por puesto):
+  - Ingresos: patrocinadores (de 4,5 M el mejor coche a 2,5 M el peor), derechos de TV (1,5 M), premios por posición de cada coche (de 3 M al ganador a 200 K al 22º) y un bonus de 300 K por cada coche que acaba dentro del objetivo de los patrocinadores (top 2 el mejor coche, top 22 el peor).
+  - Gastos: logística (900 K en Europa, 1,8 M fuera), operativa del fin de semana (1,2 M), 60 K por parada, 2 M de reparación por abandono, dos semanas de nómina de personal y la nómina de pilotos repartida entre las carreras del calendario.
+  - En **Finanzas** ves el desglose de la última carrera, el neto de cada ronda y el total de la temporada.
+- Endpoints nuevos: `GET /leagues/{id}/season` (calendario, clasificaciones e informes de carrera) y `POST /leagues/{id}/races`.
+
 ## Tests
 
 ```

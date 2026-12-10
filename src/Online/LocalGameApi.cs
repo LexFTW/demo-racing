@@ -68,6 +68,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<StaffNegotiationResponse> Negotiations { get; set; } = new();
         public List<LeagueDriverResponse> Drivers { get; set; } = new();
         public List<Auction> Auctions { get; set; } = new();
+        public List<RaceReportResponse> Races { get; set; } = new();
     }
 
     private readonly ILocalStore _store;
@@ -80,6 +81,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     {
         _store = store;
         _s = Read(store.Load());
+        // Leagues saved before calendars existed race the full season.
+        foreach (var l in _s.Leagues.Where(l => l.Calendar.Count == 0)) l.Calendar = LeagueCalendar.Normalize(null);
     }
 
     private static State Read(string? json)
@@ -215,6 +218,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             DriverPayroll = new Payroll { Available = 40_000_000 - rank * 2_000_000L },
             StaffPayroll = new Payroll { Available = 450_000 - rank * 15_000L },
             DevelopmentBudget = 80_000_000 - rank * 4_000_000L,
+            Balance = 20_000_000 - rank * 1_000_000L,
         };
     }
 
@@ -271,6 +275,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             OwnerId = request.OwnerId,
             CurrentSeasonId = NewId(),
             CreatedAt = Now(),
+            Calendar = LeagueCalendar.Normalize(request.Calendar),
         };
         _s.Leagues.Add(league);
         foreach (var t in Teams.All)

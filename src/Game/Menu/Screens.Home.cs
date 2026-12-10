@@ -1,5 +1,8 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using DemoRacing.Domain;
 using DemoRacing.Online;
 using Godot;
 
@@ -226,6 +229,7 @@ public partial class CreateLeagueScreen : MenuScreen
 {
     private int _maxPlayers = 10;
     private string _visibility = "public";
+    private readonly HashSet<string> _calendar = new(LeagueCalendar.DefaultOrder);
 
     public override Task Refresh()
     {
@@ -237,8 +241,9 @@ public partial class CreateLeagueScreen : MenuScreen
         outer.AddChild(Ui.Title("Crear una liga", 36));
         outer.AddChild(Ui.Caption("Configura tu campeonato y prepárate para competir"));
 
-        var cols = Ui.HBox(36);
-        outer.AddChild(Ui.Scroll(cols));
+        var content = Ui.VBox(26);
+        outer.AddChild(Ui.Scroll(content));
+        var cols = Ui.HBox(36, content);
 
         var left = Ui.VBox(14, cols);
         left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -277,10 +282,12 @@ public partial class CreateLeagueScreen : MenuScreen
         priv.Pressed += () => { _visibility = "private"; Paint(); };
         Paint();
 
+        Button create = null!;
+        BuildCalendar(content, () => create);
+
         var foot = Ui.HBox(14, outer);
         foot.AddChild(Ui.Spacer());
         foot.AddChild(Ui.Button("CANCELAR", () => Menu.Go(new HomeScreen()), Ui.Variant.Secondary, 220, 70));
-        Button create = null!;
         create = Ui.Button("CREAR LIGA", async () =>
         {
             create.Disabled = true;
@@ -291,12 +298,70 @@ public partial class CreateLeagueScreen : MenuScreen
                 Type = _visibility,
                 MaxPlayers = _maxPlayers,
                 OwnerId = Menu.User!.UserId,
+                Calendar = LeagueCalendar.DefaultOrder.Where(_calendar.Contains).ToList(),
             }));
-            create.Disabled = false;
+            create.Disabled = _calendar.Count == 0;
             if (league != null) Menu.Go(new LobbyScreen(league.Id));
         }, Ui.Variant.Primary, 260, 70);
         foot.AddChild(create);
         return Task.CompletedTask;
+    }
+
+    /// <summary>The season: one toggle per Grand Prix, numbered in calendar order.</summary>
+    private void BuildCalendar(VBoxContainer parent, Func<Button> createButton)
+    {
+        var head = Ui.HBox(14, parent);
+        var section = Section("Calendario", "Elige los Grandes Premios de la temporada (se corren en el orden del campeonato)");
+        section.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        head.AddChild(section);
+        var count = Ui.Label("", 22, Ui.Text, Ui.Bold);
+        head.AddChild(count);
+        var grid = new GridContainer { Columns = 5, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 12);
+        grid.AddThemeConstantOverride("v_separation", 12);
+        parent.AddChild(grid);
+        var buttons = new List<(Button Button, Label Round, string TrackId)>();
+
+        void Paint()
+        {
+            int round = 0;
+            foreach (var (b, label, id) in buttons)
+            {
+                bool on = _calendar.Contains(id);
+                Paint1(b, on);
+                label.Text = on ? $"RONDA {++round}" : "NO SE CORRE";
+                label.AddThemeColorOverride("font_color", on ? Ui.Primary : Ui.TextMuted);
+            }
+            count.Text = _calendar.Count == 1 ? "1 carrera" : $"{_calendar.Count} carreras";
+            if (createButton() is { } create) create.Disabled = _calendar.Count == 0;
+        }
+
+        foreach (var e in LeagueCalendar.Events)
+        {
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 118), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var v = Ui.VBox(2);
+            v.MouseFilter = MouseFilterEnum.Ignore;
+            v.SetAnchorsPreset(LayoutPreset.FullRect);
+            v.OffsetLeft = 16; v.OffsetTop = 12; v.OffsetRight = -12; v.OffsetBottom = -10;
+            var round = Ui.Label("", 15, Ui.Primary, Ui.Bold);
+            v.AddChild(round);
+            var name = Ui.Label(e.Name, 20, Ui.Text, Ui.Bold);
+            name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            v.AddChild(name);
+            v.AddChild(Ui.Label(e.Country, 16, Ui.TextSecondary));
+            foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+            b.AddChild(v);
+            string id = e.TrackId;
+            b.Pressed += () => { if (!_calendar.Remove(id)) _calendar.Add(id); Paint(); };
+            grid.AddChild(b);
+            buttons.Add((b, round, id));
+        }
+
+        var quick = Ui.HBox(12, parent);
+        quick.AddChild(Ui.Button("TODOS", () => { _calendar.UnionWith(LeagueCalendar.DefaultOrder); Paint(); }, Ui.Variant.Ghost, 180, 58));
+        quick.AddChild(Ui.Button("NINGUNO", () => { _calendar.Clear(); Paint(); }, Ui.Variant.Ghost, 180, 58));
+        quick.AddChild(Ui.Label("Necesitas al menos un Gran Premio.", 17, Ui.TextMuted));
+        Callable.From(Paint).CallDeferred();
     }
 
     private static Control Section(string title, string subtitle)

@@ -84,4 +84,8 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<DriverAuctionResponse>> PlaceBid(string leagueId, string leagueTeamId, string auctionId, long amount) =>
         Send<DriverAuctionResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/driver-auctions/{E(auctionId)}/bids",
             new PlaceBidRequest { Amount = amount, IdempotencyKey = Guid.NewGuid().ToString() });
+
+    public Task<ApiResult<SeasonResponse>> GetSeason(string leagueId) => Send<SeasonResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/season");
+    public Task<ApiResult<RaceReportResponse>> SubmitRaceResult(string leagueId, RaceResultRequest req) =>
+        Send<RaceReportResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/races", req);
 }

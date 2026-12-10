@@ -79,6 +79,8 @@ public static class GameSession
     public static Dictionary<string, List<string>>? Lineup;
     public static string? LeagueId;
     public static string? TrackId;
+    /// <summary>League round (1-based) this weekend scores for; null for a test or a quick race.</summary>
+    public static int? Round;
 
     public static void Clear()
     {
@@ -86,6 +88,7 @@ public static class GameSession
         Lineup = null;
         LeagueId = null;
         TrackId = null;
+        Round = null;
     }
 
     public const string MenuScene = "res://scenes/Main.tscn";

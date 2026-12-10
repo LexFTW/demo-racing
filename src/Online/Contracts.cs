@@ -63,6 +63,8 @@ public sealed class LeagueResponse
     public string OwnerId { get; set; } = "";
     public string CurrentSeasonId { get; set; } = "";
     public string CreatedAt { get; set; } = "";
+    /// <summary>Track ids of the season's rounds, in order (picked when the league is created).</summary>
+    public List<string> Calendar { get; set; } = new();
 }
 
 public sealed class CreateLeagueRequest
@@ -72,6 +74,8 @@ public sealed class CreateLeagueRequest
     public string Type { get; set; } = "public";
     public int MaxPlayers { get; set; } = 10;
     public string OwnerId { get; set; } = "";
+    /// <summary>Circuits to race (track ids). Empty = the full calendar; the server keeps the season order.</summary>
+    public List<string> Calendar { get; set; } = new();
 }
 
 public sealed class AddParticipantRequest
@@ -124,6 +128,8 @@ public sealed class TeamFinances
     public Payroll DriverPayroll { get; set; } = new();
     public Payroll StaffPayroll { get; set; } = new();
     public long DevelopmentBudget { get; set; }
+    /// <summary>Cash: race income minus race expenses through the season.</summary>
+    public long Balance { get; set; }
 }
 
 public sealed class LeagueTeamResponse
@@ -337,4 +343,103 @@ public sealed class RealtimeMessage
     public string Type { get; set; } = "";
     public string? EventId { get; set; }
     public JsonElement Payload { get; set; }
+}
+
+// ---------- Season: calendar, results, points and race finances ----------
+
+public static class RoundStatus
+{
+    public const string Done = "done";
+    public const string Next = "next";
+    public const string Upcoming = "upcoming";
+}
+
+public sealed class CalendarRound
+{
+    /// <summary>1-based round number.</summary>
+    public int Round { get; set; }
+    public string TrackId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Country { get; set; } = "";
+    public string Status { get; set; } = RoundStatus.Upcoming;
+    public string? WinnerDriverId { get; set; }
+    public string? WinnerTeamId { get; set; }
+}
+
+/// <summary>One car in a race result, as the client sends it.</summary>
+public sealed class RaceEntry
+{
+    public string CarId { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    /// <summary>Stable driver key (<c>Drivers.KeyOf</c>), the same id the league drivers use.</summary>
+    public string DriverId { get; set; } = "";
+    /// <summary>Classified position, 1..22 (retired cars at the back, in the order they stopped).</summary>
+    public int Position { get; set; }
+    public bool Retired { get; set; }
+    public int PitStops { get; set; }
+    /// <summary>Filled by the server.</summary>
+    public int Points { get; set; }
+}
+
+public sealed class RaceResultRequest
+{
+    /// <summary>1-based round this result is for (must be the next one).</summary>
+    public int Round { get; set; }
+    public string TrackId { get; set; } = "";
+    public List<RaceEntry> Entries { get; set; } = new();
+}
+
+/// <summary>An income (positive) or expense (negative) of one race.</summary>
+public sealed class MoneyLine
+{
+    public string Label { get; set; } = "";
+    public long Amount { get; set; }
+}
+
+public sealed class TeamRaceFinances
+{
+    public string LeagueTeamId { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    public List<MoneyLine> Lines { get; set; } = new();
+    public long Income { get; set; }
+    public long Expenses { get; set; }
+    public long Net { get; set; }
+    public long BalanceAfter { get; set; }
+    public int Points { get; set; }
+}
+
+public sealed class RaceReportResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public int Round { get; set; }
+    public string TrackId { get; set; } = "";
+    public string CreatedAt { get; set; } = "";
+    public List<RaceEntry> Classification { get; set; } = new();
+    public List<TeamRaceFinances> Finances { get; set; } = new();
+}
+
+public sealed class StandingRow
+{
+    public int Position { get; set; }
+    /// <summary>Driver key (drivers' table) or team id (constructors').</summary>
+    public string Id { get; set; } = "";
+    /// <summary>The driver's current team (drivers' table) or the team itself.</summary>
+    public string TeamId { get; set; } = "";
+    public int Points { get; set; }
+    public int Wins { get; set; }
+    public int Podiums { get; set; }
+    /// <summary>Best finish (99 = none).</summary>
+    public int Best { get; set; }
+}
+
+public sealed class SeasonResponse
+{
+    public string LeagueId { get; set; } = "";
+    public List<CalendarRound> Calendar { get; set; } = new();
+    /// <summary>1-based round to race next; Calendar.Count + 1 once the season is over.</summary>
+    public int NextRound { get; set; } = 1;
+    public List<StandingRow> Drivers { get; set; } = new();
+    public List<StandingRow> Teams { get; set; } = new();
+    public List<RaceReportResponse> Races { get; set; } = new();
 }

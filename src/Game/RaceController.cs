@@ -19,11 +19,7 @@ public partial class RaceController : Node3D
     [Export] public int TotalLaps { get; set; } = 30;
     [Export] public string PlayerTeamId { get; set; } = "astonmartin";
 
-    private static readonly string[] TrackOrder =
-    {
-        "barcelona-circuit", "bahrain-circuit", "silverstone-circuit", "spa-circuit",
-        "austria-circuit", "brasil-circuit", "madring-circuit", "summit-circuit", "monaco-circuit", "yasmarina-circuit",
-    };
+    private static readonly string[] TrackOrder = LeagueCalendar.DefaultOrder.ToArray();
 
     private RaceEngine _engine = null!;
     private TrackLayout? _layout;
@@ -104,6 +100,8 @@ public partial class RaceController : Node3D
         if (Menu.GameSession.PlayerTeamId is { } team) PlayerTeamId = team;
         if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup);
         if (Menu.GameSession.TrackId is { } track) TrackId = track;
+        // Each league round gets its own weekend (weather, incidents).
+        if (Menu.GameSession.Round is { } round) Seed += (uint)(round * 7919);
         _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
         _weatherFx = new WeatherEffects { Name = "Weather" };
         AddChild(_weatherFx);
@@ -189,6 +187,8 @@ public partial class RaceController : Node3D
         };
         _hud.RestartRequested += () =>
         {
+            // A scored league round ends the weekend: back to the league, which shows the report.
+            if (_leagueReported) { GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene); return; }
             Seed++;
             StartRace();
         };
@@ -250,6 +250,7 @@ public partial class RaceController : Node3D
                 StartSession(SessionType.Race);
                 break;
             default:
+                if (_leagueReported) { GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene); return; }
                 Seed++;
                 StartRace();
                 break;
@@ -313,6 +314,7 @@ public partial class RaceController : Node3D
         _pausedForSetup = false;
         _hud.SetTrackName(track.Name);
         _hud.SetPodiumButton("NUEVO GRAN PREMIO");
+        _hud.SetPodiumNote("");
         _hud.SetSpeed(_engine.Speed);
         if (session == SessionType.Race)
         {
@@ -619,6 +621,7 @@ public partial class RaceController : Node3D
         _lightsShown = snapshot.StartLights;
         UpdateIncidents(snapshot);
         UpdateFlags(snapshot);
+        if (_stage == SessionType.Race && snapshot.Status == RaceStatus.Finished && !_leagueReported && !_leagueReporting) ReportLeagueRace(snapshot);
         _hud.SetRunning(_engine.IsRunning, _engine.IsFinished);
         _hud.SetOrders(_followedCarId != null ? _engine.PlayerOrders(_followedCarId) : null);
     }

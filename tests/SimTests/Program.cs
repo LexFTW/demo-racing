@@ -832,6 +832,47 @@ void OnlineChecks()
     Drivers.UseGenerated();
     api.AdvanceLeagueStage(league.Id).Wait();
     Check(api.AdvanceLeagueStage(league.Id).Result.Value?.Status == LeagueStatus.Season, "the league moves on to preseason and season");
+
+    // The season: calendar, points and race money.
+    var picked = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Corta", MaxPlayers = 2, OwnerId = me.UserId,
+        Calendar = new() { "yasmarina-circuit", "nope", "bahrain-circuit", "bahrain-circuit" } }).Result.Value!;
+    Check(picked.Calendar.SequenceEqual(new[] { "bahrain-circuit", "yasmarina-circuit" }), $"the picked circuits become the calendar, in season order ({string.Join(", ", picked.Calendar)})");
+    Check(league.Calendar.SequenceEqual(LeagueCalendar.DefaultOrder), "no pick means the full calendar");
+
+    List<RaceEntry> Result(int shift)
+    {
+        Drivers.UseLineup(lineup);
+        var order = Drivers.All.Select((d, i) => (d, i)).OrderBy(x => (x.i + shift * 5) % Drivers.All.Count).Select(x => x.d).ToList();
+        var list = order.Select((d, i) => new RaceEntry { CarId = d.Id, TeamId = d.TeamId, DriverId = Drivers.KeyOf(d), Position = i + 1, Retired = i >= 20, PitStops = 1 }).ToList();
+        Drivers.UseGenerated();
+        return list;
+    }
+    var cal = league.Calendar;
+    Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 2, TrackId = cal[1], Entries = Result(0) }).Result.IsFailure, "results must come in calendar order");
+    Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[1], Entries = Result(0) }).Result.IsFailure, "and for the round's circuit");
+    long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
+    var round1 = api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[0], Entries = Result(0) }).Result;
+    var report = round1.Value!;
+    Check(round1.IsSuccess && report.Classification.Sum(c => c.Points) == 101 && report.Classification[0].Points == 25
+        && report.Classification.Where(c => c.Retired).All(c => c.Points == 0), "points: 25-18-15-12-10-8-6-4-2-1, nothing for a retirement");
+    var fm = report.Finances.First(f => f.TeamId == "ferrari");
+    long cashAfter = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
+    Check(report.Finances.Count == 11 && cashAfter - cashBefore == fm.Net && fm.Net == fm.Income - fm.Expenses && fm.Lines.Any(l => l.Amount < 0),
+        $"every team gets its race finances, paid into the cash (Ferrari {fm.Income:N0} in, {fm.Expenses:N0} out)");
+    var crashed = report.Finances.First(f => report.Classification.Any(c => c.Retired && c.TeamId == f.TeamId));
+    Check(crashed.Lines.Any(l => l.Label.StartsWith("Reparaciones")), "a retirement costs a repair");
+    var winnerTeam = report.Classification[0].TeamId;
+    Check(report.Finances.First(f => f.TeamId == winnerTeam).Lines.Any(l => l.Label == "Premios por posición" && l.Amount >= RaceEconomy.PrizeMoney[0]), "the winner earns the top prize");
+    for (int r = 2; r <= cal.Count; r++)
+        api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = r, TrackId = cal[r - 1], Entries = Result(r - 1) }).Wait();
+    var season = api.GetSeason(league.Id).Result.Value!;
+    Check(season.Races.Count == cal.Count && season.Calendar.All(c => c.Status == RoundStatus.Done && c.WinnerDriverId != null)
+        && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.Closed, "the last round closes the season");
+    Check(season.Drivers.Sum(d => d.Points) == 101 * cal.Count && season.Teams.Sum(t => t.Points) == 101 * cal.Count && season.Teams.Count == 11
+        && season.Drivers.Zip(season.Drivers.Skip(1)).All(p => p.First.Points >= p.Second.Points),
+        $"standings add up and are sorted (champion {season.Drivers[0].Id} {season.Drivers[0].Points} pts)");
+    Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = cal.Count + 1, TrackId = cal[0], Entries = Result(0) }).Result.IsFailure, "no results after the season ends");
+    Check(new LocalGameApi(store).GetSeason(league.Id).Result.Value!.Races.Count == cal.Count, "the season survives a restart");
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
