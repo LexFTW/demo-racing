@@ -54,6 +54,7 @@ public partial class LeagueScreen : MenuScreen
     private List<DriverAuctionResponse> _auctions = new();
     private SeasonResponse? _season;
     private EraResponse? _era;
+    private TimelineResponse? _timeline;
     private VBoxContainer _body = null!;
 
     public LeagueScreen(string leagueId, Page page = Page.Summary)
@@ -82,6 +83,7 @@ public partial class LeagueScreen : MenuScreen
         _season = await Menu.Call(Menu.Api.GetSeason(_leagueId), false);
         await LoadCars();
         _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
+        _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
         if (_page == Page.Auctions || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
         Build();
     }
@@ -134,8 +136,8 @@ public partial class LeagueScreen : MenuScreen
         _body = Ui.VBox(16);
         var section = Sections.First(x => x.Pages.Contains(_page));
         if (section.Pages.Length > 1) AddChild(BuildTabs(section.Pages));
-        var scroll = Ui.Scroll(_body);
-        AddChild(scroll);
+        if (_page == Page.Summary) AddChild(BuildPaddock());
+        else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
         switch (_page)
         {
@@ -150,7 +152,8 @@ public partial class LeagueScreen : MenuScreen
             case Page.Calendar: BuildCalendar(); break;
             case Page.Standings: BuildStandings(); break;
             case Page.Cars: BuildCars(); break;
-            default: BuildSummary(); break;
+            case Page.Summary: break;
+            default: break;
         }
     }
 

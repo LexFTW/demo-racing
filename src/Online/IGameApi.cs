@@ -58,6 +58,10 @@ public interface IGameApi
     // Eras
     Task<ApiResult<EraResponse>> GetEra(string leagueId, string? leagueTeamId);                  // GET  /leagues/{id}/era?leagueTeamId=
     Task<ApiResult<EraResponse>> VoteEra(string leagueId, EraVoteRequest req);                   // POST /leagues/{id}/era/votes
+
+    // League calendar (days)
+    Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId);        // GET  /leagues/{id}/timeline?leagueTeamId=
+    Task<ApiResult<TimelineResponse>> AdvanceTime(string leagueId, string? leagueTeamId);        // POST /leagues/{id}/time/advance
 }
 
 /// <summary>Live league events (participants joining, bids, auction rounds). WebSocket <c>/ws/leagues/{id}</c> online.</summary>

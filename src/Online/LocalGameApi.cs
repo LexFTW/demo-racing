@@ -107,6 +107,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s = Read(store.Load());
         // Leagues saved before calendars existed race the full season.
         foreach (var l in _s.Leagues.Where(l => l.Calendar.Count == 0)) l.Calendar = LeagueCalendar.Normalize(null);
+        foreach (var l in _s.Leagues.Where(l => string.IsNullOrEmpty(l.CurrentDate))) l.CurrentDate = Iso(DefaultDate(l));
         // Staff payrolls were raised: leagues saved with the old (smaller) ones get the new amount.
         foreach (var t in _s.LeagueTeams)
             if (t.Finances.StaffPayroll.Available < StartingFinances(t.TeamId).StaffPayroll.Available)
@@ -302,6 +303,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             CurrentSeasonId = NewId(),
             CreatedAt = Now(),
             Calendar = LeagueCalendar.Normalize(request.Calendar),
+            CurrentDate = Iso(LeagueCalendar.Winter(1)),
         };
         _s.Leagues.Add(league);
         foreach (var t in Teams.All)
@@ -418,6 +420,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 break;
             case LeagueStatus.Preseason:
                 league.Status = LeagueStatus.Season;
+                league.CurrentDate = Iso(SeasonStart(league));
+                league.LastSponsorRound = 0;
                 break;
             case LeagueStatus.Offseason:
             case LeagueStatus.Closed:

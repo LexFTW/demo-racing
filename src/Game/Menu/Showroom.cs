@@ -1,0 +1,74 @@
+using DemoRacing.Domain;
+using Godot;
+
+namespace DemoRacing.Game.Menu;
+
+/// <summary>
+/// The team's car turning slowly on a turntable in a light studio, as the background of the Paddock
+/// (F1's My Team hub): own 3D world in a SubViewport, the team colour on the back wall's stripes.
+/// </summary>
+public partial class Showroom : SubViewportContainer
+{
+    private readonly Node3D _turntable = new();
+
+    public Showroom(Team team, Driver driver)
+    {
+        Stretch = true;
+        MouseFilter = MouseFilterEnum.Ignore;
+        var vp = new SubViewport { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa2X, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        AddChild(vp);
+        var world = new Node3D();
+        vp.AddChild(world);
+        var teamColor = new Color(team.Color);
+
+        world.AddChild(new WorldEnvironment
+        {
+            Environment = new Environment
+            {
+                BackgroundMode = Environment.BGMode.Color,
+                BackgroundColor = new Color(0.78f, 0.79f, 0.82f),
+                AmbientLightSource = Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.92f, 0.94f, 1f),
+                AmbientLightEnergy = 0.55f,
+                TonemapMode = Environment.ToneMapper.Filmic,
+                SsaoEnabled = false,
+            },
+        });
+
+        static StandardMaterial3D Mat(Color c, float rough, float metal = 0, float emission = 0) => new()
+        {
+            AlbedoColor = c, Roughness = rough, Metallic = metal,
+            EmissionEnabled = emission > 0, Emission = c, EmissionEnergyMultiplier = emission,
+        };
+        void Mesh(Mesh mesh, Material mat, Vector3 pos, Vector3? rot = null, Node3D? parent = null) =>
+            (parent ?? world).AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = pos, RotationDegrees = rot ?? Vector3.Zero });
+
+        // Studio: a glossy floor, the back wall with the team's stripes, side panels.
+        Mesh(new PlaneMesh { Size = new Vector2(40, 40) }, Mat(new Color(0.66f, 0.67f, 0.7f), 0.22f, 0.15f), Vector3.Zero);
+        Mesh(new BoxMesh { Size = new Vector3(18, 8, 0.2f) }, Mat(new Color(0.9f, 0.9f, 0.92f), 0.6f), new Vector3(0, 4, -5.5f));
+        for (int i = 0; i < 3; i++)
+            Mesh(new BoxMesh { Size = new Vector3(0.35f - i * 0.08f, 9, 0.05f) }, Mat(teamColor, 0.5f, 0, 0.25f),
+                new Vector3(2.6f + i * 0.7f, 3.5f, -5.35f), new Vector3(0, 0, -28));
+        Mesh(new BoxMesh { Size = new Vector3(0.2f, 8, 14) }, Mat(new Color(0.84f, 0.85f, 0.88f), 0.6f), new Vector3(-7.5f, 4, 0));
+
+        // The turntable: a dark disc with a lit ring in the team colour.
+        Mesh(new CylinderMesh { TopRadius = 1.75f, BottomRadius = 1.75f, Height = 0.05f, RadialSegments = 64 }, Mat(new Color(0.32f, 0.33f, 0.36f), 0.2f, 0.4f), new Vector3(0, 0.025f, 0));
+        Mesh(new TorusMesh { InnerRadius = 1.74f, OuterRadius = 1.78f, Rings = 64 }, Mat(teamColor, 0.4f, 0, 0.9f), new Vector3(0, 0.05f, 0));
+        world.AddChild(_turntable);
+        _turntable.Position = new Vector3(0, 0.05f, 0);
+        var car = CarView.Showroom(team, driver);
+        _turntable.AddChild(car);
+        _turntable.RotationDegrees = new Vector3(0, 35, 0);
+
+        world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-58, 30, 0), LightEnergy = 1.25f, ShadowEnabled = true, ShadowBlur = 2.5f });
+        world.AddChild(new OmniLight3D { Position = new Vector3(-3, 3.5f, 3), OmniRange = 12, LightEnergy = 1.1f, LightColor = new Color(0.95f, 0.97f, 1f) });
+        world.AddChild(new OmniLight3D { Position = new Vector3(3.5f, 2.5f, -2), OmniRange = 10, LightEnergy = 0.7f, LightColor = teamColor.Lerp(Colors.White, 0.6f) });
+
+        var cam = new Camera3D { Fov = 31, Current = true };
+        world.AddChild(cam);
+        cam.Position = new Vector3(2.9f, 1.15f, 3.2f);
+        cam.LookAtFromPosition(cam.Position, new Vector3(-0.75f, 0.3f, 0), Vector3.Up);
+    }
+
+    public override void _Process(double delta) => _turntable.RotateY((float)delta * 0.22f);
+}

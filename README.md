@@ -602,7 +602,17 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
   - **Campeonato**: Calendario, Clasificación y Reglamento.
   - **Sede**: Instalaciones y Finanzas.
 - Las secciones con varias páginas las muestran como pestañas arriba, en lugar de apilarlo todo.
-- El Paddock enseña lo único que toca hacer ahora: el próximo GP con el trazado y un botón **CORRER** grande, o la fase en curso con su acción. Al lado van avisos que llevan directos a su página (piezas nuevas sin montar, piezas gastadas, fábrica parada, votación de era, puestos de personal libres…). Los avisos que piden acción ponen un número en el icono de su sección. Desde la liga (en pretemporada o temporada) se corre el Gran Premio con tu equipo y los pilotos que has fichado, y el menú de la carrera tiene **MENÚ PRINCIPAL** para volver.
+- El **Paddock** es como el centro de operaciones del modo Mi Equipo de los F1 de Codemasters:
+  - El coche de tu equipo gira en una plataforma en un estudio, con los colores del equipo en la pared y el anillo.
+  - A la izquierda, la tarjeta grande **AVANZAR TIEMPO** con la fecha de hoy y, debajo, los próximos días.
+  - Abajo a la izquierda, el **próximo Gran Premio** con su fecha, el código del país y el trazado.
+  - A la derecha, los avisos como banners que llevan a su página, y el resumen de la última carrera.
+- El calendario de la liga va por días (`LocalGameApi.Time`). Cada GP cae en su domingo habitual del año (Baréin el 8 de marzo… Abu Dabi el 6 de diciembre).
+  - La temporada arranca diez días antes del primer GP.
+  - **AVANZAR TIEMPO** salta al siguiente evento. El primero es el acto de patrocinador del miércoles, que da 300 K a cada equipo; el siguiente, el domingo del GP. Ahí el tiempo se para y el botón pasa a **IR AL GRAN PREMIO**.
+  - Tras la carrera, el calendario pasa al lunes. Ese día se ven las piezas que llegan, las obras que terminan, el cierre de la votación de era y el fin de temporada.
+  - Fuera de la temporada, la tarjeta pasa de fase o empieza la temporada siguiente.
+  - Endpoints: `GET /leagues/{id}/timeline` y `POST /leagues/{id}/time/advance`.
 
 Usa los recursos de la web: las fuentes Formula1 (Regular/Bold para el texto y Wide para los títulos; si faltan, se usa Titillium), el logo y las fotos de las tarjetas de inicio, en `assets/fonts/f1` y `assets/ui`.
 

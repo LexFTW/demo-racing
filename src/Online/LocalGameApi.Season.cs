@@ -126,6 +126,9 @@ public sealed partial class LocalGameApi
             Classification = classification, Finances = finances,
         };
         _s.Races.Add(report);
+        // The calendar moves to the Monday after the race (a sponsor event skipped on the way is still held).
+        if (league.LastSponsorRound < next) PaySponsors(league, next);
+        league.CurrentDate = Iso(LeagueCalendar.Date(req.TrackId, league.SeasonNumber).AddDays(1));
         var built = AdvanceFactories(leagueId, classification);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });

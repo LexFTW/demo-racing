@@ -10,21 +10,21 @@ namespace DemoRacing.Domain;
 /// </summary>
 public static class LeagueCalendar
 {
-    public sealed record Event(string TrackId, string Name, string Country, string CountryCode, bool FlyAway);
+    public sealed record Event(string TrackId, string Name, string Country, string CountryCode, bool FlyAway, int Month, int Day);
 
     /// <summary>Season order, as in the real calendar (Bahrain opens, Abu Dhabi closes).</summary>
     public static readonly IReadOnlyList<Event> Events = new[]
     {
-        new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true),
-        new Event("monaco-circuit", "GP de Mónaco", "Mónaco", "MC", false),
-        new Event("barcelona-circuit", "GP de Barcelona-Catalunya", "España", "ES", false),
-        new Event("austria-circuit", "GP de Austria", "Austria", "AT", false),
-        new Event("silverstone-circuit", "GP de Gran Bretaña", "Reino Unido", "GB", false),
-        new Event("spa-circuit", "GP de Bélgica", "Bélgica", "BE", false),
-        new Event("madring-circuit", "GP de España", "España", "ES", false),
-        new Event("summit-circuit", "GP de Summit", "Estados Unidos", "US", true),
-        new Event("brasil-circuit", "GP de São Paulo", "Brasil", "BR", true),
-        new Event("yasmarina-circuit", "GP de Abu Dabi", "Emiratos Árabes Unidos", "AE", true),
+        new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true, 3, 8),
+        new Event("monaco-circuit", "GP de Mónaco", "Mónaco", "MC", false, 6, 7),
+        new Event("barcelona-circuit", "GP de Barcelona-Catalunya", "España", "ES", false, 6, 14),
+        new Event("austria-circuit", "GP de Austria", "Austria", "AT", false, 6, 28),
+        new Event("silverstone-circuit", "GP de Gran Bretaña", "Reino Unido", "GB", false, 7, 5),
+        new Event("spa-circuit", "GP de Bélgica", "Bélgica", "BE", false, 7, 26),
+        new Event("madring-circuit", "GP de España", "España", "ES", false, 9, 13),
+        new Event("summit-circuit", "GP de Summit", "Estados Unidos", "US", true, 10, 25),
+        new Event("brasil-circuit", "GP de São Paulo", "Brasil", "BR", true, 11, 8),
+        new Event("yasmarina-circuit", "GP de Abu Dabi", "Emiratos Árabes Unidos", "AE", true, 12, 6),
     };
 
     public static readonly IReadOnlyList<string> DefaultOrder = Events.Select(e => e.TrackId).ToList();
@@ -34,7 +34,27 @@ public static class LeagueCalendar
     public static bool IsKnown(string trackId) => ById.ContainsKey(trackId);
 
     public static Event Get(string trackId) =>
-        ById.TryGetValue(trackId, out var e) ? e : new Event(trackId, trackId, "", "", false);
+        ById.TryGetValue(trackId, out var e) ? e : new Event(trackId, trackId, "", "", false, 7, 1);
+
+    /// <summary>First year of a league's first season.</summary>
+    public const int FirstYear = 2026;
+
+    /// <summary>The Grand Prix's Sunday in the given season (its usual weekend of the year).</summary>
+    public static DateOnly Date(string trackId, int season)
+    {
+        var e = Get(trackId);
+        var d = new DateOnly(FirstYear + season - 1, e.Month, e.Day);
+        return d.AddDays(((int)DayOfWeek.Sunday - (int)d.DayOfWeek + 7) % 7);
+    }
+
+    /// <summary>The team's sponsor event of each round: the Wednesday of the race week.</summary>
+    public static DateOnly SponsorDay(DateOnly gp) => gp.AddDays(-4);
+
+    /// <summary>Where the calendar sits before the season (and after the winter break): early January.</summary>
+    public static DateOnly Winter(int season) => new(FirstYear + season - 1, 1, 12);
+
+    /// <summary>Paid to every team at each round's sponsor event.</summary>
+    public const long SponsorEventFee = 300_000;
 
     /// <summary>
     /// A league's calendar from the circuits it picked: known ids only, no repeats, in season order.

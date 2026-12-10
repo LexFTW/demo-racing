@@ -9,9 +9,8 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// Paddock: the league's home, made for a phone. On the left, the one thing to do now (the next Grand
-/// Prix with a big CORRER button, or the current phase); on the right, short alert tiles with a count that
-/// take you straight to what needs attention (new parts, worn parts, an idle factory, the era vote…).
+/// Paddock: the league's home, as F1's My Team hub (see <see cref="BuildPaddock"/>). Alerts take you
+/// straight to what needs attention (new parts, worn parts, an idle factory, the era vote…).
 /// </summary>
 public partial class LeagueScreen
 {
@@ -56,111 +55,255 @@ public partial class LeagueScreen
     /// <summary>Alerts that call for action (not the informative ones) per section, for the bottom bar.</summary>
     private int Badge(string section) => Alerts().Count(a => a.Section == section && a.Color != Ui.TextSecondary && section != "Paddock");
 
-    private void BuildSummary()
+    private static readonly string[] Months = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
+    private static readonly string[] Weekdays = { "domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado" };
+
+    private static DateOnly? ParseDate(string? iso) =>
+        DateOnly.TryParseExact(iso ?? "", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
+
+    private static string Cap(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
+
+    private static Color PanelBg => new(0.06f, 0.07f, 0.1f, 0.93f);
+
+    /// <summary>
+    /// The Paddock as F1's My Team hub: the team's car on a turntable fills the screen; on the left the
+    /// big AVANZAR card with today's date and the coming days; alerts as banners on the right; the next
+    /// Grand Prix in the bottom-left corner.
+    /// </summary>
+    private Control BuildPaddock()
+    {
+        var stage = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        var mine = MyTeam;
+        if (mine != null && Teams.All.FirstOrDefault(t => t.Id == mine.TeamId) is { } team)
+        {
+            var driver = Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
+            var room = new Showroom(team, driver);
+            room.SetAnchorsPreset(LayoutPreset.FullRect);
+            stage.AddChild(room);
+        }
+
+        var left = Ui.VBox(0);
+        left.SetAnchorsPreset(LayoutPreset.LeftWide);
+        left.OffsetLeft = 6; left.OffsetTop = 6; left.OffsetRight = 700; left.OffsetBottom = -6;
+        stage.AddChild(left);
+        left.AddChild(AdvanceCard());
+        left.AddChild(UpcomingList());
+        left.AddChild(Ui.Spacer(false));
+        if (NextGpCard() is { } gp) left.AddChild(gp);
+
+        var right = Ui.VBox(12);
+        right.SetAnchorsPreset(LayoutPreset.RightWide);
+        right.OffsetLeft = -720; right.OffsetTop = 6; right.OffsetRight = -6; right.OffsetBottom = -6;
+        stage.AddChild(right);
+        foreach (var alert in Alerts().Where(a => a.Color != Ui.TextSecondary).Take(3)) right.AddChild(AlertBanner(alert));
+        right.AddChild(Ui.Spacer(false));
+        if (LastRace is { } last && mine != null)
+        {
+            var card = LastRaceCard(last, mine);
+            right.AddChild(card);
+        }
+        return stage;
+    }
+
+    /// <summary>AVANZAR: today's date in big type and the one action that moves the league on.</summary>
+    private Control AdvanceCard()
     {
         var league = _league!;
         var mine = MyTeam;
-        var row = Ui.HBox(18, _body);
-        row.SizeFlagsVertical = SizeFlags.ExpandFill;
-
-        var hero = Ui.Card(Ui.Panel, new Color(Ui.Primary, 0.45f), 26, 20);
-        hero.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        hero.SizeFlagsStretchRatio = 1.35f;
-        hero.CustomMinimumSize = new Vector2(0, 600);
-        row.AddChild(hero);
-        BuildHero(Ui.VBox(10, hero), league, mine);
-
-        var side = Ui.VBox(12, row);
-        side.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        if (mine == null) { side.AddChild(Ui.Paragraph("No se ha encontrado la escudería asignada a tu usuario.")); return; }
-        foreach (var alert in Alerts().Take(5)) side.AddChild(AlertTile(alert));
-        if (LastRace is { } last) side.AddChild(LastRaceCard(last, mine));
-    }
-
-    private void BuildHero(VBoxContainer v, LeagueResponse league, LeagueTeamResponse? mine)
-    {
-        var me = _season?.Teams.FirstOrDefault(t => t.Id == mine?.TeamId);
-        string standing = me == null || _season!.Races.Count == 0 ? "" : $"{me.Position}º en constructores · {me.Points} pts";
-        if (league.Status == LeagueStatus.Season && NextRound is { } next)
+        var today = ParseDate(_timeline?.Today ?? league.CurrentDate);
+        string title, sub = "";
+        Action? action = null;
+        bool primary = true;
+        if (league.Status == LeagueStatus.Season && _timeline != null && NextRound is { } next)
         {
-            var top = Ui.HBox(18, v);
-            var info = Ui.VBox(4);
-            info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            top.AddChild(info);
-            info.AddChild(Ui.Caption($"Ronda {next.Round} de {_season!.Calendar.Count}", 17));
-            info.AddChild(Ui.Title(next.Name, 38));
-            info.AddChild(Ui.Label(next.Country, 20, Ui.TextSecondary));
-            if (standing.Length > 0) info.AddChild(Ui.Label(standing, 20, Ui.Text, Ui.Bold));
-            var outline = new TrackOutline(TrackLibrary.Get(next.TrackId)) { CustomMinimumSize = new Vector2(300, 190) };
-            top.AddChild(outline);
-            v.AddChild(Ui.Spacer(false));
-            if (mine != null)
-                v.AddChild(Ui.Button("CORRER  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId), Ui.Variant.Primary, 0, 92));
-            return;
-        }
-
-        var (title, text, action, target) = league.Status switch
-        {
-            LeagueStatus.DriverAuction => ("Subasta de pilotos", "Los 22 pilotos salen a subasta a ciegas: cada ronda revela más datos. Solo puedes fichar a dos.", "IR A LAS SUBASTAS", Page.Auctions),
-            LeagueStatus.StaffNegotiations => ("Fichajes de personal", "Completa tu ingeniería, los jefes de departamento y el pit crew.", "IR AL MERCADO", Page.Market),
-            LeagueStatus.Preseason => ("Pretemporada", $"Prepara el coche y el equipo antes del {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.", "IR A LA FÁBRICA", Page.Factory),
-            LeagueStatus.Offseason or LeagueStatus.Closed => ($"Fin de la temporada {league.SeasonNumber}", ChampionText(), "VER CLASIFICACIÓN", Page.Standings),
-            _ => ("Temporada", NextRoundText(), "VER CALENDARIO", Page.Calendar),
-        };
-        v.AddChild(Ui.Caption($"Temporada {league.SeasonNumber} · {Eras.Get(league.EraId).Name}", 17));
-        v.AddChild(Ui.Title(title, 38));
-        v.AddChild(Ui.Paragraph(text, 20, Ui.TextSecondary));
-        if (standing.Length > 0) v.AddChild(Ui.Label(standing, 20, Ui.Text, Ui.Bold));
-        v.AddChild(Ui.Spacer(false));
-        var actions = Ui.HBox(12, v);
-        actions.AddChild(Ui.Expand(Ui.Button(action + "  ›", () => Go(target), Ui.Variant.Secondary, 0, 76)));
-        if (league.Status == LeagueStatus.Preseason && mine != null)
-            actions.AddChild(Ui.Expand(Ui.Button("TEST  ›", () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), league.Calendar.FirstOrDefault(), null, Cars(), league.EraId), Ui.Variant.Ghost, 0, 76)));
-        // On the on-device server the owner moves the league on.
-        if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId && league.Status != LeagueStatus.Season)
-        {
-            string label = league.Status switch
+            if (_timeline.AtGrandPrix && mine != null)
             {
-                LeagueStatus.Offseason or LeagueStatus.Closed => $"EMPEZAR LA TEMPORADA {league.SeasonNumber + 1}",
+                title = "IR AL GRAN PREMIO";
+                sub = next.Name;
+                action = () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId);
+            }
+            else
+            {
+                title = "AVANZAR TIEMPO";
+                sub = _timeline.Entries.FirstOrDefault() is { } e ? $"Siguiente: {e.Title.ToLowerInvariant()}" : "";
+                action = async () =>
+                {
+                    var r = await Menu.Call(Menu.Api.AdvanceTime(_leagueId, MyTeam?.Id));
+                    if (r == null) return;
+                    if (r.AtGrandPrix) Menu.Toast($"Fin de semana de carrera: {next.Name}", MainMenu.ToastKind.Success);
+                    else Menu.Toast($"Acto de patrocinador: +{Ui.Money(LeagueCalendar.SponsorEventFee)}", MainMenu.ToastKind.Success);
+                    await Refresh();
+                };
+            }
+        }
+        else if (GameServices.Local is { } local && league.OwnerId == Menu.User?.UserId)
+        {
+            title = league.Status switch
+            {
+                LeagueStatus.Offseason or LeagueStatus.Closed => $"EMPEZAR TEMPORADA {league.SeasonNumber + 1}",
                 LeagueStatus.Preseason => "EMPEZAR LA TEMPORADA",
                 _ => "SIGUIENTE FASE",
             };
-            v.AddChild(Ui.Button(label + "  ›", async () =>
+            sub = PhaseText(league);
+            action = async () =>
             {
                 var r = await Menu.Call(local.AdvanceLeagueStage(_leagueId));
                 if (r != null) { Menu.Toast($"Fase: {HomeScreen.StatusLabel(r.Status)}", MainMenu.ToastKind.Success); await Refresh(); }
-            }, Ui.Variant.Primary, 0, 92));
+            };
         }
-    }
+        else { title = HomeScreen.StatusLabel(league.Status).ToUpperInvariant(); sub = PhaseText(league); primary = false; }
 
-    /// <summary>A big tappable alert: a coloured edge, the text and a chevron.</summary>
-    private Control AlertTile(Alert alert)
-    {
-        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 74) };
-        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 190) };
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
         {
-            var box = Ui.Box(st is "pressed" or "hover_pressed" ? new Color(alert.Color, 0.22f) : new Color(alert.Color, 0.1f), 12, 20, 10);
-            box.BorderColor = alert.Color;
-            box.BorderWidthLeft = 8;
+            var box = Ui.Box(st is "pressed" or "hover_pressed" ? new Color(Ui.Primary, 0.35f) : st == "hover" ? new Color(0.12f, 0.08f, 0.1f, 0.96f) : PanelBg, 4, 0, 0);
+            box.BorderColor = primary ? Ui.Primary : Ui.Border;
+            box.SetBorderWidthAll(3);
+            box.BorderWidthTop = 8;
             b.AddThemeStyleboxOverride(st, box);
         }
-        var h = Ui.HBox(10);
+        var h = Ui.HBox(24);
         h.MouseFilter = MouseFilterEnum.Ignore;
         h.SetAnchorsPreset(LayoutPreset.FullRect);
-        h.OffsetLeft = 26; h.OffsetRight = -18;
-        var label = Ui.Label(alert.Text, 21, Ui.Text, Ui.Bold);
-        label.MouseFilter = MouseFilterEnum.Ignore;
-        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        h.AddChild(label);
-        var arrow = Ui.Label("›", 34, alert.Color, Ui.Bold);
-        arrow.MouseFilter = MouseFilterEnum.Ignore;
-        arrow.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        h.AddChild(arrow);
+        h.OffsetLeft = 28; h.OffsetRight = -24; h.OffsetTop = 16; h.OffsetBottom = -14;
+        var info = Ui.VBox(6);
+        info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        info.Alignment = BoxContainer.AlignmentMode.Center;
+        h.AddChild(info);
+        info.AddChild(Ui.Title(title, 38));
+        if (sub.Length > 0) { var l = Ui.Paragraph(sub, 19, Ui.TextSecondary); info.AddChild(l); }
+        if (today is { } d)
+        {
+            var date = Ui.HBox(10, info);
+            date.AddChild(Ui.Label(d.Day.ToString(), 64, Ui.Text, Ui.Black));
+            var md = Ui.VBox(0, date);
+            md.Alignment = BoxContainer.AlignmentMode.Center;
+            md.AddChild(Ui.Label(Cap(Months[d.Month - 1]), 22, Ui.Text, Ui.Bold));
+            md.AddChild(Ui.Label(Cap(Weekdays[(int)d.DayOfWeek]) + $" · {d.Year}", 20, Ui.TextSecondary));
+        }
+        h.AddChild(Ui.Label("›", 80, primary ? Ui.Primary : Ui.TextMuted, Ui.Black));
+        foreach (var c in h.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
         b.AddChild(h);
+        if (action != null) b.Pressed += action; else b.Disabled = true;
+        return b;
+    }
+
+    private string PhaseText(LeagueResponse league) => league.Status switch
+    {
+        LeagueStatus.DriverAuction => "Subasta de pilotos: puja en Equipo › Subastas.",
+        LeagueStatus.StaffNegotiations => "Ficha a tu personal en Equipo › Mercado.",
+        LeagueStatus.Preseason => $"Pretemporada: prepara el coche. Primera carrera: {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
+        LeagueStatus.Offseason or LeagueStatus.Closed => ChampionText(),
+        _ => "",
+    };
+
+    /// <summary>The coming days: date, a coloured mark and what happens.</summary>
+    private Control UpcomingList()
+    {
+        var card = Ui.Card(PanelBg, new Color(0, 0, 0, 0), 22, 10);
+        var v = Ui.VBox(2, card);
+        var entries = _timeline?.Entries ?? new List<TimelineEntry>();
+        if (entries.Count == 0)
+        {
+            v.AddChild(Ui.Label(_league!.Status == LeagueStatus.Season ? "Sin eventos próximos" : "El calendario arranca con la temporada", 18, Ui.TextMuted));
+            return card;
+        }
+        string? lastDate = null;
+        foreach (var e in entries.Take(5))
+        {
+            var row = Ui.HBox(14, v);
+            row.CustomMinimumSize = new Vector2(0, 50);
+            var d = ParseDate(e.Date);
+            var day = Ui.Label(e.Date == lastDate || d == null ? "" : $"{d.Value.Day} {Months[d.Value.Month - 1][..3]}", 20, Ui.TextSecondary, Ui.Bold);
+            day.CustomMinimumSize = new Vector2(84, 0);
+            day.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(day);
+            lastDate = e.Date;
+            var color = e.Kind switch
+            {
+                TimelineKind.GrandPrix => Ui.Primary,
+                TimelineKind.Sponsor => Ui.Success,
+                TimelineKind.Vote => Ui.Secondary,
+                TimelineKind.SeasonEnd => Ui.Warning,
+                _ => Ui.TextSecondary,
+            };
+            row.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 36), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            var text = Ui.VBox(0, row);
+            text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            text.Alignment = BoxContainer.AlignmentMode.Center;
+            text.AddChild(Ui.Label(e.Title, e.Kind == TimelineKind.GrandPrix ? 20 : 19, e.Kind == TimelineKind.GrandPrix ? Ui.Text : Ui.TextSecondary, Ui.Bold));
+            if (e.Detail.Length > 0) text.AddChild(Ui.Label(e.Detail, 15, Ui.TextMuted));
+        }
+        return card;
+    }
+
+    /// <summary>PRÓXIMO GRAN PREMIO: its date, the country's code as a flag chip and the name.</summary>
+    private Control? NextGpCard()
+    {
+        var league = _league!;
+        string? trackId = league.Status == LeagueStatus.Season ? NextRound?.TrackId : league.Status == LeagueStatus.Preseason ? league.Calendar.FirstOrDefault() : null;
+        if (trackId == null) return null;
+        var e = LeagueCalendar.Get(trackId);
+        var date = LeagueCalendar.Date(trackId, league.SeasonNumber);
+        var card = Ui.Card(PanelBg, Ui.Primary, 22, 12);
+        var v = Ui.VBox(6, card);
+        v.AddChild(Ui.Caption("Próximo Gran Premio", 17));
+        var h = Ui.HBox(14, v);
+        h.AddChild(Ui.Label(date.Day.ToString(), 52, Ui.Text, Ui.Black));
+        var md = Ui.VBox(0, h);
+        md.Alignment = BoxContainer.AlignmentMode.Center;
+        md.AddChild(Ui.Label(Cap(Months[date.Month - 1]), 19, Ui.Text, Ui.Bold));
+        md.AddChild(Ui.Label(Cap(Weekdays[(int)date.DayOfWeek]), 17, Ui.TextSecondary));
+        h.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(3, 50), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        var flag = Ui.Card(new Color(1, 1, 1, 0.9f), new Color(1, 1, 1, 0.9f), 8, 2);
+        flag.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        flag.AddChild(Ui.Label(e.CountryCode, 17, new Color(0.08f, 0.09f, 0.12f), Ui.Black));
+        h.AddChild(flag);
+        var name = Ui.Label(e.Name.ToUpperInvariant(), 21, Ui.Text, Ui.Bold);
+        name.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        h.AddChild(name);
+        h.AddChild(new TrackOutline(TrackLibrary.Get(trackId)) { CustomMinimumSize = new Vector2(120, 80) });
+        return card;
+    }
+
+    /// <summary>An alert as the hub's banners: dark red card, a title and a line, tappable.</summary>
+    private Control AlertBanner(Alert alert)
+    {
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 92) };
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var box = Ui.Box(st is "pressed" or "hover_pressed" ? new Color(alert.Color.Darkened(0.2f), 0.95f) : new Color(alert.Color.Darkened(0.45f), 0.92f), 4, 0, 0);
+            box.BorderColor = alert.Color;
+            box.BorderWidthRight = 8;
+            b.AddThemeStyleboxOverride(st, box);
+        }
+        var v = Ui.VBox(2);
+        v.MouseFilter = MouseFilterEnum.Ignore;
+        v.SetAnchorsPreset(LayoutPreset.FullRect);
+        v.OffsetLeft = 22; v.OffsetRight = -28;
+        v.Alignment = BoxContainer.AlignmentMode.Center;
+        var t = Ui.Label(alert.Text.ToUpperInvariant(), 21, Colors.White, Ui.Black, HorizontalAlignment.Right);
+        t.MouseFilter = MouseFilterEnum.Ignore;
+        v.AddChild(t);
+        var hint = Ui.Label(AlertHint(alert.Target), 16, new Color(1, 1, 1, 0.75f), null, HorizontalAlignment.Right);
+        hint.MouseFilter = MouseFilterEnum.Ignore;
+        v.AddChild(hint);
+        b.AddChild(v);
         b.Pressed += () => Go(alert.Target);
         return b;
     }
+
+    private static string AlertHint(Page target) => target switch
+    {
+        Page.Cars => "Coche › Piezas",
+        Page.Factory => "Coche › Fábrica",
+        Page.Rules => "Campeonato › Reglamento",
+        Page.Auctions => "Equipo › Subastas",
+        Page.Market => "Equipo › Mercado",
+        Page.Facilities => "Sede › Instalaciones",
+        _ => "",
+    };
 
     // ---------- Reglamento ----------
 

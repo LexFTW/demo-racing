@@ -875,6 +875,17 @@ void OnlineChecks()
     var cal = league.Calendar;
     Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 2, TrackId = cal[1], Entries = Result(0) }).Result.IsFailure, "results must come in calendar order");
     Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[1], Entries = Result(0) }).Result.IsFailure, "and for the round's circuit");
+    // The calendar in days: sponsor event on the Wednesday, the Grand Prix on the Sunday, where time stops.
+    var tl0 = api.GetTimeline(league.Id, ferrari.Id).Result.Value!;
+    var gp1 = LeagueCalendar.Date(cal[0], 1);
+    Check(tl0.Today == gp1.AddDays(-10).ToString("yyyy-MM-dd") && tl0.Entries[0].Kind == TimelineKind.Sponsor && tl0.Entries.Any(e => e.Kind == TimelineKind.GrandPrix && e.Date == tl0.NextGpDate) && !tl0.AtGrandPrix,
+        $"the season starts ten days before the first GP ({tl0.Today}; GP on {tl0.NextGpDate})");
+    long cashT = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
+    var tl1 = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!;
+    Check(tl1.Today == LeagueCalendar.SponsorDay(gp1).ToString("yyyy-MM-dd") && api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance - cashT == LeagueCalendar.SponsorEventFee,
+        "advancing reaches the sponsor event (paid to every team)");
+    var tl2 = api.AdvanceTime(league.Id, ferrari.Id).Result.Value!;
+    Check(tl2.AtGrandPrix && tl2.Today == tl2.NextGpDate && api.AdvanceTime(league.Id, ferrari.Id).Result.IsFailure, "then the Grand Prix, where time stops until it is raced");
     long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     var round1 = api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[0], Entries = Result(0) }).Result;
     var report = round1.Value!;
@@ -889,6 +900,7 @@ void OnlineChecks()
     var winnerTeam = report.Classification[0].TeamId;
     Check(report.Finances.First(f => f.TeamId == winnerTeam).Lines.Any(l => l.Label == "Premios por posición" && l.Amount >= RaceEconomy.PrizeMoney[0]), "the winner earns the top prize");
     // Round 1 built the one-race front wing; round 2 builds the engine (two units).
+    Check(api.GetLeague(league.Id).Result.Value!.CurrentDate == gp1.AddDays(1).ToString("yyyy-MM-dd"), "after the race the calendar moves to the Monday");
     var afterR1 = api.GetDevelopment(league.Id, ferrari.Id).Result.Value!;
     var wing = afterR1.Parts.FirstOrDefault(p => p.Type == "FrontWing" && p.FittedTo == null);
     Check(wing != null && wing.Performance > 0 && wing.Name.EndsWith("Mk2") && afterR1.Projects.Count == 1,

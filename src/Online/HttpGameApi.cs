@@ -105,4 +105,8 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<EraResponse>> GetEra(string leagueId, string? leagueTeamId) =>
         Send<EraResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/era" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
     public Task<ApiResult<EraResponse>> VoteEra(string leagueId, EraVoteRequest req) => Send<EraResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/era/votes", req);
+    public Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId) =>
+        Send<TimelineResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/timeline" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
+    public Task<ApiResult<TimelineResponse>> AdvanceTime(string leagueId, string? leagueTeamId) =>
+        Send<TimelineResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/time/advance" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
 }

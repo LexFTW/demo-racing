@@ -74,6 +74,10 @@ public sealed class LeagueResponse
     public int EraStartSeason { get; set; } = 1;
     /// <summary>The era voted for next (from mid-season of the era's last season), or null.</summary>
     public string? NextEraId { get; set; }
+    /// <summary>Today in the league's calendar (yyyy-MM-dd): advanced by the managers, stopped by each Grand Prix.</summary>
+    public string CurrentDate { get; set; } = "";
+    /// <summary>Last round whose sponsor event has been held (this season).</summary>
+    public int LastSponsorRound { get; set; }
 }
 
 public sealed class CreateLeagueRequest
@@ -604,4 +608,35 @@ public sealed class PrepRequest
     /// <summary>AERO, POWERTRAIN or CHASSIS.</summary>
     public string Department { get; set; } = "";
     public long Amount { get; set; }
+}
+
+// ---------- League calendar (days) ----------
+
+public static class TimelineKind
+{
+    public const string GrandPrix = "gp";
+    public const string Sponsor = "sponsor";
+    public const string Design = "design";
+    public const string Works = "works";
+    public const string Vote = "vote";
+    public const string SeasonEnd = "season-end";
+}
+
+public sealed class TimelineEntry
+{
+    public string Date { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Detail { get; set; } = "";
+}
+
+public sealed class TimelineResponse
+{
+    public string LeagueId { get; set; } = "";
+    public string Today { get; set; } = "";
+    public List<TimelineEntry> Entries { get; set; } = new();
+    public string? NextGpDate { get; set; }
+    public int? NextGpRound { get; set; }
+    /// <summary>Today is the next Grand Prix: time stops until it is raced.</summary>
+    public bool AtGrandPrix { get; set; }
 }

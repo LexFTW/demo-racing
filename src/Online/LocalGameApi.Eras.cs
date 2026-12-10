@@ -148,6 +148,8 @@ public sealed partial class LocalGameApi
         }
         league.SeasonNumber++;
         league.Status = LeagueStatus.Preseason;
+        league.CurrentDate = Iso(LeagueCalendar.Winter(league.SeasonNumber));
+        league.LastSponsorRound = 0;
         OpenEraVoteIfDue(league);
         foreach (var team in teams.Where(IsAiTeam)) RunAiFactory(team, league.Id);
     }

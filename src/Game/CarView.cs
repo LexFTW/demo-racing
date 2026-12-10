@@ -187,6 +187,15 @@ void fragment() {
         }
     }
 
+    /// <summary>The team's car on its own, for the menu's showroom (no track, no audio).</summary>
+    public static Node3D Showroom(Team team, Driver driver)
+    {
+        if (ResourceLoader.Exists(F1Model)) return BuildF1(team, driver, HelmetAccent(driver), out _, out _);
+        var root = ModelLibrary.Instance(ModelLibrary.CarKit + "race.glb", CarScale);
+        ApplyLivery(root, new Color(team.Color));
+        return root;
+    }
+
     private static Node3D BuildF1(Team teamInfo, Driver driver, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
     {
         var holder = ModelLibrary.Instance(F1Model, 1f);
