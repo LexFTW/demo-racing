@@ -175,6 +175,9 @@ public static partial class TrackBuilder
             PropBatch(spec.Dir + file, spec.Scale, Anchored(spec.Dir + file, basis, origin, spec.Scale));
             var core = origin + away * ((spec.BackM - spec.FrontM) / 2 * spec.Scale * depthScale);
             structures.Add(new Structure(core, TrackLayout.YawOf(l.Def.Headings[i]), fullDepth * depthScale, spec.HeightM * spec.Scale, false));
+            // Floodlights on the roof edge over the garages, one bank per garage (see AddPitLights).
+            foreach (float dx in new[] { -3f, 3f })
+                PitFronts.Add((origin + basis.X * (dx * spec.Scale), -away, spec.HeightM * spec.Scale));
             // Crews in front of the two garages of each bay.
             foreach (float dx in new[] { -3f, 3f })
             {

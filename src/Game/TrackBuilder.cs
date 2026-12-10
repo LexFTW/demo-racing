@@ -869,6 +869,7 @@ public static partial class TrackBuilder
 
     private static void AddPitBuildings(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
     {
+        PitFronts.Clear();
         // Silverstone's Wing, Barcelona's pit building... instead of a row of kit garages.
         if (AddPitChain(root, layout, structures, crowd)) return;
         var pit = layout.Def.PitLane;
@@ -891,6 +892,44 @@ public static partial class TrackBuilder
             Place(root, garage, pos, layout.Def.Headings[i], faceTrack);
             crowd.AddGarage(garage, garageSize);
             structures.Add(new Structure(pos, TrackLayout.YawOf(layout.Def.Headings[i]) + faceTrack, garageSize, 0.7f * garageSize, false));
+            var toPits = -layout.Side[i] * layout.PitSign;
+            PitFronts.Add((pos + toPits * (garageSize / 2), toPits, 0.7f * garageSize));
+        }
+    }
+
+    /// <summary>The pit building's front edge, garage by garage: a point at the foot of the front wall, the
+    /// direction it faces (towards the pit lane) and the roof height, for the floodlights on its roof.</summary>
+    private static readonly List<(Vector3 Front, Vector3 Facing, float Height)> PitFronts = new();
+
+    /// <summary>
+    /// Floodlights on the pit building: a bank of lamps on the roof edge over every garage, tilted down at the
+    /// pit lane and the pit wall, lit with the circuit's floodlights; their pools light the pit lane.
+    /// </summary>
+    private static void AddPitLights(Node3D holder)
+    {
+        if (FloodlightMaterial == null || PitFronts.Count == 0) return;
+        var head = new BoxMesh { Size = new Vector3(0.55f, 0.32f, 0.12f), Material = FloodlightMaterial };
+        var frame = new BoxMesh { Size = new Vector3(1.5f, 0.08f, 0.08f), Material = new StandardMaterial3D { AlbedoColor = new Color("#3a3d42"), Metallic = 0.6f, Roughness = 0.4f } };
+        foreach (var (front, facing, height) in PitFronts)
+        {
+            var dir = (facing with { Y = 0 }).Normalized();
+            float yaw = Mathf.Atan2(dir.X, dir.Z);
+            var top = front + Vector3.Up * (height + 0.35f) + dir * 0.15f;
+            // A bar on two posts, with three lamp heads tilted down towards the pit lane.
+            var bar = new Node3D { Position = top, Rotation = new Vector3(0, yaw, 0) };
+            holder.AddChild(bar);
+            bar.AddChild(new MeshInstance3D { Mesh = frame, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            foreach (float x in new[] { -0.55f, 0f, 0.55f })
+                bar.AddChild(new MeshInstance3D
+                {
+                    Mesh = head,
+                    Position = new Vector3(x, 0.14f, 0.06f),
+                    Rotation = new Vector3(Mathf.DegToRad(35), 0, 0),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+            // Its pool: on the pit lane in front of the garage.
+            var pool = front + dir * 2.2f;
+            LightSources.Add(new Vector4(pool.X, front.Y, pool.Z, 6.5f));
         }
     }
 
@@ -1529,6 +1568,7 @@ public static partial class TrackBuilder
         }
         FloodlightMaterial = ModelLibrary.EmissiveMaterial("pylon", new Color("#fff4d6"), 4f);
         AddStandLights(holder, layout, structures);
+        AddPitLights(holder);
     }
 
     /// <summary>
