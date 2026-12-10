@@ -390,12 +390,15 @@ public sealed class TrackLayout
     /// </summary>
     private float ValleyHills(float x, float z, float distanceToTrack)
     {
-        if (Def.Id != "barcelona-circuit") return 0;
-        float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp((distanceToTrack - 110f) / 120f, 0, 1));
+        // Barcelona: the hills of the Vallès behind; Spa: the steep wooded slopes of the Ardennes valley, closer in.
+        bool spa = Def.Id == "spa-circuit";
+        if (Def.Id != "barcelona-circuit" && !spa) return 0;
+        float start = spa ? 70f : 110f, height = spa ? 30f : 22f;
+        float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp((distanceToTrack - start) / 120f, 0, 1));
         if (fade <= 0) return 0;
         float ridge = 0.55f + 0.3f * Mathf.Sin(x * 0.013f + 1.3f) * Mathf.Cos(z * 0.011f + 0.4f)
             + 0.15f * Mathf.Sin((x - z) * 0.031f + 2.1f);
-        return ridge * 22f * fade;
+        return ridge * height * fade;
     }
 
     private void EnsureTerrain()

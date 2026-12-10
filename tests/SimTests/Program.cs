@@ -121,6 +121,30 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Spa: real GPS layout, highest at Les Combes, lowest at Stavelot, Eau Rouge climbing to Raidillon, pits in the infield.
+    var sp = TrackLibrary.Get("spa-circuit");
+    double metres = sp.Length / 1.3;
+    int n = sp.CenterLine.Count;
+    double top = (double)Array.IndexOf(sp.Elevation, sp.Elevation.Max()) / n, low = (double)Array.IndexOf(sp.Elevation, sp.Elevation.Min()) / n;
+    Check(Math.Abs(metres - 7004) < 150, $"Spa: real lap length ({metres:0} m drawn, 7004 m real)");
+    Check(Math.Abs(top - SpaLandmarks.LesCombes) < 0.03 && Math.Abs(low - SpaLandmarks.Stavelot) < 0.03,
+        $"Spa: highest at Les Combes ({top:0.000}), lowest at Stavelot ({low:0.000})");
+    double H(double p) => sp.Elevation[(int)(p * n) % n];
+    Check(H(SpaLandmarks.RaidillonTop) - H(SpaLandmarks.EauRouge) > 0.3 * (sp.Elevation.Max() - sp.Elevation.Min()),
+        "Spa: the road climbs steeply from Eau Rouge to the top of Raidillon");
+    int slow = Array.IndexOf(sp.SpeedKmh, sp.SpeedKmh.Min());
+    double spd = (double)slow / n;
+    Check(Math.Abs(spd - SpaLandmarks.LaSource) < 0.02 || Math.Abs(spd - SpaLandmarks.BusStop) < 0.02,
+        $"Spa: slowest at La Source or the Bus Stop (at {spd:0.000})");
+    // Infield here means between the start straight and the road down from La Source to Eau Rouge.
+    int pi = (int)(sp.PitLane.CenterProgress * n);
+    var pp = sp.CenterLine[pi];
+    var down = sp.CenterLine[(int)((SpaLandmarks.LaSource + 0.05) * n)];
+    double towardsInfield = -Math.Sin(sp.Headings[pi]) * (down.X - pp.X) + Math.Cos(sp.Headings[pi]) * (down.Y - pp.Y);
+    Check(Math.Sign(towardsInfield) == Math.Sign(sp.PitSide), "Spa: the pit building is between the start straight and the road down to Eau Rouge");
+}
+
+{
     // Bahrain: real GPS layout, lowest by Turn 1, highest around Turn 10, pits in the infield, slowest at T1 / T8.
     var bh = TrackLibrary.Get("bahrain-circuit");
     double metres = bh.Length / 1.3;

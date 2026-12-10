@@ -22,7 +22,6 @@ public static class TrackElevation
     /// <summary>Amplitude (world metres) of the procedural hills for circuits without a measured profile.</summary>
     private static readonly Dictionary<string, double> Hilliness = new()
     {
-        ["spa-circuit"] = 5.5,          // the real one has >100 m of elevation change
         ["austria-circuit"] = 4.5,
         ["brasil-circuit"] = 3.5,
         ["madring-circuit"] = 1.0,
@@ -35,6 +34,7 @@ public static class TrackElevation
 
     /// <summary>Bahrain: like Silverstone, a little exaggerated so its gentle slopes show.</summary>
     private const double BahrainRealToWorld = 0.2;
+    private const double SpaRealToWorld = 0.17;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -58,6 +58,11 @@ public static class TrackElevation
         if (trackId == "barcelona-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BarcelonaLandmarks.Heights, (double)i / samples) * RealToWorld;
+            return heights;
+        }
+        if (trackId == "spa-circuit")
+        {
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(SpaLandmarks.Heights, (double)i / samples) * SpaRealToWorld;
             return heights;
         }
         if (trackId == "bahrain-circuit")

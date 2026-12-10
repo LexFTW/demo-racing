@@ -70,6 +70,7 @@ public static partial class TrackBuilder
         else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
         else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
         else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
+        else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
         else AddScenery(root, layout, structures);
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
@@ -822,6 +823,17 @@ public static partial class TrackBuilder
             new(0.226, 0.250, StandSide.Outside, MonacoLandmarks.Casino, Open, 4.5f),             // B, Casino Square
             new(0.712, 0.785, StandSide.OppositePits, 0, Open, 4.5f),                             // N, O, P along the swimming pool (pits side)
         },
+        ["spa-circuit"] = new StandBlock[]
+        {
+            new(SpaLandmarks.BusStopExit + 0.008, SpaLandmarks.LaSource - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),     // Gold 1-2, the start straight
+            new(SpaLandmarks.LaSource - 0.012, SpaLandmarks.LaSource + 0.006, StandSide.Outside, SpaLandmarks.LaSource, Open, 5.5f), // La Source
+            new(SpaLandmarks.EauRouge - 0.022, SpaLandmarks.EauRouge + 0.002, StandSide.Outside, SpaLandmarks.Raidillon, Covered, 5.5f), // Gold 4, Eau Rouge
+            new(SpaLandmarks.LesCombes - 0.014, SpaLandmarks.LesCombes + 0.004, StandSide.Outside, SpaLandmarks.LesCombes, Open, 5.0f), // Les Combes
+            new(SpaLandmarks.Pouhon - 0.012, SpaLandmarks.PouhonExit, StandSide.Outside, SpaLandmarks.Pouhon, Open, 5.5f),         // Silver, Pouhon
+            new(SpaLandmarks.Stavelot - 0.010, SpaLandmarks.Stavelot + 0.006, StandSide.Outside, SpaLandmarks.Stavelot, Open, 5.0f), // Stavelot
+            new(SpaLandmarks.Blanchimont - 0.010, SpaLandmarks.Blanchimont + 0.008, StandSide.Outside, SpaLandmarks.Blanchimont, Open, 5.0f), // Blanchimont
+            new(SpaLandmarks.BusStop - 0.014, SpaLandmarks.BusStop + 0.004, StandSide.Outside, SpaLandmarks.BusStop, Covered, 5.5f), // Gold 3, the Bus Stop
+        },
         ["barcelona-circuit"] = new StandBlock[]
         {
             new(BarcelonaLandmarks.LastCornerExit + 0.012, 0.072, StandSide.OppositePits, 0, Covered, 6.5f),          // Tribuna Principal
@@ -1465,6 +1477,28 @@ public static partial class TrackBuilder
     /// <summary>(prop list, how many to scatter, whether to cluster them into woods) for one layer of scenery.</summary>
     private static IEnumerable<(Prop[] Props, int Count, bool Clustered)> SceneryFor(TrackDefinition def)
     {
+        if (IsSpa(def))
+        {
+            // The Ardennes: dark spruce forest with some beech and birch, ferns and bushes at the edges.
+            yield return (new[]
+            {
+                new Prop(NatureKit + "tree_pineTallA.glb", 5.2f, 4),
+                new Prop(NatureKit + "tree_pineTallB.glb", 5.2f, 3),
+                new Prop(NatureKit + "tree_pineTallC.glb", 5.0f, 3),
+                new Prop(NatureKit + "tree_pineDefaultA.glb", 4.8f, 3),
+                new Prop(NatureKit + "tree_pineDefaultB.glb", 4.8f, 2),
+                new Prop(NatureKit + "tree_oak_dark.glb", 4.8f, 1),
+                new Prop(NatureKit + "tree_tall_dark.glb", 4.4f, 1),
+            }, 900, true);
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushLarge.glb", 4.0f, 2),
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.4f, 2),
+                new Prop(NatureKit + "tree_pineSmallA.glb", 4.0f, 2),
+            }, 220, true);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 500, false);
+            yield break;
+        }
         if (IsSilverstone(def))
         {
             // English countryside: oaks, ash and beech in copses (the fields and hedgerows are built separately).

@@ -455,6 +455,18 @@ Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`S
   - Si se acumulan más de 4, se descarta la charla más antigua y se conservan las preguntas.
 - **Sonido**: un pitido de radio con estática (generado en código) al abrir el canal.
 
+## Circuit de Spa-Francorchamps (`spa-circuit`)
+
+Rehecho desde cero con el trazado real (`tools/spa/make_spa.py`), con el mismo método que Bahrain, Barcelona y Silverstone:
+
+- **Trazado**: línea central real de 7,004 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido horario, spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales (radio mínimo 30 m). La meta está en la recta corta entre la Bus Stop y La Source. Lo más lento es La Source; Eau Rouge-Raidillon y Blanchimont se pasan a fondo.
+- **Altimetría real** (unos 100 m): desde la meta se baja por La Source hasta Eau Rouge, se sube Raidillon y toda la Kemmel hasta Les Combes (el punto más alto), se baja por Malmedy, Rivage, Pouhon y Fagnes hasta Stavelot (el más bajo) y se vuelve a subir por Blanchimont hasta la Bus Stop. Las curvas están en `SpaLandmarks`.
+- **Boxes**: pit lane en el interior de la recta de meta, entre esta y la bajada hacia Eau Rouge. Entra antes de la Bus Stop y sale antes de La Source (la salida real rodea la horquilla por dentro, y un carril paralelo no puede seguirla). Zonas de adelantamiento en la Kemmel y en la recta de meta. Escapatorias en La Source, Raidillon, Les Combes, Rivage, Pouhon, Fagnes, Stavelot y la Bus Stop. Gradas: Gold 1-2 en la recta, La Source, Gold 4 en Eau Rouge, Les Combes, Pouhon, Stavelot, Blanchimont y Gold 3 en la Bus Stop.
+- **Escenario** (`TrackBuilder.Spa.cs`, modelos en `assets/props/spa`, generados con `tools/blender/make_spa.py`):
+  - El **edificio de boxes** en módulos (revestimiento gris, planta acristalada con lamas rojas, tejado volado sobre el pit lane), con el mismo `PitBuildingSpec` / `AddPitChain`.
+  - Las **Ardenas** alrededor: laderas empinadas y boscosas, bosque de abetos con algo de roble, plantaciones de abetos en filas, prados con granjas de piedra y zonas de acampada.
+  - Los pueblos de **Francorchamps** (junto a La Source) y **Stavelot** (detrás de la curva que lleva su nombre), con casas encaladas y tejados de pizarra.
+
 ## Bahrain International Circuit (`bahrain-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/bahrain/make_bahrain.py`), con el mismo método que Barcelona y Silverstone:

@@ -36,7 +36,7 @@ public static partial class TrackBuilder
 
     private static PitBuildingSpec? PitBuildingFor(TrackDefinition def)
     {
-        var spec = def.Id switch { "silverstone-circuit" => Wing, "barcelona-circuit" => BarcelonaPits, "bahrain-circuit" => BahrainPits, _ => null };
+        var spec = def.Id switch { "silverstone-circuit" => Wing, "barcelona-circuit" => BarcelonaPits, "bahrain-circuit" => BahrainPits, "spa-circuit" => SpaPits, _ => null };
         return spec != null && ResourceLoader.Exists(spec.Dir + spec.Bay) ? spec : null;
     }
 

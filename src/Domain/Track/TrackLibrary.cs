@@ -85,6 +85,18 @@ public static class TrackLibrary
             Escape(BahrainLandmarks.T13, 0.010, 0.010),
             Escape(BahrainLandmarks.T14, 0.008, 0.006),
         },
+        // Spa: run-offs at La Source, Raidillon, Les Combes, Malmedy, Rivage, Pouhon, Fagnes, Stavelot and the Bus Stop.
+        ["spa-circuit"] = new[]
+        {
+            Escape(SpaLandmarks.LaSource, 0.006, 0.006),
+            Escape(SpaLandmarks.Raidillon, 0.006, 0.008),
+            Escape(SpaLandmarks.LesCombes, 0.008, 0.006),
+            Escape(SpaLandmarks.Rivage, 0.008, 0.006),
+            Escape(SpaLandmarks.Pouhon, 0.010, 0.010),
+            Escape(SpaLandmarks.Fagnes, 0.006, 0.006),
+            Escape(SpaLandmarks.Stavelot, 0.008, 0.008),
+            Escape(SpaLandmarks.BusStop, 0.008, 0.004),
+        },
         // Barcelona: gravel and tarmac run-offs at T1, T3, Repsol, Seat, Campsa, La Caixa, T12 and the final corner.
         ["barcelona-circuit"] = new[]
         {
@@ -147,6 +159,15 @@ public static class TrackLibrary
                 new DrsZone(BahrainLandmarks.Straight2Start + 0.004, BahrainLandmarks.Straight2End - 0.004),
                 new DrsZone(BahrainLandmarks.Straight3Start + 0.008, BahrainLandmarks.Straight3End - 0.006),
             }),
+        // Spa: pit lane on the infield of the start straight, in before the Bus Stop, out before La Source (the
+        // real exit loops inside the hairpin, which an offset lane can't follow). Overtaking on the Kemmel straight and into La Source.
+        ["spa-circuit"] = (
+            new PitLaneDefinition(SpaLandmarks.PitEntry, SpaLandmarks.PitExit, (SpaLandmarks.PitEntry + 1 + SpaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(SpaLandmarks.BusStopExit + 0.006, SpaLandmarks.LaSource - 0.012),
+                new DrsZone(SpaLandmarks.KemmelStart + 0.010, SpaLandmarks.KemmelEnd - 0.008),
+            }),
         // Barcelona: pit lane along the main straight on the infield side, in at the final corner, out before T1.
         // Overtaking on the main straight and the back straight down to La Caixa.
         ["barcelona-circuit"] = (
@@ -168,7 +189,7 @@ public static class TrackLibrary
     };
 
     /// <summary>Circuits whose pit building stands in the infield (Silverstone's Wing, inside the Hamilton Straight).</summary>
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
@@ -177,6 +198,7 @@ public static class TrackLibrary
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
         ["bahrain-circuit"] = 32,       // real GPS layout
+        ["spa-circuit"] = 30,           // real GPS layout: La Source and the Bus Stop are tight
     };
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>
