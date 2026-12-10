@@ -603,11 +603,13 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
     - Al tocar una pieza se desliza un panel a la derecha. Muestra qué estadísticas mejora, la pieza montada con su estado, su fiabilidad y el botón de reparar, la del otro coche, los repuestos del almacén con su diferencia y el botón **MONTAR**. Si esa pieza no se está diseñando, también hay un acceso directo a **NUEVO DISEÑO**, que abre la Fábrica con esa pieza elegida.
     - Sin ninguna pieza tocada, el panel resume las seis piezas montadas, el botón para reparar las gastadas, el almacén y los diseños en curso.
   - **Equipo**: Pilotos, Personal, Mercado y Subastas.
-    - **Pilotos** (`Screens.Drivers.cs`), al estilo del Motorsport Manager:
-      - A la izquierda se elige el piloto 1 o el 2.
-      - En el centro está su foto con el mono del equipo (`DriverArt.Portrait`, la misma del HUD de carrera) sobre un fondo del color del equipo. Debajo van el nombre, el país, la edad, las estrellas actuales y de potencial y su valor.
-      - En medio, sus siete habilidades en barras compactas de 20 segmentos (`SegmentBar`), con lo que le queda por crecer en contorno. Debajo, su temporada (puesto en el Mundial, puntos, victorias, podios y abandonos), sus últimas carreras en fichas de color y sus puntos fuertes y mejorables.
-      - A la derecha, el contrato: salario por temporada (una quinta parte de su valor) y por carrera, lo que costó en la subasta o si fue un asiento libre asignado, el valor de mercado, la duración y el ingeniero de pista. Debajo, su coche: el ritmo frente a la parrilla, el riesgo de avería y las seis piezas con su estado, y un acceso al garaje con ese coche.
+    - **Pilotos** (`Screens.Drivers.cs`), al estilo del Motorsport Manager pero pensado para el móvil:
+      - A la izquierda, un selector con los dos pilotos sobre una foto grande con el mono del equipo (`DriverArt.Portrait`, la misma del HUD de carrera). Debajo van el nombre, el país, la edad, el equipo, la media y las estrellas.
+      - A la derecha, un solo tema cada vez, elegido con pestañas y en letra grande:
+        - **Habilidades:** barras de 20 segmentos (`SegmentBar`) con el potencial en contorno, y los puntos fuertes y el mejorable.
+        - **Temporada:** puesto en el Mundial, puntos, victorias, podios y abandonos, y el resultado de cada GP.
+        - **Contrato:** salario por temporada (una quinta parte de su valor) y por carrera, valor de mercado, fichaje, duración e ingeniero de pista.
+        - **Coche:** estado medio, ritmo frente a la parrilla, riesgo de avería, las seis piezas y un acceso al garaje con ese coche.
     - **Personal:** la nómina y los tres departamentos con sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
     - **Mercado:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
