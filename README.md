@@ -426,6 +426,26 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 - **Sin solapes**: cada modelo ocupa un rectángulo girado en el suelo (también las gradas, boxes y vallas publicitarias del circuito) y solo se coloca donde no pisa ninguno, ni la calzada, ni el agua (test de ejes separados).
 - **Rendimiento**: solo la primera fila de edificios proyecta sombra (las filas de detrás, el relleno de la ciudad, yates y palmeras no), lo que reduce los triángulos por fotograma a la mitad (~0,5-0,6 M en onboard).
 - Gradas reales: T/X en el Boulevard Albert 1er, A en Sainte Dévote, B en el Casino y N/O/P en la piscina. Pit lane a lo largo de la recta y zona de adelantamiento en la recta de meta.
+- **Muros de contención**: el suelo sube hasta justo debajo de cada calle y cae con pendiente de muro (no de talud). Donde aun así queda por debajo de la calzada, un muro de piedra baja desde detrás del guardarraíl con acera encima, así que Beau Rivage y Mirabeau ya no flotan. En los tramos de entrada y salida de boxes, el guardarraíl va por fuera del pit lane y los edificios se apartan de él.
+- **Escenario horneado** (`assets/tracks/baked/monaco-circuit.glb`): Mónaco se carga desde su versión horneada para poder retocarla en Blender (ver *Circuitos horneados*).
+
+## Circuitos horneados para Blender (`TrackBaker`)
+
+Un circuito se genera desde sus datos, pero su escenario estático se puede **hornear** a un `.glb`, retocarlo a mano en Blender y que el juego cargue esa versión. La simulación sigue usando los mismos datos del trazado.
+
+**Qué se hornea y qué no**
+- **Se hornea** (lo que `TrackBuilder` marca como `bake`): el suelo, el asfalto con pianos, escapatorias y pit lane, el muro de boxes, los boxes y gradas (sin público), el paddock, los edificios y monumentos, los cimientos, las vallas publicitarias, los guardarraíles y todo el decorado propio del circuito (en Mónaco: ciudad, muelle, túnel, muros de contención, yates y palmeras).
+- **Sigue generándose**: lo que se mueve o lo controla la carrera, es decir el público, los comisarios, el semáforo de salida, los focos, los carteles de frenada y los paneles LED de banderas, los marcadores de boxes y el agua (su shader no pasa por glTF). Los generadores siguen ejecutándose al cargar, así que la cámara, los carteles y los comisarios se colocan igual que sin hornear.
+
+**Flujo de trabajo**
+1. **Hornear**, desde la carpeta del proyecto y con ventana (no `--headless`: las instancias necesitan el renderizador):
+   `godot --path . -- --bake-track=monaco-circuit`
+   Escribe `assets/tracks/baked/monaco-circuit.glb`. **Ojo:** sobrescribe los retoques que hubiera.
+2. **Retocar en Blender**: *File › Import › glTF 2.0* con ese archivo. Cada objeto conserva el nombre de su modelo (`building_pink`, `armco_green`, `yacht_large`…) y las copias comparten malla, así que duplica con **Alt+D** (copia enlazada) para no perder el instanciado. Después, *File › Export › glTF 2.0 (.glb)* al mismo archivo, con las opciones por defecto (+Y arriba).
+3. **Comprobar**: `godot --headless --path . -- --check-baked=monaco-circuit` lista cualquier objeto que se haya quedado encima de la calzada o del pit lane, desde el asfalto hasta la altura de un coche, con su punto de la vuelta. Si no encuentra nada, termina con código 0.
+4. **Probar**: Godot reimporta el `.glb` y el juego lo usa en lugar del escenario generado. Al cargarlo, las copias que comparten malla vuelven a agruparse en multimeshes, así que dibujarlo cuesta lo mismo que la versión generada.
+
+Para volver al circuito generado, borra el `.glb`. Si se cambia la generación de un circuito horneado (sus edificios, muros…), hay que volver a hornearlo para que el cambio se vea.
 
 ## Radio del equipo
 

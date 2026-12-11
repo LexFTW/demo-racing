@@ -43,37 +43,46 @@ public static partial class TrackBuilder
     /// <summary>Outer edge (m from the centre line) of the run-off sand.</summary>
     public static float SandOuter(TrackLayout l) => (2.53f - 1.5f - Verge) * RoadUnit(l);
 
-    public static Node3D Build(TrackLayout layout)
+    public static Node3D Build(TrackLayout layout) => Build(layout, useBaked: true);
+
+    /// <param name="useBaked">Load the circuit's baked scenery (<see cref="BakedPath"/>) instead of generating it,
+    /// if there is one. The baker passes false to export the generated version.</param>
+    public static Node3D Build(TrackLayout layout, bool useBaked)
     {
         _street = IsStreet(layout.Def);
         var root = new Node3D { Name = "Track" };
-        root.AddChild(BuildGround(layout));
-        root.AddChild(BuildCircuit(layout));
-        AddPitWall(root, layout);
+        // Static scenery is tagged "bake" (see Bakeable): it is what TrackBaker exports for Blender and what a
+        // baked scene replaces. Everything that moves, lights up or is driven by the race stays generated.
+        Bakeable(root, () => root.AddChild(BuildGround(layout)));
+        Bakeable(root, () => root.AddChild(BuildCircuit(layout)));
+        Bakeable(root, () => AddPitWall(root, layout));
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
         var crowd = new CrowdBuilder(layout.Def.Id);
-        AddPitBuildings(root, layout, structures, crowd);
-        AddGrandstands(root, layout, structures, crowd);
-        AddPaddock(root, layout, structures);
-        AddLandmarks(root, layout, structures);
-        root.AddChild(BuildFoundations(layout, structures));
+        Bakeable(root, () => AddPitBuildings(root, layout, structures, crowd));
+        Bakeable(root, () => AddGrandstands(root, layout, structures, crowd));
+        Bakeable(root, () => AddPaddock(root, layout, structures));
+        Bakeable(root, () => AddLandmarks(root, layout, structures));
+        Bakeable(root, () => root.AddChild(BuildFoundations(layout, structures)));
         AddStartGantry(root, layout);
-        AddBillboards(root, layout, structures);
+        Bakeable(root, () => AddBillboards(root, layout, structures));
         // Every circuit has floodlights: on for night races, and switched on by the weather when it clouds over or rains.
         AddFloodlights(root, layout, structures);
         // Tyre barriers made in Blender line the whole circuit (the kit's barrier blocks are the fallback).
-        if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout);
+        Bakeable(root, () => { if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout); });
         // Braking boards, LED flag panels and Overtake Mode boards.
         TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
-        if (_street) BuildMonaco(root, layout, structures);
-        else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
-        else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
-        else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
-        else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
-        else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
-        else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
-        else AddScenery(root, layout, structures);
+        Bakeable(root, () =>
+        {
+            if (_street) BuildMonaco(root, layout, structures);
+            else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
+            else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
+            else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
+            else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
+            else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
+            else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
+            else AddScenery(root, layout, structures);
+        });
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
         foreach (var st in structures)
@@ -82,7 +91,90 @@ public static partial class TrackBuilder
         // LED flag panels beside the marshal posts, behind the barriers.
         TracksideSigns.AddFlagPanels(root, layout, posts);
         crowd.Build(root);
+        if (useBaked) UseBakedScenery(root, layout);
         return root;
+    }
+
+    /// <summary>Tags what <paramref name="add"/> puts under the root as static scenery, unless it marked itself "runtime".</summary>
+    private static void Bakeable(Node3D root, Action add)
+    {
+        int before = root.GetChildCount();
+        add();
+        for (int k = before; k < root.GetChildCount(); k++)
+        {
+            var child = root.GetChild(k);
+            if (!child.HasMeta("runtime")) child.SetMeta("bake", true);
+        }
+    }
+
+    // ---------- Baked scenery ----------
+
+    /// <summary>Where a circuit's baked scenery lives: exported by TrackBaker, retouched in Blender, loaded here.</summary>
+    public static string BakedPath(string trackId) => $"res://assets/tracks/baked/{trackId}.glb";
+
+    /// <summary>
+    /// If the circuit has a baked scene, the generated static scenery is swapped for it. The generators still
+    /// run first, so everything the race reads from them (camera blockers, sign and marshal places, the pit
+    /// markers) stays as it was. Meshes the baked scene repeats are drawn as multimeshes again, as when generated.
+    /// </summary>
+    private static void UseBakedScenery(Node3D root, TrackLayout layout)
+    {
+        string path = BakedPath(layout.Def.Id);
+        if (!ResourceLoader.Exists(path)) return;
+        var baked = GD.Load<PackedScene>(path).Instantiate<Node3D>();
+        foreach (var child in root.GetChildren().Where(c => c.HasMeta("bake")).ToList())
+        {
+            root.RemoveChild(child);
+            child.Free();
+        }
+        baked.Name = "BakedScenery";
+        root.AddChild(Reinstance(baked));
+    }
+
+    /// <summary>
+    /// A baked scene comes back from glTF as one node per object. Objects sharing a mesh (the buildings, palms,
+    /// guardrail bays) are gathered into multimeshes in chunks of nearby instances, so the draw calls stay those
+    /// of the generated circuit.
+    /// </summary>
+    private static Node3D Reinstance(Node3D baked)
+    {
+        var meshes = new List<MeshInstance3D>();
+        void Walk(Node n, Transform3D parent)
+        {
+            var t = n is Node3D n3 ? parent * n3.Transform : parent;
+            if (n is MeshInstance3D mi && mi.Mesh != null) { mi.SetMeta("world", t); meshes.Add(mi); }
+            foreach (var c in n.GetChildren()) Walk(c, t);
+        }
+        Walk(baked, Transform3D.Identity);
+        var result = new Node3D();
+        var singles = new Node3D { Name = "Static" };
+        result.AddChild(singles);
+        foreach (var group in meshes.GroupBy(m => m.Mesh))
+        {
+            var list = group.ToList();
+            if (list.Count < 4)
+            {
+                foreach (var mi in list)
+                {
+                    mi.GetParent()?.RemoveChild(mi);
+                    foreach (var c in mi.GetChildren()) mi.RemoveChild(c);
+                    mi.Transform = (Transform3D)mi.GetMeta("world");
+                    singles.AddChild(mi);
+                }
+                continue;
+            }
+            // Chunks of nearby instances (sorted along X then Z) so off-screen ones are culled.
+            var ordered = list.OrderBy(m => Mathf.Round(((Transform3D)m.GetMeta("world")).Origin.X / 60f)).ThenBy(m => ((Transform3D)m.GetMeta("world")).Origin.Z).ToList();
+            for (int start = 0; start < ordered.Count; start += 40)
+            {
+                var chunk = ordered.GetRange(start, Math.Min(40, ordered.Count - start));
+                var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = group.Key, InstanceCount = chunk.Count };
+                for (int k = 0; k < chunk.Count; k++) mm.SetInstanceTransform(k, (Transform3D)chunk[k].GetMeta("world"));
+                result.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = chunk[0].CastShadow, MaterialOverride = chunk[0].MaterialOverride });
+            }
+        }
+        baked.QueueFree();
+        return result;
     }
 
     // ---------- Kit piece bending ----------

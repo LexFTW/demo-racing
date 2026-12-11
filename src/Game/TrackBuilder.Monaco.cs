@@ -97,6 +97,9 @@ public static partial class TrackBuilder
 
     private static Footprints _fp = new();
 
+    /// <summary>Points along the pit lane's centre where it leaves the circuit's line (set in BuildMonaco).</summary>
+    private static List<Vector3> _pitLine = new();
+
     /// <summary>
     /// Whether a rectangle (centre, orientation, half sizes) is clear: off every road by <paramref name="clear"/>
     /// (checked along its outline), on dry land if asked, and not overlapping anything placed.
@@ -113,9 +116,12 @@ public static partial class TrackBuilder
         for (int c = 1; c < nz; c++)
             foreach (float a in new[] { -1f, 1f })
                 probes.Add(pos + basis.X * (hw * a) + basis.Z * (hd * (2f * c / nz - 1)));
+        float pitClear = TrackLayout.PitLaneWidth * 0.5f + 0.8f;
         foreach (var q in probes)
         {
             if (clear > 0 && l.DistanceSqToLine(q, 1) < clear * clear) return false;
+            // Off the pit lane too, along its entry and exit tapers (a building stood on the pit exit).
+            if (clear > 0 && _pitLine.Any(pl => (pl - q).FlatY().LengthSquared() < pitClear * pitClear)) return false;
             if (land && l.HasWater && l.WaterDistance(q.X, q.Z) > -0.4f) return false;
         }
         return true;
@@ -150,6 +156,8 @@ public static partial class TrackBuilder
         _noShadow.Clear();
         _fp = new Footprints();
         foreach (var st in structures) _fp.Add(st);
+        _pitLine = Enumerable.Range(0, l.N).Select(i => (i, lat: l.PitLateral((double)i / l.N)))
+            .Where(x => Mathf.Abs(x.lat) > 0.3f).Select(x => l.Center[x.i] + l.Side[x.i] * x.lat).ToList();
         if (l.HasWater) { AddWater(root, l); AddQuay(root, l); }
         var (tunnelFrom, tunnelTo) = AddTunnel(root, l, structures, batches);
         AddRetainingWalls(root, l, tunnelFrom, tunnelTo);
@@ -162,6 +170,7 @@ public static partial class TrackBuilder
         foreach (var (file, list) in _noShadow) AddMultiChunked(root, MonacoDir + file, MonacoScale, list, 24, castShadow: false);
         _noShadow.Clear();
         _fp = new Footprints();
+        _pitLine = new();
     }
 
     // ---------- Water ----------
@@ -202,6 +211,8 @@ void fragment() {
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Position = new Vector3(origin.X + w / 2, l.WaterLevel, origin.Z + h / 2),
         };
+        // The water's shader doesn't survive glTF: it stays generated when the scenery is baked.
+        water.SetMeta("runtime", true);
         root.AddChild(water);
     }
 

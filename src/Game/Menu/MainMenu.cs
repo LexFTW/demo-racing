@@ -51,8 +51,13 @@ public partial class MainMenu : Control
     public IGameApi Api => GameServices.Api;
     public UserSession? User => GameServices.Auth.Current;
 
+    /// <summary>Started only to bake or check a circuit: no menu was built.</summary>
+    private bool _tooling;
+
     public override void _Ready()
     {
+        // Desktop tooling: bake or check a circuit's scenery and quit (see TrackBaker).
+        if (TrackBaker.Run(this)) { _tooling = true; return; }
         GameServices.Init();
         GraphicsSettings.Load();
         if (GetViewport() is Window w && (OS.HasFeature("mobile") || Array.IndexOf(OS.GetCmdlineUserArgs(), "--mobile") >= 0))
@@ -94,6 +99,7 @@ public partial class MainMenu : Control
 
     public override void _ExitTree()
     {
+        if (_tooling) return;
         GameServices.Realtime.MessageReceived -= OnRealtime;
         // The race scene applies its own scale; hand it a clean window.
         if (GetViewport() is Window w) w.ContentScaleFactor = 1f;
@@ -207,6 +213,7 @@ public partial class MainMenu : Control
 
     public override void _Process(double delta)
     {
+        if (_tooling) return;
         _time += delta;
         GameServices.Realtime.Poll();
         for (int i = _toastItems.Count - 1; i >= 0; i--)
