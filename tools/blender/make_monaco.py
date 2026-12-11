@@ -57,15 +57,19 @@ class Builder:
             self.obj.data.materials.append(m)
         return self.mats.index(m)
 
-    def face(self, pts, m):
+    def face(self, pts, m, uv=None):
         f = self.bm.faces.new([self.bm.verts.new(Vector(p)) for p in pts])
         f.material_index = self.mat(m)
+        if uv is not None:
+            layer = self.bm.loops.layers.uv.verify()
+            for loop, t in zip(f.loops, uv):
+                loop[layer].uv = t
         return f
 
-    def quad2(self, pts, m):
+    def quad2(self, pts, m, uv=None):
         """Double-sided quad (fences, railings, awnings)."""
-        self.face(pts, m)
-        self.face(list(reversed(pts)), m)
+        self.face(pts, m, uv)
+        self.face(list(reversed(pts)), m, list(reversed(uv)) if uv else None)
 
     def box(self, center, size, m, rot=None, skip_bottom=True):
         c = Vector(center); s = Vector(size) / 2
@@ -126,6 +130,37 @@ IRON = lambda: material("Wrought", (0.08, 0.08, 0.08), 0.6, 0.3)
 
 # ---------------------------------------------------------------- barrier
 
+def wire_fence_material():
+    """Debris-fence mesh: a small tiling texture of steel wires on transparent, so the fence reads as mesh
+    instead of a tinted sheet (same two faces)."""
+    m = bpy.data.materials.get("FenceWire")
+    if m: return m
+    n = 64
+    img = bpy.data.images.new("fence_wire", n, n, alpha=True)
+    px = []
+    for yy in range(n):
+        for xx in range(n):
+            # thin diagonal wires, soft-edged so the mesh stays fine when seen up close through it
+            d = min((xx + yy) % 32, (xx - yy) % 32, 32 - (xx + yy) % 32, 32 - (xx - yy) % 32)
+            a = max(0.0, 1.0 - d / 1.4) * 0.8
+            px += [0.60, 0.63, 0.67, a]
+    img.pixels = px
+    img.pack()
+    m = bpy.data.materials.new("FenceWire")
+    m.use_nodes = True
+    nodes = m.node_tree.nodes
+    bsdf = nodes["Principled BSDF"]
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = 'Linear'
+    m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    m.node_tree.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    bsdf.inputs["Metallic"].default_value = 0.6
+    bsdf.inputs["Roughness"].default_value = 0.5
+    m.blend_method = 'CLIP'
+    return m
+
+
 def armco(name, band_color, band2=None):
     """
     4 m bay of Monaco's barrier: concrete footing, posts, two-wave steel guardrail (two rails), a painted
@@ -136,12 +171,16 @@ def armco(name, band_color, band2=None):
     steel = STEEL()
     band = material("Band_" + name, band_color, 0.55)
     band_b = material("Band2_" + name, band2, 0.55) if band2 else band
-    fence = material("Fence", (0.28, 0.30, 0.33), 0.5, 0.6, alpha=0.3)
+    fence = wire_fence_material()
     L = 4.0
     b = Builder("Armco")
     b.box((0, 0.05, 0.12), (L, 0.45, 0.24), concrete)
-    for x in (-L / 2 + 0.1, 0.0):
-        b.box((x, 0.12, 0.62), (0.12, 0.12, 0.9), steel)
+    for x in (-L / 2 + 0.1, -L / 4 + 0.05, 0.0, L / 4 - 0.05):
+        b.box((x, 0.12, 0.62), (0.1, 0.1, 0.9), steel, skip_bottom=True)
+    # sponsor panels on the band (plain shapes, no brands): a light plate on each half
+    plate = material("Plate_" + name, (0.97, 0.97, 0.95) if band_color[0] + band_color[1] + band_color[2] < 2.4 else (0.12, 0.14, 0.18), 0.5)
+    for cx in (-L / 4, L / 4):
+        b.face([(cx - 0.55, -0.28, 0.83), (cx + 0.55, -0.28, 0.83), (cx + 0.55, -0.28, 0.91), (cx - 0.55, -0.28, 0.91)], plate)
     # two rails, slight W profile: three facets each
     for zc in (0.48, 0.86):
         for dz, dy in ((-0.11, -0.10), (0.0, -0.14), (0.11, -0.10)):
@@ -159,8 +198,11 @@ def armco(name, band_color, band2=None):
     for z in (1.5, 2.6, top + 0.1):
         b.box((0, 0.26, z), (L, 0.03, 0.03), steel)
     f = Builder("ArmcoFence")
-    f.quad2([(-L / 2, 0.26, 1.0), (L / 2, 0.26, 1.0), (L / 2, 0.26, top + 0.2), (-L / 2, 0.26, top + 0.2)], fence)
-    f.quad2([(-L / 2, 0.26, top + 0.2), (L / 2, 0.26, top + 0.2), (L / 2, -0.3, top + 0.85), (-L / 2, -0.3, top + 0.85)], fence)
+    t = 0.35   # metres per texture tile (two diamonds of mesh)
+    f.quad2([(-L / 2, 0.26, 1.0), (L / 2, 0.26, 1.0), (L / 2, 0.26, top + 0.2), (-L / 2, 0.26, top + 0.2)], fence,
+            [(0, 0), (L / t, 0), (L / t, (top - 0.8) / t), (0, (top - 0.8) / t)])
+    f.quad2([(-L / 2, 0.26, top + 0.2), (L / 2, 0.26, top + 0.2), (L / 2, -0.3, top + 0.85), (-L / 2, -0.3, top + 0.85)], fence,
+            [(0, 0), (L / t, 0), (L / t, 0.86 / t), (0, 0.86 / t)])
     export(name, [b.finish(), f.finish()])
 
 
@@ -188,6 +230,11 @@ def facade_windows(b, x0, x1, y, z0, floors, floor_h, bays, glass, frame, shutte
             cx = x0 + bay_w * (k + 0.5)
             w, h = bay_w * 0.42, floor_h * 0.6
             zc = zf + floor_h * 0.5
+            if frame is not None:
+                # Stone surround with a sill: a lighter frame just behind the glass, a little bigger.
+                fw, fh_ = w * 1.22, h * 1.16
+                fr = [(cx - fw / 2, y + eps * 0.6, zc - fh_ / 2 - 0.08), (cx + fw / 2, y + eps * 0.6, zc - fh_ / 2 - 0.08), (cx + fw / 2, y + eps * 0.6, zc + fh_ / 2), (cx - fw / 2, y + eps * 0.6, zc + fh_ / 2)]
+                b.face(fr if front else list(reversed(fr)), frame)
             win = [(cx - w / 2, y + eps, zc - h / 2), (cx + w / 2, y + eps, zc - h / 2), (cx + w / 2, y + eps, zc + h / 2), (cx - w / 2, y + eps, zc + h / 2)]
             b.face(win if front else list(reversed(win)), glass)
             if shutter is not None:
@@ -213,47 +260,65 @@ def block(b, x0, x1, y0, y1, z0, z1, wall):
     b.face([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], wall)
 
 
-def building_classic(name, wall_color, shutter_color, floors=6, width=16, depth=12, roof="tiles"):
-    """Belle-epoque apartment block: rendered walls, shuttered windows on all four sides, iron balconies,
-    cornice, shops with awnings at street level, terracotta roof or roof terrace."""
+def building_classic(name, wall_color, shutter_color, floors=6, width=16, depth=12, roof="tiles", balconies=1, awning_color=None, far=False):
+    """Belle-epoque apartment block: rendered walls, shuttered windows in stone surrounds, iron balconies
+    (every floor or every other), a rusticated ground floor with shops and awnings, corner pilasters, a
+    string course at every floor, cornice, and a terracotta roof with chimneys or a roof terrace.
+    far=True is the same block for the rows behind the street (and the far hillside): walls, roof and
+    plain windows only, about a fifth of the triangles, exported as <name>_far."""
     reset()
     wall = material("Wall_" + name, wall_color, 0.85)
+    base = material("Base_" + name, tuple(c * 0.86 for c in wall_color), 0.9)
     trim = material("Trim", (0.93, 0.91, 0.86), 0.7)
     glass = DARK_GLASS()
     shutter = material("Shutter_" + name, shutter_color, 0.7)
     iron = IRON()
-    awning = material("Awning_" + name, (0.78, 0.18, 0.15) if shutter_color[1] < 0.4 else (0.10, 0.35, 0.22), 0.8)
+    awning = material("Awning_" + name, awning_color or ((0.78, 0.18, 0.15) if shutter_color[1] < 0.4 else (0.10, 0.35, 0.22)), 0.8)
     tiles = material("RoofTiles", (0.66, 0.30, 0.20), 0.85)
     b = Builder("Building")
     fh = 3.2
     H = floors * fh
     x0, x1, y0, y1 = -width / 2, width / 2, -depth / 2, depth / 2
     block(b, x0, x1, y0, y1, -3.0, H, wall)            # goes 3 m into the ground for slopes
-    b.box((0, y0 - 0.15, H - 0.2), (width + 0.4, 0.3, 0.4), trim)          # cornice
-    b.box((0, y0 - 0.1, fh), (width + 0.2, 0.2, 0.25), trim)               # string course over the shops
     bays = max(3, int(width / 3.2))
-    facade_windows(b, x0, x1, y0, 0, floors, fh, bays, glass, trim, shutter, trim, iron, awning, front=True)
-    facade_windows(b, x0, x1, y1, 0, floors, fh, bays, glass, trim, shutter, None, None, None, front=False)
-    # side walls: windows along Y (rotate by building them on a temporary builder isn't worth it: few windows)
-    side_bays = max(2, int(depth / 3.5))
-    for f in range(1, floors):
-        zc = f * fh + fh * 0.5
-        for k in range(side_bays):
-            cy = y0 + (y1 - y0) * (k + 0.5) / side_bays
-            for x, s in ((x0 - 0.03, -1), (x1 + 0.03, 1)):
-                pts = [(x, cy + 0.6 * s, zc - 0.9), (x, cy - 0.6 * s, zc - 0.9), (x, cy - 0.6 * s, zc + 0.9), (x, cy + 0.6 * s, zc + 0.9)]
-                b.face(pts, glass)
+    if far:
+        facade_windows(b, x0, x1, y0, 0, floors, fh, bays, glass, None, front=True)
+        facade_windows(b, x0, x1, y1, 0, floors, fh, bays, glass, None, front=False)
+    else:
+        b.box((0, y0 - 0.15, H - 0.2), (width + 0.4, 0.3, 0.4), trim)          # cornice
+        b.box((0, y0 - 0.06, fh / 2 - 1.5), (width + 0.12, 0.12, fh + 3.0), base)  # rusticated ground floor
+        b.box((0, y0 - 0.1, fh), (width + 0.2, 0.2, 0.25), trim)               # string course over the shops
+        for f in range(2, floors):                                             # and at every floor above
+            b.box((0, y0 - 0.06, f * fh), (width + 0.1, 0.12, 0.12), trim)
+        for px in (x0 + 0.25, x1 - 0.25):                                      # corner pilasters
+            b.box((px, y0 - 0.08, (fh + H) / 2), (0.5, 0.16, H - fh), trim)
+        facade_windows(b, x0, x1, y0, 0, floors, fh, bays, glass, trim, shutter, trim if balconies else None, iron if balconies == 1 else None, awning, front=True)
+        facade_windows(b, x0, x1, y1, 0, floors, fh, bays, glass, None, shutter, None, None, None, front=False)
+        side_bays = max(2, int(depth / 3.5))
+        for f in range(1, floors):
+            zc = f * fh + fh * 0.5
+            for k in range(side_bays):
+                cy = y0 + (y1 - y0) * (k + 0.5) / side_bays
+                for x, s in ((x0 - 0.03, -1), (x1 + 0.03, 1)):
+                    pts = [(x, cy + 0.6 * s, zc - 0.9), (x, cy - 0.6 * s, zc - 0.9), (x, cy - 0.6 * s, zc + 0.9), (x, cy + 0.6 * s, zc + 0.9)]
+                    b.face(pts, glass)
     if roof == "tiles":
         b.prism_roof(x0 - 0.3, x1 + 0.3, y0 - 0.3, y1 + 0.3, H, 2.6, tiles)
+        if not far:
+            chim = material("Chimney", tuple(c * 0.92 for c in wall_color), 0.9)
+            for cx in (x0 + width * 0.22, x1 - width * 0.3):
+                b.box((cx, y1 * 0.35, H + 2.4), (0.8, 0.6, 1.8), chim)
     else:
-        # roof terrace: parapet, pergola and plants
+        # roof terrace: parapet, pergola, plants and a water tank
         b.box((0, y0 + 0.1, H + 0.5), (width, 0.2, 1.0), wall)
         b.box((0, y1 - 0.1, H + 0.5), (width, 0.2, 1.0), wall)
-        b.box((x0 + 3, 0, H + 1.4), (5, 4, 0.15), trim)
-        green = material("Plants", (0.18, 0.38, 0.16), 0.9)
-        for px in (-width / 2 + 1.5, width / 2 - 1.5):
-            b.box((px, y0 + 1.2, H + 0.5), (1.0, 1.0, 1.0), green)
-    export(name, [b.finish()])
+        if not far:
+            b.box((x0 + 3, 0, H + 1.4), (5, 4, 0.15), trim)
+            green = material("Plants", (0.18, 0.38, 0.16), 0.9)
+            for px in (-width / 2 + 1.5, width / 2 - 1.5):
+                b.box((px, y0 + 1.2, H + 0.5), (1.0, 1.0, 1.0), green)
+            b.ring(H, H + 1.6, 0.8, 0.8, material("Tank", (0.80, 0.80, 0.78), 0.6), 8, cap_top=True, cx=x1 - 2.5, cy=y1 - 2.0)
+    export(name + ("_far" if far else ""), [b.finish()])
 
 
 def building_modern(name, wall_color, floors=14, width=20, depth=16, glass_tint=(0.12, 0.2, 0.26)):
@@ -511,17 +576,53 @@ def harbour_quay():
     export("harbour_quay", [b.finish()])
 
 
+# ---------------------------------------------------------------- kerb
+
+def kerb_monaco():
+    """
+    Monaco's kerbs: flat, painted red and white blocks barely above the asphalt (no rumble ribs), narrower
+    than a permanent circuit's. Same normalised strip as make_kerb.py so TrackBuilder.AddF1Kerbs bends it:
+    X across 0..0.9 (0 = road side), -Y along 0..1 (one red + one white stripe), Z = absolute height in
+    game units (road 0.05, edge line top 0.10).
+    """
+    reset()
+    red = material("kerb_red", (0.78, 0.07, 0.06), 0.7)
+    white = material("kerb_white", (0.93, 0.93, 0.91), 0.7)
+    base = 0.10
+    prof = [(0.0, base), (0.05, base + 0.018), (0.58, base + 0.018), (0.64, 0.07)]
+    b = Builder("kerb_monaco")
+    for (y0, y1, m) in ((0.0, 0.5, red), (0.5, 1.0, white)):
+        for (xa, ha), (xb, hb) in zip(prof, prof[1:]):
+            b.face([(xa, -y0, ha), (xa, -y1, ha), (xb, -y1, hb), (xb, -y0, hb)], m)
+        xo, ho = prof[-1]
+        b.face([(xo, -y0, ho), (xo, -y1, ho), (xo, -y1, 0.0), (xo, -y0, 0.0)], m)
+    export("kerb_monaco", [b.finish()])
+
+
 # ---------------------------------------------------------------- build all
+
+kerb_monaco()
 
 armco("armco_white", (0.94, 0.94, 0.92))
 armco("armco_green", (0.05, 0.36, 0.22), (0.94, 0.94, 0.92))
 armco("armco_blue", (0.08, 0.16, 0.42), (0.94, 0.94, 0.92))
 armco("armco_red", (0.75, 0.08, 0.07), (0.94, 0.94, 0.92))
-building_classic("building_cream", (0.91, 0.85, 0.70), (0.16, 0.36, 0.22), floors=6, width=16, depth=12)
-building_classic("building_salmon", (0.88, 0.66, 0.55), (0.92, 0.90, 0.85), floors=7, width=14, depth=12)
-building_classic("building_ochre", (0.86, 0.70, 0.42), (0.18, 0.30, 0.20), floors=5, width=18, depth=12, roof="terrace")
-building_classic("building_white", (0.94, 0.93, 0.90), (0.20, 0.40, 0.48), floors=8, width=15, depth=13, roof="terrace")
-building_classic("building_pink", (0.90, 0.72, 0.68), (0.94, 0.94, 0.90), floors=6, width=12, depth=11)
+# (name, wall, shutters, floors, width, depth, roof, balconies 1 = every floor / 2 = every other / 0 none, awning)
+CLASSIC = [
+    ("building_cream", (0.91, 0.85, 0.70), (0.16, 0.36, 0.22), 6, 16, 12, "tiles", 2, None),
+    ("building_salmon", (0.88, 0.66, 0.55), (0.92, 0.90, 0.85), 7, 14, 12, "tiles", 1, None),
+    ("building_ochre", (0.86, 0.70, 0.42), (0.18, 0.30, 0.20), 5, 18, 12, "terrace", 2, None),
+    ("building_white", (0.94, 0.93, 0.90), (0.20, 0.40, 0.48), 8, 15, 13, "terrace", 1, None),
+    ("building_pink", (0.90, 0.72, 0.68), (0.94, 0.94, 0.90), 6, 12, 11, "tiles", 2, None),
+    ("building_yellow", (0.95, 0.84, 0.55), (0.30, 0.42, 0.55), 5, 13, 11, "tiles", 1, (0.20, 0.30, 0.55)),
+    ("building_peach", (0.94, 0.76, 0.62), (0.18, 0.34, 0.24), 7, 17, 13, "terrace", 2, (0.85, 0.80, 0.68)),
+    ("building_narrow", (0.84, 0.62, 0.50), (0.94, 0.92, 0.86), 8, 9, 11, "tiles", 1, None),
+    ("building_stone", (0.86, 0.82, 0.74), (0.36, 0.40, 0.44), 6, 20, 13, "terrace", 0, (0.60, 0.12, 0.12)),
+]
+for spec in CLASSIC:
+    n, wallc, shut, fl, w, d, roof, balc, awn = spec
+    building_classic(n, wallc, shut, floors=fl, width=w, depth=d, roof=roof, balconies=balc, awning_color=awn)
+    building_classic(n, wallc, shut, floors=fl, width=w, depth=d, roof=roof, balconies=balc, awning_color=awn, far=True)
 building_modern("tower_white", (0.95, 0.95, 0.93), floors=16, width=22, depth=16)
 building_modern("tower_cream", (0.90, 0.86, 0.78), floors=11, width=26, depth=15, glass_tint=(0.15, 0.24, 0.28))
 building_mansard("hotel_paris", (0.92, 0.88, 0.78))

@@ -427,6 +427,8 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 - **Rendimiento**: solo la primera fila de edificios proyecta sombra (las filas de detrás, el relleno de la ciudad, yates y palmeras no), lo que reduce los triángulos por fotograma a la mitad (~0,5-0,6 M en onboard).
 - Gradas reales: T/X en el Boulevard Albert 1er, A en Sainte Dévote, B en el Casino y N/O/P en la piscina. Pit lane a lo largo de la recta y zona de adelantamiento en la recta de meta.
 - **Muros de contención**: el suelo sube hasta justo debajo de cada calle y cae con pendiente de muro (no de talud). Donde aun así queda por debajo de la calzada, un muro de piedra baja desde detrás del guardarraíl con acera encima, así que Beau Rivage y Mirabeau ya no flotan. En los tramos de entrada y salida de boxes, el guardarraíl va por fuera del pit lane y los edificios se apartan de él.
+- **Edificios con más detalle y variedad** (`tools/blender/make_monaco.py`): nueve bloques belle époque (crema, salmón, ocre, blanco, rosa, amarillo, melocotón, uno estrecho y otro de piedra) con marcos de piedra en las ventanas, impostas en cada planta, planta baja almohadillada, pilastras en las esquinas, balcones en todas las plantas o en plantas alternas, chimeneas o azoteas con depósito. La tercera fila y el relleno de la ladera usan su versión `_far` (paredes, tejado y ventanas, una quinta parte de triángulos), así que el escenario tiene un 25 % menos de triángulos que antes con más detalle en primera fila.
+- **Borde de calle**: pianos planos pintados de Mónaco (`kerb_monaco`), bordillo de granito al pie del guardarraíl, acera de losas detrás de él (textura en espacio de mundo, la misma en arcenes, muelle y aceras) y guardarraíles con más postes, placas de patrocinio sin marcas y valla anti-escombros de malla de alambre (textura con transparencia).
 - **Escenario horneado** (`assets/tracks/baked/monaco-circuit.glb`): Mónaco se carga desde su versión horneada para poder retocarla en Blender (ver *Circuitos horneados*).
 
 ## Circuitos horneados para Blender (`TrackBaker`)
@@ -435,6 +437,7 @@ Un circuito se genera desde sus datos, pero su escenario estático se puede **ho
 
 **Qué se hornea y qué no**
 - **Se hornea** (lo que `TrackBuilder` marca como `bake`): el suelo, el asfalto con pianos, escapatorias y pit lane, el muro de boxes, los boxes y gradas (sin público), el paddock, los edificios y monumentos, los cimientos, las vallas publicitarias, los guardarraíles y todo el decorado propio del circuito (en Mónaco: ciudad, muelle, túnel, muros de contención, yates y palmeras).
+- Los materiales que glTF no admite se recuperan por nombre al cargar (el pavimento de Mónaco, mapeado en espacio de mundo).
 - **Sigue generándose**: lo que se mueve o lo controla la carrera, es decir el público, los comisarios, el semáforo de salida, los focos, los carteles de frenada y los paneles LED de banderas, los marcadores de boxes y el agua (su shader no pasa por glTF). Los generadores siguen ejecutándose al cargar, así que la cámara, los carteles y los comisarios se colocan igual que sin hornear.
 
 **Flujo de trabajo**

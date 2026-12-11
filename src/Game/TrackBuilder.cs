@@ -128,6 +128,10 @@ public static partial class TrackBuilder
             child.Free();
         }
         baked.Name = "BakedScenery";
+        // Materials glTF can't carry come back by name (Monaco's pavement is mapped in world space).
+        foreach (var mi in baked.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            for (int k = 0; mi.Mesh != null && k < mi.Mesh.GetSurfaceCount(); k++)
+                if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName.StartsWith(PavementName) == true) mi.Mesh.SurfaceSetMaterial(k, Pavement());
         root.AddChild(Reinstance(baked));
     }
 
@@ -332,6 +336,8 @@ public static partial class TrackBuilder
 
     /// <summary>F1 kerb segment (one red + one white stripe), made by tools/blender/make_kerb.py.</summary>
     private const string F1Kerb = PropsDir + "kerb_f1.glb";
+    /// <summary>Monaco's flat painted kerbs (tools/blender/make_monaco.py), same strip layout as the F1 one.</summary>
+    private const string MonacoKerb = MonacoDir + "kerb_monaco.glb";
     /// <summary>Kerb width and stripe-pair length in game units (the GLB is 0.9 wide and 1 long).</summary>
     private const float F1KerbWidth = 0.8f, F1KerbSegment = 1.0f, F1KerbModelWidth = 0.9f;
     /// <summary>Top of the road's white edge line: the kerb starts flush with it.</summary>
@@ -343,7 +349,7 @@ public static partial class TrackBuilder
     /// </summary>
     private static void AddF1Kerbs(MeshBatch batch, TrackLayout l, float unit)
     {
-        var piece = PieceAt(F1Kerb);
+        var piece = PieceAt(_street && ResourceLoader.Exists(MonacoKerb) ? MonacoKerb : F1Kerb);
         float edge = (0.5f - Verge) * unit;
         const float taper = 1.2f;
         foreach (var (from, to, sign) in MergedBends(l, KerbRadius))

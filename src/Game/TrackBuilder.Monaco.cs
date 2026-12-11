@@ -32,10 +32,48 @@ public static partial class TrackBuilder
         if (material == null) return null;
         string name = material.ResourceName.ToLowerInvariant();
         if (name.Contains("grass"))
-            return _pavement ??= new StandardMaterial3D { AlbedoColor = new Color("#bbb6ad"), Roughness = 0.95f };
+            return Pavement();
         if (name.Contains("sand"))
             return _runOff ??= new StandardMaterial3D { AlbedoColor = new Color("#47484b"), Roughness = 0.9f };
         return material;
+    }
+
+    /// <summary>
+    /// Monaco's pavements: square stone slabs with darker joints, mapped in world space (triplanar) so every
+    /// pavement surface (the verges, the quay, the sidewalks on the retaining walls) lines up and tiles the
+    /// same, whatever mesh it is on. One small generated texture.
+    /// </summary>
+    /// <summary>Name of the pavement material, so a baked scene can be given it back (glTF has no triplanar mapping).</summary>
+    public const string PavementName = "MonacoPavement";
+
+    /// <summary>The pavement material (also for baked scenes, see TrackBuilder.UseBakedScenery).</summary>
+    public static StandardMaterial3D Pavement()
+    {
+        if (_pavement != null) return _pavement;
+        const int n = 64;
+        var img = Image.CreateEmpty(n, n, true, Image.Format.Rgb8);
+        var rng = new SeededRandom(0x5ab);
+        var slabTone = new float[4];
+        for (int k = 0; k < 4; k++) slabTone[k] = 0.94f + (float)rng.Next() * 0.08f;
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            bool joint = x % 32 < 2 || y % 32 < 2;
+            float tone = joint ? 0.72f : slabTone[(x / 32) + 2 * (y / 32)] - 0.03f * (float)rng.Next();
+            var c = new Color("#bdb8ae") * tone;
+            img.SetPixel(x, y, new Color(c.R, c.G, c.B));
+        }
+        img.GenerateMipmaps();
+        return _pavement = new StandardMaterial3D
+        {
+            ResourceName = PavementName,
+            AlbedoTexture = ImageTexture.CreateFromImage(img),
+            Roughness = 0.95f,
+            Uv1Triplanar = true,
+            Uv1WorldTriplanar = true,
+            Uv1Scale = new Vector3(0.55f, 0.55f, 0.55f),
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+        };
     }
 
     private sealed record BuildingModel(string File, float Width, float Depth, float Height);
@@ -45,7 +83,19 @@ public static partial class TrackBuilder
     {
         new("building_cream.glb", 16, 12, 22), new("building_salmon.glb", 14, 12, 25), new("building_ochre.glb", 18, 12, 17),
         new("building_white.glb", 15, 13, 26), new("building_pink.glb", 12, 11, 22),
+        new("building_yellow.glb", 13, 11, 19), new("building_peach.glb", 17, 13, 23), new("building_narrow.glb", 9, 11, 28),
+        new("building_stone.glb", 20, 13, 20),
     };
+
+    /// <summary>
+    /// The plain version of a belle-epoque block (walls, roof, windows: about a fifth of the triangles) for
+    /// the third row back and the blocks filling the hillside, where balconies and shutters can't be made out.
+    /// </summary>
+    private static string FarFile(BuildingModel model)
+    {
+        string far = model.File.Replace(".glb", "_far.glb");
+        return ResourceLoader.Exists(MonacoDir + far) ? far : model.File;
+    }
     private static readonly BuildingModel[] Towers =
     {
         new("tower_white.glb", 22, 16, 52), new("tower_cream.glb", 26, 15, 36),
@@ -227,7 +277,7 @@ void fragment() {
         int a = l.IndexOf(from), count = (int)(RaceMath.ForwardProgressDistance(from, to) * l.N);
         float inner = l.HalfWidth - 0.15f, edge = l.HalfWidth + TrackLayout.QuayWidth;
         float bottom = l.WaterLevel - 1.6f;
-        var pave = _pavement ?? new StandardMaterial3D { AlbedoColor = new Color("#a8a297"), Roughness = 0.95f };
+        var pave = Pavement();
         var stone = new StandardMaterial3D { AlbedoColor = new Color("#c4b9a2"), Roughness = 0.95f };
         var cap = new StandardMaterial3D { AlbedoColor = new Color("#e2dccd"), Roughness = 0.9f };
         var top = new SurfaceTool(); top.Begin(Mesh.PrimitiveType.Triangles);
@@ -265,19 +315,21 @@ void fragment() {
         root.AddChild(new MeshInstance3D { Name = "Quay", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
     }
 
-    // ---------- Retaining walls ----------
+    // ---------- Street edges: curbs, sidewalks and retaining walls ----------
 
     /// <summary>
-    /// Monaco's streets climb the hill on retaining walls: wherever the ground beside the road lies lower
-    /// than the road (the ground grid is coarse, and stretches at different heights run a few metres apart),
-    /// a dressed-stone wall drops from just behind the guardrail to below the ground, with a pavement strip
-    /// on top, so no part of the circuit is seen floating. Not along the quay (it has its own wall), in the
-    /// tunnel, or across the pit lane (on that side it runs behind the lane).
+    /// The edge of Monaco's streets: a granite curb at the foot of the barrier, a slab sidewalk running behind
+    /// it, and, wherever the ground beyond lies lower than the street (the ground grid is coarse, and stretches
+    /// at different heights run a few metres apart), a dressed-stone retaining wall dropping from the sidewalk
+    /// to below the ground, so no part of the circuit is seen floating. Not along the quay (it has its own
+    /// wall), in the tunnel, or across the pit lane (on that side the wall runs behind the lane).
     /// </summary>
     private static void AddRetainingWalls(Node3D root, TrackLayout l, double tunnelFrom, double tunnelTo)
     {
         var stone = new StandardMaterial3D { AlbedoColor = new Color("#bfb39b"), Roughness = 0.95f };
-        var pave = _pavement ?? new StandardMaterial3D { AlbedoColor = new Color("#a8a297"), Roughness = 0.95f };
+        var pave = Pavement();
+        var granite = new StandardMaterial3D { AlbedoColor = new Color("#9a9893"), Roughness = 0.8f };
+        var curbs = new SurfaceTool(); curbs.Begin(Mesh.PrimitiveType.Triangles);
         var wall = new SurfaceTool(); wall.Begin(Mesh.PrimitiveType.Triangles);
         var top = new SurfaceTool(); top.Begin(Mesh.PrimitiveType.Triangles);
         float roadEdge = RoadUnit(l) * 0.5f;
@@ -289,39 +341,55 @@ void fragment() {
             foreach (var (a, b, c) in new[] { (p0, p1, p2), (p0, p2, p3) }) { st.SetNormal(nrm); st.AddVertex(a); st.SetNormal(nrm); st.AddVertex(b); st.SetNormal(nrm); st.AddVertex(c); }
             foreach (var (a, b, c) in new[] { (p2, p1, p0), (p3, p2, p0) }) { st.SetNormal(-nrm); st.AddVertex(a); st.SetNormal(-nrm); st.AddVertex(b); st.SetNormal(-nrm); st.AddVertex(c); }
         }
-        // Lateral of the wall at sample i on a side, or NaN where there is none.
-        float Lateral(int i, float side)
+        const float sidewalk = 1.3f;
+        // Lateral of the wall at sample i on a side (the outer edge of the sidewalk behind the barrier), or NaN
+        // where there is none; and whether this stretch has the plain street edge (curb and sidewalk).
+        (float Lat, bool Street) Lateral(int i, float side)
         {
             double p = (double)i / n;
-            if (RaceMath.ProgressInRange(p, tunnelFrom - 0.004, tunnelTo + 0.004)) return float.NaN;
-            if (l.Waterfront is { } wf && side == wf.Side && RaceMath.ProgressInRange(p, wf.From, wf.To)) return float.NaN;
+            if (RaceMath.ProgressInRange(p, tunnelFrom - 0.004, tunnelTo + 0.004)) return (float.NaN, false);
+            if (l.Waterfront is { } wf && side == wf.Side && RaceMath.ProgressInRange(p, wf.From, wf.To)) return (float.NaN, false);
             bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && l.EscapeSign(z) == side);
-            float lat = escape ? SandOuter(l) + 0.4f : roadEdge + 0.42f;
-            if (side == l.PitSign && l.PitBlend(p) > 0) lat = Mathf.Max(lat, Mathf.Abs(l.PitLateral(p)) + PitPieceWidth(l) * 0.5f + 0.42f);
-            return lat;
+            if (side == l.PitSign && l.PitBlend(p) > 0)
+                return (Mathf.Max(roadEdge + 0.42f, Mathf.Abs(l.PitLateral(p)) + PitPieceWidth(l) * 0.5f + 0.42f), false);
+            return escape ? (SandOuter(l) + 0.4f + sidewalk, false) : (roadEdge + 0.42f + sidewalk, true);
         }
         foreach (float side in new[] { -1f, 1f })
             for (int i = 0; i < n; i++)
             {
                 int j = (i + 1) % n;
-                float li = Lateral(i, side), lj = Lateral(j, side);
+                var (li, si) = Lateral(i, side);
+                var (lj, sj) = Lateral(j, side);
                 if (float.IsNaN(li) || float.IsNaN(lj)) continue;
                 var ci = l.Center[i]; var cj = l.Center[j];
                 var ai = ci + l.Side[i] * (side * li); var aj = cj + l.Side[j] * (side * lj);
                 float yi = ci.Y + l.BankLift(i, side * li) - 0.03f, yj = cj.Y + l.BankLift(j, side * lj) - 0.03f;
-                // Ground just beyond the wall: if it's (nearly) up at road level there's nothing to hold up.
+                // Granite curb at the foot of the barrier.
+                if (si && sj)
+                {
+                    float c0 = roadEdge - 0.06f, c1 = roadEdge + 0.1f, ch = 0.07f;
+                    var p0i = ci + l.Side[i] * (side * c0); var p0j = cj + l.Side[j] * (side * c0);
+                    var p1i = ci + l.Side[i] * (side * c1); var p1j = cj + l.Side[j] * (side * c1);
+                    float ti = ci.Y + ch, tj = cj.Y + ch;
+                    Quad(curbs, new Vector3(p0i.X, ti, p0i.Z), new Vector3(p0j.X, tj, p0j.Z), new Vector3(p1j.X, tj, p1j.Z), new Vector3(p1i.X, ti, p1i.Z));
+                    Quad(curbs, new Vector3(p0i.X, ci.Y - 0.02f, p0i.Z), new Vector3(p0j.X, cj.Y - 0.02f, p0j.Z), new Vector3(p0j.X, tj, p0j.Z), new Vector3(p0i.X, ti, p0i.Z));
+                }
+                // Pavement from the road's edge, under the barrier, to the outer edge of the sidewalk.
+                bool pitTaper = side == l.PitSign && (l.PitBlend((double)i / n) > 0 || l.PitBlend((double)j / n) > 0);
+                if (!pitTaper)
+                {
+                    var ei = ci + l.Side[i] * (side * (roadEdge - 0.1f)); var ej = cj + l.Side[j] * (side * (roadEdge - 0.1f));
+                    Quad(top, new Vector3(ei.X, yi, ei.Z), new Vector3(ej.X, yj, ej.Z), new Vector3(aj.X, yj, aj.Z), new Vector3(ai.X, yi, ai.Z));
+                }
+                // The wall, where the ground beyond lies lower than the street.
                 var oi = ai + l.Side[i] * side * 0.6f; var oj = aj + l.Side[j] * side * 0.6f;
                 float gi = l.TerrainHeight(oi.X, oi.Z), gj = l.TerrainHeight(oj.X, oj.Z);
                 if (yi - gi < 0.15f && yj - gj < 0.15f) continue;
                 float bi = Mathf.Min(gi, yi) - 0.5f, bj = Mathf.Min(gj, yj) - 0.5f;
                 Quad(wall, new Vector3(ai.X, yi, ai.Z), new Vector3(aj.X, yj, aj.Z), new Vector3(aj.X, bj, aj.Z), new Vector3(ai.X, bi, ai.Z));
-                // Pavement from the road's edge to the top of the wall.
-                var ei = ci + l.Side[i] * (side * (roadEdge - 0.1f)); var ej = cj + l.Side[j] * (side * (roadEdge - 0.1f));
-                if (side == l.PitSign && (l.PitBlend((double)i / n) > 0 || l.PitBlend((double)j / n) > 0)) continue;
-                Quad(top, new Vector3(ei.X, yi, ei.Z), new Vector3(ej.X, yj, ej.Z), new Vector3(aj.X, yj, aj.Z), new Vector3(ai.X, yi, ai.Z));
             }
         var mesh = new ArrayMesh();
-        foreach (var (st, mat) in new[] { (wall, (Material)stone), (top, pave) })
+        foreach (var (st, mat) in new[] { (wall, (Material)stone), (top, pave), (curbs, granite) })
         {
             st.SetMaterial(mat);
             st.Commit(mesh);
@@ -538,7 +606,7 @@ void fragment() {
                 if (!FitsAt(l, pos, basis, w / 2, d / 2, kerbside - 0.2f)) { s += 2f; continue; }
                 pos.Y = Mathf.Min(GroundUnder(l, pos, basis, w / 2, d / 2), l.Center[i].Y) - 0.05f;
                 // The front row frames the track and casts shadows on it; the rows behind don't need to.
-                Batch(row == 0 ? batches : _noShadow, model.File, new Transform3D(basis, pos));
+                Batch(row == 0 ? batches : _noShadow, row >= 2 ? FarFile(model) : model.File, new Transform3D(basis, pos));
                 _fp.Add(pos, basis.X, w / 2, d / 2);
                 structures.Add(new Structure(pos, 0, Mathf.Max(w, d), 4f, false));
                 s += w + 0.25f + (float)rng.Next() * 0.6f;
@@ -575,7 +643,7 @@ void fragment() {
             var basis = FacingRoad(pos, l.Center[best]);
             if (!FitsAt(l, pos, basis, bw / 2, bd / 2, l.HalfWidth + 2.2f)) continue;
             pos.Y = GroundUnder(l, pos, basis, bw / 2, bd / 2) - 0.05f;
-            Batch(_noShadow, model.File, new Transform3D(basis, pos));
+            Batch(_noShadow, FarFile(model), new Transform3D(basis, pos));
             _fp.Add(pos, basis.X, bw / 2, bd / 2);
             break;
         }
