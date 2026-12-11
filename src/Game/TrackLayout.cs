@@ -517,8 +517,65 @@ public sealed class TrackLayout
                 else if (Def.Id == "monaco-circuit") _terrain[gx, gz] += Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Sqrt(nearest) - 40f) / 170f, 0, 1)) * 30f;
             }
         }
+        RaiseGroundToSurfaces();
         KeepGroundUnderSurfaces();
         RaiseGroundUnderBanking();
+    }
+
+    /// <summary>
+    /// The ground never falls away under the circuit's own surfaces: the height blend pulls the land towards
+    /// lower stretches nearby, so a road climbing a hill beside a lower one (Monaco's Beau Rivage over the start
+    /// straight, Mirabeau above Portier) ended up metres above the ground, floating. Around every surface the
+    /// ground is raised to just below it and drops away from its edge as an embankment. Harbour and sea cells
+    /// keep their seabed (the quay wall is built there). <see cref="KeepGroundUnderSurfaces"/> then trims the
+    /// embankments back wherever they would climb over a lower stretch.
+    /// </summary>
+    /// <summary>
+    /// How steeply the ground may climb or fall away from a surface. In the country it is an embankment (0.6);
+    /// in a city the streets stand on retaining walls, so Monaco's stretches at different heights only a few
+    /// metres apart (Beau Rivage above the start straight) each keep the ground right under them.
+    /// </summary>
+    private float StreetSlope => TrackBuilder.IsStreet(Def) ? 2.2f : 0.6f;
+
+    private void RaiseGroundToSurfaces()
+    {
+        var grid = _terrain!;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        const float below = 0.12f, maxDrop = 24f;
+        float slope = StreetSlope;
+        float road = TrackBuilder.RoadUnit(this) * 0.5f + 0.6f;
+        float pitHalf = TrackBuilder.PitPieceWidth(this) * 0.5f + 0.6f;
+
+        void Raise(float x, float z, float height, float reach)
+        {
+            float extent = reach + TerrainCell * 0.75f + maxDrop / slope;
+            int x0 = Math.Max(0, (int)((x - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((x + extent - _terrainOrigin.X) / TerrainCell) + 1);
+            int z0 = Math.Max(0, (int)((z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
+            for (int gx = x0; gx <= x1; gx++)
+            for (int gz = z0; gz <= z1; gz++)
+            {
+                float cx = _terrainOrigin.X + gx * TerrainCell, cz = _terrainOrigin.Z + gz * TerrainCell;
+                float dx = cx - x, dz = cz - z;
+                float d = Mathf.Sqrt(dx * dx + dz * dz);
+                if (d > extent) continue;
+                float target = height - below - Mathf.Max(0, d - reach - TerrainCell * 0.75f) * slope;
+                if (grid[gx, gz] >= target) continue;
+                if (HasWater && WaterDistance(cx, cz) > -TerrainCell * 0.8f) continue;
+                grid[gx, gz] = target;
+            }
+        }
+
+        for (int i = 0; i < N; i++)
+        {
+            var c = Center[i];
+            Raise(c.X, c.Z, c.Y, road);
+            float pit = PitLateral((double)i / N);
+            if (Mathf.Abs(pit) > 0.01f)
+            {
+                var q = c + Side[i] * pit;
+                Raise(q.X, q.Z, c.Y, pitHalf);
+            }
+        }
     }
 
     /// <summary>
@@ -532,7 +589,8 @@ public sealed class TrackLayout
     {
         var grid = _terrain!;
         int w = grid.GetLength(0), h = grid.GetLength(1);
-        const float slope = 0.6f, below = 0.12f;
+        const float below = 0.12f;
+        float slope = StreetSlope;
         float road = TrackBuilder.RoadUnit(this) * 0.5f + 0.6f;
         float sand = TrackBuilder.SandOuter(this) + 0.6f;
         float pitHalf = TrackBuilder.PitPieceWidth(this) * 0.5f + 0.6f;
@@ -544,7 +602,7 @@ public sealed class TrackLayout
         void Clamp(float x, float z, float height, float reach)
         {
             float limitReach = reach + TerrainCell * 0.75f;
-            float extent = limitReach + 6f / slope;
+            float extent = limitReach + 30f / slope;
             int x0 = Math.Max(0, (int)((x - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((x + extent - _terrainOrigin.X) / TerrainCell) + 1);
             int z0 = Math.Max(0, (int)((z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
             for (int gx = x0; gx <= x1; gx++)

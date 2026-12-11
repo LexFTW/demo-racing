@@ -152,6 +152,7 @@ public static partial class TrackBuilder
         foreach (var st in structures) _fp.Add(st);
         if (l.HasWater) { AddWater(root, l); AddQuay(root, l); }
         var (tunnelFrom, tunnelTo) = AddTunnel(root, l, structures, batches);
+        AddRetainingWalls(root, l, tunnelFrom, tunnelTo);
         AddMonacoLandmarks(root, l, structures, batches);
         AddStreetBuildings(l, structures, batches, rng, tunnelFrom, tunnelTo);
         AddCityFill(l, structures, batches, rng);
@@ -251,6 +252,71 @@ void fragment() {
             st.Commit(mesh);
         }
         root.AddChild(new MeshInstance3D { Name = "Quay", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+    }
+
+    // ---------- Retaining walls ----------
+
+    /// <summary>
+    /// Monaco's streets climb the hill on retaining walls: wherever the ground beside the road lies lower
+    /// than the road (the ground grid is coarse, and stretches at different heights run a few metres apart),
+    /// a dressed-stone wall drops from just behind the guardrail to below the ground, with a pavement strip
+    /// on top, so no part of the circuit is seen floating. Not along the quay (it has its own wall), in the
+    /// tunnel, or across the pit lane (on that side it runs behind the lane).
+    /// </summary>
+    private static void AddRetainingWalls(Node3D root, TrackLayout l, double tunnelFrom, double tunnelTo)
+    {
+        var stone = new StandardMaterial3D { AlbedoColor = new Color("#bfb39b"), Roughness = 0.95f };
+        var pave = _pavement ?? new StandardMaterial3D { AlbedoColor = new Color("#a8a297"), Roughness = 0.95f };
+        var wall = new SurfaceTool(); wall.Begin(Mesh.PrimitiveType.Triangles);
+        var top = new SurfaceTool(); top.Begin(Mesh.PrimitiveType.Triangles);
+        float roadEdge = RoadUnit(l) * 0.5f;
+        var def = l.Def;
+        int n = l.N;
+        void Quad(SurfaceTool st, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3)
+        {
+            var nrm = (p1 - p0).Cross(p3 - p0).Normalized();
+            foreach (var (a, b, c) in new[] { (p0, p1, p2), (p0, p2, p3) }) { st.SetNormal(nrm); st.AddVertex(a); st.SetNormal(nrm); st.AddVertex(b); st.SetNormal(nrm); st.AddVertex(c); }
+            foreach (var (a, b, c) in new[] { (p2, p1, p0), (p3, p2, p0) }) { st.SetNormal(-nrm); st.AddVertex(a); st.SetNormal(-nrm); st.AddVertex(b); st.SetNormal(-nrm); st.AddVertex(c); }
+        }
+        // Lateral of the wall at sample i on a side, or NaN where there is none.
+        float Lateral(int i, float side)
+        {
+            double p = (double)i / n;
+            if (RaceMath.ProgressInRange(p, tunnelFrom - 0.004, tunnelTo + 0.004)) return float.NaN;
+            if (l.Waterfront is { } wf && side == wf.Side && RaceMath.ProgressInRange(p, wf.From, wf.To)) return float.NaN;
+            bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && l.EscapeSign(z) == side);
+            float lat = escape ? SandOuter(l) + 0.4f : roadEdge + 0.42f;
+            if (side == l.PitSign && l.PitBlend(p) > 0) lat = Mathf.Max(lat, Mathf.Abs(l.PitLateral(p)) + PitPieceWidth(l) * 0.5f + 0.42f);
+            return lat;
+        }
+        foreach (float side in new[] { -1f, 1f })
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                float li = Lateral(i, side), lj = Lateral(j, side);
+                if (float.IsNaN(li) || float.IsNaN(lj)) continue;
+                var ci = l.Center[i]; var cj = l.Center[j];
+                var ai = ci + l.Side[i] * (side * li); var aj = cj + l.Side[j] * (side * lj);
+                float yi = ci.Y + l.BankLift(i, side * li) - 0.03f, yj = cj.Y + l.BankLift(j, side * lj) - 0.03f;
+                // Ground just beyond the wall: if it's (nearly) up at road level there's nothing to hold up.
+                var oi = ai + l.Side[i] * side * 0.6f; var oj = aj + l.Side[j] * side * 0.6f;
+                float gi = l.TerrainHeight(oi.X, oi.Z), gj = l.TerrainHeight(oj.X, oj.Z);
+                if (yi - gi < 0.15f && yj - gj < 0.15f) continue;
+                float bi = Mathf.Min(gi, yi) - 0.5f, bj = Mathf.Min(gj, yj) - 0.5f;
+                Quad(wall, new Vector3(ai.X, yi, ai.Z), new Vector3(aj.X, yj, aj.Z), new Vector3(aj.X, bj, aj.Z), new Vector3(ai.X, bi, ai.Z));
+                // Pavement from the road's edge to the top of the wall.
+                var ei = ci + l.Side[i] * (side * (roadEdge - 0.1f)); var ej = cj + l.Side[j] * (side * (roadEdge - 0.1f));
+                if (side == l.PitSign && (l.PitBlend((double)i / n) > 0 || l.PitBlend((double)j / n) > 0)) continue;
+                Quad(top, new Vector3(ei.X, yi, ei.Z), new Vector3(ej.X, yj, ej.Z), new Vector3(aj.X, yj, aj.Z), new Vector3(ai.X, yi, ai.Z));
+            }
+        var mesh = new ArrayMesh();
+        foreach (var (st, mat) in new[] { (wall, (Material)stone), (top, pave) })
+        {
+            st.SetMaterial(mat);
+            st.Commit(mesh);
+        }
+        if (mesh.GetSurfaceCount() > 0)
+            root.AddChild(new MeshInstance3D { Name = "RetainingWalls", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
     }
 
     // ---------- Tunnel ----------
