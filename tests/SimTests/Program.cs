@@ -902,6 +902,30 @@ void OnlineChecks()
     long cashAfter = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     Check(report.Finances.Count == 11 && cashAfter - cashBefore == fm.Net && fm.Net == fm.Income - fm.Expenses && fm.Lines.Any(l => l.Amount < 0),
         $"every team gets its race finances, paid into the cash (Ferrari {fm.Income:N0} in, {fm.Expenses:N0} out)");
+    // Driver progression: XP from the race (rate × simulator), points to train, AI teams spend theirs.
+    {
+        var ds = api.GetLeagueDrivers(league.Id).Result.Value!;
+        var fd = ds.First(d => d.DriverId == ferrari.DriverIds[0]);
+        var fe = report.Classification.First(c => c.DriverId == fd.DriverId);
+        int expect = DriverProgression.Earned(DriverProgression.RaceXp(fe.Position, fe.Retired, report.Classification.Count), fd.XpRate, Eras.SimulatorXp(1, Eras.Get(league.EraId)));
+        Check(fd.LastXp == expect && fd.ImprovementPoints * DriverProgression.XpPerPoint + fd.Xp == expect && fd.XpRate is >= 30 and <= 160,
+            $"a Grand Prix gives XP ({fd.Identity.LastName}: P{fe.Position} → {fd.LastXp} XP at {fd.XpRate} %)");
+        Check(DriverProgression.XpRate(20, 0.5) > DriverProgression.XpRate(30, 0.5) && DriverProgression.XpRate(30, 0.5) > DriverProgression.XpRate(37, 0.5)
+            && Eras.SimulatorXp(5, Eras.Get(null)) > Eras.SimulatorXp(1, Eras.Get(null)), "young drivers learn faster; the simulator multiplies the XP");
+        Check(ds.Where(d => api.GetLeagueTeams(league.Id).Result.Value!.Any(t => api.IsAiTeam(t) && t.DriverIds.Contains(d.DriverId))).All(d => d.ImprovementPoints == 0 || DriverProgression.AiPick(d.Stats, d.PotentialStats) == null),
+            "computer-run teams spend their drivers' points at once");
+        var trainee = ds.First(d => ferrari.DriverIds.Contains(d.DriverId));
+        trainee.ImprovementPoints = 1; // as if he had earned one
+        string stat = LocalGameApi.DriverStatKeys.First(k => DriverProgression.Headroom(trainee.Stats, trainee.PotentialStats, k) > 0);
+        int before = trainee.Stats[stat];
+        var trained = api.TrainDriver(league.Id, trainee.DriverId, new TrainDriverRequest { LeagueTeamId = ferrari.Id, Stat = stat }).Result;
+        Check(trained.IsSuccess && trained.Value!.Stats[stat] == before + 1 && trained.Value.Trained[stat] == 1 && trained.Value.ImprovementPoints == 0
+            && api.TrainDriver(league.Id, trainee.DriverId, new TrainDriverRequest { LeagueTeamId = ferrari.Id, Stat = stat }).Result.IsFailure,
+            $"a point buys +1 {stat} ({before} → {before + 1}); none left, no more");
+        var baseD = Drivers.All[0];
+        var faster = DriverProgression.Apply(baseD, new Dictionary<string, int> { ["pace"] = 2 });
+        Check(faster.Abilities.Pace == Math.Min(100, baseD.Abilities.Pace + 5) && faster.Skill > baseD.Skill, "trained pace counts on race day");
+    }
     var crashed = report.Finances.First(f => report.Classification.Any(c => c.Retired && c.TeamId == f.TeamId));
     Check(crashed.Lines.Any(l => l.Label.StartsWith("Reparaciones")), "a retirement costs a repair");
     var winnerTeam = report.Classification[0].TeamId;
@@ -1073,7 +1097,7 @@ void CarDevelopmentChecks()
     Check(hy[CarStat.Acceleration] > monaco[CarStat.Acceleration], "the hybrid era rewards acceleration even at Monaco");
     var grid = CarDevelopment.GridPace(new List<(string, IReadOnlyDictionary<CarStat, double>, int)>
         { ("a", CarDevelopment.CarStats(engine), 1), ("b", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 1), ("c", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 3) }, spa, reg);
-    Check(grid["a"] > 1 && grid["b"] < 1 && grid["c"] > grid["b"], "pace is relative to the grid's average car, and the simulator adds pace");
+    Check(grid["a"] > 1 && grid["b"] < 1 && Math.Abs(grid["c"] - grid["b"]) < 1e-12, "pace is relative to the grid's average car; the simulator gives XP, not pace");
     var regEra = Eras.Get(null);
     Check(Enum.GetValues<Facility>().Length == 12 && Enum.GetValues<Facility>().All(f => Eras.Effect(f, 1, regEra).Length > 0)
         && Eras.SponsorFactor(5, regEra) > 1.19 && Eras.EventFactor(3, regEra) > 1.39 && Eras.ScoutingReveal(1) == 0 && Eras.ScoutingReveal(3) == 1 && Eras.ScoutingReveal(5) == 2

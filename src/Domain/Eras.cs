@@ -132,7 +132,7 @@ public static class Eras
         Facility.WindTunnel => "mejora los diseños de alerones",
         Facility.EngineCentre => "mejora los diseños de motor y caja de cambios",
         Facility.ChassisWorkshop => "mejora los diseños de suspensión y frenos",
-        Facility.Simulator => "más ritmo de los pilotos en carrera",
+        Facility.Simulator => "tus pilotos ganan más experiencia en cada carrera",
         Facility.Factory => "abarata las unidades y, a nivel 3, permite un tercer diseño a la vez",
         Facility.Offices => "más dinero de los patrocinadores en cada carrera",
         Facility.YouthAcademy => "forma a tus pilotos: más ritmo en carrera",
@@ -146,7 +146,7 @@ public static class Eras
     /// <summary>The facility's current effect, in words (for its card).</summary>
     public static string Effect(Facility f, int level, Era era) => f switch
     {
-        Facility.Simulator => $"+{(SimulatorPace(level, era) - 1) * 100:0.00} % de ritmo",
+        Facility.Simulator => $"+{(SimulatorXp(level, era) - 1) * 100:0} % de experiencia",
         Facility.Factory => $"unidades −{(1 - UnitCostFactor(level, era)) * 100:0} %, {MaxProjects(level)} diseños a la vez",
         Facility.Offices => $"patrocinadores +{(SponsorFactor(level, era) - 1) * 100:0} %",
         Facility.YouthAcademy => $"+{(AcademyPace(level, era) - 1) * 100:0.00} % de ritmo",
@@ -178,8 +178,8 @@ public static class Eras
     /// <summary>Design gain from the department's facility: +6 % per level above 1, scaled by the era.</summary>
     public static double DesignBonus(int level, Era era, Facility f) => 1 + 0.06 * (level - StartLevel) * era.Impact(f);
 
-    /// <summary>Pace from the simulator: +0.12 % per level above 1, scaled by the era.</summary>
-    public static double SimulatorPace(int level, Era era) => 1 + 0.0012 * (level - StartLevel) * era.Impact(Facility.Simulator);
+    /// <summary>Simulator: the drivers' race experience +15 % per level above 1, scaled by the era (see <see cref="DriverProgression"/>).</summary>
+    public static double SimulatorXp(int level, Era era) => 1 + 0.15 * (level - StartLevel) * era.Impact(Facility.Simulator);
 
     /// <summary>Unit cost factor from the factory: −8 % per level above 1 (scaled by the era).</summary>
     public static double UnitCostFactor(int level, Era era) => Math.Max(0.5, 1 - 0.08 * (level - StartLevel) * era.Impact(Facility.Factory));

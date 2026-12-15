@@ -44,13 +44,19 @@ public sealed partial class LocalGameApi
                 DateOfBirth = $"{DateTime.UtcNow.Year - age}-06-01",
             },
             Stats = stats,
-            PotentialStats = stats.ToDictionary(kv => kv.Key, kv => Math.Min(99, kv.Value + (age < 25 ? 5 : age < 30 ? 2 : 0))),
+            PotentialStats = stats.ToDictionary(kv => kv.Key, kv => Math.Min(99, kv.Value + Room(age, Roll(key + kv.Key + "room")))),
             Overall = overall,
-            Potential = Math.Min(99, overall + (age < 25 ? 5 : age < 30 ? 2 : 0)),
+            BaseOverall = overall,
+            Potential = Math.Min(99, overall + Room(age, 0.5)),
+            XpRate = DriverProgression.XpRate(age, Roll(key + "xp")),
             Form = stats.Keys.ToDictionary(k => k, _ => 0),
             MarketValue = MarketValue(overall),
         };
     }
+
+    /// <summary>How far a stat can still grow with training: ~8 under 23, ~6 to 27, ~4 to 31, ~2 to 35, 1 after.</summary>
+    private static int Room(int age, double roll) =>
+        Math.Max(1, (age < 23 ? 8 : age < 28 ? 6 : age < 32 ? 4 : age < 36 ? 2 : 1) + (int)Math.Round((roll - 0.5) * 2));
 
     /// <summary>A 93 is worth ~16.8 M, a 75 ~6 M, stand-ins the 0.5 M floor.</summary>
     public static long MarketValue(int overall) => Math.Max(500_000, (overall - 65) * 600_000L);
@@ -61,10 +67,83 @@ public sealed partial class LocalGameApi
         foreach (var d in Drivers.All) _s.Drivers.Add(ToLeagueDriver(d, league.Id));
     }
 
-    public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId) =>
-        Done(_s.Leagues.Any(l => l.Id == leagueId)
-            ? ApiResult<List<LeagueDriverResponse>>.Ok(_s.Drivers.Where(d => d.LeagueId == leagueId).ToList())
-            : NotFound<List<LeagueDriverResponse>>("Liga"));
+    public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId)
+    {
+        if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<List<LeagueDriverResponse>>("Liga"));
+        var list = _s.Drivers.Where(d => d.LeagueId == leagueId).ToList();
+        foreach (var d in list) EnsureProgression(d);
+        return Done(ApiResult<List<LeagueDriverResponse>>.Ok(list));
+    }
+
+    // ---------- Driver progression (DriverProgression: XP from races, points to train stats) ----------
+
+    /// <summary>Saves from before driver progression: give their drivers a learning rate and a base overall.</summary>
+    private static void EnsureProgression(LeagueDriverResponse d)
+    {
+        if (d.BaseOverall == 0) d.BaseOverall = d.Overall;
+        if (d.XpRate == 0)
+        {
+            int age = DateTime.UtcNow.Year - (int.TryParse(d.Identity.DateOfBirth.Split('-')[0], out var y) ? y : DateTime.UtcNow.Year - 27);
+            d.XpRate = DriverProgression.XpRate(age, Roll(d.DriverId + "xp"));
+        }
+    }
+
+    /// <summary>Points trained by each driver of a league that has trained any (driver key → stat → points).</summary>
+    public Dictionary<string, Dictionary<string, int>> TrainedOf(string leagueId) =>
+        _s.Drivers.Where(d => d.LeagueId == leagueId && d.Trained.Count > 0).ToDictionary(d => d.DriverId, d => d.Trained);
+
+    /// <summary>Spends one of the driver's improvement points on a stat (+1, up to its potential).</summary>
+    private static string? Train(LeagueDriverResponse d, string stat)
+    {
+        if (!DriverStatKeys.Contains(stat)) return "Esa estadística no existe";
+        if (d.ImprovementPoints <= 0) return "No le quedan puntos de mejora";
+        if (DriverProgression.Headroom(d.Stats, d.PotentialStats, stat) <= 0) return "Ya está en su potencial";
+        EnsureProgression(d);
+        d.ImprovementPoints--;
+        d.Stats[stat] = d.Stats.GetValueOrDefault(stat) + 1;
+        d.Trained[stat] = d.Trained.GetValueOrDefault(stat) + 1;
+        d.Overall = DriverProgression.Overall(d.BaseOverall, d.Trained, DriverStatKeys);
+        d.Potential = Math.Max(d.Potential, d.Overall);
+        d.MarketValue = MarketValue(d.Overall);
+        return null;
+    }
+
+    public Task<ApiResult<LeagueDriverResponse>> TrainDriver(string leagueId, string driverId, TrainDriverRequest req)
+    {
+        var team = _s.LeagueTeams.FirstOrDefault(t => t.Id == req.LeagueTeamId && t.LeagueId == leagueId);
+        if (team == null) return Done(NotFound<LeagueDriverResponse>("Equipo"));
+        if (!team.DriverIds.Contains(driverId)) return Done(Conflict<LeagueDriverResponse>("Ese piloto no corre para tu equipo"));
+        var d = _s.Drivers.FirstOrDefault(x => x.LeagueId == leagueId && x.DriverId == driverId);
+        if (d == null) return Done(NotFound<LeagueDriverResponse>("Piloto"));
+        if (Train(d, req.Stat) is { } error) return Done(Conflict<LeagueDriverResponse>(error));
+        Commit();
+        Publish(leagueId, "DriverTrained", new { driverId, stat = req.Stat });
+        return Done(ApiResult<LeagueDriverResponse>.Ok(d));
+    }
+
+    /// <summary>
+    /// After a Grand Prix every driver racing for a team learns from it: XP by result × his rate × his team's
+    /// simulator; every 100 XP is a point to train. Computer-run teams spend theirs at once.
+    /// </summary>
+    private void AwardExperience(LeagueResponse league, List<RaceEntry> classification)
+    {
+        var era = Eras.Get(league.EraId);
+        foreach (var e in classification)
+        {
+            var team = _s.LeagueTeams.FirstOrDefault(t => t.LeagueId == league.Id && t.TeamId == e.TeamId);
+            if (team == null || !team.DriverIds.Contains(e.DriverId)) continue;
+            var d = _s.Drivers.FirstOrDefault(x => x.LeagueId == league.Id && x.DriverId == e.DriverId);
+            if (d == null) continue;
+            EnsureProgression(d);
+            int earned = DriverProgression.Earned(DriverProgression.RaceXp(e.Position, e.Retired, classification.Count), d.XpRate, Eras.SimulatorXp(Level(team, Facility.Simulator), era));
+            d.LastXp = earned;
+            d.Xp += earned;
+            d.ImprovementPoints += d.Xp / DriverProgression.XpPerPoint;
+            d.Xp %= DriverProgression.XpPerPoint;
+            if (IsAiTeam(team))
+                while (d.ImprovementPoints > 0 && DriverProgression.AiPick(d.Stats, d.PotentialStats) is { } stat) Train(d, stat);
+        }
+    }
 
     // ---------- Driver auctions: four rounds that reveal the driver bit by bit ----------
 

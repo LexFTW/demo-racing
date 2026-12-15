@@ -77,6 +77,8 @@ public static class GameSession
 {
     public static string? PlayerTeamId;
     public static Dictionary<string, List<string>>? Lineup;
+    /// <summary>League races: points each driver has trained (driver key → stat → points).</summary>
+    public static Dictionary<string, Dictionary<string, int>>? Trained;
     public static string? LeagueId;
     public static string? TrackId;
     /// <summary>League round (1-based) this weekend scores for; null for a test or a quick race.</summary>
@@ -90,6 +92,7 @@ public static class GameSession
     {
         PlayerTeamId = null;
         Lineup = null;
+        Trained = null;
         LeagueId = null;
         TrackId = null;
         Round = null;

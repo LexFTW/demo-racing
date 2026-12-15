@@ -737,6 +737,19 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
 - En la página Coches ves lo que pide el próximo circuito, el ritmo previsto de cada coche frente a la media de la parrilla, el riesgo de avería y una tabla con los 22 coches.
 - Endpoints: `GET /leagues/{id}/cars` y `GET|POST /league-teams/{leagueId}/{leagueTeamId}/development` (`/designs`, `/parts/{id}/fit` y `/parts/{id}/repair`).
 
+### Progresión de los pilotos (como en Motorsport Manager)
+
+`DriverProgression` (src/Domain): cada Gran Premio da experiencia a los pilotos que corren para un equipo —
+30 XP por correr + 3 por cada puesto por delante del último (un abandono, 20) — multiplicada por la
+**obtención** del piloto (`XpRate`, en %: ~140 % con menos de 23 años, ~115 % hasta 27, ~90 % hasta 31, ~65 %
+hasta 35, ~45 % después, ±12 % personal) y por el **Simulador** del equipo (`Eras.SimulatorXp`, +15 % por nivel).
+Cada 100 XP es un **punto de mejora**; en Equipo › Pilotos › Habilidades cada estadística tiene un botón **+**
+que gasta un punto en +1, hasta su potencial (los jóvenes tienen más margen: `Room`). Lo entrenado se guarda en
+`LeagueDriverResponse.Trained` y cuenta en carrera: `Drivers.UseLineup(lineup, trained)` aplica
+`DriverProgression.Apply` (cada punto vale 2,5 en la escala de la simulación y el ritmo suma también a la
+habilidad). Los equipos de la IA gastan sus puntos al momento (`AiPick`: ritmo, frenada y pilotaje primero).
+API: `POST /leagues/{id}/drivers/{driverId}/train`.
+
 ### Temporadas, eras e instalaciones
 
 - **Temporadas encadenadas**: la liga ya no se cierra. La última carrera lleva al **fin de temporada**, que muestra a los campeones (quedan en el historial de la Clasificación). Después, **EMPEZAR LA TEMPORADA N**:
@@ -768,7 +781,7 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
   - **Los modelos:** salen de `tools/blender/make_hq.py` (bpy) y van en `assets/props/hq/`. Cada glb tiene los objetos L1…L5, uno por nivel, y el edificio crece con más plantas, alas, cristal y equipamiento. También hay árboles y la grúa.
 - **Instalaciones** (12, del nivel 1 al 5, todas empiezan en 1): obras de 7,9 / 13,9 / 20,9 / 28,5 M que tardan una semana por nivel, y 40 K por nivel y carrera de mantenimiento.
   - Túnel de viento, centro de motores y taller de chasis: +6 % por nivel en los diseños de su departamento.
-  - Simulador: +0,12 % de ritmo por nivel.
+  - Simulador: +15 % de experiencia para los pilotos por nivel (ya no da ritmo directo; ver «Progresión de los pilotos»).
   - Fábrica: unidades un 8 % más baratas por nivel y, a nivel 3, un tercer diseño a la vez.
   - **Oficinas:** los patrocinadores de cada carrera pagan un 5 % más por nivel.
   - **Hospitality:** el acto de patrocinador semanal paga un 20 % más por nivel.

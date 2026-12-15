@@ -133,30 +133,77 @@ public partial class LeagueScreen
         return portrait;
     }
 
+    /// <summary>
+    /// Habilidades: the experience bar and the improvement points (Motorsport Manager style), then each stat
+    /// against its potential with a big + to spend a point on it.
+    /// </summary>
     private void SkillsTab(VBoxContainer v, LeagueDriverResponse d)
     {
+        var mine = MyTeam;
+        bool own = mine != null && mine.DriverIds.Contains(d.DriverId);
+        int simLevel = mine?.Facilities.GetValueOrDefault(Facility.Simulator.ToString(), Eras.StartLevel) ?? Eras.StartLevel;
+        double sim = Eras.SimulatorXp(simLevel, CurrentEra);
+
+        // Experience strip: XP towards the next point, the driver's learning rate, the simulator, the points.
+        var xp = Ui.Card(Ui.Surface, Ui.Border, 18, 12);
+        v.AddChild(xp);
+        var xr = Ui.HBox(16, xp);
+        var xv = Ui.Expand(Ui.VBox(4));
+        xr.AddChild(xv);
+        var xh = Ui.HBox(10, xv);
+        xh.AddChild(Ui.Expand(Ui.Label("EXPERIENCIA", 18, Ui.TextSecondary, Ui.Black)));
+        xh.AddChild(Ui.Label($"{d.Xp} / {DriverProgression.XpPerPoint} XP", 20, Ui.Text, Ui.Bold));
+        xv.AddChild(Ui.Meter(d.Xp / (double)DriverProgression.XpPerPoint, Ui.Secondary, 0, 14));
+        var rate = d.XpRate > 0 ? d.XpRate : 100;
+        xv.AddChild(Ui.Label($"Obtención {rate} %  ·  Simulador nv {simLevel} +{(sim - 1) * 100:0} %{(d.LastXp > 0 ? $"  ·  última carrera +{d.LastXp} XP" : "")}", 17,
+            rate >= 110 ? Ui.Success : rate < 80 ? Ui.Warning : Ui.TextSecondary));
+        var pts = Ui.Card(d.ImprovementPoints > 0 ? new Color(Ui.Success, 0.18f) : new Color(1, 1, 1, 0.04f), d.ImprovementPoints > 0 ? Ui.Success : Ui.Border, 18, 8);
+        pts.CustomMinimumSize = new Vector2(170, 0);
+        xr.AddChild(pts);
+        var pv = Ui.VBox(0, pts);
+        pv.AddChild(Ui.Label(d.ImprovementPoints.ToString(), 40, d.ImprovementPoints > 0 ? Ui.Success : Ui.TextMuted, Ui.Black, HorizontalAlignment.Center));
+        pv.AddChild(Ui.Label("PUNTOS DE MEJORA", 13, Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center));
+
         var head = Ui.HBox(12, v);
-        head.AddChild(Ui.Expand(Ui.Label($"Media {d.Overall} · potencial {Math.Max(d.Overall, d.Potential)}", 24, Ui.Text, Ui.Bold)));
-        head.AddChild(Ui.Label("▮ actual   ▯ potencial", 18, Ui.TextMuted));
+        head.AddChild(Ui.Expand(Ui.Label($"Media {d.Overall} · potencial {Math.Max(d.Overall, d.Potential)}", 22, Ui.Text, Ui.Bold)));
+        head.AddChild(Ui.Label("▮ actual   ▯ potencial", 17, Ui.TextMuted));
         foreach (var key in LocalGameApi.DriverStatKeys)
         {
             int now = d.Stats.GetValueOrDefault(key);
             int potential = Math.Max(now, d.PotentialStats.GetValueOrDefault(key, now));
+            int trained = d.Trained.GetValueOrDefault(key);
             var h = Ui.HBox(14, v);
             h.SizeFlagsVertical = SizeFlags.ExpandFill;
             var l = Ui.Label(StatLabels[key], 22, Ui.TextSecondary);
             l.CustomMinimumSize = new Vector2(200, 0);
+            l.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(l);
             h.AddChild(new SegmentBar { Value = SkillScale(now), Potential = SkillScale(potential), FillColor = Ui.Tone((now - 60) * 3), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 26), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-            var n = Ui.Label(now.ToString(), 28, Ui.Text, Ui.Black, HorizontalAlignment.Right);
+            var n = Ui.Label(trained > 0 ? $"{now}" : now.ToString(), 28, trained > 0 ? Ui.Success : Ui.Text, Ui.Black, HorizontalAlignment.Right);
             n.CustomMinimumSize = new Vector2(56, 0);
+            n.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(n);
+            if (!own) continue;
+            bool can = d.ImprovementPoints > 0 && now < potential;
+            string stat = key;
+            var plus = Ui.Button(now >= potential ? "MAX" : "+", () => TrainStat(d, stat), can ? Ui.Variant.Primary : Ui.Variant.Ghost, 84, 56);
+            plus.Disabled = !can;
+            plus.AddThemeFontSizeOverride("font_size", now >= potential ? 16 : 30);
+            plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            h.AddChild(plus);
         }
-        var best = LocalGameApi.DriverStatKeys.OrderByDescending(k => d.Stats.GetValueOrDefault(k)).Take(2).ToList();
-        var weak = LocalGameApi.DriverStatKeys.OrderBy(k => d.Stats.GetValueOrDefault(k)).First();
-        var traits = Ui.HBox(10, v);
-        foreach (var k in best) traits.AddChild(TraitChip("▲ " + Strength(k), Ui.Success));
-        traits.AddChild(TraitChip("▼ Mejorable: " + StatLabels[weak].ToLowerInvariant(), Ui.Warning));
+        if (own && d.ImprovementPoints == 0)
+            v.AddChild(Ui.Paragraph("Cada Gran Premio da experiencia (más cuanto mejor acabe); cada 100 XP es un punto para subir una estadística hasta su potencial.", 16, Ui.TextMuted));
+    }
+
+    private async void TrainStat(LeagueDriverResponse d, string stat)
+    {
+        if (MyTeam is not { } mine) return;
+        var updated = await Menu.Call(Menu.Api.TrainDriver(_leagueId, d.DriverId, new TrainDriverRequest { LeagueTeamId = mine.Id, Stat = stat }));
+        if (updated == null || !IsInsideTree()) return;
+        int i = _drivers.FindIndex(x => x.DriverId == d.DriverId);
+        if (i >= 0) _drivers[i] = updated;
+        Build();
     }
 
     private void SeasonTab(VBoxContainer v, LeagueDriverResponse d)

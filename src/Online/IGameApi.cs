@@ -23,6 +23,7 @@ public interface IGameApi
     Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req);  // POST /leagues/{id}/participants
     Task<ApiResult<LeagueResponse>> StartLeague(string leagueId);                                // POST /leagues/{id}/start
     Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId);               // GET  /leagues/{id}/drivers
+    Task<ApiResult<LeagueDriverResponse>> TrainDriver(string leagueId, string driverId, TrainDriverRequest req); // POST /leagues/{id}/drivers/{driverId}/train
 
     // Teams
     Task<ApiResult<List<TeamResponse>>> GetTeams();                                              // GET  /teams

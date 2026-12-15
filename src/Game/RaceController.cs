@@ -98,7 +98,7 @@ public partial class RaceController : Node3D
         LoadRoster();
         // A league weekend: the menus pass the player's team and the league's driver lineup.
         if (Menu.GameSession.PlayerTeamId is { } team) PlayerTeamId = team;
-        if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup);
+        if (Menu.GameSession.Lineup is { } lineup) Drivers.UseLineup(lineup, Menu.GameSession.Trained);
         // League cars: each car's pace from its developed parts (quick races keep the default grid).
         Teams.CarOverride = LeagueCarPace(TrackLibrary.Get(TrackId));
         if (Menu.GameSession.TrackId is { } track) TrackId = track;

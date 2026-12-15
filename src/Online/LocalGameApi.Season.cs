@@ -127,6 +127,7 @@ public sealed partial class LocalGameApi
             Classification = classification, Finances = finances,
         };
         _s.Races.Add(report);
+        AwardExperience(league, classification);
         var built = AdvanceFactories(leagueId, classification);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });

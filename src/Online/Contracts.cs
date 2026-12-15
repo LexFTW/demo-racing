@@ -329,6 +329,24 @@ public sealed class LeagueDriverResponse
     public int Potential { get; set; }
     public Dictionary<string, int> Form { get; set; } = new();
     public long MarketValue { get; set; }
+    /// <summary>Overall before any training (Overall = this + the trained points' weight).</summary>
+    public int BaseOverall { get; set; }
+    /// <summary>Experience towards the next improvement point (0..DriverProgression.XpPerPoint).</summary>
+    public int Xp { get; set; }
+    /// <summary>Learning rate in % (100 = normal), set by age and the driver.</summary>
+    public int XpRate { get; set; }
+    /// <summary>Improvement points earned and not yet spent.</summary>
+    public int ImprovementPoints { get; set; }
+    /// <summary>Points trained into each stat (roster scale), applied to him on race day.</summary>
+    public Dictionary<string, int> Trained { get; set; } = new();
+    /// <summary>Experience gained in the last Grand Prix (for the screen).</summary>
+    public int LastXp { get; set; }
+}
+
+public sealed class TrainDriverRequest
+{
+    public string LeagueTeamId { get; set; } = "";
+    public string Stat { get; set; } = "";
 }
 
 /// <summary>hidden · range (min..max) · exact (value).</summary>

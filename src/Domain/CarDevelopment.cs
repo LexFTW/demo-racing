@@ -256,7 +256,7 @@ public static class CarDevelopment
     {
         if (cars.Count == 0) return new();
         double mean = cars.Average(c => Points(c.Stats, weights));
-        return cars.ToDictionary(c => c.CarId, c => (1 + era.PacePerPoint * (Points(c.Stats, weights) - mean)) * Eras.SimulatorPace(c.SimulatorLevel, era));
+        return cars.ToDictionary(c => c.CarId, c => 1 + era.PacePerPoint * (Points(c.Stats, weights) - mean));
     }
 
     /// <summary>The car's overall rating on the stats (for tables): the average stat.</summary>

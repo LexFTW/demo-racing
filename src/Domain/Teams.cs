@@ -231,7 +231,7 @@ public static class Drivers
 	/// ids stay "{team}-1/2" in lineup order. Drivers missing from the lineup fill any empty seat, so the
 	/// grid always has two per team.
 	/// </summary>
-	public static void UseLineup(IReadOnlyDictionary<string, List<string>> lineup)
+	public static void UseLineup(IReadOnlyDictionary<string, List<string>> lineup, IReadOnlyDictionary<string, Dictionary<string, int>>? trained = null)
 	{
 		var byKey = _all.ToDictionary(KeyOf);
 		var used = new HashSet<string>();
@@ -249,6 +249,8 @@ public static class Drivers
 		var result = seats.Select(s =>
 		{
 			var d = s.Driver ?? spare.Dequeue();
+			// League drivers race with the points they have trained (DriverProgression).
+			if (trained != null && trained.TryGetValue(KeyOf(d), out var t)) d = DriverProgression.Apply(d, t);
 			return d with { Id = $"{s.Team.Id}-{s.Seat + 1}", TeamId = s.Team.Id };
 		}).ToList();
 		Set(result);

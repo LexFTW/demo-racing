@@ -17,6 +17,10 @@ public partial class LeagueScreen
 
     private Dictionary<string, List<string>> Lineup() => _leagueTeams.ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
 
+    /// <summary>What each driver has trained, for the race (DriverProgression.Apply).</summary>
+    private Dictionary<string, Dictionary<string, int>> Trained() =>
+        _drivers.Where(d => d.Trained.Count > 0).ToDictionary(d => d.DriverId, d => d.Trained);
+
     private static string Signed(long amount) => (amount >= 0 ? "+" : "−") + Ui.Money(System.Math.Abs(amount));
 
     private string FullDriverName(string key) =>

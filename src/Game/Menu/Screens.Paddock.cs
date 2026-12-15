@@ -123,7 +123,7 @@ public partial class LeagueScreen
             title = tl.RaceOpen ? "IR AL GRAN PREMIO" : $"GRAN PREMIO HOY · {tl.RaceHour:00}:00";
             sub = next.Name;
             if (tl.RaceOpen && mine != null)
-                action = () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId);
+                action = () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId, Trained());
         }
         else
         {

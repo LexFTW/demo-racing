@@ -174,7 +174,7 @@ public sealed partial class LocalGameApi
         List<RaceEntry> entries;
         try
         {
-            Drivers.UseLineup(lineup);
+            Drivers.UseLineup(lineup, TrainedOf(league.Id));
             var pace = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
             foreach (var t in teams) foreach (int slot in new[] { 1, 2 }) pace[$"{t.TeamId}-{slot}"] *= Eras.AcademyPace(Level(t, Facility.YouthAcademy), era);
             Teams.CarOverride = pace;
