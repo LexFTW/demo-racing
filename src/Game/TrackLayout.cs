@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DemoRacing.Domain.Track;
 using DemoRacing.Simulation;
 using Godot;
@@ -242,6 +243,17 @@ public sealed class TrackLayout
         float roadEdge = HalfWidth + KerbWidth;
         if (a > roadEdge) a = Mathf.Max(roadEdge, Mathf.Min(a, _clearance[i]));
         return Mathf.Sign(lateral) * a;
+    }
+
+    /// <summary>
+    /// How far from the centre line a surface may reach on side <paramref name="side"/> (+1 / -1) at sample
+    /// <paramref name="i"/>: on the inside of a tight bend, short of the centre of the bend (see
+    /// <see cref="ClampLateral"/>); elsewhere unlimited.
+    /// </summary>
+    public float InnerRoom(int i, float side)
+    {
+        i = ((i % N) + N) % N;
+        return Mathf.Sign(side) == _innerSign[i] ? _innerLimit[i] : float.MaxValue;
     }
 
     /// <summary>Signed curvature (1/m) at sample <paramref name="i"/>; positive turns towards the +lateral side.</summary>
@@ -556,21 +568,14 @@ public sealed class TrackLayout
         float road = TrackBuilder.RoadUnit(this) * 0.5f + 0.6f;
         float pitHalf = TrackBuilder.PitPieceWidth(this) * 0.5f + 0.6f;
 
-        void Raise(float x, float z, float height, float reach)
+        void Raise(int i, Vector3 at, float reach)
         {
             float extent = reach + TerrainCell * 0.75f + maxDrop / slope;
-            int x0 = Math.Max(0, (int)((x - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((x + extent - _terrainOrigin.X) / TerrainCell) + 1);
-            int z0 = Math.Max(0, (int)((z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
-            for (int gx = x0; gx <= x1; gx++)
-            for (int gz = z0; gz <= z1; gz++)
+            foreach (var (gx, gz, d, height) in Slab(i, at, extent))
             {
-                float cx = _terrainOrigin.X + gx * TerrainCell, cz = _terrainOrigin.Z + gz * TerrainCell;
-                float dx = cx - x, dz = cz - z;
-                float d = Mathf.Sqrt(dx * dx + dz * dz);
-                if (d > extent) continue;
                 float target = height - below - Mathf.Max(0, d - reach - TerrainCell * 0.75f) * slope;
                 if (grid[gx, gz] >= target) continue;
-                if (HasWater && WaterDistance(cx, cz) > -TerrainCell * 0.8f) continue;
+                if (HasWater && WaterDistance(_terrainOrigin.X + gx * TerrainCell, _terrainOrigin.Z + gz * TerrainCell) > -TerrainCell * 0.8f) continue;
                 grid[gx, gz] = target;
             }
         }
@@ -578,13 +583,75 @@ public sealed class TrackLayout
         for (int i = 0; i < N; i++)
         {
             var c = Center[i];
-            Raise(c.X, c.Z, c.Y, road);
+            Raise(i, c, road);
             float pit = PitLateral((double)i / N);
-            if (Mathf.Abs(pit) > 0.01f)
+            if (Mathf.Abs(pit) > 0.01f) Raise(i, c + Side[i] * pit, pitHalf);
+        }
+    }
+
+    /// <summary>
+    /// The ground cells in the cross-section of the road at sample <paramref name="i"/> (around the point
+    /// <paramref name="at"/> on it, out to <paramref name="extent"/>), each with its distance across the road and
+    /// the road's height level with it. Each cell takes the height of the stretch of road beside it, not of a
+    /// sample a few metres up or down the slope: on a climb (the Red Bull Ring up to Remus) a radius around each
+    /// sample lifted the ground over the road behind it, then clamped it a metre under the road ahead.
+    /// </summary>
+    private float[,]? _nearestRoad;
+
+    /// <summary>Distance from each ground cell to the nearest centre-line sample (within 70 units; beyond, far).</summary>
+    private float[,] NearestRoad()
+    {
+        if (_nearestRoad != null) return _nearestRoad;
+        var grid = _terrain!;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        var near = new float[w, h];
+        for (int gx = 0; gx < w; gx++) for (int gz = 0; gz < h; gz++) near[gx, gz] = float.MaxValue;
+        const float range = 70f;
+        for (int i = 0; i < N; i++)
+        {
+            var c = Center[i];
+            int x0 = Math.Max(0, (int)((c.X - range - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((c.X + range - _terrainOrigin.X) / TerrainCell) + 1);
+            int z0 = Math.Max(0, (int)((c.Z - range - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((c.Z + range - _terrainOrigin.Z) / TerrainCell) + 1);
+            for (int gx = x0; gx <= x1; gx++)
+            for (int gz = z0; gz <= z1; gz++)
             {
-                var q = c + Side[i] * pit;
-                Raise(q.X, q.Z, c.Y, pitHalf);
+                float dx = _terrainOrigin.X + gx * TerrainCell - c.X, dz = _terrainOrigin.Z + gz * TerrainCell - c.Z;
+                float d = Mathf.Sqrt(dx * dx + dz * dz);
+                if (d < near[gx, gz]) near[gx, gz] = d;
             }
+        }
+        return _nearestRoad = near;
+    }
+
+    private IEnumerable<(int Gx, int Gz, float Across, float Height)> Slab(int i, Vector3 at, float extent)
+    {
+        var grid = _terrain!;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        var prev = Center[(i - 1 + N) % N];
+        var next = Center[(i + 1) % N];
+        var along = new Vector3(next.X - prev.X, 0, next.Z - prev.Z);
+        float run = along.Length();
+        if (run < 1e-5f) yield break;
+        along /= run;
+        float grade = (next.Y - prev.Y) / run;
+        float k = Mathf.Abs(_curvature[i]);
+        int x0 = Math.Max(0, (int)((at.X - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((at.X + extent - _terrainOrigin.X) / TerrainCell) + 1);
+        int z0 = Math.Max(0, (int)((at.Z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((at.Z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
+        var nearest = NearestRoad();
+        for (int gx = x0; gx <= x1; gx++)
+        for (int gz = z0; gz <= z1; gz++)
+        {
+            float dx = _terrainOrigin.X + gx * TerrainCell - at.X, dz = _terrainOrigin.Z + gz * TerrainCell - at.Z;
+            float a = dx * along.X + dz * along.Z;
+            float across = Mathf.Abs(dx * along.Z - dz * along.X);
+            if (across > extent) continue;
+            // Only the stretch of road the cell belongs to (the nearest, or about as near): inside a bend a cell
+            // beside the road ahead was also within reach of the road a few metres down the hill behind it.
+            if (across > nearest[gx, gz] + TerrainCell * 0.75f) continue;
+            // Slabs overlap a little, and fan out on the outside of bends (so no cell between them is missed).
+            float half = _sampleSpacing * (0.75f + across * k);
+            if (Mathf.Abs(a) > half) continue;
+            yield return (gx, gz, across, at.Y + a * grade);
         }
     }
 
@@ -609,18 +676,12 @@ public sealed class TrackLayout
             for (int i = 0; i < N; i++)
                 if (RaceMath.ProgressInRange((double)i / N, zone.EntryProgress - 0.01, zone.ExitProgress + 0.01)) escape[i] = true;
 
-        void Clamp(float x, float z, float height, float reach)
+        void Clamp(int i, Vector3 at, float reach)
         {
             float limitReach = reach + TerrainCell * 0.75f;
             float extent = limitReach + 30f / slope;
-            int x0 = Math.Max(0, (int)((x - extent - _terrainOrigin.X) / TerrainCell)), x1 = Math.Min(w - 1, (int)((x + extent - _terrainOrigin.X) / TerrainCell) + 1);
-            int z0 = Math.Max(0, (int)((z - extent - _terrainOrigin.Z) / TerrainCell)), z1 = Math.Min(h - 1, (int)((z + extent - _terrainOrigin.Z) / TerrainCell) + 1);
-            for (int gx = x0; gx <= x1; gx++)
-            for (int gz = z0; gz <= z1; gz++)
+            foreach (var (gx, gz, d, height) in Slab(i, at, extent))
             {
-                float dx = _terrainOrigin.X + gx * TerrainCell - x, dz = _terrainOrigin.Z + gz * TerrainCell - z;
-                float d = Mathf.Sqrt(dx * dx + dz * dz);
-                if (d > extent) continue;
                 float limit = height - below + Mathf.Max(0, d - limitReach) * slope;
                 if (grid[gx, gz] > limit) grid[gx, gz] = limit;
             }
@@ -629,13 +690,9 @@ public sealed class TrackLayout
         for (int i = 0; i < N; i++)
         {
             var c = Center[i];
-            Clamp(c.X, c.Z, c.Y, escape[i] ? sand : road);
+            Clamp(i, c, escape[i] ? sand : road);
             float pit = PitLateral((double)i / N);
-            if (Mathf.Abs(pit) > 0.01f)
-            {
-                var q = c + Side[i] * pit;
-                Clamp(q.X, q.Z, c.Y, pitHalf);
-            }
+            if (Mathf.Abs(pit) > 0.01f) Clamp(i, c + Side[i] * pit, pitHalf);
         }
     }
 

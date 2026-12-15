@@ -31,6 +31,13 @@ Instalar en el teléfono:
 
 Si falla la exportación, lo habitual es una ruta mal puesta del JDK/SDK o que falten las plantillas .NET de la misma versión que el editor.
 
+## Suelo en las cuestas, terraplenes y pianos en las horquillas
+
+- **Suelo bajo la pista en las subidas** (`TrackLayout.Slab`): el terreno se ajustaba a la pista con un radio alrededor de cada punto de la línea central, así que en una cuesta cada celda tomaba la altura de un punto unos metros más arriba o más abajo y luego otra la recortaba: en la subida a Remus el suelo quedaba más de un metro por debajo del asfalto (y casi tres en Raidillon, en Spa). Ahora cada celda toma la altura del tramo de pista que tiene al lado (su sección transversal, con la pendiente) y solo del tramo más cercano. Huecos máximos en el borde: Austria 1,5 → 0,6 m, Spa 2,7 → 1,3 m, Barcelona 1,1 → 0,9 m.
+- **Terraplenes** (`BuildEmbankments`): una franja de hierba desde el borde de las superficies (arcén, escapatoria, pit lane) hasta el suelo, solo donde el suelo queda por debajo, para que nunca se vea el hueco bajo el borde de la pista. No en Mónaco (ahí están los muros de contención).
+- **Pianos en las horquillas** (`AddF1Kerbs`): las franjas se colocan a lo largo de la propia línea del piano y no de la línea central; por dentro de una horquilla el piano es mucho más corto y las franjas se amontonaban en abanico. Donde no hay sitio para todo el ancho se estrecha y, si no cabe, se corta.
+- Las sombras no eran la causa: el asfalto y el suelo no proyectan sombra (solo la reciben) y con o sin sombras se veía igual.
+
 ## Accidentes y safety car (`IncidentModel`)
 
 Ya no hay ningún accidente programado (antes un coche siempre se salía en la vuelta 2 y el safety car salía el 60 % de las veces). Ahora los accidentes salen de lo que pasa en pista:

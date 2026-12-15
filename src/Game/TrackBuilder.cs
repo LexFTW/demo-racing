@@ -55,6 +55,7 @@ public static partial class TrackBuilder
         // baked scene replaces. Everything that moves, lights up or is driven by the race stays generated.
         Bakeable(root, () => root.AddChild(BuildGround(layout)));
         Bakeable(root, () => root.AddChild(BuildCircuit(layout)));
+        if (!_street) Bakeable(root, () => { if (BuildEmbankments(layout) is { } bank) root.AddChild(bank); });
         Bakeable(root, () => AddPitWall(root, layout));
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
@@ -346,32 +347,68 @@ public static partial class TrackBuilder
 
     /// <summary>
     /// Short red/white stripes on the inside and outside of each bend, starting at the white edge line.
-    /// They taper in width and height at both ends of a run so they blend into the verge.
+    /// They taper in width and height at both ends of a run so they blend into the verge. The stripes are
+    /// laid along the kerb's own line, not the centre line: on the inside of a hairpin the kerb is much
+    /// shorter than the centre line, and stripes spaced by the centre line piled up into a fan. Where the
+    /// inside of the bend leaves less room than a kerb's width it narrows, and where there is none it stops.
     /// </summary>
     private static void AddF1Kerbs(MeshBatch batch, TrackLayout l, float unit)
     {
         var piece = PieceAt(_street && ResourceLoader.Exists(MonacoKerb) ? MonacoKerb : F1Kerb);
         float edge = (0.5f - Verge) * unit;
-        const float taper = 1.2f;
+        const float taper = 1.2f, fine = 0.15f, minWidth = 0.22f;
         foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
         {
             float s0 = l.ArcAt(from), s1 = l.ArcAt(to);
             if (s1 < s0) s1 += l.LapLength;
-            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / F1KerbSegment));
-            float step = (s1 - s0) / pieces;
             foreach (float side in new[] { -sign, sign })
+            {
+                // Room for the kerb beyond the edge line, and the kerb line's own length, along the run.
+                int steps = Mathf.Max(2, Mathf.CeilToInt((s1 - s0) / fine));
+                var centreArc = new float[steps + 1];
+                var kerbArc = new float[steps + 1];
+                var width = new float[steps + 1];
+                Vector3 last = default;
+                for (int k = 0; k <= steps; k++)
+                {
+                    float s = s0 + (s1 - s0) * k / steps;
+                    var (i, _) = l.AtArc(((s % l.LapLength) + l.LapLength) % l.LapLength);
+                    float room = Mathf.Min(l.InnerRoom(i, side), l.InnerRoom(i + 1, side)) - edge - 0.05f;
+                    width[k] = Mathf.Clamp(room, 0, F1KerbWidth);
+                    var p = l.PointAt(((s % l.LapLength) + l.LapLength) % l.LapLength, side * (edge + Mathf.Max(width[k], 0.01f) * 0.5f));
+                    centreArc[k] = s;
+                    kerbArc[k] = k == 0 ? 0 : kerbArc[k - 1] + new Vector2(p.X - last.X, p.Z - last.Z).Length();
+                    last = p;
+                }
+                float length = kerbArc[steps];
+                if (length < F1KerbSegment * 0.5f) continue;
+                int pieces = Mathf.Max(1, Mathf.RoundToInt(length / F1KerbSegment));
+                float step = length / pieces;
+                // Centre-line arc and kerb width at a distance along the kerb line.
+                (float S, float W) At(float d)
+                {
+                    int k = Array.BinarySearch(kerbArc, d);
+                    if (k < 0) k = ~k;
+                    k = Mathf.Clamp(k, 1, steps);
+                    float span = kerbArc[k] - kerbArc[k - 1];
+                    float t = span > 1e-6f ? Mathf.Clamp((d - kerbArc[k - 1]) / span, 0, 1) : 0;
+                    return (Mathf.Lerp(centreArc[k - 1], centreArc[k], t), Mathf.Lerp(width[k - 1], width[k], t));
+                }
                 for (int p = 0; p < pieces; p++)
                 {
-                    float a = s0 + p * step;
+                    float a = p * step;
+                    if (At(a + step * 0.5f).W < minWidth) continue;   // no room on the inside of the bend: no kerb
                     batch.Add(piece, v =>
                     {
-                        float along = a + v.Z * step;
-                        float t = Mathf.Clamp(Mathf.Min(along - s0, s1 - along) / taper, 0.3f, 1f);
-                        float lateral = side * (edge + v.X / F1KerbModelWidth * F1KerbWidth * t);
-                        float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t : v.Y;
-                        return l.PointAt(along, lateral) + Vector3.Up * y;
+                        float d = a + v.Z * step;
+                        var (along, w) = At(d);
+                        float t = Mathf.Clamp(Mathf.Min(d, length - d) / taper, 0.3f, 1f);
+                        float lateral = side * (edge + v.X / F1KerbModelWidth * w * t);
+                        float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t * Mathf.Clamp(w / F1KerbWidth, 0.5f, 1f) : v.Y;
+                        return l.PointAt(((along % l.LapLength) + l.LapLength) % l.LapLength, lateral) + Vector3.Up * y;
                     });
                 }
+            }
         }
     }
 
@@ -663,6 +700,67 @@ public static partial class TrackBuilder
     }
 
     // ---------- Ground ----------
+
+    /// <summary>
+    /// A grass embankment along both edges of the circuit's surfaces (verge, run-off, pit lane), from the
+    /// surface's edge down into the ground: on hills the ground grid (4 m cells) can't always follow the road
+    /// exactly, and wherever it dips under the edge the side of the road showed a gap with the sky behind
+    /// it. Only built where the ground is lower than the edge; under the ground everywhere else.
+    /// </summary>
+    private static MeshInstance3D? BuildEmbankments(TrackLayout l)
+    {
+        var grassMat = Piece("grass.glb").FirstOrDefault()?.Material;
+        if (l.Def.Biome == TrackBiome.Desert) grassMat = Piece("roadCornerLargeSand.glb").FirstOrDefault()?.Material ?? grassMat;
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        int n = l.N, quads = 0;
+        float roadEdge = RoadUnit(l) * 0.5f, sand = SandOuter(l), pitHalf = PitPieceWidth(l) * 0.5f;
+        const float run = 1.8f, minGap = 0.05f;
+        var escape = new float[n];
+        foreach (var zone in l.Def.EscapeZones)
+        {
+            float sign = l.EscapeSign(zone);
+            for (int i = 0; i < n; i++)
+                if (RaceMath.ProgressInRange((double)i / n, zone.EntryProgress - 0.004, zone.ExitProgress + 0.004)) escape[i] = sign;
+        }
+        float Outer(int i, float side)
+        {
+            double p = (double)i / n;
+            float edge = escape[i] == side ? sand : roadEdge;
+            if (side == l.PitSign && l.PitBlend(p) > 0) edge = Mathf.Max(edge, Mathf.Abs(l.PitLateral(p)) + pitHalf);
+            return edge;
+        }
+        foreach (float side in new[] { -1f, 1f })
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                float oi = Outer(i, side), oj = Outer(j, side);
+                var ti = l.EdgePoint(i, side * oi) + Vector3.Up * 0.02f;
+                var tj = l.EdgePoint(j, side * oj) + Vector3.Up * 0.02f;
+                var bi = l.Center[i] + l.Side[i] * (side * (oi + run));
+                var bj = l.Center[j] + l.Side[j] * (side * (oj + run));
+                bi.Y = l.TerrainHeight(bi.X, bi.Z) - 0.1f;
+                bj.Y = l.TerrainHeight(bj.X, bj.Z) - 0.1f;
+                float gi = ti.Y - l.TerrainHeight(ti.X, ti.Z), gj = tj.Y - l.TerrainHeight(tj.X, tj.Z);
+                if (gi < minGap && gj < minGap) continue;
+                // Never climb: where the ground beyond is higher than the edge the slope just meets it.
+                bi.Y = Mathf.Min(bi.Y, ti.Y - 0.05f);
+                bj.Y = Mathf.Min(bj.Y, tj.Y - 0.05f);
+                var nrm = (tj - ti).Cross(bi - ti).Normalized();
+                if (nrm.Y < 0) nrm = -nrm;
+                // Both windings (the shared grass material culls back faces).
+                foreach (var v in new[] { ti, bi, tj, tj, bi, bj, ti, tj, bi, tj, bj, bi })
+                {
+                    st.SetNormal(nrm);
+                    st.AddVertex(v);
+                }
+                quads++;
+            }
+        if (quads == 0) return null;
+        var mesh = st.Commit();
+        if (grassMat != null) mesh.SurfaceSetMaterial(0, grassMat);
+        return new MeshInstance3D { Name = "Embankments", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    }
 
     /// <summary>The kit's grass tile (sand in the desert) laid over every terrain cell, following its heights.</summary>
     private static MeshInstance3D BuildGround(TrackLayout layout)
