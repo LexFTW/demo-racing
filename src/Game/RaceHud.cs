@@ -1327,6 +1327,12 @@ public partial class RaceHud : CanvasLayer
         card.ModeCaption.Text = "MODO";
         card.SetupButton.Visible = false;
         card.EnergyRow.Visible = true;
+        // The qualifying controls (set, out-lap, temperature, "no time for another lap") stay on the card
+        // after qualifying when the race follows in the same weekend: hide them (only when shown, so a tap
+        // in progress isn't cancelled by toggling them every frame).
+        if (card.QualiRow.Visible) card.QualiRow.Visible = false;
+        if (card.Info.Visible) card.Info.Visible = false;
+        if (card.TempRow.Visible) card.TempRow.Visible = false;
         FillEnergy(card, car);
         card.Ahead.Text = car.Position == 1 || car.Retired ? "-" : $"+{car.GapToCarAhead:0.0}";
         var behind = ordered.FirstOrDefault(c => c.Position == car.Position + 1);
