@@ -66,6 +66,7 @@ public partial class MainMenu : Control
 
         SetAnchorsPreset(LayoutPreset.FullRect);
         Theme = Ui.BuildTheme();
+        AddChild(new MenuAudio());
         AddChild(new Backdrop { AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore });
 
         _root = new MarginContainer();
@@ -163,6 +164,21 @@ public partial class MainMenu : Control
         _serverLabel = Ui.Caption(GameServices.ServerLabel, 16);
         bar.AddChild(_serverLabel);
         bar.AddChild(Ui.Spacer());
+        // Music and interface sounds on/off.
+        var audio = Ui.HBox(8, bar);
+        Button? music = null, sounds = null;
+        void Refresh()
+        {
+            music!.Text = MenuAudio.MusicOn ? "MÚSICA: SÍ" : "MÚSICA: NO";
+            sounds!.Text = MenuAudio.SoundsOn ? "SONIDO: SÍ" : "SONIDO: NO";
+            music.Modulate = new Color(1, 1, 1, MenuAudio.MusicOn ? 1 : 0.5f);
+            sounds.Modulate = new Color(1, 1, 1, MenuAudio.SoundsOn ? 1 : 0.5f);
+        }
+        music = Ui.Button("", () => { MenuAudio.ToggleMusic(); Refresh(); }, Ui.Variant.Ghost, 0, 52);
+        sounds = Ui.Button("", () => { MenuAudio.ToggleSounds(); Refresh(); }, Ui.Variant.Ghost, 0, 52);
+        audio.AddChild(music);
+        audio.AddChild(sounds);
+        Refresh();
         _userBox = Ui.HBox(14, bar);
         return bar;
     }
@@ -232,6 +248,7 @@ public partial class MainMenu : Control
     public void Toast(string text, ToastKind kind = ToastKind.Info)
     {
         var color = kind switch { ToastKind.Success => Ui.Success, ToastKind.Error => Ui.Danger, _ => Ui.Secondary };
+        MenuAudio.Play(kind == ToastKind.Error ? MenuAudio.Sfx.Error : MenuAudio.Sfx.Notify);
         var card = Ui.Card(new Color(0.06f, 0.08f, 0.11f, 0.97f), color, 22, 14);
         card.MouseFilter = MouseFilterEnum.Ignore;
         card.CustomMinimumSize = new Vector2(520, 0);

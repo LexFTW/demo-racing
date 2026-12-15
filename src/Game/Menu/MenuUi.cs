@@ -120,6 +120,7 @@ public static class Ui
     {
         var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(minWidth, height) };
         Style(b, variant);
+        if (variant is Variant.Primary or Variant.Success) b.SetMeta("sfx", (int)MenuAudio.Sfx.Confirm);
         b.Pressed += onPressed;
         return b;
     }
@@ -148,6 +149,7 @@ public static class Ui
     {
         var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(minWidth, 56) };
         SetChip(b, selected);
+        b.SetMeta("sfx", (int)MenuAudio.Sfx.Tab);
         b.Pressed += onPressed;
         return b;
     }

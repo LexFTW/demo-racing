@@ -700,6 +700,16 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
   - Al resolver, cada piloto va a la puja más alta de un equipo que aún tenga plaza y dinero. El precio sale del presupuesto de fichajes y una quinta parte de su valor pasa a la nómina de pilotos. Los asientos que queden vacíos se cubren gratis con los pilotos no vendidos.
 - **Carrera**: `Drivers.UseLineup` sienta la parrilla según la liga, y `Drivers.KeyOf` es el id estable de cada piloto.
 
+### Música y sonidos del menú
+
+Todo sintetizado con `tools/make_menu_audio.py` (numpy + scipy, ffmpeg para el `.ogg`): `menu_music.ogg` es un
+bucle sin cortes de 64 s a 120 BPM en la menor (La m – Fa – Do – Sol: pad supersaw, arpegio y bajo que
+«bombean» con el bombo, palmas, charles y una melodía; intro → groove → completo → break → completo) y
+`ui_click/tab/confirm/back/error/notify.wav` los sonidos de interfaz. `MenuAudio` (lo crea `MainMenu`) pone la
+música con un fundido y engancha solo cada botón que aparece: los chips y pestañas suenan más suaves, las
+acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y los errores zumban. En la cabecera,
+**MÚSICA** y **SONIDO** se apagan y encienden por separado (se guarda en `user://audio.cfg`).
+
 ### Temporada: calendario, puntos y dinero por carrera
 
 - **Calendario**: al crear la liga eliges qué Grandes Premios se corren (todos marcados por defecto, mínimo uno). Las rondas siguen siempre el orden del campeonato real (`LeagueCalendar`): Baréin, Mónaco, Barcelona, Austria, Gran Bretaña, Bélgica, España (Madring), Summit, São Paulo y Abu Dabi. Las ligas guardadas antes de esto corren el calendario completo.
