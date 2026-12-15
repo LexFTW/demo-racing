@@ -476,29 +476,157 @@ public partial class LeagueScreen
 
     // ---------- Comparativa ----------
 
+    /// <summary>Grid columns that can sort the table.</summary>
+    private enum GridSort { Total, Drivers, Engineers, Car }
+    private GridSort _gridSort = GridSort.Total;
+
+    private sealed record GridCell(int? Rating, string Name);
+    private sealed record GridRow(TeamResponse? Team, string TeamId, GridCell D1, GridCell D2, GridCell E1, GridCell E2, double CarPace, int CarRating)
+    {
+        public double Drivers => ((D1.Rating ?? 0) + (D2.Rating ?? 0)) / 2.0;
+        /// <summary>The engineers the team has (an empty seat only counts if both are).</summary>
+        public double Engineers => new[] { E1.Rating, E2.Rating }.Where(x => x != null).Select(x => (double)x!.Value).DefaultIfEmpty(0).Average();
+        /// <summary>Like MM4's team rating: drivers 40 %, engineers 20 %, car 40 %.</summary>
+        public int Total => (int)Math.Round(Drivers * 0.4 + Engineers * 0.2 + CarRating * 0.4);
+    }
+
+    /// <summary>
+    /// Coche › Parrilla, as Motorsport Manager's grid table: one row per team with its two drivers, their race
+    /// engineers and the car (pace for the next circuit), each rated 0–100 and coloured by its place on the grid.
+    /// </summary>
     private void BuildGridComparison(Dictionary<string, double> paces)
     {
-        _body.AddChild(Ui.Title($"La parrilla en {LeagueCalendar.Get(NextTrackId).Name}", 26));
-        var rows = _cars.Select(c => (Car: c, Pace: paces[c.CarId])).OrderByDescending(x => x.Pace).ToList();
+        var head = Ui.HBox(14, _body);
+        head.AddChild(Ui.Title($"Parrilla · {LeagueCalendar.Get(NextTrackId).Name}", 26));
+        head.AddChild(Ui.Spacer());
+        head.AddChild(Ui.Caption("Ordenar", 15));
+        foreach (var (sort, label) in new[] { (GridSort.Total, "TOTAL"), (GridSort.Drivers, "PILOTOS"), (GridSort.Engineers, "INGENIEROS"), (GridSort.Car, "COCHE") })
+        {
+            var chip = Ui.Chip(label, _gridSort == sort, () => { _gridSort = sort; Build(); }, 130);
+            chip.CustomMinimumSize = new Vector2(130, 52);
+            head.AddChild(chip);
+        }
+
+        // The car's rating: its pace for this circuit spread over the grid (slowest 40, fastest 95).
+        var teamPace = _cars.GroupBy(c => c.LeagueTeamId).ToDictionary(g => g.Key, g => g.Average(c => paces.GetValueOrDefault(c.CarId, 1)));
+        double lo = teamPace.Values.DefaultIfEmpty(1).Min(), hi = teamPace.Values.DefaultIfEmpty(1).Max();
+        int CarRating(double pace) => hi - lo < 1e-6 ? 70 : (int)Math.Round(40 + 55 * (pace - lo) / (hi - lo));
+
+        GridCell Driver(LeagueTeamResponse lt, int slot)
+        {
+            if (lt.DriverIds.Count < slot) return new GridCell(null, "Sin piloto");
+            var d = _drivers.FirstOrDefault(x => x.DriverId == lt.DriverIds[slot - 1]);
+            return d == null ? new GridCell(null, DriverName(lt.DriverIds[slot - 1])) : new GridCell(d.Overall, $"{d.Identity.FirstName[..1]}. {d.Identity.LastName}");
+        }
+        GridCell Engineer(LeagueTeamResponse lt, int slot)
+        {
+            var e = _staff.FirstOrDefault(x => x.LeagueTeamId == lt.Id && x.Role == StaffRole.RaceEngineer && x.Assignment?.Kind == "driver" && x.Assignment.DriverSlot == slot);
+            return e == null ? new GridCell(null, "Vacante") : new GridCell(Overall(e), StaffName(e).Split(' ') is { Length: > 1 } n ? $"{n[0][..1]}. {string.Join(' ', n[1..])}" : StaffName(e));
+        }
+
+        var rows = _leagueTeams.Select(lt => new GridRow(Team(lt.TeamId), lt.TeamId, Driver(lt, 1), Driver(lt, 2), Engineer(lt, 1), Engineer(lt, 2),
+            teamPace.GetValueOrDefault(lt.Id, 1), CarRating(teamPace.GetValueOrDefault(lt.Id, 1)))).ToList();
+        Func<GridRow, double> key = _gridSort switch
+        {
+            GridSort.Drivers => r => r.Drivers,
+            GridSort.Engineers => r => r.Engineers,
+            GridSort.Car => r => r.CarPace,
+            _ => r => r.Total,
+        };
+        rows = rows.OrderByDescending(key).ThenByDescending(r => r.Total).ToList();
+
+        // Colour by place on the grid for each column: top three green, bottom three red.
+        Color Tone(IEnumerable<int?> column, int? value)
+        {
+            if (value == null) return Ui.TextMuted;
+            var sorted = column.Select(v => v ?? 0).OrderByDescending(v => v).ToList();
+            int rank = sorted.IndexOf(value.Value);
+            return rank < 3 ? Ui.Success : rank >= sorted.Count - 3 ? Ui.Danger : Ui.Warning;
+        }
+        var d1s = rows.Select(r => r.D1.Rating).Concat(rows.Select(r => r.D2.Rating)).ToList();
+        var es = rows.Select(r => r.E1.Rating).Concat(rows.Select(r => r.E2.Rating)).ToList();
+        var cs = rows.Select(r => (int?)r.CarRating).ToList();
+        var ts = rows.Select(r => (int?)r.Total).ToList();
+        // Drivers and engineers rank among 22 people: green/red for the top/bottom six.
+        Color PersonTone(List<int?> column, int? value)
+        {
+            if (value == null) return Ui.TextMuted;
+            var sorted = column.Select(v => v ?? 0).OrderByDescending(v => v).ToList();
+            int rank = sorted.IndexOf(value.Value);
+            return rank < 6 ? Ui.Success : rank >= sorted.Count - 6 ? Ui.Danger : Ui.Warning;
+        }
+
+        float[] widths = { 48, 230, 175, 175, 175, 175, 165, 112 };
+        Control Header(string text, int i, bool sorted = false)
+        {
+            var l = Ui.Label(text, 15, sorted ? Ui.Text : Ui.TextMuted, Ui.Bold, i is 0 or 7 ? HorizontalAlignment.Center : HorizontalAlignment.Left);
+            l.CustomMinimumSize = new Vector2(widths[i], 0);
+            if (i >= 2) l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            return l;
+        }
+        var hdr = Ui.Card(Ui.Background2, Ui.Border, 14, 8);
+        _body.AddChild(hdr);
+        var hh = Ui.HBox(8, hdr);
+        hh.AddChild(Header("#", 0));
+        hh.AddChild(Header("EQUIPO", 1));
+        hh.AddChild(Header("PILOTO 1", 2, _gridSort == GridSort.Drivers));
+        hh.AddChild(Header("PILOTO 2", 3, _gridSort == GridSort.Drivers));
+        hh.AddChild(Header("INGENIERO 1", 4, _gridSort == GridSort.Engineers));
+        hh.AddChild(Header("INGENIERO 2", 5, _gridSort == GridSort.Engineers));
+        hh.AddChild(Header("COCHE", 6, _gridSort == GridSort.Car));
+        hh.AddChild(Header("TOTAL", 7, _gridSort == GridSort.Total));
+
         string? mineTeam = MyTeam?.TeamId;
         int pos = 0;
-        foreach (var (car, pace) in rows)
+        foreach (var r in rows)
         {
             pos++;
-            var team = Team(car.TeamId);
-            var lt = _leagueTeams.FirstOrDefault(t => t.Id == car.LeagueTeamId);
-            string driver = lt != null && lt.DriverIds.Count >= car.Slot ? DriverName(lt.DriverIds[car.Slot - 1]) : $"Coche {car.Slot}";
-            var card = Ui.Card(car.TeamId == mineTeam ? new Color(team?.Branding.PrimaryColor ?? "#333333").Darkened(0.6f) : Ui.Panel, Ui.Border, 14, 4);
+            bool mine = r.TeamId == mineTeam;
+            var card = Ui.Card(mine ? new Color(r.Team?.Branding.PrimaryColor ?? "#333333").Darkened(0.62f) : Ui.Panel, mine ? new Color(r.Team?.Branding.PrimaryColor ?? "#888888") : Ui.Border, 14, 6);
             _body.AddChild(card);
-            var h = Ui.HBox(12, card);
-            var p = Ui.Label(pos.ToString(), 19, Ui.Text, Ui.Black, HorizontalAlignment.Center);
-            p.CustomMinimumSize = new Vector2(44, 0);
+            var h = Ui.HBox(8, card);
+            var p = Ui.Label(pos.ToString(), 22, Ui.Text, Ui.Black, HorizontalAlignment.Center);
+            p.CustomMinimumSize = new Vector2(widths[0], 0);
             h.AddChild(p);
-            h.AddChild(new ColorRect { Color = new Color(team?.Branding.PrimaryColor ?? "#888888"), CustomMinimumSize = new Vector2(5, 30) });
-            h.AddChild(Ui.Expand(Ui.Label($"{team?.Name} · coche {car.Slot} ({driver})", 18, Ui.Text)));
-            double d = (pace - 1) * 100;
-            h.AddChild(Ui.Label($"{(d >= 0 ? "+" : "")}{d:0.00} %", 18, d >= 0 ? Ui.Success : Ui.Danger, Ui.Bold));
+            var team = Ui.HBox(10);
+            team.CustomMinimumSize = new Vector2(widths[1], 0);
+            team.AddChild(new ColorRect { Color = new Color(r.Team?.Branding.PrimaryColor ?? "#888888"), CustomMinimumSize = new Vector2(6, 44) });
+            var tn = Ui.VBox(0, team);
+            tn.AddChild(Ui.Label(r.Team?.Branding.Abbreviation ?? r.TeamId.ToUpperInvariant(), 20, Ui.Text, Ui.Black));
+            tn.AddChild(Ui.Label(r.Team?.Name ?? r.TeamId, 14, Ui.TextSecondary));
+            h.AddChild(team);
+            h.AddChild(Cell(r.D1, PersonTone(d1s, r.D1.Rating), widths[2]));
+            h.AddChild(Cell(r.D2, PersonTone(d1s, r.D2.Rating), widths[3]));
+            h.AddChild(Cell(r.E1, PersonTone(es, r.E1.Rating), widths[4]));
+            h.AddChild(Cell(r.E2, PersonTone(es, r.E2.Rating), widths[5]));
+            double delta = (r.CarPace - 1) * 100;
+            h.AddChild(Cell(new GridCell(r.CarRating, $"{(delta >= 0 ? "+" : "")}{delta:0.00} %"), Tone(cs, r.CarRating), widths[6]));
+            var total = Ui.Label(r.Total.ToString(), 30, Tone(ts, r.Total), Ui.Black, HorizontalAlignment.Center);
+            total.CustomMinimumSize = new Vector2(widths[7], 0);
+            total.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            h.AddChild(total);
         }
+        _body.AddChild(Ui.Paragraph("Valoraciones de 0 a 100. Coche: su ritmo en este circuito respecto a la parrilla. Total: pilotos 40 %, ingenieros de pista 20 %, coche 40 %. Verde, los mejores de la parrilla; rojo, los peores.", 16, Ui.TextMuted));
+    }
+
+    /// <summary>A table cell: the rating with a bar, and who it is underneath.</summary>
+    private static Control Cell(GridCell c, Color tone, float width)
+    {
+        var v = Ui.VBox(3);
+        v.CustomMinimumSize = new Vector2(width, 0);
+        v.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var top = Ui.HBox(8, v);
+        top.AddChild(Ui.Label(c.Rating?.ToString() ?? "—", 22, tone, Ui.Black));
+        var m = Ui.Meter((c.Rating ?? 0) / 100.0, tone, 0, 8);
+        m.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        m.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        top.AddChild(m);
+        var name = Ui.Label(c.Name, 14, Ui.TextSecondary);
+        name.ClipText = true;
+        name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        name.CustomMinimumSize = new Vector2(width - 10, 0);
+        v.AddChild(name);
+        return v;
     }
 
     // ---------- Transición a la nueva era ----------
