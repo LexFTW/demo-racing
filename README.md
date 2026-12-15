@@ -790,6 +790,19 @@ que gasta un punto en +1, hasta su potencial (los jóvenes tienen más margen: `
 habilidad). Los equipos de la IA gastan sus puntos al momento (`AiPick`: ritmo, frenada y pilotaje primero).
 API: `POST /leagues/{id}/drivers/{driverId}/train`.
 
+### El coche cambia con el desarrollo (`CarKits`)
+
+Como en Motorsport Manager, cada pieza tiene tres aspectos según su generación (`CarDevelopment.VisualTier`: Mk1-2 el coche de serie, Mk3-4 nivel 2, Mk5 en adelante nivel 3). Los niveles 2 y 3 son kits hechos en Blender sobre el propio modelo (`tools/blender/make_car_kits.py`, que carga `f1.glb` y proyecta las piezas sobre su carrocería), en `assets/others/car/kits/<Pieza>_<nivel>.glb`:
+
+- **Alerón delantero** (sustituye al original): más elementos, flaps que suben hacia endplates más altos, footplates; en el 3 canards y el último flap en el color del equipo.
+- **Alerón trasero** (sustituye al original): plano y flap con endplates con lamas y beam wing; en el 3 plano en cuchara, cuello de cisne, endplates redondeados pintados y la cápsula del DRS.
+- **Motor**: branquias de refrigeración en los pontones; en el 3 aleta de tiburón en la cubierta y álabes en las tomas.
+- **Caja de cambios**: strakes del difusor y aletas del borde del suelo; en el 3 difusor más profundo con vallas y ala en el borde del suelo.
+- **Suspensión**: carenados aerodinámicos de los triángulos delanteros; en el 3 también los traseros y aletas en las manguetas.
+- **Frenos**: tomas de los conductos delanteros; en el 3 más grandes, con aletas, y conductos traseros.
+
+Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se pintan con la librea del equipo. Se ven en carrera (coches de liga), en el garaje de Coche › Piezas y en el Paddock.
+
 ### Temporadas, eras e instalaciones
 
 - **Temporadas encadenadas**: la liga ya no se cierra. La última carrera lleva al **fin de temporada**, que muestra a los campeones (quedan en el historial de la Clasificación). Después, **EMPEZAR LA TEMPORADA N**:

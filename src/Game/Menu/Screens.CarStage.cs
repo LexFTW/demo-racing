@@ -55,7 +55,8 @@ public partial class LeagueScreen
                 : $"{CarDevelopment.Name(t)}  {(part.Performance > 0 ? "+" + part.Performance : "0")}  ·  {part.Condition:P0}{(designing ? "  ⚙" : "")}";
             markers[t] = (text, part == null ? Ui.Danger : ConditionTone(part.Condition));
         }
-        var garage = _garage = new CarGarage(team, driver, markers, _partSel);
+        var generations = CarKits.Generations(_dev!.Parts.Where(p => p.FittedTo == _carSlot));
+        var garage = _garage = new CarGarage(team, driver, markers, _partSel, generations);
         if (_garageYaw is { } yaw) garage.Yaw = yaw;
         garage.SetAnchorsPreset(LayoutPreset.FullRect);
         stage.AddChild(garage);

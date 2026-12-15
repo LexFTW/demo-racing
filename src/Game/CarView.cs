@@ -67,7 +67,7 @@ void fragment() {
     private double _coolDownDistance;
     private bool _placed;
 
-    public CarView(Node3D parent, TrackLayout layout, Driver driver, Team team)
+    public CarView(Node3D parent, TrackLayout layout, Driver driver, Team team, IReadOnlyDictionary<CarPartType, int>? parts = null)
     {
         _layout = layout;
         CarId = driver.Id;
@@ -77,7 +77,7 @@ void fragment() {
 
         if (ResourceLoader.Exists(F1Model))
         {
-            Root = BuildF1(team, driver, HelmetAccent(driver), out _wheelRadius, out _tyreStripe);
+            Root = BuildF1(team, driver, HelmetAccent(driver), out _wheelRadius, out _tyreStripe, parts);
             CollectF1Wheels(Root);
         }
         else
@@ -188,15 +188,15 @@ void fragment() {
     }
 
     /// <summary>The team's car on its own, for the menu's showroom (no track, no audio).</summary>
-    public static Node3D Showroom(Team team, Driver driver)
+    public static Node3D Showroom(Team team, Driver driver, IReadOnlyDictionary<CarPartType, int>? parts = null)
     {
-        if (ResourceLoader.Exists(F1Model)) return BuildF1(team, driver, HelmetAccent(driver), out _, out _);
+        if (ResourceLoader.Exists(F1Model)) return BuildF1(team, driver, HelmetAccent(driver), out _, out _, parts);
         var root = ModelLibrary.Instance(ModelLibrary.CarKit + "race.glb", CarScale);
         ApplyLivery(root, new Color(team.Color));
         return root;
     }
 
-    private static Node3D BuildF1(Team teamInfo, Driver driver, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe)
+    private static Node3D BuildF1(Team teamInfo, Driver driver, Color accent, out float wheelRadius, out StandardMaterial3D? tyreStripe, IReadOnlyDictionary<CarPartType, int>? parts = null)
     {
         var holder = ModelLibrary.Instance(F1Model, 1f);
         var model = (Node3D)holder.GetChild(0);
@@ -216,6 +216,8 @@ void fragment() {
 
         var livery = CarLivery.For(teamInfo);
         PaintLivery(model, model, livery);
+        // The parts' development shows on the car (wings, gills, fins, ducts: CarKits).
+        CarKits.Apply(holder, model, parts, livery);
         CarDecals.Apply(model, teamInfo, driver, livery, CarDecals.TeamLogo(teamInfo));
         var team = livery.Main;
         var paint = new Dictionary<string, Color>

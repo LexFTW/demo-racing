@@ -20,7 +20,7 @@ public partial class Showroom : SubViewportContainer
     public float Yaw { get => _turntable.RotationDegrees.Y; set => _turntable.RotationDegrees = new Vector3(0, value, 0); }
 
     /// <param name="garage">Still car framed in the middle-left (the car screen), instead of turning slowly behind the Paddock.</param>
-    public Showroom(Team team, Driver driver, bool garage = false)
+    public Showroom(Team team, Driver driver, bool garage = false, System.Collections.Generic.IReadOnlyDictionary<CarPartType, int>? parts = null)
     {
         _spin = !garage;
         Stretch = true;
@@ -66,7 +66,7 @@ public partial class Showroom : SubViewportContainer
         Mesh(new TorusMesh { InnerRadius = 1.74f, OuterRadius = 1.78f, Rings = 64 }, Mat(teamColor, 0.4f, 0, 0.9f), new Vector3(0, 0.05f, 0));
         world.AddChild(_turntable);
         _turntable.Position = new Vector3(0, 0.05f, 0);
-        var car = CarView.Showroom(team, driver);
+        var car = CarView.Showroom(team, driver, parts);
         _turntable.AddChild(car);
         Car = car;
         _turntable.RotationDegrees = new Vector3(0, garage ? 108 : 35, 0);

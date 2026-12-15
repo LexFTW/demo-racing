@@ -25,6 +25,9 @@ public static class CarDevelopment
     public static readonly CarPartType[] Parts = Enum.GetValues<CarPartType>();
     public static readonly CarStat[] Stats = Enum.GetValues<CarStat>();
 
+    /// <summary>How a part looks on the car (as in Motorsport Manager): Mk1-2 → 1, Mk3-4 → 2, Mk5 on → 3.</summary>
+    public static int VisualTier(int generation) => generation >= 5 ? 3 : generation >= 3 ? 2 : 1;
+
     public static string Name(CarPartType p) => p switch
     {
         CarPartType.FrontWing => "Alerón delantero",

@@ -77,7 +77,8 @@ public partial class LeagueScreen
         if (mine != null && Teams.All.FirstOrDefault(t => t.Id == mine.TeamId) is { } team)
         {
             var driver = Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
-            var room = new Showroom(team, driver);
+            var parts = _cars.FirstOrDefault(c => c.LeagueTeamId == mine.Id && c.Slot == 1)?.Parts;
+            var room = new Showroom(team, driver, parts: parts != null ? CarKits.Generations(parts) : null);
             room.SetAnchorsPreset(LayoutPreset.FullRect);
             stage.AddChild(room);
         }

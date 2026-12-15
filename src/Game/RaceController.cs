@@ -302,7 +302,12 @@ public partial class RaceController : Node3D
         };
 
         foreach (var driver in Drivers.All)
-            _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId));
+        {
+            // League cars show their parts' development (CarKits); quick races the car as it comes.
+            var car = Menu.GameSession.Cars?.FirstOrDefault(c => c.CarId == driver.Id);
+            var parts = car != null ? CarKits.Generations(car.Parts) : null;
+            _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId), parts);
+        }
         _safetyCarView = new SafetyCarView(_carsRoot, layout);
         _pools.Clear();
         if (_world != null) _pools.Register(_world);

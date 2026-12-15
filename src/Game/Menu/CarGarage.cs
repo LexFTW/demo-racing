@@ -34,10 +34,10 @@ public partial class CarGarage : Control
     /// <summary>How far the car has been turned (kept across rebuilds of the screen).</summary>
     public float Yaw { get => _room.Yaw; set => _room.Yaw = value; }
 
-    public CarGarage(Team team, Driver driver, IReadOnlyDictionary<CarPartType, (string Text, Color Tone)> parts, CarPartType? selected)
+    public CarGarage(Team team, Driver driver, IReadOnlyDictionary<CarPartType, (string Text, Color Tone)> parts, CarPartType? selected, IReadOnlyDictionary<CarPartType, int>? generations = null)
     {
         MouseFilter = MouseFilterEnum.Stop;
-        _room = new Showroom(team, driver, garage: true);
+        _room = new Showroom(team, driver, garage: true, generations);
         _room.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_room);
         _box = ModelLibrary.ComputeAabb(_room.Car, Transform3D.Identity) ?? new Aabb(new Vector3(-0.5f, 0, -1.2f), new Vector3(1, 0.9f, 2.4f));
