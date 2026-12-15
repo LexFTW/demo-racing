@@ -79,6 +79,7 @@ public static partial class TrackBuilder
             else if (IsBarcelona(layout.Def)) BuildBarcelona(root, layout, structures);
             else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
             else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
+            else if (IsAustria(layout.Def)) BuildAustria(root, layout, structures);
             else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
             else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
             else AddScenery(root, layout, structures);
@@ -1080,6 +1081,15 @@ public static partial class TrackBuilder
             new(MadringLandmarks.T17 - 0.008, MadringLandmarks.T17 + 0.006, StandSide.Outside, MadringLandmarks.T17, Open, 5.0f),    // park section
             new(MadringLandmarks.T20 - 0.010, MadringLandmarks.T20 + 0.006, StandSide.Outside, MadringLandmarks.T20, Open, 5.0f),    // T20
         },
+        ["austria-circuit"] = new StandBlock[]
+        {
+            new(AustriaLandmarks.T10Exit + 0.010, AustriaLandmarks.T1 - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),            // Start-Ziel, the main straight
+            new(AustriaLandmarks.T1 - 0.012, AustriaLandmarks.T1 + 0.008, StandSide.Outside, AustriaLandmarks.T1, Open, 5.5f),       // Steiermark, Niki Lauda (T1)
+            new(AustriaLandmarks.T3 - 0.014, AustriaLandmarks.T3 + 0.006, StandSide.Outside, AustriaLandmarks.T3, Open, 5.5f),       // Remus (T3)
+            new(AustriaLandmarks.T4 - 0.014, AustriaLandmarks.T4 + 0.006, StandSide.Outside, AustriaLandmarks.T4, Open, 5.0f),       // Schönberg, Schlossgold (T4)
+            new(AustriaLandmarks.T6 - 0.012, AustriaLandmarks.T6 + 0.008, StandSide.Outside, AustriaLandmarks.T6, Open, 5.0f),       // Rauch (T6)
+            new(AustriaLandmarks.T9 - 0.010, AustriaLandmarks.T10 + 0.004, StandSide.Outside, AustriaLandmarks.T9, Covered, 5.5f),   // T9-T10, down to the main straight
+        },
         ["spa-circuit"] = new StandBlock[]
         {
             new(SpaLandmarks.BusStopExit + 0.008, SpaLandmarks.LaSource - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),     // Gold 1-2, the start straight
@@ -1757,6 +1767,27 @@ public static partial class TrackBuilder
                 new Prop(CityKit + "low-detail-building-e.glb", 7f, 2, 120),
             }, 40, false);
             yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 400, false);
+            yield break;
+        }
+        if (IsAustria(def))
+        {
+            // The Murtal slopes: spruce and larch forest with beech at the edges, bushes along the meadows.
+            yield return (new[]
+            {
+                new Prop(NatureKit + "tree_pineTallA.glb", 5.2f, 4),
+                new Prop(NatureKit + "tree_pineTallB.glb", 5.0f, 3),
+                new Prop(NatureKit + "tree_pineDefaultA.glb", 4.8f, 3),
+                new Prop(NatureKit + "tree_pineDefaultB.glb", 4.8f, 3),
+                new Prop(NatureKit + "tree_default_dark.glb", 4.4f, 1),
+                new Prop(NatureKit + "tree_tall_dark.glb", 4.4f, 1),
+            }, 850, true);
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushLarge.glb", 4.0f, 2),
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.4f, 2),
+                new Prop(NatureKit + "tree_pineSmallA.glb", 4.0f, 2),
+            }, 200, true);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 500, false);
             yield break;
         }
         if (IsSpa(def))

@@ -471,9 +471,10 @@ public sealed class TrackLayout
     private float ValleyHills(float x, float z, float distanceToTrack)
     {
         // Barcelona: the hills of the Vallès behind; Spa: the steep wooded slopes of the Ardennes valley, closer in.
-        bool spa = Def.Id == "spa-circuit";
-        if (Def.Id != "barcelona-circuit" && !spa) return 0;
-        float start = spa ? 70f : 110f, height = spa ? 30f : 22f;
+        // Red Bull Ring: the Murtal valley, wooded mountainsides rising steeply behind the meadows.
+        bool spa = Def.Id == "spa-circuit", austria = Def.Id == "austria-circuit";
+        if (Def.Id != "barcelona-circuit" && !spa && !austria) return 0;
+        float start = spa ? 70f : austria ? 85f : 110f, height = spa ? 30f : austria ? 38f : 22f;
         float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp((distanceToTrack - start) / 120f, 0, 1));
         if (fade <= 0) return 0;
         float ridge = 0.55f + 0.3f * Mathf.Sin(x * 0.013f + 1.3f) * Mathf.Cos(z * 0.011f + 0.4f)

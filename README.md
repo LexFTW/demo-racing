@@ -85,7 +85,7 @@ Los huecos se miden por el carril de cada coche, teniendo en cuenta la curvatura
 
 ### Alturas
 
-Montmeló sigue su perfil real (unos 30 m, ver abajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). El resto de circuitos tiene colinas suaves según su carácter (Spa y Austria más montañosos). El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
+Montmeló sigue su perfil real (unos 30 m, ver abajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). Spa y Austria siguen también su perfil real; el resto de circuitos tiene colinas suaves según su carácter. El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
 
 ### Cambios respecto a la web
 
@@ -523,6 +523,18 @@ Rehecho desde cero con el trazado real (`tools/spa/make_spa.py`), con el mismo m
   - El **edificio de boxes** en módulos (revestimiento gris, planta acristalada con lamas rojas, tejado volado sobre el pit lane), con el mismo `PitBuildingSpec` / `AddPitChain`.
   - Las **Ardenas** alrededor: laderas empinadas y boscosas, bosque de abetos con algo de roble, plantaciones de abetos en filas, prados con granjas de piedra y zonas de acampada.
   - Los pueblos de **Francorchamps** (junto a La Source) y **Stavelot** (detrás de la curva que lleva su nombre), con casas encaladas y tejados de pizarra.
+
+## Red Bull Ring (`austria-circuit`)
+
+Rehecho desde cero con el trazado real (`tools/austria/make_austria.py`), con el mismo método que Spa, Bahrain, Barcelona y Silverstone:
+
+- **Trazado**: línea central real de 4,318 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido horario, spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales (radio mínimo 30 m). La meta está a mitad de la recta principal, 330 m antes de la T1. Lo más lento son las horquillas de Remus (T3) y Schlossgold (T4).
+- **Altimetría real** (unos 63 m): desde la T10 (lo más bajo) la recta principal sube hasta la Niki Lauda (T1) y se sigue subiendo por toda la recta del kink de la T2 hasta Remus (lo más alto); a partir de ahí la vuelta es cuesta abajo: la recta hacia Schlossgold, la 5, las izquierdas largas 6 (Rauch) y 7 (Würth), la 8 y las dos últimas derechas, la 9 (Jochen Rindt) y la 10. Las curvas están en `AustriaLandmarks`.
+- **Boxes**: pit lane en el interior de la recta principal; entra después de la T10 y sale antes de la T1 (la salida real se incorpora después, por dentro de la curva). Tres zonas de adelantamiento: la recta principal, la subida de la T1 a Remus y la bajada hacia Schlossgold. Escapatorias en T1, T3, T4, T6, T7, T9 y T10. Gradas: Start-Ziel en la recta, Steiermark en la T1, Remus, Schönberg en Schlossgold, Rauch y la bajada de la T9-T10.
+- **Escenario** (`TrackBuilder.Austria.cs`, modelos en `assets/props/austria`, generados con `tools/blender/make_austria.py`):
+  - El **edificio de boxes** en módulos: garajes azul marino, una franja blanca con línea roja, dos plantas de cristal oscuro inclinadas hacia la pista y una marquesina blanca que se curva sobre el pit lane, con torres blancas en los extremos (mismo `PitBuildingSpec` / `AddPitChain`).
+  - El **toro de acero** gigante en la ladera junto a la subida a Remus (acero liso, sin logotipos).
+  - El **Murtal** alrededor: laderas empinadas de abetos y alerces, prados alpinos con cabañas de heno (*Heustadl*) y granjas estirias con balcones de geranios, y el pueblo de **Spielberg** por debajo de la recta principal, más una aldea detrás de Schlossgold.
 
 ## Bahrain International Circuit (`bahrain-circuit`)
 

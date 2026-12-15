@@ -22,7 +22,6 @@ public static class TrackElevation
     /// <summary>Amplitude (world metres) of the procedural hills for circuits without a measured profile.</summary>
     private static readonly Dictionary<string, double> Hilliness = new()
     {
-        ["austria-circuit"] = 4.5,
         ["brasil-circuit"] = 3.5,
         ["summit-circuit"] = 2.0,
     };
@@ -34,6 +33,7 @@ public static class TrackElevation
     /// <summary>Bahrain: like Silverstone, a little exaggerated so its gentle slopes show.</summary>
     private const double BahrainRealToWorld = 0.2;
     private const double SpaRealToWorld = 0.17;
+    private const double AustriaRealToWorld = 0.17;
     private const double MadringRealToWorld = 0.22;
     private const double YasMarinaRealToWorld = 0.22;
 
@@ -69,6 +69,12 @@ public static class TrackElevation
         if (trackId == "madring-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MadringLandmarks.Heights, (double)i / samples) * MadringRealToWorld;
+            return heights;
+        }
+        if (trackId == "austria-circuit")
+        {
+            // Real profile: ~63 m from Turn 10 (lowest) up the main straight and the long climb to Remus.
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(AustriaLandmarks.Heights, (double)i / samples) * AustriaRealToWorld;
             return heights;
         }
         if (trackId == "spa-circuit")

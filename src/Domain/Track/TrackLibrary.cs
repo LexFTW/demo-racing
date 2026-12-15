@@ -100,6 +100,17 @@ public static class TrackLibrary
             Escape(MadringLandmarks.T17, 0.006, 0.006),
             Escape(MadringLandmarks.T20, 0.008, 0.006),
         },
+        // Red Bull Ring: run-offs at Niki Lauda (T1), Remus (T3), Schlossgold (T4), Rauch, Würth and the last two corners.
+        ["austria-circuit"] = new[]
+        {
+            Escape(AustriaLandmarks.T1, 0.010, 0.008),
+            Escape(AustriaLandmarks.T3, 0.010, 0.008),
+            Escape(AustriaLandmarks.T4, 0.010, 0.008),
+            Escape(AustriaLandmarks.T6, 0.012, 0.008),
+            Escape(AustriaLandmarks.T7, 0.010, 0.008),
+            Escape(AustriaLandmarks.T9, 0.012, 0.010),
+            Escape(AustriaLandmarks.T10, 0.008, 0.006),
+        },
         // Yas Marina: run-offs at T1, the North Hairpin, the T6-T7 chicane, Turn 9 and the last two corners.
         ["yasmarina-circuit"] = new[]
         {
@@ -204,6 +215,17 @@ public static class TrackLibrary
                 new DrsZone(YasMarinaLandmarks.LastCornerExit + 0.006, YasMarinaLandmarks.T1 - 0.010),
                 new DrsZone(YasMarinaLandmarks.BackStraightStart + 0.010, YasMarinaLandmarks.BackStraightEnd - 0.010),
             }),
+        // Red Bull Ring: pit lane on the infield of the main straight, in after Turn 10, out before Turn 1 (the
+        // real exit joins after it, inside the bend). Three overtaking straights: the main straight, the long
+        // climb from Turn 1 to Remus and the run down to Schlossgold.
+        ["austria-circuit"] = (
+            new PitLaneDefinition(AustriaLandmarks.PitEntry, AustriaLandmarks.PitExit, (AustriaLandmarks.PitEntry + 1 + AustriaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(AustriaLandmarks.T10Exit + 0.008, AustriaLandmarks.T1 - 0.016),
+                new DrsZone(AustriaLandmarks.T1Exit + 0.010, AustriaLandmarks.T3 - 0.022),
+                new DrsZone(AustriaLandmarks.T3Exit + 0.010, AustriaLandmarks.T4 - 0.024),
+            }),
         // Spa: pit lane on the infield of the start straight, in before the Bus Stop, out before La Source (the
         // real exit loops inside the hairpin, which an offset lane can't follow). Overtaking on the Kemmel straight and into La Source.
         ["spa-circuit"] = (
@@ -245,7 +267,7 @@ public static class TrackLibrary
             ["madring-circuit"] = new[] { (MadringLandmarks.MonumentalEntry - 0.006, MadringLandmarks.MonumentalExit + 0.004, 0.24) },
         };
 
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
@@ -256,6 +278,7 @@ public static class TrackLibrary
         ["bahrain-circuit"] = 32,       // real GPS layout
         ["yasmarina-circuit"] = 30,     // real GPS layout: the North Hairpin and the hotel section are tight
         ["spa-circuit"] = 30,
+        ["austria-circuit"] = 30,       // real GPS layout: Remus and Schlossgold are tight hairpins
         ["madring-circuit"] = 30,       // real GPS layout: T2, the T5-T6 chicane and T20 are tight           // real GPS layout: La Source and the Bus Stop are tight
     };
 
