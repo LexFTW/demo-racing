@@ -152,6 +152,8 @@ public partial class LeagueScreen
 
     // ---------- Fábrica ----------
 
+    /// <summary>Fábrica in two steps: false = choosing the part, true = how it is designed.</summary>
+    private bool _factoryHow;
     private Dictionary<string, CarDevelopment.DesignFocus>? _designFocus;
     private string? _designLead;
     private CarPartType? _planFor;
@@ -162,8 +164,67 @@ public partial class LeagueScreen
     private static string DeptLabel(string dept) => dept switch { "AERO" => "Aerodinámica", "POWERTRAIN" => "Motor", _ => "Chasis" };
 
     /// <summary>
-    /// Fábrica, after Motorsport Manager 4's build screen: pick the part; give each department chief a job on
-    /// it (performance or reliability, with what each would bring); pick who leads the build (their boost and
+    /// Fábrica, step 1: which part to develop. A big card per part with its department, the stats it gives,
+    /// the team's best and what each car has fitted (with its condition); one already in the works is shown
+    /// as such. Tapping a card goes on to how it is designed.
+    /// </summary>
+    private void BuildPartChoice()
+    {
+        var head = Ui.HBox(12, _body);
+        var hv = Ui.Expand(Ui.VBox(0));
+        head.AddChild(hv);
+        hv.AddChild(Ui.Caption("Paso 1 de 2", 15));
+        hv.AddChild(Ui.Title("¿Qué pieza quieres desarrollar?", 32));
+        head.AddChild(Ui.Label($"{_dev!.Projects.Count} de {_dev.MaxProjects} diseños en marcha", 19, Ui.TextSecondary, Ui.Bold));
+        var grid = new GridContainer { Columns = 3 };
+        grid.AddThemeConstantOverride("h_separation", 14);
+        grid.AddThemeConstantOverride("v_separation", 14);
+        _body.AddChild(grid);
+        var mine = MyTeam;
+        foreach (var t in CarDevelopment.Parts)
+        {
+            var project = _dev.Projects.FirstOrDefault(p => p.Type == t.ToString());
+            int best = _dev.Parts.Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 230), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = project != null };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+                b.AddThemeStyleboxOverride(st, Ui.Box(st == "hover" ? Ui.SurfaceHover : st == "disabled" ? new Color(Ui.Secondary, 0.06f) : Ui.Panel, 12, 0, 0, st == "hover" ? Ui.Success : project != null ? new Color(Ui.Secondary, 0.5f) : Ui.Border, st == "hover" ? 3 : 2));
+            var v = Ui.VBox(6);
+            v.SetAnchorsPreset(LayoutPreset.FullRect);
+            v.OffsetLeft = 22; v.OffsetRight = -18; v.OffsetTop = 16; v.OffsetBottom = -14;
+            b.AddChild(v);
+            var top = Ui.HBox(10, v);
+            var tv = Ui.Expand(Ui.VBox(0));
+            top.AddChild(tv);
+            tv.AddChild(Ui.Caption(DeptLabel(CarDevelopment.Department(t)), 14));
+            tv.AddChild(Ui.Label(CarDevelopment.Name(t).ToUpperInvariant(), 26, Ui.Text, Ui.Black));
+            var bv = Ui.VBox(0, top);
+            bv.AddChild(Ui.Label($"+{best}", 36, Ui.Success, Ui.Black, HorizontalAlignment.Right));
+            bv.AddChild(Ui.Label("TU MEJOR", 12, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+            v.AddChild(Ui.Label("Mejora " + string.Join(" y ", CarDevelopment.Contribution(t).OrderByDescending(x => x.Value).Select(x => CarDevelopment.Name(x.Key).ToLowerInvariant())), 17, Ui.TextSecondary));
+            if (mine != null)
+                foreach (var slot in new[] { 1, 2 })
+                {
+                    var f = Fitted(t, slot);
+                    var h = Ui.HBox(10, v);
+                    h.AddChild(Ui.Label($"Coche {slot}", 16, Ui.TextMuted));
+                    h.AddChild(Ui.Label(f == null ? "—" : f.Performance > 0 ? $"+{f.Performance}" : "0", 17, Ui.Text, Ui.Bold));
+                    var m = Ui.Meter(f?.Condition ?? 0, ConditionTone(f?.Condition ?? 0), 0, 10);
+                    m.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                    m.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+                    h.AddChild(m);
+                    h.AddChild(Ui.Label(f == null ? "" : $"{f.Condition:P0}", 15, Ui.TextMuted));
+                }
+            v.AddChild(Ui.Label(project != null ? $"⚙ EN FÁBRICA · {(project.DaysLeft <= 1 ? "llega mañana" : $"faltan {project.DaysLeft} días")}" : "DESARROLLAR  ›", 19, project != null ? Ui.Secondary : Ui.Success, Ui.Black));
+            foreach (var c in v.FindChildren("*", "Control", true, false).OfType<Control>().Append(v)) c.MouseFilter = MouseFilterEnum.Ignore;
+            var part = t;
+            b.Pressed += () => { _designType = part; _factoryHow = true; Build(); };
+            grid.AddChild(b);
+        }
+    }
+
+    /// <summary>
+    /// Fábrica, step 2 (after Motorsport Manager 4's build screen): give each department chief a job on the part
+    /// (performance or reliability, with what each would bring); pick who leads the build (their boost and
     /// the odds of a better or worse part). On the right the part as it would come out and what it would do
     /// to each car, the time and the cost, and BUILD.
     /// </summary>
@@ -188,32 +249,20 @@ public partial class LeagueScreen
             return;
         }
 
-        // The part to design: one tile each, with the team's best and whether it's already in the works.
-        var tiles = Ui.HBox(10, _body);
-        foreach (var t in CarDevelopment.Parts)
-        {
-            bool busy = _dev.Projects.Any(p => p.Type == t.ToString());
-            int best = _dev.Parts.Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
-            bool sel = t == _designType;
-            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 118), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = busy };
-            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
-                b.AddThemeStyleboxOverride(st, Ui.Box(sel ? new Color(Ui.Success, 0.16f) : st == "hover" ? Ui.SurfaceHover : Ui.Panel, 10, 0, 0, sel ? Ui.Success : Ui.Border, sel ? 4 : 2));
-            var v = Ui.VBox(2);
-            v.MouseFilter = MouseFilterEnum.Ignore;
-            v.SetAnchorsPreset(LayoutPreset.FullRect);
-            v.OffsetLeft = 14; v.OffsetRight = -10; v.OffsetTop = 10; v.OffsetBottom = -8;
-            b.AddChild(v);
-            v.AddChild(Ui.Label(CarDevelopment.Name(t).ToUpperInvariant(), 18, sel ? Ui.Success : Ui.Text, Ui.Black));
-            v.AddChild(Ui.Label(DeptLabel(CarDevelopment.Department(t)), 14, Ui.TextMuted));
-            v.AddChild(Ui.Label(busy ? "EN FÁBRICA" : $"Mejor +{best}", 20, busy ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
-            v.AddChild(Ui.Label(sel ? "✓ ELEGIDA" : "", 15, Ui.Success, Ui.Bold));
-            foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
-            var part = t;
-            b.Pressed += () => { _designType = part; Build(); };
-            tiles.AddChild(b);
-        }
         if (_dev.Projects.Any(p => p.Type == _designType.ToString()))
+        {
             _designType = CarDevelopment.Parts.First(t => _dev.Projects.All(p => p.Type != t.ToString()));
+            _factoryHow = false;
+        }
+        if (!_factoryHow) { BuildPartChoice(); return; }
+
+        // Step 2 heading: the part chosen, and the way back to the choice.
+        var top = Ui.HBox(14, _body);
+        top.AddChild(Ui.Button("‹  CAMBIAR PIEZA", () => { _factoryHow = false; Build(); }, Ui.Variant.Ghost, 260, 60));
+        var tv = Ui.Expand(Ui.VBox(0));
+        top.AddChild(tv);
+        tv.AddChild(Ui.Caption($"Paso 2 de 2 · cómo se diseña · {DeptLabel(CarDevelopment.Department(_designType))}", 15));
+        tv.AddChild(Ui.Title(CarDevelopment.Name(_designType), 32));
 
         var team = DesignTeam();
         if (_designFocus == null || _planFor != _designType || team.Any(d => !_designFocus.ContainsKey(d.Id)))
@@ -375,11 +424,16 @@ public partial class LeagueScreen
         foot.AddChild(fv);
         fv.AddChild(Ui.Label($"{CarDevelopment.Spec(_designApproach).Days} días de fabricación", 17, Ui.TextSecondary));
         fv.AddChild(Ui.Label(Ui.Money(cost), 28, _dev.Funds >= cost && !overCap ? Ui.Text : Ui.Danger, Ui.Black));
-        var go = Ui.Button("CONSTRUIR PIEZA  ›", () => DevAction(Menu.Api.StartDesign(_leagueId, mine.Id, new DesignRequest
+        var go = Ui.Button("CONSTRUIR PIEZA  ›", () =>
         {
-            Type = _designType.ToString(), Approach = _designApproach.ToString(), Units = _designUnits,
-            Focus = _designFocus.ToDictionary(x => x.Key, x => x.Value.ToString()), LeadId = _designLead,
-        }), $"{CarDevelopment.Name(_designType)} en fábrica"), Ui.Variant.Primary, 320, 76);
+            var call = Menu.Api.StartDesign(_leagueId, mine.Id, new DesignRequest
+            {
+                Type = _designType.ToString(), Approach = _designApproach.ToString(), Units = _designUnits,
+                Focus = _designFocus.ToDictionary(x => x.Key, x => x.Value.ToString()), LeadId = _designLead,
+            });
+            _factoryHow = false;
+            DevAction(call, $"{CarDevelopment.Name(_designType)} en fábrica");
+        }, Ui.Variant.Primary, 320, 76);
         go.Disabled = _dev.Funds < cost || overCap;
         foot.AddChild(go);
         if (overCap) sv.AddChild(Ui.Label("Supera el tope de gasto de la temporada.", 17, Ui.Danger));

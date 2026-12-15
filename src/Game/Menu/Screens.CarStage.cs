@@ -239,7 +239,7 @@ public partial class LeagueScreen
         if (project != null)
             v.AddChild(Ui.Label($"⚙ En fábrica: +{project.MinGain} a +{project.MaxGain}, {(project.DaysLeft <= 1 ? "llega mañana" : $"faltan {project.DaysLeft} días")}", 17, Ui.Secondary, Ui.Bold));
         else
-            v.AddChild(Ui.Button($"NUEVO DISEÑO: {CarDevelopment.Name(t).ToUpperInvariant()}  ›", () => { _designType = t; Go(Page.Factory); }, Ui.Variant.Primary, 0, 58));
+            v.AddChild(Ui.Button($"NUEVO DISEÑO: {CarDevelopment.Name(t).ToUpperInvariant()}  ›", () => { _designType = t; _factoryHow = true; Go(Page.Factory); }, Ui.Variant.Primary, 0, 58));
     }
 
     /// <summary>Rebuilds the car screen keeping the car turned the way it was.</summary>
