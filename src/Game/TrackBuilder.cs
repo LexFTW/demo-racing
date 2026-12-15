@@ -716,6 +716,7 @@ public static partial class TrackBuilder
         int n = l.N, quads = 0;
         float roadEdge = RoadUnit(l) * 0.5f, sand = SandOuter(l), pitHalf = PitPieceWidth(l) * 0.5f;
         const float run = 1.8f, minGap = 0.05f;
+        var reach = SurfaceReach(l);
         var escape = new float[n];
         foreach (var zone in l.Def.EscapeZones)
         {
@@ -735,25 +736,35 @@ public static partial class TrackBuilder
             {
                 int j = (i + 1) % n;
                 float oi = Outer(i, side), oj = Outer(j, side);
-                var ti = l.EdgePoint(i, side * oi) + Vector3.Up * 0.02f;
-                var tj = l.EdgePoint(j, side * oj) + Vector3.Up * 0.02f;
-                var bi = l.Center[i] + l.Side[i] * (side * (oi + run));
-                var bj = l.Center[j] + l.Side[j] * (side * (oj + run));
+                // A level shelf out to just beyond the barrier (it stands on it), then the slope down to the ground.
+                float wi = Mathf.Max(oi, WallDistance(l, reach, i, side) + 0.6f), wj = Mathf.Max(oj, WallDistance(l, reach, j, side) + 0.6f);
+                var ti = l.EdgePoint(i, side * oi) - Vector3.Up * 0.03f;
+                var tj = l.EdgePoint(j, side * oj) - Vector3.Up * 0.03f;
+                var si = l.Center[i] + l.Side[i] * (side * wi); si.Y = ti.Y;
+                var sj = l.Center[j] + l.Side[j] * (side * wj); sj.Y = tj.Y;
+                var bi = l.Center[i] + l.Side[i] * (side * (wi + run));
+                var bj = l.Center[j] + l.Side[j] * (side * (wj + run));
                 bi.Y = l.TerrainHeight(bi.X, bi.Z) - 0.1f;
                 bj.Y = l.TerrainHeight(bj.X, bj.Z) - 0.1f;
-                float gi = ti.Y - l.TerrainHeight(ti.X, ti.Z), gj = tj.Y - l.TerrainHeight(tj.X, tj.Z);
+                float gi = Mathf.Max(ti.Y - l.TerrainHeight(ti.X, ti.Z), si.Y - l.TerrainHeight(si.X, si.Z));
+                float gj = Mathf.Max(tj.Y - l.TerrainHeight(tj.X, tj.Z), sj.Y - l.TerrainHeight(sj.X, sj.Z));
                 if (gi < minGap && gj < minGap) continue;
-                // Never climb: where the ground beyond is higher than the edge the slope just meets it.
-                bi.Y = Mathf.Min(bi.Y, ti.Y - 0.05f);
-                bj.Y = Mathf.Min(bj.Y, tj.Y - 0.05f);
-                var nrm = (tj - ti).Cross(bi - ti).Normalized();
-                if (nrm.Y < 0) nrm = -nrm;
-                // Both windings (the shared grass material culls back faces).
-                foreach (var v in new[] { ti, bi, tj, tj, bi, bj, ti, tj, bi, tj, bj, bi })
+                // Never climb: where the ground beyond is higher than the shelf the slope just meets it.
+                bi.Y = Mathf.Min(bi.Y, si.Y - 0.05f);
+                bj.Y = Mathf.Min(bj.Y, sj.Y - 0.05f);
+                void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
                 {
-                    st.SetNormal(nrm);
-                    st.AddVertex(v);
+                    var nrm = (b - a).Cross(c - a).Normalized();
+                    if (nrm.Y < 0) nrm = -nrm;
+                    // Both windings (the shared grass material culls back faces).
+                    foreach (var v in new[] { a, c, b, b, c, d, a, b, c, b, d, c })
+                    {
+                        st.SetNormal(nrm);
+                        st.AddVertex(v);
+                    }
                 }
+                Quad(ti, tj, si, sj);
+                Quad(si, sj, bi, bj);
                 quads++;
             }
         if (quads == 0) return null;
@@ -1000,11 +1011,7 @@ public static partial class TrackBuilder
                 // Where the pit wall stands the track is open to the pit lane; along the entry and exit tapers the
                 // barrier runs on the far side of the pit lane (SurfaceReach includes it).
                 if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f) { last = null; continue; }
-                bool escape = def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && layout.EscapeSign(z) == side);
-                var probe = layout.Center[i] + layout.Side[i] * (side * roadEdge);
-                float dist = _street
-                    ? (escape ? SandOuter(layout) + 0.3f : roadEdge + 0.32f)
-                    : Mathf.Max(escape ? SandOuter(layout) + 0.6f : roadEdge + 0.9f, reach(probe + layout.Side[i] * side * 0.5f) + 0.4f);
+                float dist = WallDistance(layout, reach, i, side);
                 // Street circuits: along the pit entry and exit tapers the guardrail runs on the far side of the
                 // pit lane, not across it (it stood at the road edge and walled the lane off).
                 if (_street && side == layout.PitSign && layout.PitBlend(p) > 0)
@@ -1035,6 +1042,18 @@ public static partial class TrackBuilder
         AddMultiChunked(root, red, scale, bays);
         AddMultiChunked(root, white, scale, baysWhite);
         return true;
+    }
+
+    /// <summary>How far out from the centre line the barrier stands at sample <paramref name="i"/> on a side.</summary>
+    private static float WallDistance(TrackLayout layout, Func<Vector3, float> reach, int i, float side)
+    {
+        double p = (double)i / layout.N;
+        float roadEdge = RoadUnit(layout) * 0.5f;
+        bool escape = layout.Def.EscapeZones.Any(z => RaceMath.ProgressInRange(p, z.EntryProgress - 0.005, z.ExitProgress + 0.005) && layout.EscapeSign(z) == side);
+        var probe = layout.Center[i] + layout.Side[i] * (side * roadEdge);
+        return _street
+            ? (escape ? SandOuter(layout) + 0.3f : roadEdge + 0.32f)
+            : Mathf.Max(escape ? SandOuter(layout) + 0.6f : roadEdge + 0.9f, reach(probe + layout.Side[i] * side * 0.5f) + 0.4f);
     }
 
     /// <summary>Like <see cref="AddMulti"/> but in chunks of consecutive instances, so the parts of the

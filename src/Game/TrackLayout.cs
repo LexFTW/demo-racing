@@ -580,10 +580,16 @@ public sealed class TrackLayout
             }
         }
 
+        // The run-off of the gravel-trap corners reaches further out than the road: the ground comes up under it too.
+        float sand = TrackBuilder.SandOuter(this) + 0.6f;
+        var escape = new bool[N];
+        foreach (var zone in Def.EscapeZones)
+            for (int i = 0; i < N; i++)
+                if (RaceMath.ProgressInRange((double)i / N, zone.EntryProgress - 0.01, zone.ExitProgress + 0.01)) escape[i] = true;
         for (int i = 0; i < N; i++)
         {
             var c = Center[i];
-            Raise(i, c, road);
+            Raise(i, c, escape[i] ? sand : road);
             float pit = PitLateral((double)i / N);
             if (Mathf.Abs(pit) > 0.01f) Raise(i, c + Side[i] * pit, pitHalf);
         }
