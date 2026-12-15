@@ -58,8 +58,8 @@ def mat(name, color, rough=0.4, metal=0.0, carbon=False):
         tc = nt.nodes.new("ShaderNodeTexCoord")
         ck = nt.nodes.new("ShaderNodeTexChecker")
         ck.inputs["Scale"].default_value = 140
-        ck.inputs["Color1"].default_value = (0.018, 0.019, 0.022, 1)
-        ck.inputs["Color2"].default_value = (0.04, 0.042, 0.048, 1)
+        ck.inputs["Color1"].default_value = (0.045, 0.047, 0.055, 1)
+        ck.inputs["Color2"].default_value = (0.09, 0.093, 0.105, 1)
         nt.links.new(tc.outputs["Object"], ck.inputs["Vector"])
         nt.links.new(ck.outputs["Color"], bsdf.inputs["Base Color"])
         for key in ("Coat Weight", "Clearcoat"):
@@ -194,10 +194,14 @@ def camera_and_lights(target=None, dist=None, elev=22, azim=35, lens=50, fill=0.
     d = max(half_w / (tan_w * fill), half_h / (tan_h * fill)) + depth
     co.location = t - fwd * d
     bpy.context.scene.camera = co
+    # lights placed relative to the camera: key above and to its right, cool fill to its left, warm rim behind
+    def around(az_off, el_deg, dist):
+        a_, e_ = az + math.radians(az_off), math.radians(el_deg)
+        return Vector((math.sin(a_) * math.cos(e_), -math.cos(a_) * math.cos(e_), math.sin(e_))) * dist
     for (offset, energy, color, size) in (
-        ((d * 0.8, -d * 0.6, d * 0.9), 32, (1, 0.97, 0.92), 3),     # key, front right
-        ((-d * 0.9, -d * 0.2, d * 0.4), 14, (0.6, 0.75, 1.0), 4),    # fill, cool, left
-        ((0, d * 0.9, d * 0.6), 45, (1, 0.85, 0.6), 2),             # rim, warm, behind
+        (around(45, 50, d * 1.2), 32, (1, 0.97, 0.92), 3),
+        (around(-70, 25, d * 1.0), 14, (0.6, 0.75, 1.0), 4),
+        (around(180, 40, d * 1.0), 45, (1, 0.85, 0.6), 2),
     ):
         l = bpy.data.lights.new("l", "AREA")
         l.energy = energy * d * d
@@ -205,7 +209,7 @@ def camera_and_lights(target=None, dist=None, elev=22, azim=35, lens=50, fill=0.
         l.size = size
         lo_ = bpy.data.objects.new("l", l)
         bpy.context.collection.objects.link(lo_)
-        lo_.location = t + Vector(offset)
+        lo_.location = t + offset
         lo_.rotation_euler = (t - lo_.location).to_track_quat("-Z", "Y").to_euler()
 
 
@@ -300,11 +304,13 @@ def loft(name, m, sections, n=28):
 def plate(name, m, x, profile, thick=0.015):
     """A flat plate in the YZ plane at x, outlined by (y, z) points."""
     bm = bmesh.new()
-    f = bm.faces.new([bm.verts.new((x, yy, zz)) for (yy, zz) in profile])
-    bmesh.ops.solidify(bm, geom=[f], thickness=thick)
+    f = bm.faces.new([bm.verts.new((x - thick / 2, yy, zz)) for (yy, zz) in profile])
+    ext = bmesh.ops.extrude_face_region(bm, geom=[f])
+    bmesh.ops.translate(bm, vec=(thick, 0, 0), verts=[v for v in ext["geom"] if isinstance(v, bmesh.types.BMVert)])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     o = obj(name, bm, m)
     for p in o.data.polygons: p.use_smooth = False
-    return bevel(o, thick * 0.3)
+    return o
 
 
 def arm(name, a, b, r, m, flat=2.6):
@@ -327,36 +333,40 @@ def arm(name, a, b, r, m, flat=2.6):
 # ---------------------------------------------------------------- parts
 
 def front_wing():
-    """2026 front wing: four elements, a flat neutral centre and outboard sections that rise and curl up to
-    tall curved endplates, the long low nose resting on the main plane."""
+    """2026 front wing: a main plane and three flaps (the top two are the active-aero elements), the 500 mm
+    neutral centre flat and low, the outboard sections sweeping back and climbing hard to meet tall endplates
+    with a footplate under them; the long, narrow nose sits on the main plane."""
     reset()
     c, o, y = CARBON(), ORANGE(), YELLOW()
-    half = 0.94
-    els = (  # leading edge y, z, chord, angle (deg), outboard rise, outboard extra angle
-        (0.00, 0.00, 0.27, -5, 0.03, -4),
-        (-0.21, 0.050, 0.15, -18, 0.07, -8),
-        (-0.34, 0.105, 0.125, -30, 0.11, -10),
-        (-0.45, 0.165, 0.11, -42, 0.15, -10),
+    half = 0.92
+    out = lambda x: smooth(0.3, 0.95, abs(x))     # 0 across the neutral centre, 1 at the endplate
+    els = (  # leading edge y, z, chord, angle (deg), outboard: rise, sweep back, extra angle
+        (0.00, 0.000, 0.30, -4, 0.03, 0.00, -2),
+        (-0.25, 0.040, 0.17, -14, 0.07, 0.04, -8),
+        (-0.39, 0.085, 0.145, -26, 0.12, 0.07, -10),
+        (-0.50, 0.135, 0.13, -38, 0.17, 0.10, -10),
     )
-    for k, (y0, z0, ch, ang, rise, extra) in enumerate(els):
-        out = lambda x: smooth(0.22, 0.9, abs(x))
-        element(f"Element{k}", o if k == 3 else c, -half, half,
-                y=lambda x, y0=y0, k=k: y0 + 0.05 * k * out(x),
-                z=lambda x, z0=z0, rise=rise: z0 + rise * out(x),
-                chord=lambda x, ch=ch: ch * (1 - 0.15 * out(x)),
+    for k, (y0, z0, ch, ang, rise, sweep, extra) in enumerate(els):
+        element(f"Element{k}", o if k >= 2 else c, -half, half,
+                y=lambda x, y0=y0, sweep=sweep: y0 - sweep * out(x),
+                z=lambda x, z0=z0, rise=rise: z0 + rise * out(x) ** 1.4,
+                chord=lambda x, ch=ch, k=k: ch * (1 - (0.1 if k else 0.25) * out(x)),
                 angle=lambda x, ang=ang, extra=extra: math.radians(ang + extra * out(x)),
-                thick=0.07 if k == 0 else 0.06)
+                thick=0.08 if k == 0 else 0.065)
     for s in (-1, 1):
-        plate("Endplate", c, s * (half + 0.008), [(0.07, -0.025), (-0.6, -0.025), (-0.66, 0.1), (-0.64, 0.33), (-0.55, 0.39),
-                                                  (-0.38, 0.36), (-0.1, 0.18), (0.05, 0.06)])
-        box("Trim", (0.022, 0.16, 0.018), (s * (half + 0.008), -0.6, 0.37), y, rot=(math.radians(-20), 0, 0), b=0.004)
-        box("Foot", (0.12, 0.62, 0.012), (s * (half - 0.05), -0.27, -0.03), c, b=0.004)
-        box("Strake", (0.008, 0.3, 0.05), (s * (half - 0.12), -0.15, -0.045), c, b=0.002)
-    # long, low nose: its tip rests on the main plane, rising back towards the chassis
-    loft("Nose", c, [(0.02, 0, 0.045, 0.045, 0.022, 2.4), (-0.15, 0, 0.065, 0.065, 0.035, 2.4), (-0.45, 0, 0.12, 0.085, 0.055, 2.6),
-                     (-0.8, 0, 0.19, 0.1, 0.07, 2.8)])
-    loft("NoseStripe", o, [(-0.5, 0, 0.129, 0.089, 0.059, 2.6), (-0.62, 0, 0.152, 0.093, 0.063, 2.7)])
-    camera_and_lights(None, None, elev=28, azim=148, lens=60)
+        plate("Endplate", c, s * (half + 0.01), [(0.06, -0.03), (-0.62, -0.03), (-0.72, 0.08), (-0.74, 0.36), (-0.68, 0.47),
+                                                 (-0.55, 0.49), (-0.4, 0.42), (-0.12, 0.16), (0.05, 0.05)], thick=0.02)
+        box("Trim", (0.026, 0.2, 0.022), (s * (half + 0.01), -0.62, 0.485), y, rot=(math.radians(-8), 0, 0), b=0.005)
+        box("Foot", (0.16, 0.7, 0.014), (s * (half - 0.07), -0.33, -0.034), c, b=0.004)
+        box("Canard", (0.1, 0.12, 0.01), (s * (half - 0.07), -0.66, 0.2), c, rot=(math.radians(-25), 0, 0), b=0.003)
+    # long, narrow nose: the flat tip on the main plane, rising back towards the chassis
+    # the nose rides above the flaps across the centre: tip on the main plane, clear of the top flap behind
+    loft("Nose", c, [(0.03, 0, 0.06, 0.055, 0.02, 3.2), (-0.12, 0, 0.095, 0.07, 0.035, 3.0), (-0.35, 0, 0.19, 0.08, 0.055, 2.6),
+                     (-0.65, 0, 0.3, 0.09, 0.07, 2.5), (-1.05, 0, 0.38, 0.105, 0.085, 2.5)])
+    loft("NoseStripe", o, [(-0.78, 0, 0.329, 0.096, 0.076, 2.5), (-0.88, 0, 0.347, 0.1, 0.08, 2.5)])
+    for s in (-1, 1):   # the pillars that hang the flaps under the nose
+        box("Pillar", (0.012, 0.3, 0.12), (s * 0.06, -0.4, 0.17), c, rot=(math.radians(-20), 0, 0), b=0.003)
+    camera_and_lights(None, None, elev=float(os.environ.get("EL", 30)), azim=float(os.environ.get("AZ", 138)), lens=55)
     render("FrontWing")
 
 
