@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using DemoRacing.Domain;
+using DemoRacing.Online;
 using Godot;
 
 namespace DemoRacing.Game;
@@ -7,7 +10,9 @@ namespace DemoRacing.Game;
 /// <summary>
 /// Stickers on the F1 car, projected with <see cref="Decal"/>s so they follow the bodywork: the team logo
 /// on the nose, the race number near the nose tip, and invented sponsors (assets/decals, made by
-/// tools/make_decals.py) on the sidepods, the front wing and the rear wing. Positions are in the F1
+/// tools/make_decals.py) on the sidepods, the front wing, the rear wing and the nose. In a league they are
+/// the sponsors the team has signed (<see cref="UseLeague"/>; a free place stays blank); in quick races
+/// they are picked from the team's name. Positions are in the F1
 /// model's own frame (glTF units: nose at +Z, car's left at +X, Y up).
 /// </summary>
 public static class CarDecals
@@ -19,6 +24,20 @@ public static class CarDecals
         "voltara", "northwind", "kaizen", "solaris", "axion", "meridian",
         "torque", "helix", "orbita", "quanta", "velo", "apex",
     };
+
+    /// <summary>Team id → place → sponsor id, for the league on show (null: a quick race).</summary>
+    private static Dictionary<string, Dictionary<SponsorSlot, string>>? _signed;
+
+    /// <summary>Show the league's signed sponsors from now on (null or empty: quick-race stickers).</summary>
+    public static void UseLeague(IEnumerable<LeagueCarResponse>? cars)
+    {
+        var list = cars?.ToList();
+        _signed = list is { Count: > 0 }
+            ? list.GroupBy(c => c.TeamId).ToDictionary(g => g.Key, g => g.First().Sponsors
+                .Where(kv => Enum.TryParse<SponsorSlot>(kv.Key, out _))
+                .ToDictionary(kv => Enum.Parse<SponsorSlot>(kv.Key), kv => kv.Value))
+            : null;
+    }
 
     // Decal frames: X = text to the right, Y = out of the surface (projects along -Y), Z = down the picture.
     // On top of the nose and front wing: readable from in front of the car (like the real nose numbers).
@@ -39,6 +58,15 @@ public static class CarDecals
         if (second == main) second = Sponsors[(h + 5) % (uint)Sponsors.Length];
         string wing = Sponsors[(h / 31 + 7) % (uint)Sponsors.Length];
         if (wing == main || wing == second) wing = Sponsors[(h / 31 + 9) % (uint)Sponsors.Length];
+        string? nose = null;
+        if (_signed != null)
+        {
+            var mine = _signed.TryGetValue(team.Id, out var m0) ? m0 : new Dictionary<SponsorSlot, string>();
+            main = mine.GetValueOrDefault(SponsorSlot.Main, "");
+            second = mine.GetValueOrDefault(SponsorSlot.FrontWing, "");
+            wing = mine.GetValueOrDefault(SponsorSlot.RearWing, "");
+            nose = mine.GetValueOrDefault(SponsorSlot.Nose);
+        }
 
         // Team logo on top of the nose (sized to the logo's shape).
         if (logo != null)
@@ -64,6 +92,12 @@ public static class CarDecals
         }
         if (Tex($"sponsor_{wing}") is { } r)
             Add(model, r, Colors.White, TopRear, new Vector3(0, 2.6f, -4.62f), new Vector3(1.6f, 1.2f, 0.4f));
+        // Nose sponsor on both sides of the nose cone.
+        if (nose != null && Tex($"sponsor_{nose}") is { } n)
+        {
+            Add(model, n, ink, RightSide, new Vector3(-0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
+            Add(model, n, ink, LeftSide, new Vector3(0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
+        }
     }
 
     /// <summary>The team's logo from the art pack (png, webp or svg), if there is one.</summary>
@@ -77,6 +111,8 @@ public static class CarDecals
         }
         return null;
     }
+
+    private const float NoseZ = 5.0f;
 
     private static Texture2D? Tex(string name)
     {

@@ -30,6 +30,18 @@ SPONSORS = [
     ("quanta", "QUANTA", BOLD, "bolt"),
     ("velo", "VELO CAPITAL", BOLD, "underline"),
     ("apex", "APEX WATCHES", BOLD, "box"),
+    ("lumen", "LUMEN", BLACK, "dot"),
+    ("prisma", "PRISMA", BOLD, "slash"),
+    ("novabank", "NOVA BANK", BLACK, "underline"),
+    ("raptor", "RAPTOR", BLACK, "bolt"),
+    ("glacier", "GLACIER", BOLD, "box"),
+    ("vertex", "VERTEX", BLACK, "slash"),
+    ("pulse", "PULSE ENERGY", BLACK, "bolt"),
+    ("zenith", "ZENITH AIR", BOLD, "underline"),
+    ("ferro", "FERRO STEEL", BLACK, "box"),
+    ("cobalt", "COBALT", BLACK, "dot"),
+    ("aurora", "AURORA", BOLD, "slash"),
+    ("tempo", "TEMPO", BLACK, "underline"),
 ]
 
 

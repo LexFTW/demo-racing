@@ -49,6 +49,8 @@ public interface IGameApi
 
     // Car development
     Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId);                    // GET  /leagues/{id}/cars
+    Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId);        // GET  /leagues/{id}/teams/{teamId}/sponsors
+    Task<ApiResult<SponsorsResponse>> SignSponsor(string leagueId, string leagueTeamId, SignSponsorRequest req); // POST /leagues/{id}/teams/{teamId}/sponsors
     Task<ApiResult<DevelopmentResponse>> GetDevelopment(string leagueId, string leagueTeamId);   // GET  /league-teams/{leagueId}/{leagueTeamId}/development
     Task<ApiResult<DevelopmentResponse>> StartDesign(string leagueId, string leagueTeamId, DesignRequest req); // POST .../development/designs
     Task<ApiResult<DevelopmentResponse>> FitPart(string leagueId, string leagueTeamId, string partId, int slot); // POST .../development/parts/{partId}/fit

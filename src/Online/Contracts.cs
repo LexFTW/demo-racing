@@ -343,6 +343,62 @@ public sealed class LeagueDriverResponse
     public int LastXp { get; set; }
 }
 
+public sealed class SponsorOfferResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    public string SponsorId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Sector { get; set; } = "";
+    public int Prestige { get; set; }
+    /// <summary>A <c>SponsorSlot</c> name: Main, FrontWing, RearWing, Nose.</summary>
+    public string Slot { get; set; } = "";
+    public long Upfront { get; set; }
+    public long PerRace { get; set; }
+    public long Bonus { get; set; }
+    /// <summary>A <c>SponsorObjective</c> name.</summary>
+    public string Objective { get; set; } = "";
+    public int Races { get; set; }
+    /// <summary>Races already done when the offer came (offers last until the next race).</summary>
+    public int Round { get; set; }
+}
+
+public sealed class SponsorContractResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    public string SponsorId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Sector { get; set; } = "";
+    public int Prestige { get; set; }
+    public string Slot { get; set; } = "";
+    public long PerRace { get; set; }
+    public long Bonus { get; set; }
+    public string Objective { get; set; } = "";
+    public int Races { get; set; }
+    public int RacesLeft { get; set; }
+    public int BonusesWon { get; set; }
+    /// <summary>Money received so far (signing included).</summary>
+    public long Paid { get; set; }
+}
+
+public sealed class SponsorsResponse
+{
+    public List<SponsorContractResponse> Contracts { get; set; } = new();
+    public List<SponsorOfferResponse> Offers { get; set; } = new();
+    /// <summary>The team's place in the constructors' table (0 = no race yet): what offers it attracts.</summary>
+    public int Standing { get; set; }
+    public int MaxPrestige { get; set; }
+    public long Balance { get; set; }
+}
+
+public sealed class SignSponsorRequest
+{
+    public string OfferId { get; set; } = "";
+    /// <summary>A <c>SponsorDeal</c> name: Balanced, Upfront, PerRace.</summary>
+    public string Deal { get; set; } = "Balanced";
+}
+
 public sealed class TrainDriverRequest
 {
     public string LeagueTeamId { get; set; } = "";
@@ -583,6 +639,8 @@ public sealed class LeagueCarResponse
     /// <summary>CarStat name → points.</summary>
     public Dictionary<string, double> Stats { get; set; } = new();
     public List<CarPartResponse> Parts { get; set; } = new();
+    /// <summary>SponsorSlot name → sponsor id (logo) of the team's contracts.</summary>
+    public Dictionary<string, string> Sponsors { get; set; } = new();
 }
 
 public sealed class DevelopmentResponse

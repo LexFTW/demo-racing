@@ -136,7 +136,8 @@ public sealed partial class LocalGameApi
     public Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId)
     {
         Sync(leagueId);
-        if (_s.Leagues.All(l => l.Id != leagueId)) return Done(NotFound<List<LeagueCarResponse>>("Liga"));
+        if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is not { } lg) return Done(NotFound<List<LeagueCarResponse>>("Liga"));
+        RunAiSponsors(lg);
         var cars = new List<LeagueCarResponse>();
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == leagueId))
         {
@@ -150,6 +151,7 @@ public sealed partial class LocalGameApi
                     SimulatorLevel = Level(team, Facility.Simulator),
                     Facilities = Levels(team),
                     Stats = CarDevelopment.CarStats(parts.Select(Fitted)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
+                    Sponsors = ContractsOf(team.Id).ToDictionary(c => c.Slot, c => c.SponsorId),
                 });
             }
         }

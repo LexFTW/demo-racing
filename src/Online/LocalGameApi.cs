@@ -73,6 +73,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<StoredProject> Projects { get; set; } = new();
         public List<StoredVote> EraVotes { get; set; } = new();
         public List<SeasonSummary> History { get; set; } = new();
+        public List<SponsorContractResponse> SponsorContracts { get; set; } = new();
+        public List<SponsorOfferResponse> SponsorOffers { get; set; } = new();
     }
 
     /// <summary>The vote for the next era (one per league and season).</summary>

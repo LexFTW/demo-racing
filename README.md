@@ -746,10 +746,20 @@ acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y 
 - **Correr una ronda**: en temporada, el Resumen y el Calendario tienen **CORRER RONDA N**, que abre el fin de semana en el circuito de esa ronda. Al caer la bandera a cuadros el resultado se envía a la liga (`POST /leagues/{id}/races`) y el podio muestra tus puntos, ingresos, gastos y la caja; **VOLVER A LA LIGA** te devuelve al menú. En pretemporada hay un **TEST DE PRETEMPORADA** que no puntúa. La última ronda cierra la liga.
 - **Puntos**: 25-18-15-12-10-8-6-4-2-1 del 1º al 10º, como en la F1 actual (sin punto por vuelta rápida desde 2025). Los abandonos no puntúan. Empates en la clasificación: victorias, podios y mejor resultado. Las páginas **Calendario** y **Clasificación** (pilotos y constructores) ya están activas.
 - **Dinero por carrera** (`RaceEconomy`), para los 11 equipos, se suma a la nueva **Caja** de cada escudería:
-  - Ingresos: patrocinadores según la posición en constructores antes de la carrera (3,5 M en la primera; luego de 4 M el líder a 3 M el último), derechos de TV (1,5 M), premios por posición de cada coche (de 3 M al ganador a 200 K al 22º) y un bonus de 300 K por cada coche en los puntos.
+  - Ingresos: los contratos de patrocinio (cuota por carrera y bonus si se cumple el objetivo, ver abajo), derechos de TV (1,5 M) y premios por posición de cada coche (de 3 M al ganador a 200 K al 22º). Las carreras rápidas siguen con el patrocinio genérico por posición en constructores.
   - Gastos: logística (900 K en Europa, 1,8 M fuera), operativa del fin de semana (1,2 M), 60 K por parada, 2 M de reparación por abandono, dos semanas de nómina de personal y la nómina de pilotos repartida entre las carreras del calendario.
   - En **Finanzas** ves el desglose de la última carrera, el neto de cada ronda y el total de la temporada.
 - Endpoints nuevos: `GET /leagues/{id}/season` (calendario, clasificaciones e informes de carrera) y `POST /leagues/{id}/races`.
+
+### Patrocinadores (como en Motorsport Manager, `Sponsors`, `LocalGameApi.Sponsors.cs`)
+
+- Cada coche tiene cuatro huecos: **principal** (pontones, ~1,6 M por carrera), **alerón delantero** (~650 K), **alerón trasero** (~600 K) y **morro** (~350 K). Sede → Patrocinios.
+- Cada hueco libre recibe **3 ofertas** de 24 marcas inventadas (prestigio de 1 a 5 ★). Las ofertas se renuevan tras cada carrera. La posición en constructores marca el prestigio máximo: 5 ★ los dos primeros, 4 ★ hasta el 5º, 3 ★ hasta el 8º y 2 ★ el resto (3 ★ antes de la primera carrera). Las **Oficinas** multiplican el valor de las ofertas.
+- Cada oferta trae una prima al firmar, una cuota por carrera, un **objetivo con bonus** (terminar, los dos coches en meta, top 10, puntos, los dos en puntos, top 5 o podio; cuanto más difícil, más bonus) y una duración de 3 a 8 carreras.
+- **Negociación:** se firma de tres formas. *Dinero ya*: prima ×1,8 y cuota ×0,82. *Equilibrado*: tal cual. *Por carrera*: prima ×0,35 y cuota ×1,12.
+- Al acabar el contrato, el hueco queda libre. Los equipos de la IA firman la mejor oferta de cada hueco libre.
+- Los logos firmados salen en el coche (`CarDecals.UseLeague`): pontones, alerón delantero, alerón trasero y laterales del morro. Un hueco libre va sin logo.
+- Los logos salen de `tools/make_decals.py` (`assets/decals/sponsor_*.png`).
 
 ### Desarrollo del coche (como en Motorsport Manager)
 

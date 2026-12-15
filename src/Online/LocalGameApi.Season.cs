@@ -97,7 +97,8 @@ public sealed partial class LocalGameApi
             FailedPart = e.Retired && Enum.TryParse<CarPartType>(e.FailedPart, out _) ? e.FailedPart : null,
         }).ToList();
 
-        // Sponsors pay by the constructors' standings before this race.
+        // Sponsors pay by their contracts (computer-run teams have filled their places by now).
+        RunAiSponsors(league);
         var standing = BuildSeason(league).Teams.ToDictionary(t => t.Id, t => t.Position);
         var finances = new List<TeamRaceFinances>();
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == leagueId))
@@ -105,7 +106,8 @@ public sealed partial class LocalGameApi
             var cars = classification.Where(c => c.TeamId == team.TeamId).ToList();
             var lines = RaceEconomy.For(next == 1 ? 0 : standing.GetValueOrDefault(team.TeamId), req.TrackId,
                 cars.Select(c => new RaceEconomy.CarResult(c.Position, c.Retired, c.PitStops)).ToList(),
-                0, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team), Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId)));
+                0, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team), Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId)),
+                SponsorRace(team, cars));
             long net = lines.Sum(l => l.Amount);
             team.Finances.Balance += net;
             finances.Add(new TeamRaceFinances

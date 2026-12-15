@@ -317,6 +317,7 @@ public partial class MainMenu : Control
     {
         GameSession.Trained = trained;
         GameSession.Cars = cars;
+        CarDecals.UseLeague(leagueId != null ? cars : null);
         GameSession.EraId = eraId;
         GameSession.LeagueId = leagueId;
         GameSession.PlayerTeamId = playerTeamId;

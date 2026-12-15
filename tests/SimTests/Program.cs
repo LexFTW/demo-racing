@@ -936,6 +936,31 @@ void OnlineChecks()
     var wing = built1.Parts.FirstOrDefault(p => p.Type == "FrontWing" && p.FittedTo == null);
     Check(wing != null && wing.Performance > 0 && wing.Name.EndsWith("Mk2") && built1.Projects.Count == 1 && built1.Projects[0].DaysLeft == CarDevelopment.Spec(DesignApproach.Balanced).Days - 6,
         $"parts are built in days: the conservative wing after {CarDevelopment.Spec(DesignApproach.Conservative).Days} ({wing?.Name} +{wing?.Performance}), the engine still on its way");
+    // Sponsors: four places on the car, three offers each, three ways to sign; the AI fills its places.
+    var sponsorDeals = new Dictionary<string, long>();
+    {
+        var sp = api.GetSponsors(league.Id, ferrari.Id).Result.Value!;
+        Check(sp.Contracts.Count == 0 && sp.Offers.Count == Sponsors.Slots.Length * LocalGameApi.OffersPerSlot && sp.Offers.All(o => o.Prestige <= sp.MaxPrestige)
+            && sp.Offers.GroupBy(o => o.Slot).All(g => g.Select(o => o.SponsorId).Distinct().Count() == g.Count()),
+            $"sponsors: {sp.Offers.Count} offers for the four free places (brands up to {sp.MaxPrestige}★ before the first race)");
+        Check(api.GetLeagueTeams(league.Id).Result.Value!.Where(t => api.IsAiTeam(t)).All(t => api.GetSponsors(league.Id, t.Id).Result.Value!.Contracts.Count == 4),
+            "computer-run teams sign a sponsor for every place");
+        var main = sp.Offers.First(o => o.Slot == "Main");
+        var terms = Sponsors.Negotiate(new SponsorTerms(SponsorSlot.Main, main.Upfront, main.PerRace, main.Bonus, Enum.Parse<SponsorObjective>(main.Objective), main.Races), SponsorDeal.Upfront);
+        long cash0 = sp.Balance;
+        var signed = api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id, Deal = "Upfront" }).Result;
+        Check(signed.IsSuccess && signed.Value!.Balance == cash0 + terms.Upfront && signed.Value.Contracts.Single().PerRace == terms.PerRace
+            && terms.Upfront > main.Upfront && terms.PerRace < main.PerRace && signed.Value.Offers.All(o => o.Slot != "Main"),
+            $"signing pays the premium at once (money now: {terms.Upfront:N0} up front, {terms.PerRace:N0} a race)");
+        Check(api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id, Deal = "Balanced" }).Result.IsFailure, "one sponsor per place");
+        foreach (var o in signed.Value!.Offers.GroupBy(o => o.Slot).Select(g => g.First()).ToList())
+            api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = o.Id, Deal = "PerRace" }).Wait();
+        foreach (var c in api.GetSponsors(league.Id, ferrari.Id).Result.Value!.Contracts) sponsorDeals[c.Name] = c.PerRace;
+        Check(sponsorDeals.Count == 4 && api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").All(c => c.Sponsors.Count == 4),
+            "the four signed sponsors go on both cars");
+        Check(Sponsors.Met(SponsorObjective.Podium, new[] { (3, false), (12, false) }) && !Sponsors.Met(SponsorObjective.BothPoints, new[] { (3, false), (11, false) })
+            && !Sponsors.Met(SponsorObjective.Finish, new[] { (19, true), (20, true) }), "sponsor objectives");
+    }
     long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     var round1 = api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[0], Entries = Result(0) }).Result;
     var report = round1.Value!;
@@ -969,6 +994,13 @@ void OnlineChecks()
         var faster = DriverProgression.Apply(baseD, new Dictionary<string, int> { ["pace"] = 2 });
         Check(faster.Abilities.Pace == Math.Min(100, baseD.Abilities.Pace + 5) && faster.Skill > baseD.Skill, "trained pace counts on race day");
     }
+    {
+        var lines = fm.Lines.Where(l => l.Label.StartsWith("Patrocinio: ")).ToList();
+        var spAfter = api.GetSponsors(league.Id, ferrari.Id).Result.Value!;
+        Check(lines.Count == 4 && lines.All(l => sponsorDeals[l.Label[12..]] == l.Amount) && !fm.Lines.Any(l => l.Label.StartsWith("Patrocinadores"))
+            && spAfter.Contracts.All(c => c.RacesLeft == c.Races - 1),
+            $"each race the contracts pay their fee ({lines.Sum(l => l.Amount):N0}) and count down");
+    }
     var crashed = report.Finances.First(f => report.Classification.Any(c => c.Retired && c.TeamId == f.TeamId));
     Check(crashed.Lines.Any(l => l.Label.StartsWith("Reparaciones")), "a retirement costs a repair");
     var winnerTeam = report.Classification[0].TeamId;
@@ -1000,9 +1032,11 @@ void OnlineChecks()
     var season = api.GetSeason(league.Id).Result.Value!;
     var r2Money = season.Races[1].Finances;
     var lead1 = season.Races[0].Classification.GroupBy(c => c.TeamId).OrderByDescending(g => g.Sum(c => c.Points)).First().Key;
-    Check(season.Races[0].Finances.All(f => f.Lines[0].Amount == RaceEconomy.SponsorBase)
-        && r2Money.First(f => f.TeamId == lead1).Lines[0].Amount == RaceEconomy.Sponsors(1) && r2Money.Max(f => f.Lines[0].Amount) > r2Money.Min(f => f.Lines[0].Amount),
-        "sponsors pay the same at the first race, then by the constructors' standings");
+    var aiTeams = api.GetLeagueTeams(league.Id).Result.Value!.Where(t => api.IsAiTeam(t)).Select(t => t.TeamId).ToHashSet();
+    Check(season.Races.All(rc => rc.Finances.Where(f => aiTeams.Contains(f.TeamId)).All(f => f.Lines.Count(l => l.Label.StartsWith("Patrocinio: ")) == 4))
+        && season.Races.Any(rc => rc.Finances.Any(f => f.Lines.Any(l => l.Label.StartsWith("Bonus "))))
+        && api.GetSponsors(league.Id, api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.TeamId == lead1).Id).Result.Value!.MaxPrestige >= 4,
+        $"sponsors all season: contracts end and are renewed, objectives pay bonuses, leaders attract bigger brands ({lead1})");
     Check(season.Races.Count == cal.Count && season.Calendar.All(c => c.Status == RoundStatus.Done && c.WinnerDriverId != null)
         && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.Offseason, "the last round ends the season (off-season)");
     Check(season.Drivers.Sum(d => d.Points) == 101 * cal.Count && season.Teams.Sum(t => t.Points) == 101 * cal.Count && season.Teams.Count == 11

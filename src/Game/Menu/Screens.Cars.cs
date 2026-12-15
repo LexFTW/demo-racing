@@ -32,6 +32,7 @@ public partial class LeagueScreen
     private async System.Threading.Tasks.Task LoadCars()
     {
         _cars = await Menu.Call(Menu.Api.GetLeagueCars(_leagueId), false) ?? new();
+        CarDecals.UseLeague(_cars);
         if (MyTeam is { } mine) _dev = await Menu.Call(Menu.Api.GetDevelopment(_leagueId, mine.Id), false);
     }
 

@@ -134,7 +134,7 @@ public static class Eras
         Facility.ChassisWorkshop => "mejora los diseños de suspensión y frenos",
         Facility.Simulator => "tus pilotos ganan más experiencia en cada carrera",
         Facility.Factory => "abarata las unidades y, a nivel 3, permite un tercer diseño a la vez",
-        Facility.Offices => "más dinero de los patrocinadores en cada carrera",
+        Facility.Offices => "ofertas de patrocinio más ricas",
         Facility.YouthAcademy => "forma a tus pilotos: más ritmo en carrera",
         Facility.Scouting => "descubre antes los datos de los pilotos en subasta",
         Facility.Medical => "forma física y concentración: vueltas más regulares",
@@ -148,7 +148,7 @@ public static class Eras
     {
         Facility.Simulator => $"+{(SimulatorXp(level, era) - 1) * 100:0} % de experiencia",
         Facility.Factory => $"unidades −{(1 - UnitCostFactor(level, era)) * 100:0} %, {MaxProjects(level)} diseños a la vez",
-        Facility.Offices => $"patrocinadores +{(SponsorFactor(level, era) - 1) * 100:0} %",
+        Facility.Offices => $"ofertas de patrocinio +{(SponsorFactor(level, era) - 1) * 100:0} %",
         Facility.YouthAcademy => $"+{(AcademyPace(level, era) - 1) * 100:0.00} % de ritmo",
         Facility.Scouting => ScoutingReveal(level) == 0 ? "sin ventaja en las subastas" : $"ve {ScoutingReveal(level)} ronda{(ScoutingReveal(level) > 1 ? "s" : "")} por delante en las subastas",
         Facility.Medical => $"−{(1 - MedicalNoise(level, era)) * 100:0} % de irregularidad",

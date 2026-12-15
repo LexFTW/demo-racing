@@ -15,7 +15,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers }
+    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors }
 
     /// <summary>The five sections of the bottom bar, each with its pages (the first one opens by default).</summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
@@ -24,7 +24,7 @@ public partial class LeagueScreen : MenuScreen
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid }),
         ("Equipo", "users", new[] { Page.Drivers, Page.Personal, Page.Market, Page.Auctions }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
-        ("Sede", "factory", new[] { Page.Facilities, Page.Finances }),
+        ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances }),
     };
 
     private static string PageName(Page p) => p switch
@@ -41,6 +41,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Rules => "Reglamento",
         Page.Facilities => "Instalaciones",
         Page.Finances => "Finanzas",
+        Page.Sponsors => "Patrocinios",
         _ => "Paddock",
     };
 
@@ -85,6 +86,7 @@ public partial class LeagueScreen : MenuScreen
         await LoadCars();
         _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
         _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
+        if (_page == Page.Sponsors) await LoadSponsors();
         if (_page is Page.Auctions or Page.Drivers || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
         Build();
     }
@@ -154,6 +156,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Market: BuildMarket(); break;
             case Page.Auctions: break;
             case Page.Finances: BuildFinances(); break;
+            case Page.Sponsors: BuildSponsorsPage(); break;
             case Page.Calendar: BuildCalendar(); break;
             case Page.Standings: BuildStandings(); break;
             case Page.Cars: break;

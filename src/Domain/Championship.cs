@@ -109,17 +109,18 @@ public static class RaceEconomy
     /// <param name="staffWeekly">Staff wages per week (the committed staff payroll).</param>
     /// <param name="driverSeason">Driver wages per season (the committed driver payroll).</param>
     /// <param name="rounds">Races in the league's calendar (the driver payroll is spread over them).</param>
-    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds, long facilitiesUpkeep = 0, double sponsorFactor = 1)
+    /// <param name="sponsorLines">League teams: what their sponsor contracts pay this race (<see cref="DemoRacing.Domain.Sponsors"/>),
+    /// in place of the generic sponsorship and its points bonus.</param>
+    public static List<Line> For(int constructorsPosition, string trackId, IReadOnlyList<CarResult> cars, long staffWeekly, long driverSeason, int rounds, long facilitiesUpkeep = 0, double sponsorFactor = 1, IReadOnlyList<Line>? sponsorLines = null)
     {
-        var lines = new List<Line>
-        {
-            new(constructorsPosition > 0 ? $"Patrocinadores ({constructorsPosition}º en constructores)" : "Patrocinadores", (long)Math.Round(Sponsors(constructorsPosition) * sponsorFactor)),
-            new("Derechos de TV", TvRights),
-        };
+        var lines = new List<Line>();
+        if (sponsorLines != null) lines.AddRange(sponsorLines);
+        else lines.Add(new(constructorsPosition > 0 ? $"Patrocinadores ({constructorsPosition}º en constructores)" : "Patrocinadores", (long)Math.Round(Sponsors(constructorsPosition) * sponsorFactor)));
+        lines.Add(new("Derechos de TV", TvRights));
         long prizes = cars.Sum(c => Prize(c.Position, c.Retired));
         if (prizes > 0) lines.Add(new("Premios por posición", prizes));
         int scored = cars.Count(c => ChampionshipPoints.For(c.Position, c.Retired) > 0);
-        if (scored > 0) lines.Add(new($"Bonus de patrocinador ({scored}× en los puntos)", scored * PointsBonus));
+        if (scored > 0 && sponsorLines == null) lines.Add(new($"Bonus de patrocinador ({scored}× en los puntos)", scored * PointsBonus));
 
         bool flyAway = LeagueCalendar.Get(trackId).FlyAway;
         lines.Add(new(flyAway ? "Logística (fuera de Europa)" : "Logística", -(flyAway ? FreightFlyAway : FreightEurope)));
