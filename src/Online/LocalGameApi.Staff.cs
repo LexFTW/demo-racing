@@ -27,6 +27,12 @@ public sealed partial class LocalGameApi
 
     public const int StaffPerRole = 24;
 
+    /// <summary>
+    /// How many of each role the market holds: enough for every team to fill all its seats with plenty left
+    /// to choose from (the AI hires a chief for each of the three departments).
+    /// </summary>
+    public static int CatalogSize(string role) => role == StaffRole.DepartmentChief ? StaffPerRole * 2 : StaffPerRole;
+
     private static List<StaffMemberResponse>? _catalog;
 
     public static List<StaffMemberResponse> StaffCatalog()
@@ -35,7 +41,7 @@ public sealed partial class LocalGameApi
         var list = new List<StaffMemberResponse>();
         foreach (var role in StaffRole.All)
         {
-            for (int i = 0; i < StaffPerRole; i++)
+            for (int i = 0; i < CatalogSize(role); i++)
             {
                 string key = $"{role}-{i}";
                 var c = StaffCountries[(int)(Roll(key + "c") * StaffCountries.Length)];
@@ -107,16 +113,21 @@ public sealed partial class LocalGameApi
         {
             foreach (var role in StaffRole.All)
             {
-                // Better cars attract better staff: pick from the free pool by a team-specific roll.
-                var free = pool.Where(x => x.Role == role && x.LeagueTeamId == null)
-                    .OrderBy(x => Roll(team.Id + x.StaffId)).ToList();
-                if (free.Count == 0) continue;
-                var pick = free[0];
-                long salary = SuggestedWeeklySalary(StaffOverall(role, pick.Stats));
-                if (team.Finances.StaffPayroll.Remaining < salary) continue;
-                Sign(team, pick, salary, 2, role == StaffRole.DepartmentChief
-                    ? StaffAssignment.ForDepartment(Department.Aero)
-                    : StaffAssignment.ForDriver(1));
+                // A chief for each department (they design the parts together); one of each other role.
+                var jobs = role == StaffRole.DepartmentChief
+                    ? Department.All.Select(StaffAssignment.ForDepartment).ToList()
+                    : new List<StaffAssignment> { StaffAssignment.ForDriver(1) };
+                foreach (var job in jobs)
+                {
+                    // Better cars attract better staff: pick from the free pool by a team-specific roll.
+                    var free = pool.Where(x => x.Role == role && x.LeagueTeamId == null)
+                        .OrderBy(x => Roll(team.Id + x.StaffId)).ToList();
+                    if (free.Count == 0) break;
+                    var pick = free[0];
+                    long salary = SuggestedWeeklySalary(StaffOverall(role, pick.Stats));
+                    if (team.Finances.StaffPayroll.Remaining < salary) break;
+                    Sign(team, pick, salary, 2, job);
+                }
             }
         }
     }

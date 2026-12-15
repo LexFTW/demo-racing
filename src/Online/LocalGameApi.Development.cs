@@ -80,6 +80,20 @@ public sealed partial class LocalGameApi
         _s.Staff.Where(s => s.LeagueTeamId == team.Id && s.Role == StaffRole.DepartmentChief && s.Assignment?.Department == d)
             .Select(s => StaffOverall(s.Role, s.Stats)).DefaultIfEmpty(0).Max());
 
+    /// <summary>The team's department chiefs as designers.</summary>
+    private List<CarDevelopment.Designer> Designers(LeagueTeamResponse team)
+    {
+        var catalog = StaffCatalog();
+        return _s.Staff.Where(s => s.LeagueTeamId == team.Id && s.Role == StaffRole.DepartmentChief && s.Assignment?.Department != null)
+            .OrderBy(s => Array.IndexOf(Online.Department.All, s.Assignment!.Department))
+            .Select(s =>
+            {
+                var c = catalog.FirstOrDefault(m => m.Id == s.StaffId);
+                return new CarDevelopment.Designer(s.Id, c != null ? $"{c.FirstName} {c.LastName}" : "Jefe", s.Assignment!.Department!,
+                    s.Stats.GetValueOrDefault("design"), s.Stats.GetValueOrDefault("reliability"), s.Stats.GetValueOrDefault("innovation"), s.Stats.GetValueOrDefault("leadership"));
+            }).ToList();
+    }
+
     private DevelopmentResponse DevelopmentOf(LeagueTeamResponse team)
     {
         EnsureParts(team);
@@ -101,6 +115,12 @@ public sealed partial class LocalGameApi
             Parts = PartsOf(team.Id).OrderBy(p => p.FittedTo ?? 9).ThenBy(p => TypeOf(p)).ThenByDescending(p => p.Performance).ToList(),
             Projects = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).Select(p => p.Public).ToList(),
             Chiefs = Chiefs(team),
+            Designers = Designers(team).Select(d => new DesignerResponse
+            {
+                Id = d.Id, Name = d.Name, Department = d.Department, Design = d.Design, Reliability = d.Reliability,
+                Innovation = d.Innovation, Leadership = d.Leadership,
+                Overall = StaffOverall(StaffRole.DepartmentChief, new Dictionary<string, int> { ["design"] = d.Design, ["reliability"] = d.Reliability, ["innovation"] = d.Innovation, ["leadership"] = d.Leadership }),
+            }).ToList(),
         };
     }
 
@@ -154,7 +174,15 @@ public sealed partial class LocalGameApi
         if (!Enum.TryParse<CarPartType>(req.Type, out var type)) return Done(Invalid<DevelopmentResponse>("Pieza desconocida"));
         if (!Enum.TryParse<DesignApproach>(req.Approach, out var approach)) return Done(Invalid<DevelopmentResponse>("Enfoque desconocido"));
         int units = Math.Clamp(req.Units, 1, 2);
-        var r = Design(team!, type, approach, units);
+        Dictionary<string, CarDevelopment.DesignFocus>? focus = null;
+        if (req.Focus != null)
+        {
+            focus = new();
+            foreach (var (id, f) in req.Focus)
+                if (Enum.TryParse<CarDevelopment.DesignFocus>(f, out var df)) focus[id] = df;
+                else return Done(Invalid<DevelopmentResponse>("Enfoque de diseñador desconocido"));
+        }
+        var r = Design(team!, type, approach, units, focus, req.LeadId);
         if (r != null) return Done(Conflict<DevelopmentResponse>(r));
         Commit();
         Publish(leagueId, "DesignStarted", new { leagueTeamId, type = req.Type });
@@ -162,7 +190,8 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>Starts a design (error message, or null when started).</summary>
-    private string? Design(LeagueTeamResponse team, CarPartType type, DesignApproach approach, int units)
+    private string? Design(LeagueTeamResponse team, CarPartType type, DesignApproach approach, int units,
+        IReadOnlyDictionary<string, CarDevelopment.DesignFocus>? focus = null, string? leadId = null)
     {
         EnsureParts(team);
         var mine = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList();
@@ -172,11 +201,14 @@ public sealed partial class LocalGameApi
         long cost = DesignCost(team, approach, units);
         if (CanSpend(team, cost) is { } why) return why;
         var era = EraOf(team.LeagueId);
-        int chief = Chiefs(team)[CarDevelopment.Department(type)];
-        double factor = CarDevelopment.GainFactor(type, chief, era, Level(team, Eras.For(CarDevelopment.Department(type))));
+        var designers = Designers(team);
+        var auto = CarDevelopment.AutoPlan(type, designers);
+        var plan = designers.ToDictionary(d => d.Id, d => focus != null && focus.TryGetValue(d.Id, out var f) ? f : auto.Focus[d.Id]);
+        if (leadId != null && designers.All(d => d.Id != leadId)) return "Ese diseñador no está en tu equipo técnico";
+        string? lead = leadId ?? auto.Lead;
+        var forecast = CarDevelopment.Forecast(type, approach, designers, plan, lead, era, Level(team, Eras.For(CarDevelopment.Department(type))));
         string id = NewId();
-        var (gain, rel) = CarDevelopment.Outcome(approach, factor, CarDevelopment.ExpectedReliability(approach, chief, era), Roll(id + "design"));
-        var (min, max) = CarDevelopment.ExpectedGain(approach, factor);
+        var (gain, rel) = CarDevelopment.Outcome(forecast, Roll(id + "design"));
         Spend(team, cost);
         _s.Projects.Add(new StoredProject
         {
@@ -185,7 +217,9 @@ public sealed partial class LocalGameApi
             Public = new DesignProjectResponse
             {
                 Id = id, LeagueTeamId = team.Id, Type = type.ToString(), Approach = approach.ToString(), Units = units,
-                DaysLeft = CarDevelopment.Spec(approach).Days, MinGain = min, MaxGain = max, Cost = cost,
+                DaysLeft = CarDevelopment.Spec(approach).Days, MinGain = forecast.MinGain, MaxGain = forecast.MaxGain, Cost = cost,
+                Reliability = forecast.Reliability, Better = forecast.Better, Worse = forecast.Worse,
+                LeadName = designers.FirstOrDefault(d => d.Id == lead)?.Name,
             },
         });
         return null;

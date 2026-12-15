@@ -152,68 +152,238 @@ public partial class LeagueScreen
 
     // ---------- Fábrica ----------
 
+    private Dictionary<string, CarDevelopment.DesignFocus>? _designFocus;
+    private string? _designLead;
+    private CarPartType? _planFor;
+
+    private List<CarDevelopment.Designer> DesignTeam() => _dev?.Designers
+        .Select(d => new CarDevelopment.Designer(d.Id, d.Name, d.Department, d.Design, d.Reliability, d.Innovation, d.Leadership)).ToList() ?? new();
+
+    private static string DeptLabel(string dept) => dept switch { "AERO" => "Aerodinámica", "POWERTRAIN" => "Motor", _ => "Chasis" };
+
+    /// <summary>
+    /// Fábrica, after Motorsport Manager 4's build screen: pick the part; give each department chief a job on
+    /// it (performance or reliability, with what each would bring); pick who leads the build (their boost and
+    /// the odds of a better or worse part). On the right the part as it would come out and what it would do
+    /// to each car, the time and the cost, and BUILD.
+    /// </summary>
     private void BuildFactory(LeagueTeamResponse mine)
     {
-
-        foreach (var p in _dev!.Projects)
+        if (_dev!.Projects.Count > 0)
         {
-            var card = Ui.Card(new Color(Ui.Secondary, 0.08f), new Color(Ui.Secondary, 0.5f), 18, 10);
-            _body.AddChild(card);
-            var h = Ui.HBox(12, card);
-            h.AddChild(Ui.Expand(Ui.Label($"{PartName(p.Type)} · {CarDevelopment.Name(Enum.Parse<DesignApproach>(p.Approach))} · {p.Units} unidad{(p.Units > 1 ? "es" : "")}", 19, Ui.Text, Ui.Bold)));
-            h.AddChild(Ui.Label($"+{p.MinGain} a +{p.MaxGain}", 18, Ui.Success));
-            h.AddChild(Ui.Label(p.DaysLeft <= 1 ? "llega mañana" : $"faltan {p.DaysLeft} días", 18, Ui.TextSecondary, Ui.Bold));
+            var works = Ui.HBox(10, _body);
+            works.AddChild(Ui.Caption("En fábrica", 15));
+            foreach (var p in _dev.Projects)
+            {
+                var c = Ui.Card(new Color(Ui.Secondary, 0.1f), new Color(Ui.Secondary, 0.5f), 14, 6);
+                c.AddChild(Ui.Label($"⚙ {PartName(p.Type)}  +{p.MinGain}/+{p.MaxGain}  ·  {(p.DaysLeft <= 1 ? "llega mañana" : $"{p.DaysLeft} días")}{(p.LeadName != null ? $"  ·  {p.LeadName}" : "")}", 18, Ui.Text, Ui.Bold));
+                works.AddChild(c);
+            }
         }
         bool open = _league!.Status is not (LeagueStatus.Waiting or LeagueStatus.Closed);
-        bool full = _dev.Projects.Count >= _dev.MaxProjects;
-        if (!open) { _body.AddChild(Ui.Paragraph("La fábrica abre cuando empieza la liga.", 17, Ui.TextMuted)); return; }
+        if (!open) { _body.AddChild(Ui.Paragraph("La fábrica abre cuando empieza la liga.", 19, Ui.TextMuted)); return; }
+        if (_dev.Projects.Count >= _dev.MaxProjects)
+        {
+            _body.AddChild(Ui.Paragraph($"La fábrica está al máximo ({_dev.MaxProjects} diseños a la vez). Amplíala en la Sede para llevar más.", 20, Ui.Warning));
+            return;
+        }
 
-        var card2 = Ui.Card();
-        _body.AddChild(card2);
-        var v = Ui.VBox(10, card2);
-        v.AddChild(Ui.Label(full ? $"La fábrica está al máximo ({_dev.MaxProjects} diseños a la vez)." : "Nuevo diseño", 22, Ui.Text, Ui.Bold));
-        if (full) return;
-
-        var parts = Ui.HBox(8, v);
+        // The part to design: one tile each, with the team's best and whether it's already in the works.
+        var tiles = Ui.HBox(10, _body);
         foreach (var t in CarDevelopment.Parts)
         {
             bool busy = _dev.Projects.Any(p => p.Type == t.ToString());
-            var chip = Ui.Chip(CarDevelopment.Name(t).ToUpperInvariant(), t == _designType, () => { _designType = t; Build(); });
-            chip.Disabled = busy;
-            parts.AddChild(chip);
+            int best = _dev.Parts.Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
+            bool sel = t == _designType;
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 118), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = busy };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+                b.AddThemeStyleboxOverride(st, Ui.Box(sel ? new Color(Ui.Success, 0.16f) : st == "hover" ? Ui.SurfaceHover : Ui.Panel, 10, 0, 0, sel ? Ui.Success : Ui.Border, sel ? 4 : 2));
+            var v = Ui.VBox(2);
+            v.MouseFilter = MouseFilterEnum.Ignore;
+            v.SetAnchorsPreset(LayoutPreset.FullRect);
+            v.OffsetLeft = 14; v.OffsetRight = -10; v.OffsetTop = 10; v.OffsetBottom = -8;
+            b.AddChild(v);
+            v.AddChild(Ui.Label(CarDevelopment.Name(t).ToUpperInvariant(), 18, sel ? Ui.Success : Ui.Text, Ui.Black));
+            v.AddChild(Ui.Label(DeptLabel(CarDevelopment.Department(t)), 14, Ui.TextMuted));
+            v.AddChild(Ui.Label(busy ? "EN FÁBRICA" : $"Mejor +{best}", 20, busy ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
+            v.AddChild(Ui.Label(sel ? "✓ ELEGIDA" : "", 15, Ui.Success, Ui.Bold));
+            foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+            var part = t;
+            b.Pressed += () => { _designType = part; Build(); };
+            tiles.AddChild(b);
         }
-        var approaches = Ui.HBox(8, v);
-        foreach (var a in Enum.GetValues<DesignApproach>())
-            approaches.AddChild(Ui.Chip(CarDevelopment.Name(a).ToUpperInvariant(), a == _designApproach, () => { _designApproach = a; Build(); }));
-        approaches.AddChild(Ui.Spacer());
-        foreach (int u in new[] { 1, 2 })
-            approaches.AddChild(Ui.Chip(u == 1 ? "1 UNIDAD" : "2 UNIDADES", u == _designUnits, () => { _designUnits = u; Build(); }));
+        if (_dev.Projects.Any(p => p.Type == _designType.ToString()))
+            _designType = CarDevelopment.Parts.First(t => _dev.Projects.All(p => p.Type != t.ToString()));
 
+        var team = DesignTeam();
+        if (_designFocus == null || _planFor != _designType || team.Any(d => !_designFocus.ContainsKey(d.Id)))
+        {
+            var auto = CarDevelopment.AutoPlan(_designType, team);
+            _designFocus = auto.Focus;
+            _designLead = auto.Lead;
+            _planFor = _designType;
+        }
+        if (_designLead != null && team.All(d => d.Id != _designLead)) _designLead = team.FirstOrDefault()?.Id;
         string dept = CarDevelopment.Department(_designType);
-        int chief = _dev.Chiefs.GetValueOrDefault(dept);
-        var spec = CarDevelopment.Spec(_designApproach);
-        var facility = Eras.For(dept);
-        double factor = CarDevelopment.GainFactor(_designType, chief, CurrentEra, _dev.Facilities.GetValueOrDefault(facility.ToString(), 1));
-        var (min, max) = CarDevelopment.ExpectedGain(_designApproach, factor);
+        int facilityLevel = _dev.Facilities.GetValueOrDefault(Eras.For(dept).ToString(), 1);
+        var forecast = CarDevelopment.Forecast(_designType, _designApproach, team, _designFocus, _designLead, CurrentEra, facilityLevel);
+
+        var row = Ui.HBox(16, _body);
+        var left = Ui.Expand(Ui.VBox(12));
+        row.AddChild(left);
+
+        // 1. Each chief's job on this part.
+        left.AddChild(Ui.Label("1 · ASIGNA A CADA TÉCNICO SU TRABAJO", 18, Ui.TextSecondary, Ui.Black));
+        var cards = Ui.HBox(12, left);
+        foreach (var d in Department.All)
+        {
+            var who = team.FirstOrDefault(x => x.Department == d);
+            var card = Ui.Card(Ui.Panel, Ui.Border, 16, 12);
+            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            cards.AddChild(card);
+            var v = Ui.VBox(8, card);
+            if (who == null)
+            {
+                v.AddChild(Ui.Caption($"Jefe de {DeptLabel(d)}", 14));
+                v.AddChild(Ui.Label("PUESTO VACÍO", 22, Ui.Warning, Ui.Black));
+                v.AddChild(Ui.Paragraph("Sin él, nadie aporta desde este departamento.", 16, Ui.TextMuted));
+                v.AddChild(Ui.Button("FICHAR  ›", () => { _marketFilter = StaffRole.DepartmentChief; Go(Page.Market); }, Ui.Variant.Ghost, 0, 54));
+                continue;
+            }
+            var head = Ui.HBox(8, v);
+            var hv = Ui.Expand(Ui.VBox(0));
+            head.AddChild(hv);
+            hv.AddChild(Ui.Caption($"Jefe de {DeptLabel(d)}" + (d == dept ? " · SU PIEZA" : ""), 14));
+            hv.AddChild(Ui.Label(who.Name.ToUpperInvariant(), 21, Ui.Text, Ui.Black));
+            head.AddChild(Ui.Stars(_dev.Designers.First(x => x.Id == who.Id).Overall, 16));
+            var (perf, rel) = CarDevelopment.Offer(who, _designType);
+            var focus = _designFocus.GetValueOrDefault(who.Id);
+            foreach (var (f, label, value) in new[] { (CarDevelopment.DesignFocus.Performance, "PRESTACIONES", $"+{perf * CurrentEra.Gain(dept):0.0}"), (CarDevelopment.DesignFocus.Reliability, "FIABILIDAD", $"+{rel * 100:0} %") })
+            {
+                bool on = focus == f;
+                var opt = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 76) };
+                foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+                    opt.AddThemeStyleboxOverride(st, Ui.Box(on ? new Color(Ui.Secondary, 0.22f) : st == "hover" ? Ui.SurfaceHover : Ui.Surface, 8, 0, 0, on ? Ui.Secondary : Ui.Border, on ? 3 : 1));
+                var ov = Ui.VBox(0);
+                ov.MouseFilter = MouseFilterEnum.Ignore;
+                ov.SetAnchorsPreset(LayoutPreset.FullRect);
+                ov.Alignment = BoxContainer.AlignmentMode.Center;
+                opt.AddChild(ov);
+                var l1 = Ui.Label(label, 14, on ? Ui.Text : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center);
+                var l2 = Ui.Label(value, 28, on ? Ui.Text : Ui.TextSecondary, Ui.Black, HorizontalAlignment.Center);
+                l1.MouseFilter = l2.MouseFilter = MouseFilterEnum.Ignore;
+                ov.AddChild(l1); ov.AddChild(l2);
+                string id = who.Id;
+                var pick = f;
+                opt.Pressed += () => { _designFocus[id] = pick; Build(); };
+                v.AddChild(opt);
+            }
+        }
+
+        // 2. Who leads the build.
+        left.AddChild(Ui.Label("2 · ELIGE AL DISEÑADOR JEFE", 18, Ui.TextSecondary, Ui.Black));
+        var leads = Ui.HBox(12, left);
+        if (team.Count == 0) leads.AddChild(Ui.Paragraph("No tienes jefes de departamento: el diseño saldrá un 20 % peor y sin nadie que lo lidere.", 18, Ui.Warning));
+        foreach (var who in team)
+        {
+            bool on = who.Id == _designLead;
+            int boost = CarDevelopment.LeadBoost(who);
+            var (better, worse) = CarDevelopment.LeadOdds(who);
+            var card = Ui.Card(on ? new Color(Ui.Success, 0.12f) : Ui.Panel, on ? Ui.Success : Ui.Border, 16, 12);
+            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            leads.AddChild(card);
+            var v = Ui.VBox(6, card);
+            v.AddChild(Ui.Label(who.Name, 18, Ui.TextSecondary, Ui.Bold));
+            v.AddChild(Ui.Label($"BOOST {boost:+0;-0;0}", 28, boost > 0 ? Ui.Success : boost < 0 ? Ui.Danger : Ui.Text, Ui.Black));
+            var odds = Ui.HBox(14, v);
+            odds.AddChild(Ui.Label($"{better:P0} MEJOR", 18, Ui.Success, Ui.Bold));
+            odds.AddChild(Ui.Label($"{worse:P0} PEOR", 18, Ui.Danger, Ui.Bold));
+            string id = who.Id;
+            v.AddChild(Ui.Button(on ? "✓ LIDERA" : "ELEGIR", () => { _designLead = id; Build(); }, on ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 54));
+        }
+        left.AddChild(Ui.Paragraph("El boost suma a la pieza según su liderazgo; las probabilidades, según su innovación y liderazgo, dicen si la pieza puede salir por encima o por debajo de lo previsto.", 15, Ui.TextMuted));
+
+        // The part as it would come out.
+        var side = Ui.Card(new Color(0.06f, 0.07f, 0.1f, 0.96f), Ui.Border, 22, 16);
+        side.CustomMinimumSize = new Vector2(640, 0);
+        row.AddChild(side);
+        var sv = Ui.VBox(10, side);
+        sv.AddChild(Ui.Caption("Nueva pieza", 14));
+        sv.AddChild(Ui.Title(CarDevelopment.Name(_designType), 30));
+        var approaches = Ui.HBox(8, sv);
+        foreach (var a in Enum.GetValues<DesignApproach>())
+        {
+            var chip = Ui.Chip($"{CarDevelopment.Name(a).ToUpperInvariant()} · {CarDevelopment.Spec(a).Days} D", a == _designApproach, () => { _designApproach = a; Build(); });
+            chip.CustomMinimumSize = new Vector2(0, 54);
+            approaches.AddChild(Ui.Expand(chip));
+        }
+        var units = Ui.HBox(8, sv);
+        foreach (int u in new[] { 1, 2 })
+        {
+            var chip = Ui.Chip(u == 1 ? "1 UNIDAD" : "2 UNIDADES (UNA POR COCHE)", u == _designUnits, () => { _designUnits = u; Build(); });
+            chip.CustomMinimumSize = new Vector2(0, 50);
+            units.AddChild(Ui.Expand(chip));
+        }
+        int bestNow = _dev.Parts.Where(p => p.Type == _designType.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
+        var res = Ui.HBox(16, sv);
+        var gv = Ui.Expand(Ui.VBox(0));
+        res.AddChild(gv);
+        gv.AddChild(Ui.Label("MEJORA PREVISTA", 13, Ui.TextMuted, Ui.Bold));
+        gv.AddChild(Ui.Label($"+{forecast.MinGain} a +{forecast.MaxGain}", 40, Ui.Success, Ui.Black));
+        gv.AddChild(Ui.Label($"sobre tu mejor pieza (+{bestNow})", 15, Ui.TextMuted));
+        var rv = Ui.VBox(0, res);
+        rv.AddChild(Ui.Label("FIABILIDAD", 13, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        rv.AddChild(Ui.Label($"{forecast.Reliability:P0}", 40, forecast.Reliability < 0.8 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Right));
+        // Odds as one bar: better / as expected / worse.
+        var bar = Ui.HBox(0, sv);
+        bar.AddThemeConstantOverride("separation", 0);
+        foreach (var (share, color, text) in new[] { (forecast.Better, Ui.Success, $"{forecast.Better:P0} mejor"), (1 - forecast.Better - forecast.Worse, Ui.TextMuted, "lo previsto"), (forecast.Worse, Ui.Danger, $"{forecast.Worse:P0} peor") })
+        {
+            var seg = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = (float)Math.Max(0.05, share), CustomMinimumSize = new Vector2(0, 32) };
+            seg.AddThemeStyleboxOverride("panel", Ui.Box(new Color(color, 0.85f), 3, 6, 2));
+            seg.AddChild(Ui.Label(text, 14, Colors.White, Ui.Bold, HorizontalAlignment.Center));
+            bar.AddChild(seg);
+        }
+        // What it would do to each car (the middle of the range).
+        sv.AddChild(Ui.Caption("Estadísticas estimadas", 14));
+        int newPerf = bestNow + (forecast.MinGain + forecast.MaxGain) / 2;
+        var myCars = _cars.Where(c => c.LeagueTeamId == mine.Id).OrderBy(c => c.Slot).ToList();
+        var hdr = Ui.HBox(10, sv);
+        var hl = Ui.Label("", 15, Ui.TextMuted);
+        hl.CustomMinimumSize = new Vector2(200, 0);
+        hdr.AddChild(hl);
+        foreach (var c in myCars) hdr.AddChild(Ui.Expand(Ui.Label($"COCHE {c.Slot}", 14, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center)));
+        foreach (var (stat, share) in CarDevelopment.Contribution(_designType).OrderByDescending(x => x.Value))
+        {
+            var h = Ui.HBox(10, sv);
+            var l = Ui.Label(CarDevelopment.Name(stat), 18, Ui.TextSecondary);
+            l.CustomMinimumSize = new Vector2(200, 0);
+            h.AddChild(l);
+            foreach (var c in myCars)
+            {
+                double now = StatsOf(c)[stat];
+                int fitted = Fitted(_designType, c.Slot)?.Performance ?? 0;
+                double after = now + Math.Max(0, newPerf - fitted) * share;
+                bool fits = c.Slot == 1 || _designUnits == 2;
+                h.AddChild(Ui.Expand(Ui.Label(fits ? $"{now:0.0} → {after:0.0} ▲" : $"{now:0.0}", 19, fits && after > now ? Ui.Success : Ui.Text, Ui.Bold, HorizontalAlignment.Center)));
+            }
+        }
         long cost = CarDevelopment.Cost(_designApproach, _designUnits, CurrentEra, _dev.Facilities.GetValueOrDefault(nameof(Facility.Factory), 1));
-        var best = _dev.Parts.Where(p => p.Type == _designType.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
-        double rel = CarDevelopment.ExpectedReliability(_designApproach, chief, CurrentEra);
-        string deptName = dept switch { "AERO" => "Aerodinámica", "POWERTRAIN" => "Motor", _ => "Chasis" };
-        v.AddChild(Ui.Paragraph($"Tu mejor {CarDevelopment.Name(_designType).ToLowerInvariant()} da +{best}. Este diseño: +{min} a +{max} sobre ella, fiabilidad ~{rel:P0}, "
-            + $"{spec.Days} días de fabricación, {_designUnits} unidad{(_designUnits > 1 ? "es" : "")}.", 18, Ui.TextSecondary));
-        v.AddChild(Ui.Paragraph(chief > 0 ? $"Jefe de {deptName}: media {chief} ({(CarDevelopment.ChiefFactor(chief) - 1) * 100:+0;-0} % de mejora)."
-            : $"Sin jefe de {deptName}: el diseño rinde un 20 % menos. Fíchalo en el Mercado.", 17, chief > 0 ? Ui.TextMuted : Ui.Warning));
-        if (Math.Abs(CurrentEra.Gain(dept) - 1) > 0.01)
-            v.AddChild(Ui.Paragraph($"{CurrentEra.Name}: los diseños de {deptName.ToLowerInvariant()} rinden un {(CurrentEra.Gain(dept) - 1) * 100:+0;-0} %.", 17, CurrentEra.Gain(dept) < 1 ? Ui.Warning : Ui.Success));
         bool overCap = _dev.BudgetCap > 0 && _dev.SeasonSpent + cost > _dev.BudgetCap;
-        var foot = Ui.HBox(14, v);
-        foot.AddChild(Ui.Expand(Ui.Label($"Coste: {Ui.Money(cost)}", 22, _dev.Funds >= cost ? Ui.Text : Ui.Danger, Ui.Bold)));
-        var go = Ui.Button("INICIAR DISEÑO  ›", () => DevAction(Menu.Api.StartDesign(_leagueId, mine.Id,
-            new DesignRequest { Type = _designType.ToString(), Approach = _designApproach.ToString(), Units = _designUnits }),
-            $"Diseño de {CarDevelopment.Name(_designType).ToLowerInvariant()} en marcha"), Ui.Variant.Primary, 300, 64);
-        go.Disabled = _dev.Funds < cost || overCap || _dev.Projects.Any(p => p.Type == _designType.ToString());
-        if (overCap) v.AddChild(Ui.Label("Este diseño supera el tope de gasto de la temporada.", 17, Ui.Danger));
+        var foot = Ui.HBox(12, sv);
+        var fv = Ui.Expand(Ui.VBox(0));
+        foot.AddChild(fv);
+        fv.AddChild(Ui.Label($"{CarDevelopment.Spec(_designApproach).Days} días de fabricación", 17, Ui.TextSecondary));
+        fv.AddChild(Ui.Label(Ui.Money(cost), 28, _dev.Funds >= cost && !overCap ? Ui.Text : Ui.Danger, Ui.Black));
+        var go = Ui.Button("CONSTRUIR PIEZA  ›", () => DevAction(Menu.Api.StartDesign(_leagueId, mine.Id, new DesignRequest
+        {
+            Type = _designType.ToString(), Approach = _designApproach.ToString(), Units = _designUnits,
+            Focus = _designFocus.ToDictionary(x => x.Key, x => x.Value.ToString()), LeadId = _designLead,
+        }), $"{CarDevelopment.Name(_designType)} en fábrica"), Ui.Variant.Primary, 320, 76);
+        go.Disabled = _dev.Funds < cost || overCap;
         foot.AddChild(go);
+        if (overCap) sv.AddChild(Ui.Label("Supera el tope de gasto de la temporada.", 17, Ui.Danger));
+        else if (_dev.Funds < cost) sv.AddChild(Ui.Label("No hay fondos suficientes.", 17, Ui.Danger));
     }
 
     // ---------- Comparativa ----------

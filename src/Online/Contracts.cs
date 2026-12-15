@@ -543,6 +543,12 @@ public sealed class DesignProjectResponse
     public int MinGain { get; set; }
     public int MaxGain { get; set; }
     public long Cost { get; set; }
+    /// <summary>Expected reliability and the odds of a better or worse part than expected.</summary>
+    public double Reliability { get; set; }
+    public double Better { get; set; }
+    public double Worse { get; set; }
+    /// <summary>Who led the build.</summary>
+    public string? LeadName { get; set; }
 }
 
 /// <summary>One car of the grid as the race needs it: its stats and the parts that can break.</summary>
@@ -570,6 +576,8 @@ public sealed class DevelopmentResponse
     public List<DesignProjectResponse> Projects { get; set; } = new();
     /// <summary>Department → chief's rating (0 = nobody).</summary>
     public Dictionary<string, int> Chiefs { get; set; } = new();
+    /// <summary>The department chiefs, who design the parts.</summary>
+    public List<DesignerResponse> Designers { get; set; } = new();
     public Dictionary<string, int> Facilities { get; set; } = new();
     public FacilityWorks? Works { get; set; }
     public long SeasonSpent { get; set; }
@@ -587,6 +595,23 @@ public sealed class DesignRequest
     public string Type { get; set; } = "";
     public string Approach { get; set; } = "Balanced";
     public int Units { get; set; } = 2;
+    /// <summary>Designer (league staff id) → "Performance" or "Reliability". Missing designers work where they are stronger.</summary>
+    public Dictionary<string, string>? Focus { get; set; }
+    /// <summary>The designer leading the build (league staff id); none = the team's best leader.</summary>
+    public string? LeadId { get; set; }
+}
+
+/// <summary>A department chief as a designer: the skills a design draws on.</summary>
+public sealed class DesignerResponse
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Department { get; set; } = "";
+    public int Overall { get; set; }
+    public int Design { get; set; }
+    public int Reliability { get; set; }
+    public int Innovation { get; set; }
+    public int Leadership { get; set; }
 }
 
 public sealed class FitPartRequest

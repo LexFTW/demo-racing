@@ -716,13 +716,18 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
 Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada coche (alerón delantero, alerón trasero, motor, caja de cambios, suspensión y frenos), sin bonus y con un 85 % de fiabilidad. Las reglas están en `CarDevelopment` y el servidor local en `LocalGameApi.Development`.
 
 - **Estadísticas**: cada pieza suma puntos a una o dos estadísticas: velocidad punta, aceleración, frenada, curvas rápidas y curvas lentas. Cada circuito las pondera según su perfil de velocidades (`TrackWeights`), y la era aplica además su propio énfasis (`EraWeights`): Mónaco pide curvas lentas y Spa, velocidad punta. El ritmo de cada coche se mide frente al coche medio de la parrilla (`GridPace`), así que los tiempos por vuelta siguen siendo reales aunque las diferencias crezcan.
-- **Fábrica** (página **Coches**): eliges pieza, enfoque y unidades. Puede haber 2 diseños a la vez y solo uno por pieza.
-  - Conservador: de +3 a +6, 92 % de fiabilidad, 1 carrera y 3 M.
-  - Equilibrado: de +6 a +10, 85 % de fiabilidad, 2 carreras y 5 M.
-  - Arriesgado: de +10 a +16, 72 % de fiabilidad, 3 carreras y 8 M.
-  - Cada unidad cuesta 1 M más. La mejora se suma a la mejor pieza de ese tipo que ya tengas.
-  - El jefe del departamento (Aerodinámica para los alerones, Motor para motor y caja, Chasis para suspensión y frenos) escala la mejora: con media 50 es neutro, con 80 da un +18 %, y sin jefe rinde un 20 % menos. También mueve la fiabilidad.
-  - Se paga del presupuesto de desarrollo y, cuando se acaba, de la caja.
+- **Fábrica** (página **Coches**), como la pantalla de construir piezas del Motorsport Manager 4. Puede haber 2 diseños a la vez y solo uno por pieza.
+  1. **Eliges la pieza** en una fila de seis fichas, con la mejor que ya tienes de cada una.
+  2. **Asignas a cada técnico su trabajo** (`CarDevelopment.Offer`). Los técnicos son los tres jefes de departamento. Cada uno pone en la pieza **prestaciones** (por su habilidad de diseño) o **fiabilidad** (por su habilidad de fiabilidad), y la tarjeta muestra lo que aportaría en cada caso. En una pieza de su propio departamento aportan entero (Aerodinámica para los alerones, Motor para motor y caja, Chasis para suspensión y frenos); en las demás, algo menos de la mitad.
+  3. **Eliges al diseñador jefe** (`LeadBoost`, `LeadOdds`). Su liderazgo da un **boost** de −2 a +2 puntos, y su innovación y liderazgo fijan la probabilidad de que la pieza salga **mejor** o **peor** de lo previsto.
+  - A la derecha está la pieza tal como saldría (`Forecast`): el enfoque elegido (que fija los días y el coste), las unidades, la mejora prevista, la fiabilidad, una barra con las probabilidades y las estadísticas estimadas de cada coche (de ahora a después).
+    - Conservador: base de +3 a +6, 92 % de fiabilidad, 5 días y 3 M.
+    - Equilibrado: base de +6 a +10, 85 % de fiabilidad, 9 días y 5 M.
+    - Arriesgado: base de +10 a +16, 72 % de fiabilidad, 14 días y 8 M.
+    - La base se queda en un 80 % y la escalan la era y la instalación del departamento. Sobre ella se suma lo que aporta cada técnico y el boost del jefe.
+  - **El resultado se decide al empezar el diseño** y se ve al fabricarse: si sale mejor, queda en lo alto del rango o un punto por encima; si sale peor, abajo o un punto por debajo; si no, cae en cualquier punto del rango.
+  - Cada unidad cuesta 1 M más. La mejora se suma a la mejor pieza de ese tipo que ya tengas. Se paga del presupuesto de desarrollo y, cuando se acaba, de la caja.
+  - La IA reparte a sus técnicos con `AutoPlan`: cada uno donde es más fuerte, el de la pieza siempre en prestaciones, y lidera el mejor líder. Contrata un jefe para cada departamento. El mercado tiene 48 jefes para que siempre queden libres.
 - **Piezas por coche**: al terminar el diseño, las unidades van al almacén y cada una se monta en un coche (**MONTAR C1/C2**). Los dos coches del mismo equipo pueden llevar piezas distintas y rendir distinto.
 - **Desgaste y averías**: cada carrera las piezas montadas pierden un 6 % de estado más un 25 % de lo que les falta de fiabilidad. Por debajo del 50 % de estado rinden algo menos (hasta 3 puntos); el riesgo de verdad es la avería. En invierno las piezas montadas se reconstruyen y empiezan la temporada como nuevas. **REPARAR TODAS** arregla de una vez las que bajan del 70 %. Cada pieza tiene una probabilidad de romperse de (1 − fiabilidad) × 8 %, más un 6 % si está por debajo del 35 % de estado.
   - En carrera, el coche con la avería vuelve renqueando a su garaje y abandona, sin bandera amarilla.

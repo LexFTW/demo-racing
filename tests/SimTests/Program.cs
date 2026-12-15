@@ -775,7 +775,7 @@ void OnlineChecks()
 
     var market = api.GetStaffMarket(league.Id).Result.Value!;
     int aiStaff = market.Count(x => x.LeagueTeamId != null);
-    Check(market.Count == 3 * LocalGameApi.StaffPerRole && aiStaff > 0, $"staff market seeded ({market.Count}, {aiStaff} with AI teams)");
+    Check(market.Count == StaffRole.All.Sum(LocalGameApi.CatalogSize) && aiStaff > 0, $"staff market seeded ({market.Count}, {aiStaff} with AI teams)");
 
     // Negotiation: a lowball is countered, the asking price is accepted.
     var engineer = market.Where(x => x.Role == StaffRole.RaceEngineer && x.LeagueTeamId == null).OrderByDescending(x => LocalGameApi.StaffOverall(x.Role, x.Stats)).First();

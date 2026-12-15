@@ -86,38 +86,96 @@ public static class CarDevelopment
     public const double StartingReliability = 0.85;
     public const long RepairCost = 400_000;
 
-    /// <summary>The chief's rating (0 = nobody in the job) scales the design: 50 is neutral, a star adds ~20 %.</summary>
-    public static double ChiefFactor(int chiefOverall) => chiefOverall <= 0 ? 0.8 : 0.7 + chiefOverall / 100.0 * 0.6;
-
-    public static double ChiefReliability(int chiefOverall) => chiefOverall <= 0 ? -0.03 : (chiefOverall - 50) / 500.0;
-
     /// <summary>What a design costs: the design plus each unit (cheaper with a better factory), times the era's cost factor.</summary>
     public static long Cost(DesignApproach a, int units, Era era, int factoryLevel) =>
         (long)Math.Round((Spec(a).DesignCost + Math.Clamp(units, 1, 2) * UnitCost * Eras.UnitCostFactor(factoryLevel, era)) * era.CostFactor / 100_000) * 100_000;
 
-    /// <summary>Everything that scales a design: the chief, the era's rules for the department and the department's facility.</summary>
-    public static double GainFactor(CarPartType type, int chiefOverall, Era era, int facilityLevel)
+    // ---------- The design team (Motorsport Manager style) ----------
+
+    /// <summary>
+    /// A designer: one of the team's department chiefs, with their skills (0..100). Each works on a design in
+    /// one of two ways (<see cref="DesignFocus"/>), and one of them leads it.
+    /// </summary>
+    public sealed record Designer(string Id, string Name, string Department, int Design, int Reliability, int Innovation, int Leadership);
+
+    public enum DesignFocus { Performance, Reliability }
+
+    /// <summary>
+    /// What a designer can put into a part: performance points from their design skill, or reliability from
+    /// their reliability skill. Full value on parts of their own department, a bit under half on the others.
+    /// </summary>
+    public static (double Performance, double Reliability) Offer(Designer d, CarPartType part)
     {
-        string dept = Department(type);
-        return ChiefFactor(chiefOverall) * era.Gain(dept) * Eras.DesignBonus(facilityLevel, era, Eras.For(dept));
+        bool own = d.Department == Department(part);
+        return (d.Design / 100.0 * (own ? 2.2 : 0.9), d.Reliability / 100.0 * (own ? 0.06 : 0.025));
     }
 
-    /// <summary>Expected gain over the team's best part of that type: (min, max).</summary>
-    public static (int Min, int Max) ExpectedGain(DesignApproach a, double gainFactor)
+    /// <summary>The lead designer's boost to the part's performance: -2..+2 from leadership (50 = none).</summary>
+    public static int LeadBoost(Designer lead) => Math.Clamp((int)Math.Round((lead.Leadership - 50) / 12.0), -2, 2);
+
+    /// <summary>The chance the part comes out better or worse than expected, with this lead (innovation and leadership).</summary>
+    public static (double Better, double Worse) LeadOdds(Designer? lead)
     {
-        var s = Spec(a);
-        return (Math.Max(1, (int)Math.Round(s.MinGain * gainFactor)), Math.Max(1, (int)Math.Round(s.MaxGain * gainFactor)));
+        if (lead == null) return (0.15, 0.40);
+        double better = Math.Clamp(0.12 + lead.Innovation * 0.004 + (lead.Leadership - 50) * 0.004, 0.05, 0.70);
+        double worse = Math.Clamp(0.48 - lead.Innovation * 0.003 - (lead.Leadership - 50) * 0.003, 0.05, 0.60);
+        return (better, worse);
     }
 
-    public static double ExpectedReliability(DesignApproach a, int chiefOverall, Era era) =>
-        Math.Clamp(Spec(a).Reliability + ChiefReliability(chiefOverall) + era.ReliabilityShift, 0.5, 0.98);
+    /// <summary>What a design is expected to give, before it is built.</summary>
+    public sealed record DesignForecast(int MinGain, int MaxGain, double Reliability, int Boost, double Better, double Worse);
 
-    /// <summary>The design's result, rolled when it starts (<paramref name="roll"/> 0..1) and revealed when it is built.</summary>
-    public static (int Gain, double Reliability) Outcome(DesignApproach a, double gainFactor, double reliability, double roll)
+    /// <summary>
+    /// The forecast of a design: the approach sets the base range (scaled by the era's rules for the department
+    /// and its facility; with nobody on it the part is a fifth weaker), each designer adds their offer to
+    /// performance or reliability, and the lead adds their boost and sets the odds of a better or worse part.
+    /// </summary>
+    public static DesignForecast Forecast(CarPartType part, DesignApproach approach, IReadOnlyList<Designer> team,
+        IReadOnlyDictionary<string, DesignFocus> focus, string? leadId, Era era, int facilityLevel)
     {
-        var (min, max) = ExpectedGain(a, gainFactor);
-        int gain = min + (int)Math.Round((max - min) * Math.Clamp(roll, 0, 1));
-        double rel = Math.Clamp(reliability + (roll - 0.5) * 0.04, 0.5, 0.98);
+        var spec = Spec(approach);
+        string dept = Department(part);
+        double scale = 0.8 * era.Gain(dept) * Eras.DesignBonus(facilityLevel, era, Eras.For(dept));
+        double perf = 0, rel = 0;
+        foreach (var d in team)
+        {
+            var (p, r) = Offer(d, part);
+            if (focus.GetValueOrDefault(d.Id, DesignFocus.Performance) == DesignFocus.Performance) perf += p * era.Gain(dept);
+            else rel += r;
+        }
+        var lead = team.FirstOrDefault(d => d.Id == leadId);
+        int boost = lead != null ? LeadBoost(lead) : 0;
+        var (better, worse) = LeadOdds(lead);
+        int min = Math.Max(1, (int)Math.Round(spec.MinGain * scale + perf) + boost);
+        int max = Math.Max(min, (int)Math.Round(spec.MaxGain * scale + perf) + boost);
+        double reliability = Math.Clamp(spec.Reliability - 0.03 + rel + era.ReliabilityShift, 0.5, 0.98);
+        return new DesignForecast(min, max, reliability, boost, better, worse);
+    }
+
+    /// <summary>
+    /// The team's own split, for the AI and as the screen's starting point: each designer works where they are
+    /// stronger (their own department's chief always on performance) and the best leader leads.
+    /// </summary>
+    public static (Dictionary<string, DesignFocus> Focus, string? Lead) AutoPlan(CarPartType part, IReadOnlyList<Designer> team)
+    {
+        var focus = team.ToDictionary(d => d.Id, d => d.Department == Department(part) || d.Design >= d.Reliability ? DesignFocus.Performance : DesignFocus.Reliability);
+        var lead = team.OrderByDescending(d => LeadOdds(d).Better - LeadOdds(d).Worse + LeadBoost(d) * 0.1).FirstOrDefault();
+        return (focus, lead?.Id);
+    }
+
+    /// <summary>
+    /// The design's result, rolled when it starts (<paramref name="roll"/> 0..1) and revealed when it is built:
+    /// better than expected (top of the range, maybe one more), as expected, or worse (bottom, maybe one less).
+    /// </summary>
+    public static (int Gain, double Reliability) Outcome(DesignForecast f, double roll)
+    {
+        double second = roll * 7919 % 1;
+        int span = f.MaxGain - f.MinGain;
+        int gain;
+        if (roll < f.Better) gain = f.MaxGain - (int)Math.Round(span * 0.3 * second) + (second > 0.6 ? 1 : 0);
+        else if (roll > 1 - f.Worse) gain = f.MinGain + (int)Math.Round(span * 0.3 * second) - (second > 0.6 ? 1 : 0);
+        else gain = f.MinGain + (int)Math.Round(span * second);
+        double rel = Math.Clamp(f.Reliability + (roll < f.Better ? 0.02 : roll > 1 - f.Worse ? -0.03 : 0), 0.5, 0.98);
         return (Math.Max(1, gain), rel);
     }
 
