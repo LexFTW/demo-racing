@@ -185,7 +185,7 @@ public partial class LeagueScreen
         {
             var project = _dev.Projects.FirstOrDefault(p => p.Type == t.ToString());
             int best = _dev.Parts.Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
-            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 230), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = project != null };
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 390), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = project != null };
             foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
                 b.AddThemeStyleboxOverride(st, Ui.Box(st == "hover" ? Ui.SurfaceHover : st == "disabled" ? new Color(Ui.Secondary, 0.06f) : Ui.Panel, 12, 0, 0, st == "hover" ? Ui.Success : project != null ? new Color(Ui.Secondary, 0.5f) : Ui.Border, st == "hover" ? 3 : 2));
             var v = Ui.VBox(6);
@@ -200,6 +200,7 @@ public partial class LeagueScreen
             var bv = Ui.VBox(0, top);
             bv.AddChild(Ui.Label($"+{best}", 36, Ui.Success, Ui.Black, HorizontalAlignment.Right));
             bv.AddChild(Ui.Label("TU MEJOR", 12, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+            v.AddChild(PartArt(t, 0, 170, project != null));
             v.AddChild(Ui.Label("Mejora " + string.Join(" y ", CarDevelopment.Contribution(t).OrderByDescending(x => x.Value).Select(x => CarDevelopment.Name(x.Key).ToLowerInvariant())), 17, Ui.TextSecondary));
             if (mine != null)
                 foreach (var slot in new[] { 1, 2 })
@@ -220,6 +221,27 @@ public partial class LeagueScreen
             b.Pressed += () => { _designType = part; _factoryHow = true; Build(); };
             grid.AddChild(b);
         }
+    }
+
+    /// <summary>
+    /// The part's picture (assets/ui/parts/&lt;Part&gt;.png, rendered by tools/blender/make_part_cards.py) on a dark
+    /// stage with a soft light under it, like the part renders on Motorsport Manager's cards. Dimmed while that
+    /// part is already in the factory.
+    /// </summary>
+    private static Control PartArt(CarPartType t, float width, float height, bool dim = false)
+    {
+        var stage = new PanelContainer { CustomMinimumSize = new Vector2(width, height), ClipChildren = CanvasItem.ClipChildrenMode.AndDraw, MouseFilter = MouseFilterEnum.Ignore };
+        if (width <= 0) stage.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        stage.AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.05f, 0.065f, 0.11f), 10, 0, 0));
+        stage.AddChild(new TextureRect
+        {
+            Texture = GD.Load<Texture2D>($"res://assets/ui/parts/{t}.png"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            Modulate = dim ? new Color(1, 1, 1, 0.45f) : Colors.White,
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+        return stage;
     }
 
     /// <summary>
@@ -259,6 +281,7 @@ public partial class LeagueScreen
         // Step 2 heading: the part chosen, and the way back to the choice.
         var top = Ui.HBox(14, _body);
         top.AddChild(Ui.Button("‹  CAMBIAR PIEZA", () => { _factoryHow = false; Build(); }, Ui.Variant.Ghost, 260, 60));
+        top.AddChild(PartArt(_designType, 170, 96));
         var tv = Ui.Expand(Ui.VBox(0));
         top.AddChild(tv);
         tv.AddChild(Ui.Caption($"Paso 2 de 2 · cómo se diseña · {DeptLabel(CarDevelopment.Department(_designType))}", 15));
