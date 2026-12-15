@@ -185,7 +185,7 @@ public partial class LeagueScreen
         {
             var project = _dev.Projects.FirstOrDefault(p => p.Type == t.ToString());
             int best = _dev.Parts.Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
-            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 390), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = project != null };
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 440), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = project != null };
             foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
                 b.AddThemeStyleboxOverride(st, Ui.Box(st == "hover" ? Ui.SurfaceHover : st == "disabled" ? new Color(Ui.Secondary, 0.06f) : Ui.Panel, 12, 0, 0, st == "hover" ? Ui.Success : project != null ? new Color(Ui.Secondary, 0.5f) : Ui.Border, st == "hover" ? 3 : 2));
             var v = Ui.VBox(6);
@@ -215,7 +215,17 @@ public partial class LeagueScreen
                     h.AddChild(m);
                     h.AddChild(Ui.Label(f == null ? "" : $"{f.Condition:P0}", 15, Ui.TextMuted));
                 }
-            v.AddChild(Ui.Label(project != null ? $"⚙ EN FÁBRICA · {(project.DaysLeft <= 1 ? "llega mañana" : $"faltan {project.DaysLeft} días")}" : "DESARROLLAR  ›", 19, project != null ? Ui.Secondary : Ui.Success, Ui.Black));
+            // The card's call to action as a full-width, thumb-sized bar (MM4's big button under each part).
+            v.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+            var cta = new PanelContainer { CustomMinimumSize = new Vector2(0, 84) };
+            cta.AddThemeStyleboxOverride("panel", project != null
+                ? Ui.Box(new Color(Ui.Secondary, 0.14f), 10, 18, 10, new Color(Ui.Secondary, 0.6f), 2)
+                : Ui.Box(Ui.Success, 10, 18, 10));
+            var ctaText = Ui.Label(project != null ? $"⚙ EN FÁBRICA · {(project.DaysLeft <= 1 ? "llega mañana" : $"faltan {project.DaysLeft} días")}" : "DESARROLLAR  ›",
+                26, project != null ? Ui.Secondary : new Color(0.03f, 0.08f, 0.05f), Ui.Black, HorizontalAlignment.Center);
+            ctaText.VerticalAlignment = VerticalAlignment.Center;
+            cta.AddChild(ctaText);
+            v.AddChild(cta);
             foreach (var c in v.FindChildren("*", "Control", true, false).OfType<Control>().Append(v)) c.MouseFilter = MouseFilterEnum.Ignore;
             var part = t;
             b.Pressed += () => { _designType = part; _factoryHow = true; Build(); };
