@@ -5,8 +5,8 @@ three steps as in Motorsport Manager (parts Mk1-2 = the car as it comes, Mk3-4 =
 Each kit is built on the car itself (the original meshes are loaded to measure against and to raycast onto,
 so fins sit on the bodywork) and exported alone, in the car's own frame, to assets/others/car/kits:
 
-  FrontWing_2/3  replace the front wing: more elements, the outboard flaps climbing to taller endplates,
-                 footplates; tier 3 adds endplate canards and a team-colour top flap.
+  FrontWing_2/3  replace the front wing, on the original's footprint: swept main plane and 3 (tier 3: 4)
+                 thin flaps curling up outboard; tier 3 adds small endplate canards and a team-colour top flap.
   RearWing_2/3   replace the rear wing: main plane and flap with louvred endplates and a beam wing below;
                  tier 3 a spoon-shaped main plane on a swan-neck pylon, rounded team-colour endplates, the
                  DRS actuator pod.
@@ -163,28 +163,31 @@ def mirror(fn):
 # ---------------------------------------------------------------- front wing (replaces "Front Wing Base")
 
 def front_wing(tier):
+    """Same footprint as the car's own wing (it must not look bigger): swept back outboard, thin elements
+    nested close, the flaps curling up towards the endplates as on the 2026 cars."""
     k = Kit(f"FrontWing_{tier}")
     half = 2.5
-    out = lambda x: smooth(1.2, 2.45, abs(x))
+    out = lambda x: smooth(0.9, 2.45, abs(x))
+    sweep = lambda x: -7.0 + 0.62 * smooth(0.25, 2.45, abs(x))   # leading edge of the main plane
+    k.element(-half, half, y=sweep, z=lambda x: 0.42 + 0.05 * out(x), chord=lambda x: 0.6 - 0.12 * out(x),
+              angle=lambda x: math.radians(4), m=CARBON, thick=0.05, steps=20)
     flaps = 3 if tier == 2 else 4
-    # leading edge y, z, chord, angle (deg), outboard rise
-    els = [(-7.05, 0.42, 0.55, 3, 0.03)]
     for f in range(flaps):
-        els.append((-6.6 + 0.24 * f, 0.5 + 0.075 * f, 0.32 - 0.03 * f, 14 + 9 * f, 0.06 + 0.07 * f))
-    for n, (y0, z0, ch, ang, rise) in enumerate(els):
-        m = PAINT if (tier == 3 and n == len(els) - 1) else CARBON
-        k.element(-half, half, y=lambda x, y0=y0, n=n: y0 + 0.06 * n * out(x),
-                  z=lambda x, z0=z0, rise=rise: z0 + rise * out(x),
-                  chord=lambda x, ch=ch: ch * (1 - 0.1 * out(x)),
-                  angle=lambda x, ang=ang: math.radians(ang + 6 * out(x)), m=m, thick=0.08 if n == 0 else 0.07)
-    top = 1.24 if tier == 2 else 1.42
+        last = f == flaps - 1
+        m = PAINT if (tier == 3 and last) else CARBON
+        lead = 0.46 + 0.2 * f
+        k.element(-half, half, y=lambda x, lead=lead: sweep(x) + lead - 0.08 * out(x),
+                  z=lambda x, f=f: 0.46 + 0.05 * f + (0.05 + 0.055 * f) * out(x),
+                  chord=lambda x, f=f: (0.3 - 0.025 * f) * (1 - 0.15 * out(x)),
+                  angle=lambda x, f=f: math.radians(12 + 7 * f + 10 * out(x)), m=m, thick=0.045, steps=20)
+    top = 1.1 if tier == 2 else 1.18
     def endplate(s):
-        x = s * (half + 0.03)
-        k.plate(x, [(-7.12, 0.36), (-5.45, 0.36), (-5.38, 0.6), (-5.5, top - 0.1), (-5.75, top), (-6.4, top - 0.05), (-7.0, 0.8)], 0.05, CARBON)
-        k.box((s * (half - 0.25), -6.3, 0.37), (0.5, 1.55, 0.03), CARBON)                       # footplate
+        x = s * (half + 0.02)
+        k.plate(x, [(-6.42, 0.38), (-5.62, 0.38), (-5.58, 0.62), (-5.66, top - 0.08), (-5.85, top), (-6.2, top - 0.06), (-6.42, 0.7)], 0.04, CARBON)
+        k.box((s * (half - 0.14), -6.0, 0.385), (0.28, 0.8, 0.02), CARBON)                       # footplate
         if tier == 3:
-            for c in range(2):   # canards on the outer face of the endplate
-                k.box((s * (half + 0.18), -6.6 + 0.35 * c, 0.75 + 0.18 * c), (0.28, 0.32, 0.025), PAINT, rot=Matrix.Rotation(math.radians(-12), 3, "X"))
+            for c in range(2):   # small canards on the outer face of the endplate
+                k.box((s * (half + 0.1), -6.25 + 0.22 * c, 0.7 + 0.14 * c), (0.16, 0.2, 0.018), PAINT, rot=Matrix.Rotation(math.radians(-12), 3, "X"))
     mirror(endplate)
     k.export()
 

@@ -161,7 +161,7 @@ public partial class RaceHud
             _areaViews[area] = (rating, bars, comment, zone);
         }
         // The driver's comments scroll (drag with a finger) so the panel fits a phone screen.
-        var rightScroll = new ScrollContainer
+        var rightScroll = new TouchScroll
         {
             CustomMinimumSize = new Vector2(520, 0),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,

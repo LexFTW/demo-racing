@@ -110,7 +110,7 @@ public static class CarDevelopment
     public static (double Performance, double Reliability) Offer(Designer d, CarPartType part)
     {
         bool own = d.Department == Department(part);
-        return (d.Design / 100.0 * (own ? 2.2 : 0.9), d.Reliability / 100.0 * (own ? 0.06 : 0.025));
+        return (d.Design / 100.0 * (own ? 2.6 : 1.1), d.Reliability / 100.0 * (own ? 0.045 : 0.02));
     }
 
     /// <summary>The lead designer's boost to the part's performance: -2..+2 from leadership (50 = none).</summary>
@@ -184,16 +184,21 @@ public static class CarDevelopment
 
     // ---------- Wear and failures ----------
 
-    /// <summary>Condition lost per race by a fitted part (less reliable parts wear faster).</summary>
-    public static double WearPerRace(double reliability, Era era) => (0.06 + (1 - reliability) * 0.25) * era.WearFactor;
+    /// <summary>Condition lost per race by a fitted part (less reliable parts wear faster: a 0.70 part lasts about
+    /// five races before it starts losing performance, a 0.90 one about seven).</summary>
+    public static double WearPerRace(double reliability, Era era) => (0.05 + (1 - reliability) * 0.15) * era.WearFactor;
 
     /// <summary>Performance a worn part gives: full down to 50 % condition, then up to 3 points less (the real risk of a worn part is breaking).</summary>
     public static double Effective(int performance, double condition) =>
         performance - Math.Max(0, 0.5 - condition) * 6;
 
-    /// <summary>Chance (per race) that the part breaks.</summary>
+    /// <summary>
+    /// Chance (per race) that the part breaks: half a percent for a 0.90 part, one and a half for a 0.70 one,
+    /// four points more once it is worn out. A car of six fresh 0.85 parts: about 4.4 % a race, so the grid
+    /// loses one car or so per race to failures (as in modern F1).
+    /// </summary>
     public static double FailureChance(double reliability, double condition) =>
-        (1 - reliability) * 0.08 + (condition < 0.35 ? 0.06 : 0);
+        (1 - reliability) * 0.05 + (condition < 0.3 ? 0.04 : 0);
 
     /// <summary>A fitted part as the race sees it.</summary>
     public sealed record FittedPart(CarPartType Type, int Performance, double Reliability, double Condition);

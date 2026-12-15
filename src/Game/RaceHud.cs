@@ -328,7 +328,7 @@ public partial class RaceHud : CanvasLayer
         _modeLabel.HorizontalAlignment = HorizontalAlignment.Right;
         caption.AddChild(_modeLabel);
         v.AddChild(caption);
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        var scroll = new TouchScroll { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         // Rows stretch so the tower always fills the full height; it only scrolls if the screen is too short.
         _rowsBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         _rowsBox.AddThemeConstantOverride("separation", 1);
@@ -471,7 +471,7 @@ public partial class RaceHud : CanvasLayer
         _cardsBox = Box(new VBoxContainer { CustomMinimumSize = new Vector2(330, 0), MouseFilter = Control.MouseFilterEnum.Ignore }, 12);
         // Two qualifying cards are taller than a landscape phone: scroll them instead of stretching the HUD
         // (an over-tall column pushed the timing tower and the control bar off the bottom of the screen).
-        var scroll = new ScrollContainer
+        var scroll = new TouchScroll
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
@@ -1463,7 +1463,7 @@ public partial class RaceHud : CanvasLayer
         _resultsSubtitle = Text("", _bold, 16, Muted);
         _resultsSubtitle.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_resultsSubtitle);
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 380) };
+        var scroll = new TouchScroll { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 380) };
         _resultsRows = Box(new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, 2);
         scroll.AddChild(_resultsRows);
         inner.AddChild(scroll);

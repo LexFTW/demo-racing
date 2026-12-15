@@ -224,7 +224,7 @@ public static class Ui
     /// <summary>A vertical scroller for touch: drag anywhere to scroll, no visible bar.</summary>
     public static ScrollContainer Scroll(Control content)
     {
-        var s = new ScrollContainer
+        var s = new TouchScroll
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,

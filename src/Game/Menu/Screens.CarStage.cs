@@ -26,7 +26,7 @@ public partial class LeagueScreen
     /// <summary>Opens the car screen with this part's sheet already out.</summary>
     public CarPartType? InitialPart { init => _partSel = value; }
 
-    private static Color ConditionTone(double c) => c < 0.35 ? Ui.Danger : c < 0.6 ? Ui.Warning : Ui.Success;
+    private static Color ConditionTone(double c) => c < 0.3 ? Ui.Danger : c < 0.6 ? Ui.Warning : Ui.Success;
 
     private CarPartResponse? Fitted(CarPartType t, int slot) =>
         _dev?.Parts.FirstOrDefault(p => p.FittedTo == slot && p.Type == t.ToString());
