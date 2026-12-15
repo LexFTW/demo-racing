@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using DemoRacing.Domain;
+using DemoRacing.Online;
 using Godot;
 
 namespace DemoRacing.Game;
@@ -21,12 +24,56 @@ public sealed record CarLivery(
     float BandCentre = 0f, // band: |z + 0.6 y - centre| < width
     float BandWidth = 0f,
     float StripeWidth = 0f,
-    float TipZ = 6.4f)
+    float TipZ = 6.4f,
+    float FadeFront = 0f,  // Fade: Main at z > FadeFront, Second at z < -FadeFront (0 = no fade)
+    bool Chevron = false)  // band as a V over the engine cover (|x| instead of height)
 {
     private static readonly Color White = new("#f2f2f2"), Black = new("#15151a"), Carbon = new("#24242a");
 
+    /// <summary>Team id → custom livery chosen in the league on show (see <see cref="UseLeague"/>).</summary>
+    private static Dictionary<string, LiveryResponse> _custom = new();
+    /// <summary>A livery being tried in the paint shop: shown for that team instead of the saved one.</summary>
+    private static (string TeamId, LiveryResponse? Livery)? _preview;
+
+    /// <summary>Show the league's custom liveries from now on (null or empty: every team in its real colours).</summary>
+    public static void UseLeague(IEnumerable<LeagueCarResponse>? cars)
+    {
+        _custom = cars?.Where(c => c.Livery != null).GroupBy(c => c.TeamId).ToDictionary(g => g.Key, g => g.First().Livery!) ?? new();
+    }
+
+    /// <summary>Try a livery on a team's car (null livery: its real one); <see cref="EndPreview"/> to stop.</summary>
+    public static void Preview(string teamId, LiveryResponse? livery) => _preview = (teamId, livery);
+    public static void EndPreview() => _preview = null;
+
+    /// <summary>The team's livery: the one being tried, its custom one in this league, or its real one.</summary>
+    public static CarLivery For(Team team)
+    {
+        if (_preview is { } p && p.TeamId == team.Id) return p.Livery != null ? FromDesign(p.Livery) : Real(team);
+        return _custom.TryGetValue(team.Id, out var l) ? FromDesign(l) : Real(team);
+    }
+
+    private static Color Hex(string s, Color fallback) => Liveries.IsColour(s) ? new Color(s) : fallback;
+
+    /// <summary>A custom livery: the layout of its template painted in its three colours.</summary>
+    public static CarLivery FromDesign(LiveryResponse d)
+    {
+        var p = Hex(d.Primary, new Color("#d8001f"));
+        var s = Hex(d.Secondary, Black);
+        var a = Hex(d.Accent, White);
+        var t = Enum.TryParse<LiveryTemplate>(d.Template, out var tt) ? tt : LiveryTemplate.Classic;
+        return t switch
+        {
+            LiveryTemplate.Band => new(p, p.Darkened(0.35f), a, s, a, LowY: 0.8f, BandCentre: 0.6f, BandWidth: 0.5f, StripeWidth: 0.09f),
+            LiveryTemplate.Arrow => new(p, s, a, a, s, LowY: 0.85f, RearZ: -0.6f, BandCentre: 0.2f, BandWidth: 0.06f, StripeWidth: 0.1f),
+            LiveryTemplate.Nose => new(p, s, a, a, s, LowY: 0.85f, NoseZ: 3.2f, BandCentre: 1.4f, BandWidth: 0.06f),
+            LiveryTemplate.Fade => new(p, s, a, a, a, BandCentre: 0.3f, BandWidth: 0.05f, FadeFront: 2.5f),
+            LiveryTemplate.Chevron => new(p, s, a, a, a, LowY: 0.85f, BandCentre: 1.6f, BandWidth: 0.28f, Chevron: true),
+            _ => new(p, s, a, a, a, LowY: 0.95f, StripeWidth: 0.1f),
+        };
+    }
+
     /// <summary>Approximate 2025-26 colours and layouts per team; other teams get a generic two-tone.</summary>
-    public static CarLivery For(Team team) => team.Id switch
+    public static CarLivery Real(Team team) => team.Id switch
     {
         "ferrari" => new(new("#d8001f"), Black, White, White, new("#d8001f"), LowY: 0.95f, BandCentre: 0.3f, BandWidth: 0.12f, TipZ: 100f),
         "redbull" => new(new("#1b2a4e"), new("#121c36"), new("#d4002a"), new("#d4002a"), new("#ffd400"), LowY: 0.8f, BandCentre: 0.6f, BandWidth: 0.55f, StripeWidth: 0.12f),
@@ -62,6 +109,8 @@ public sealed record CarLivery(
         m.SetShaderParameter("band_width", BandWidth);
         m.SetShaderParameter("stripe_width", StripeWidth);
         m.SetShaderParameter("tip_z", TipZ);
+        m.SetShaderParameter("fade_front", FadeFront);
+        m.SetShaderParameter("chevron", Chevron ? 1.0f : 0.0f);
         return m;
     }
 
@@ -80,6 +129,8 @@ uniform float band_centre;
 uniform float band_width;
 uniform float stripe_width;
 uniform float tip_z;
+uniform float fade_front;
+uniform float chevron;
 varying vec3 p;
 
 void vertex() {
@@ -88,8 +139,10 @@ void vertex() {
 
 void fragment() {
     vec3 c = col_main.rgb;
+    if (fade_front > 0.0) c = mix(col_second.rgb, col_main.rgb, smoothstep(-fade_front, fade_front, p.z));
     if (p.y < low_y || p.z < rear_z || p.z > nose_z) c = col_second.rgb;
-    if (band_width > 0.0 && abs(p.z + 0.6 * p.y - band_centre) < band_width && p.z < 3.0) c = col_band.rgb;
+    float across = p.z + 0.6 * p.y + chevron * 0.9 * abs(p.x);
+    if (band_width > 0.0 && abs(across - band_centre) < band_width && p.z < 3.0) c = col_band.rgb;
     if (stripe_width > 0.0 && abs(p.x) < stripe_width && p.y > 1.55) c = col_stripe.rgb;
     if (p.z > tip_z) c = col_tip.rgb;
     ALBEDO = c;

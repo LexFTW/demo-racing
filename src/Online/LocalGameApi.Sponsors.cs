@@ -151,3 +151,24 @@ public sealed partial class LocalGameApi
         return lines;
     }
 }
+
+public sealed partial class LocalGameApi
+{
+    /// <summary>Paint the team's cars: a layout and three colours (null: back to the team's real livery).</summary>
+    public Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req)
+    {
+        var team = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId && t.LeagueId == leagueId);
+        if (team == null) return Done(NotFound<LeagueTeamResponse>("Equipo"));
+        if (req.Livery is { } l)
+        {
+            if (!Enum.TryParse<LiveryTemplate>(l.Template, out _)) return Done(Invalid<LeagueTeamResponse>("Diseño no válido"));
+            if (!Liveries.IsColour(l.Primary) || !Liveries.IsColour(l.Secondary) || !Liveries.IsColour(l.Accent))
+                return Done(Invalid<LeagueTeamResponse>("Los colores van en formato #RRGGBB"));
+            team.Livery = new LiveryResponse { Template = l.Template, Primary = l.Primary.ToLowerInvariant(), Secondary = l.Secondary.ToLowerInvariant(), Accent = l.Accent.ToLowerInvariant() };
+        }
+        else team.Livery = null;
+        Commit();
+        Publish(leagueId, "LiveryChanged", new { leagueTeamId = team.Id });
+        return Done(ApiResult<LeagueTeamResponse>.Ok(team));
+    }
+}

@@ -761,6 +761,12 @@ acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y 
 - Los logos firmados salen en el coche (`CarDecals.UseLeague`): pontones, alerón delantero, alerón trasero y laterales del morro. Un hueco libre va sin logo.
 - Los logos salen de `tools/make_decals.py` (`assets/decals/sponsor_*.png`).
 
+### Pintura del coche (`Liveries`, `CarLivery.FromDesign`, Coche → Pintura)
+
+- Seis diseños (Clásica, Banda, Flecha, Morro, Degradado, Chevrón) y tres colores elegibles de una paleta de 20: principal, secundario y acento. "Original" deja los colores reales del equipo.
+- El taller enseña el coche con la pintura al momento (`CarLivery.Preview`). Al guardar (`SetLivery`, PUT `/leagues/{id}/teams/{teamId}/livery`), los dos coches la llevan en garaje, paddock y carrera, y así la ven todos los jugadores (`LeagueCarResponse.Livery` → `CarLivery.UseLeague`).
+- La pintan el mismo shader de zonas de siempre (con degradado y uve nuevos) y los kits de piezas Mk. Las carreras rápidas usan los colores reales.
+
 ### Desarrollo del coche (como en Motorsport Manager)
 
 Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada coche (alerón delantero, alerón trasero, motor, caja de cambios, suspensión y frenos), sin bonus y con un 85 % de fiabilidad. Las reglas están en `CarDevelopment` y el servidor local en `LocalGameApi.Development`.

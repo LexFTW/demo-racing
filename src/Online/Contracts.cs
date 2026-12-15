@@ -183,6 +183,23 @@ public sealed class LeagueTeamResponse
     public long SeasonSpent { get; set; }
     /// <summary>Transition work for the next era: department → invested.</summary>
     public Dictionary<string, long> Prep { get; set; } = new();
+    /// <summary>The team's custom livery, or null for its real one.</summary>
+    public LiveryResponse? Livery { get; set; }
+}
+
+/// <summary>A custom livery: a <c>LiveryTemplate</c> name and three colours (#RRGGBB).</summary>
+public sealed class LiveryResponse
+{
+    public string Template { get; set; } = "Classic";
+    public string Primary { get; set; } = "#d8001f";
+    public string Secondary { get; set; } = "#15151a";
+    public string Accent { get; set; } = "#f2f2f2";
+}
+
+public sealed class SetLiveryRequest
+{
+    /// <summary>The new livery, or null to go back to the team's real one.</summary>
+    public LiveryResponse? Livery { get; set; }
 }
 
 public sealed class FacilityWorks
@@ -641,6 +658,8 @@ public sealed class LeagueCarResponse
     public List<CarPartResponse> Parts { get; set; } = new();
     /// <summary>SponsorSlot name → sponsor id (logo) of the team's contracts.</summary>
     public Dictionary<string, string> Sponsors { get; set; } = new();
+    /// <summary>The team's custom livery, or null for its real one.</summary>
+    public LiveryResponse? Livery { get; set; }
 }
 
 public sealed class DevelopmentResponse

@@ -93,6 +93,7 @@ public sealed class HttpGameApi : IGameApi
     private static string Dev(string leagueId, string leagueTeamId) => $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/development";
     public Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId) => Send<List<LeagueCarResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/cars");
     public Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId) => Send<SponsorsResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/sponsors");
+    public Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req) => Send<LeagueTeamResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/livery", req);
     public Task<ApiResult<SponsorsResponse>> SignSponsor(string leagueId, string leagueTeamId, SignSponsorRequest req) => Send<SponsorsResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/sponsors", req);
     public Task<ApiResult<DevelopmentResponse>> GetDevelopment(string leagueId, string leagueTeamId) => Send<DevelopmentResponse>(HttpMethod.Get, Dev(leagueId, leagueTeamId));
     public Task<ApiResult<DevelopmentResponse>> StartDesign(string leagueId, string leagueTeamId, DesignRequest req) =>

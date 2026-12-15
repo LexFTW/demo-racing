@@ -961,6 +961,22 @@ void OnlineChecks()
         Check(Sponsors.Met(SponsorObjective.Podium, new[] { (3, false), (12, false) }) && !Sponsors.Met(SponsorObjective.BothPoints, new[] { (3, false), (11, false) })
             && !Sponsors.Met(SponsorObjective.Finish, new[] { (19, true), (20, true) }), "sponsor objectives");
     }
+    // Custom livery: a layout and three colours, on both cars, kept across restarts; null goes back to the real one.
+    {
+        var paint = new LiveryResponse { Template = "Chevron", Primary = "#0A2A6B", Secondary = "#15151a", Accent = "#ffd400" };
+        var set = api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = paint }).Result;
+        Check(set.IsSuccess && set.Value!.Livery!.Primary == "#0a2a6b"
+            && api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").All(c => c.Livery?.Template == "Chevron")
+            && new LocalGameApi(store).GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Livery?.Accent == "#ffd400",
+            "a custom livery (template + 3 colours) goes on both cars and is saved");
+        Check(api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = new LiveryResponse { Template = "Polka", Primary = "#000000", Secondary = "#000000", Accent = "#000000" } }).Result.IsFailure
+            && api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = new LiveryResponse { Template = "Band", Primary = "red", Secondary = "#000000", Accent = "#000000" } }).Result.IsFailure
+            && Liveries.Templates.Length == 6 && Liveries.Palette.All(Liveries.IsColour),
+            "only known layouts and #RRGGBB colours");
+        Check(api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = null }).Result.Value!.Livery == null
+            && api.GetLeagueCars(league.Id).Result.Value!.All(c => c.Livery == null), "back to the team's real livery");
+        api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = paint }).Wait();
+    }
     long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     var round1 = api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[0], Entries = Result(0) }).Result;
     var report = round1.Value!;

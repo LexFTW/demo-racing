@@ -15,13 +15,13 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors }
+    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery }
 
     /// <summary>The five sections of the bottom bar, each with its pages (the first one opens by default).</summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
     {
         ("Paddock", "home", new[] { Page.Summary }),
-        ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid }),
+        ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid, Page.Livery }),
         ("Equipo", "users", new[] { Page.Drivers, Page.Personal, Page.Market, Page.Auctions }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
         ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances }),
@@ -42,6 +42,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Facilities => "Instalaciones",
         Page.Finances => "Finanzas",
         Page.Sponsors => "Patrocinios",
+        Page.Livery => "Pintura",
         _ => "Paddock",
     };
 
@@ -134,6 +135,7 @@ public partial class LeagueScreen : MenuScreen
 
     private void Build()
     {
+        if (_page != Page.Livery) { CarLivery.EndPreview(); _livLoaded = false; }
         Ui.Clear(this);
         AddChild(BuildHeader());
         _body = Ui.VBox(16);
@@ -142,6 +144,7 @@ public partial class LeagueScreen : MenuScreen
         if (_page == Page.Summary) AddChild(BuildPaddock());
         else if (_page == Page.Facilities) AddChild(BuildHq());
         else if (_page == Page.Cars) AddChild(BuildCarStage());
+        else if (_page == Page.Livery) AddChild(BuildLiveryPage());
         else if (_page == Page.Drivers) AddChild(BuildDrivers());
         else if (_page == Page.Auctions) AddChild(BuildAuctionStage());
         else AddChild(Ui.Scroll(_body));

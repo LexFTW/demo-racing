@@ -28,10 +28,11 @@ public static class CarDecals
     /// <summary>Team id → place → sponsor id, for the league on show (null: a quick race).</summary>
     private static Dictionary<string, Dictionary<SponsorSlot, string>>? _signed;
 
-    /// <summary>Show the league's signed sponsors from now on (null or empty: quick-race stickers).</summary>
+    /// <summary>Show the league's signed sponsors (and custom liveries, <see cref="CarLivery.UseLeague"/>) from now on (null or empty: quick-race stickers).</summary>
     public static void UseLeague(IEnumerable<LeagueCarResponse>? cars)
     {
         var list = cars?.ToList();
+        CarLivery.UseLeague(list);
         _signed = list is { Count: > 0 }
             ? list.GroupBy(c => c.TeamId).ToDictionary(g => g.Key, g => g.First().Sponsors
                 .Where(kv => Enum.TryParse<SponsorSlot>(kv.Key, out _))

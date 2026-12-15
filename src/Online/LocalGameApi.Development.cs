@@ -152,6 +152,7 @@ public sealed partial class LocalGameApi
                     Facilities = Levels(team),
                     Stats = CarDevelopment.CarStats(parts.Select(Fitted)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                     Sponsors = ContractsOf(team.Id).ToDictionary(c => c.Slot, c => c.SponsorId),
+                    Livery = team.Livery,
                 });
             }
         }
