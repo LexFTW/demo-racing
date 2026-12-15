@@ -375,9 +375,25 @@ public static partial class TrackBuilder
                     var (i, _) = l.AtArc(((s % l.LapLength) + l.LapLength) % l.LapLength);
                     float room = Mathf.Min(l.InnerRoom(i, side), l.InnerRoom(i + 1, side)) - edge - 0.05f;
                     width[k] = Mathf.Clamp(room, 0, F1KerbWidth);
+                    // Not where the pit lane runs alongside or merges (the kerb lay across the pit lane's asphalt).
+                    if (side == l.PitSign)
+                    {
+                        double pr = (double)i / l.N;
+                        if (l.PitBlend(pr) > 0.001f || l.PitBlend(pr + 0.008) > 0.001f || l.PitBlend(pr - 0.008) > 0.001f) width[k] = 0;
+                    }
                     var p = l.PointAt(((s % l.LapLength) + l.LapLength) % l.LapLength, side * (edge + Mathf.Max(width[k], 0.01f) * 0.5f));
                     centreArc[k] = s;
-                    kerbArc[k] = k == 0 ? 0 : kerbArc[k - 1] + new Vector2(p.X - last.X, p.Z - last.Z).Length();
+                    var step2 = new Vector2(p.X - last.X, p.Z - last.Z);
+                    // Where the kerb line runs backwards or bunches up (the inside of a bend tighter than the
+                    // road is wide), the stripes would fold over each other: no kerb there.
+                    if (k > 0)
+                    {
+                        var c0 = l.PointAt(((centreArc[k - 1] % l.LapLength) + l.LapLength) % l.LapLength, 0);
+                        var c1 = l.PointAt(((s % l.LapLength) + l.LapLength) % l.LapLength, 0);
+                        var dir = new Vector2(c1.X - c0.X, c1.Z - c0.Z);
+                        if (dir.LengthSquared() > 1e-8f && step2.Dot(dir.Normalized()) < (s - centreArc[k - 1]) * 0.3f) { width[k] = 0; width[k - 1] = 0; }
+                    }
+                    kerbArc[k] = k == 0 ? 0 : kerbArc[k - 1] + step2.Length();
                     last = p;
                 }
                 float length = kerbArc[steps];
@@ -397,7 +413,7 @@ public static partial class TrackBuilder
                 for (int p = 0; p < pieces; p++)
                 {
                     float a = p * step;
-                    if (At(a + step * 0.5f).W < minWidth) continue;   // no room on the inside of the bend: no kerb
+                    if (Mathf.Min(At(a).W, Mathf.Min(At(a + step * 0.5f).W, At(a + step).W)) < minWidth) continue;   // no room on the inside of the bend: no kerb
                     batch.Add(piece, v =>
                     {
                         float d = a + v.Z * step;
@@ -738,6 +754,9 @@ public static partial class TrackBuilder
                 float oi = Outer(i, side), oj = Outer(j, side);
                 // A level shelf out to just beyond the barrier (it stands on it), then the slope down to the ground.
                 float wi = Mathf.Max(oi, WallDistance(l, reach, i, side) + 0.6f), wj = Mathf.Max(oj, WallDistance(l, reach, j, side) + 0.6f);
+                // Not on the inside of a bend tighter than the embankment is wide (it would fold over the road),
+                // nor where it would reach another stretch of the circuit.
+                if (wi + run > l.InnerRoom(i, side) || wj + run > l.InnerRoom(j, side)) continue;
                 var ti = l.EdgePoint(i, side * oi) - Vector3.Up * 0.03f;
                 var tj = l.EdgePoint(j, side * oj) - Vector3.Up * 0.03f;
                 var si = l.Center[i] + l.Side[i] * (side * wi); si.Y = ti.Y;
@@ -749,6 +768,7 @@ public static partial class TrackBuilder
                 float gi = Mathf.Max(ti.Y - l.TerrainHeight(ti.X, ti.Z), si.Y - l.TerrainHeight(si.X, si.Z));
                 float gj = Mathf.Max(tj.Y - l.TerrainHeight(tj.X, tj.Z), sj.Y - l.TerrainHeight(sj.X, sj.Z));
                 if (gi < minGap && gj < minGap) continue;
+                if (l.DistanceSqToLine(bi, 1) < (wi + run) * (wi + run) * 0.8f || l.DistanceSqToLine(bj, 1) < (wj + run) * (wj + run) * 0.8f) continue;
                 // Never climb: where the ground beyond is higher than the shelf the slope just meets it.
                 bi.Y = Mathf.Min(bi.Y, si.Y - 0.05f);
                 bj.Y = Mathf.Min(bj.Y, sj.Y - 0.05f);
@@ -1004,13 +1024,14 @@ public static partial class TrackBuilder
         foreach (float side in new[] { -1f, 1f })
         {
             Vector3? last = null;
+            Vector3? lastDir = null;
             for (float s = 0; s <= layout.LapLength + bay; s += bay * 0.25f)
             {
                 var (i, _) = layout.AtArc(s % layout.LapLength);
                 double p = (double)i / n;
                 // Where the pit wall stands the track is open to the pit lane; along the entry and exit tapers the
                 // barrier runs on the far side of the pit lane (SurfaceReach includes it).
-                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f) { last = null; continue; }
+                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f) { last = null; lastDir = null; continue; }
                 float dist = WallDistance(layout, reach, i, side);
                 // Street circuits: along the pit entry and exit tapers the guardrail runs on the far side of the
                 // pit lane, not across it (it stood at the road edge and walled the lane off).
@@ -1019,12 +1040,18 @@ public static partial class TrackBuilder
                 var pos = layout.Center[i] + layout.Side[i] * (side * dist) + Vector3.Up * layout.BankLift(i, side * dist);
                 bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
                     || structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.5f);
-                if (blocked) { last = null; continue; }
+                if (blocked) { last = null; lastDir = null; continue; }
                 pos.Y = Mathf.Max(pos.Y, layout.TerrainHeight(pos.X, pos.Z));
                 if (last is not { } from) { last = pos; continue; }
                 float length = from.DistanceTo(pos);
                 if (length < bay) continue;
                 if (length > bay * 2.5f) { last = pos; continue; } // a jump (wrapped or cut): start a new run
+                // A step up or down the ground steeper than the barrier can follow, or a sharp change of direction
+                // (around a building, the end of the pit wall): start a new run rather than a bay across the gap.
+                float rise = Mathf.Abs(pos.Y - from.Y);
+                var flat = new Vector3(pos.X - from.X, 0, pos.Z - from.Z).Normalized();
+                if (rise > length * 0.35f || (lastDir is { } ld && flat.Dot(ld) < 0.64f)) { last = pos; lastDir = null; continue; }
+                lastDir = flat;
                 var mid = (from + pos) / 2;
                 var along = (pos - from).Normalized();
                 // Track side of the model is +Z: point it back towards the circuit.
