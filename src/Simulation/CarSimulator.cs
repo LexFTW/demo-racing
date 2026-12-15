@@ -339,7 +339,7 @@ public sealed class CarSimulator
 		// included: a leader closing on a backmarker within a second gets it too.
 		double detectGap = car.PitLane ? double.PositiveInfinity : Math.Min(gap, _roadGap.GetValueOrDefault(car.CarId, double.PositiveInfinity));
 		UpdateOvertake(car, detectGap, conditions.DrsEnabled && !caution);
-		// Power unit: battery deployment / harvesting (and the Overtake Mode boost, paid from the battery).
+		// Power unit: battery deployment / harvesting, plus the Overtake Mode boost (its own allowance, not the battery).
 		if (!car.PitLane) f *= EnergyModel.Update(car, dt, ratio, caution, _straightSeconds, _cornerSeconds);
 		// Blue flag: the lapped car lifts a little and moves off the line (TrafficModel) to let the leader by.
 		if (car.BlueFlag) f *= 1 - (_blueGap.GetValueOrDefault(car.CarId, 9) < 0.7 ? BlueFlagLift : BlueFlagLift * 0.3);
@@ -409,7 +409,7 @@ public sealed class CarSimulator
 		}
 	}
 
-	/// <summary>Overtake Mode: earned on entering a zone within <see cref="EnergyModel.OvertakeGap"/> of the car ahead (with battery to use); ends at the zone end.</summary>
+	/// <summary>Overtake Mode: earned on entering a zone within <see cref="EnergyModel.OvertakeGap"/> of the car ahead (whatever the battery: it is an extra allowance); ends at the zone end.</summary>
 	private void UpdateOvertake(RaceCarState car, double gapAhead, bool enabled)
 	{
 		DrsZone? zone = null;
@@ -422,7 +422,7 @@ public sealed class CarSimulator
 		}
 		// Detection only at the very start of the zone: you can't open it halfway down the straight.
 		if (!car.OvertakeActive && ForwardProgressDistance(zone.Start, car.Progress) < Math.Max(0.012, _maxStep)
-			&& gapAhead < EnergyModel.OvertakeGap && car.Battery >= EnergyModel.OvertakeMinBattery)
+			&& gapAhead < EnergyModel.OvertakeGap)
 			car.OvertakeActive = true;
 	}
 

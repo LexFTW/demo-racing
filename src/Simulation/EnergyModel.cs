@@ -11,7 +11,9 @@ public enum EnergyMode { Harvest, Balanced, Boost }
 /// is faster on the straights but empties the battery in a few laps; <see cref="EnergyMode.Harvest"/> is
 /// slower on the straights but refills it. An empty battery costs a lot of straight-line speed.
 /// Overtake Mode (replaces DRS): within 1 s of the car ahead at a zone's detection point, the car gets an
-/// extra deployment for that straight, paid for from the battery.
+/// extra deployment for that straight. As in the 2026 rules it is an extra allowance on top of the normal one:
+/// it doesn't come out of the battery, so attacking doesn't leave the car without energy for the next laps,
+/// and it works even with the battery flat.
 /// </summary>
 public static class EnergyModel
 {
@@ -49,12 +51,10 @@ public static class EnergyModel
 
     /// <summary>Straight-line pace with a flat battery: only the combustion engine.</summary>
     public const double EmptyPace = 0.982;
-    /// <summary>Overtake Mode: extra pace on the straight and the extra battery it burns per lap of straights.</summary>
-    public const double OvertakeGain = 0.025, OvertakeDrain = 0.35;
+    /// <summary>Overtake Mode: extra pace on the zone's straight (its own energy allowance, not the battery).</summary>
+    public const double OvertakeGain = 0.025;
     /// <summary>Gap (s) to the car ahead at the detection point that earns Overtake Mode.</summary>
     public const double OvertakeGap = 1.0;
-    /// <summary>Battery needed to use Overtake Mode.</summary>
-    public const double OvertakeMinBattery = 0.05;
     /// <summary>Battery at the start of the race.</summary>
     public const double StartBattery = 0.8;
 
@@ -86,17 +86,15 @@ public static class EnergyModel
         double factor = 1;
         if (speedRatio >= StraightRatio)
         {
-            double use = (DeployPerLap(mode) + (car.OvertakeActive ? OvertakeDrain : 0)) / Math.Max(1, straightSeconds);
+            double use = DeployPerLap(mode) / Math.Max(1, straightSeconds);
             if (car.Battery > 0.001)
             {
-                factor = StraightPace(mode) * (car.OvertakeActive ? 1 + OvertakeGain : 1);
+                factor = StraightPace(mode);
                 car.Battery = Math.Max(0, car.Battery - use * dt);
             }
-            else
-            {
-                factor = EmptyPace;
-                car.OvertakeActive = false;
-            }
+            else factor = EmptyPace;
+            // Overtake Mode's extra deployment comes on top, from its own allowance.
+            if (car.OvertakeActive) factor *= 1 + OvertakeGain;
         }
         else if (speedRatio < CornerRatio)
         {

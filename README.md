@@ -154,7 +154,7 @@ Como en el reglamento 2026: el DRS desaparece y llegan la batería y el **Overta
   - EQUILIBRADO: neutro.
   - BOOST: +0,9 % en recta, −25 % de batería por vuelta.
   - Batería vacía: −1,8 % en recta (solo motor térmico). La torre lo marca con "BAT".
-- **Overtake Mode** (sustituye al DRS, desde la vuelta 3): a menos de 1 s del coche de delante en el punto de detección de cada zona, ese coche tiene +2,5 % en la recta a cambio de batería extra. También vale contra un doblado. En la torre: "OVT".
+- **Overtake Mode** (sustituye al DRS, desde la vuelta 3): a menos de 1 s del coche de delante en el punto de detección de cada zona, ese coche tiene +2,5 % en la recta. Como en 2026, es energía extra aparte de la batería normal: no la gasta, así que atacar no deja al piloto sin batería para las vueltas siguientes, y funciona aunque la batería esté vacía. También vale contra un doblado. En la torre: "OVT".
 - **IA**: recarga por debajo del 20 %, usa BOOST para atacar o defenderse si tiene más del 35 %, y vacía la batería en las últimas vueltas. En libres y clasificación: recarga en la vuelta de salida y BOOST en la lanzada (sale del garaje con la batería llena).
 - Con bandera amarilla o safety car todos recargan.
 
