@@ -359,12 +359,14 @@ void fragment() {
             target = _layout.PitLateral(progress);
             rate = 10f;
         }
-        else if (curr.OffTrack && _layout.Def.EscapeZones.Count > 0)
+        else if (curr.OffTrack)
         {
-            // Into the run-off of the corner the car is in (not just the first one on the list).
-            var zone = _layout.Def.EscapeZones.FirstOrDefault(z => RaceMath.ProgressInRange(progress, z.EntryProgress - 0.01, z.ExitProgress + 0.01))
-                ?? _layout.Def.EscapeZones[0];
-            target = _layout.EscapeSign(zone) * (_layout.HalfWidth + TrackLayout.KerbWidth + 2.2f);
+            // Into the run-off of the corner the car is in; elsewhere off the road on the outside of the bend,
+            // stopped against the barrier.
+            var zone = _layout.Def.EscapeZones.FirstOrDefault(z => RaceMath.ProgressInRange(progress, z.EntryProgress - 0.01, z.ExitProgress + 0.01));
+            target = zone != null
+                ? _layout.EscapeSign(zone) * (_layout.HalfWidth + TrackLayout.KerbWidth + 2.2f)
+                : _layout.OutsideSign(progress) * (_layout.HalfWidth + TrackLayout.KerbWidth + 0.6f);
             rate = 2.2f;
         }
 

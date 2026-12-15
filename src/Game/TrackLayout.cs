@@ -378,6 +378,15 @@ public sealed class TrackLayout
         return sum >= 0 ? -1f : 1f;
     }
 
+    /// <summary>Side (+1 / -1, like <see cref="EscapeSign"/>) of the outside of the bend around <paramref name="progress"/>.</summary>
+    public float OutsideSign(double progress)
+    {
+        int c = IndexOf(progress);
+        float sum = 0;
+        for (int k = -6; k <= 6; k++) sum += CurvatureAt(c + k);
+        return sum >= 0 ? -1f : 1f;
+    }
+
     /// <summary>Squared horizontal distance from a point to the nearest centre-line sample.</summary>
     public float DistanceSqToLine(Vector3 p, int step = 2)
     {

@@ -21,7 +21,6 @@ public sealed class RaceEngine
 	/// <summary>Simulated race-seconds advanced per tick at 1x speed.</summary>
 	private const double BaseDtSeconds = TickIntervalSeconds * TimeScale;
 	private const double YellowDurationSeconds = 6;
-	private const double SafetyCarEscalationProbability = 0.6;
 	private const double OvertakeCooldownSeconds = 3;
 	/// <summary>Grid slot spacing in track units (two columns, so ~5 m between cars in the same column).</summary>
 	public const double GridSlotTrackUnits = 26;
@@ -55,7 +54,11 @@ public sealed class RaceEngine
 	/// <summary>One more red light every second (30 ticks), then a random hold before they go out.</summary>
 	public const int LightIntervalTicks = 30;
 	private double _yellowRemaining;
-	private bool _yellowWillEscalate;
+	/// <summary>What the current yellow turns into when it runs out (a safety car is called after a short yellow).</summary>
+	private IncidentResponse _yellowLeadsTo;
+	private double _vscRemaining;
+	/// <summary>Race control's own dice (kept apart from the race's RNG stream).</summary>
+	private readonly SeededRandom _control;
 
 	public RaceEngine(RaceSimulationConfig config, TrackDefinition track)
 	{
@@ -65,6 +68,7 @@ public sealed class RaceEngine
 		// Lights-out delay: 0.6-3 s after the fifth light, deterministic per race (doesn't touch the RNG stream).
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
+		_control = new SeededRandom(config.Seed ^ 0x5afe7c42u);
 		_cars = RaceGrid.Create(_rng, GridSlotTrackUnits / track.Length, config.StartingGrid);
 		var climate = config.Climate ?? track.Weather;
 		double length = config.Session switch
@@ -112,6 +116,7 @@ public sealed class RaceEngine
 		}
 		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones)
 		{
+			Street = track.Id == "monaco-circuit",
 			TrackWetness = _weather.Wetness,
 		};
 		if (IsTimed)
@@ -393,7 +398,8 @@ public sealed class RaceEngine
 		int lapNow = Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap));
 		var conditions = new RaceConditions(
 			DrsEnabled: _status.Status == RaceStatus.Racing && lapNow >= DrsFromLap,
-			Caution: scActive || _status.Status == RaceStatus.Vsc);
+			Caution: scActive || _status.Status == RaceStatus.Vsc,
+			Vsc: _status.Status == RaceStatus.Vsc);
 		StepWeather(dt);
 		DecideDrivers(conditions.Caution);
 		_carSimulator.Update(_cars, dt, _config.TotalLaps, scActive ? _safetyCar.Control : null, conditions);
@@ -468,38 +474,37 @@ public sealed class RaceEngine
 	}
 
 	/// <summary>
-	/// A newly stopped car triggers a local yellow, which then clears or (with
-	/// <see cref="SafetyCarEscalationProbability"/>) escalates into a full safety car period.
+	/// Race control (<see cref="IncidentModel"/>): every crash gets a local yellow; depending on where the car
+	/// is and what is going on it stays at that while the marshals recover it, or becomes a virtual safety car
+	/// or a safety car (after a short yellow). A second crash can only make things more serious.
 	/// </summary>
 	private void UpdateCautionState(double dt)
 	{
-		var newlyRetired = _cars.FirstOrDefault(c => c.Retired && !_retiredCarIds.Contains(c.CarId));
 		foreach (var car in _cars.Where(c => c.Retired)) _retiredCarIds.Add(car.CarId);
-
-		if (newlyRetired != null && _status.Status == RaceStatus.Racing)
-		{
-			_status.TransitionTo(RaceStatus.Yellow);
-			_yellowRemaining = YellowDurationSeconds;
-			_yellowWillEscalate = _rng.Chance(SafetyCarEscalationProbability);
-			Emit(RaceEventType.StatusChanged, $"Bandera amarilla: coche parado en pista ({Drivers.Get(newlyRetired.DriverId).Name})", newlyRetired.CarId);
-			return;
-		}
+		var crashes = _carSimulator.Crashes.ToList();
+		_carSimulator.Crashes.Clear();
+		foreach (var crash in crashes) ReactTo(crash);
 
 		switch (_status.Status)
 		{
 			case RaceStatus.Yellow:
 				_yellowRemaining -= dt;
-				if (_yellowRemaining <= 0)
+				if (_yellowRemaining > 0) break;
+				if (_yellowLeadsTo == IncidentResponse.SafetyCar) DeploySafetyCar();
+				else if (_yellowLeadsTo == IncidentResponse.Vsc) DeployVsc();
+				else
 				{
-					if (_yellowWillEscalate)
-					{
-						DeploySafetyCar();
-					}
-					else
-					{
-						_status.TransitionTo(RaceStatus.Racing);
-						Emit(RaceEventType.StatusChanged, "Bandera verde: pista despejada");
-					}
+					_status.TransitionTo(RaceStatus.Racing);
+					Emit(RaceEventType.StatusChanged, "Bandera verde: pista despejada");
+				}
+				break;
+
+			case RaceStatus.Vsc:
+				_vscRemaining -= dt;
+				if (_vscRemaining <= 0)
+				{
+					_status.TransitionTo(RaceStatus.Racing);
+					Emit(RaceEventType.StatusChanged, "Fin del virtual safety car: bandera verde");
 				}
 				break;
 
@@ -518,6 +523,45 @@ public sealed class RaceEngine
 				}
 				break;
 		}
+	}
+
+	private void ReactTo(CrashReport crash)
+	{
+		var car = _cars.First(c => c.CarId == crash.CarId);
+		var call = IncidentModel.Respond(crash, _control.Next(), _carSimulator.Street);
+		string who = Drivers.Get(car.DriverId).Name;
+		switch (_status.Status)
+		{
+			case RaceStatus.Racing:
+				_status.TransitionTo(RaceStatus.Yellow);
+				// A safety car or VSC is called after a few seconds of yellow; a car in the gravel just needs the marshals.
+				_yellowRemaining = call == IncidentResponse.LocalYellow ? IncidentModel.YellowSeconds(_control.Next()) : YellowDurationSeconds;
+				_yellowLeadsTo = call;
+				Emit(RaceEventType.StatusChanged, crash.InRunOff
+					? $"Bandera amarilla: {who} se queda en la escapatoria"
+					: $"Bandera amarilla: {who} se estrella contra las barreras", car.CarId);
+				break;
+			case RaceStatus.Yellow:
+				if (call > _yellowLeadsTo) { _yellowLeadsTo = call; _yellowRemaining = Math.Min(_yellowRemaining, YellowDurationSeconds); }
+				else _yellowRemaining = Math.Max(_yellowRemaining, IncidentModel.YellowSeconds(_control.Next()));
+				Emit(RaceEventType.StatusChanged, $"Otro accidente: {who} fuera", car.CarId);
+				break;
+			case RaceStatus.Vsc:
+				if (call == IncidentResponse.SafetyCar) DeploySafetyCar();
+				else _vscRemaining = Math.Max(_vscRemaining, IncidentModel.VscSeconds(RaceOrderCalculator.BaseLapSeconds, _control.Next()) * 0.6);
+				Emit(RaceEventType.StatusChanged, $"Otro accidente bajo VSC: {who} fuera", car.CarId);
+				break;
+			default:
+				Emit(RaceEventType.StatusChanged, $"{who} se estrella", car.CarId);
+				break;
+		}
+	}
+
+	private void DeployVsc()
+	{
+		_status.TransitionTo(RaceStatus.Vsc);
+		_vscRemaining = IncidentModel.VscSeconds(RaceOrderCalculator.BaseLapSeconds, _control.Next());
+		Emit(RaceEventType.StatusChanged, "Virtual safety car");
 	}
 
 	private void DeploySafetyCar()
@@ -571,17 +615,30 @@ public sealed class RaceEngine
 		_ => "medio",
 	};
 
-	/// <summary>League races: a car whose part breaks limps to its garage and retires there (no yellow flag).</summary>
+	/// <summary>Chance that a broken car can't make it back to the pits and stops out on the circuit.</summary>
+	private const double StopOnTrackChance = 0.25;
+
+	/// <summary>
+	/// League races: a car whose part breaks usually limps to its garage and retires there (no yellow flag);
+	/// now and then it stops out on the circuit and race control deals with it like a crash.
+	/// </summary>
 	private void UpdateFailures()
 	{
 		if (_config.Failures == null || _config.Session != SessionType.Race) return;
 		foreach (var car in _cars)
 		{
 			if (car.Retired || car.Status == CarStatus.Finished || !_config.Failures.TryGetValue(car.CarId, out var f)) continue;
-			if (!car.Limping && RaceMath.RaceDistance(car) >= f.AtDistance)
+			if (!car.Limping && !car.OffTrack && RaceMath.RaceDistance(car) >= f.AtDistance)
 			{
-				car.Limping = true;
 				car.FailedPart = f.Part;
+				// Usually it limps back to the pits; now and then it stops out on the circuit.
+				if (!car.PitLane && _control.Next() < StopOnTrackChance)
+				{
+					Emit(RaceEventType.StatusChanged, $"Avería: {f.PartName.ToLowerInvariant()} de {ShortName(car)}, se para en la pista", car.CarId);
+					_carSimulator.BreakDown(car);
+					continue;
+				}
+				car.Limping = true;
 				Emit(RaceEventType.StatusChanged, $"Avería: {f.PartName.ToLowerInvariant()} de {ShortName(car)}, vuelve a boxes", car.CarId);
 			}
 			if (car.Limping && car.InGarage)

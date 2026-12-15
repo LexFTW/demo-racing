@@ -8,13 +8,13 @@ using static DemoRacing.Simulation.RaceMath;
 namespace DemoRacing.Simulation;
 
 /// <summary>Race-wide conditions for one tick.</summary>
-public readonly record struct RaceConditions(bool DrsEnabled, bool Caution);
+public readonly record struct RaceConditions(bool DrsEnabled, bool Caution, bool Vsc = false);
 
 /// <summary>
 /// Advances every car's lap/progress/speed each tick. Pace = car x driver x tyres x driving mode, plus
 /// aerodynamic effects of the car ahead (dirty air in corners, slipstream on straights, DRS), the driver's
 /// strengths (braking zones, finishing passes) and consistency noise. Reshaped within the lap by the
-/// track's speed profile. Handles pit stops on request (tyre change) and the scripted lap-2 off.
+/// track's speed profile. Handles pit stops on request (tyre change) and crashes (see <see cref="IncidentModel"/>).
 /// </summary>
 public sealed class CarSimulator
 {
@@ -25,8 +25,8 @@ public sealed class CarSimulator
 	// Aerodynamics of the car ahead (gap in seconds).
 	private const double DirtyAirRange = 1.2, DirtyAirLoss = 0.022;
 	private const double SlipstreamRange = 1.0, SlipstreamGain = 0.018;
-	private const int OffTrackTestLap = 2;
-	private const double OffTrackSlideSeconds = 1.4;
+	/// <summary>Race seconds a crashing car takes to slide to a stop.</summary>
+	private const double CrashSlideSeconds = 1.6;
 	private const double SafetyCarTargetGapSeconds = 1.2;
 	private const double SafetyCarCatchupRate = 0.1;
 	private const double SafetyCarMaxCatchup = 0.6;
@@ -34,7 +34,6 @@ public sealed class CarSimulator
 	private const double DisplaySpeedUnit = 300; // arbitrary display unit, not physically calibrated
 
 	private enum PitPhase { Pending, Entering, Dwelling, Exiting, Done }
-	private enum OffTrackPhase { Pending, Sliding, Parked }
 
 	private sealed class PitTestState
 	{
@@ -51,7 +50,7 @@ public sealed class CarSimulator
 	/// <summary>How slowly tyre temperatures move (qualifying: slower, so the out-lap preparation matters).</summary>
 	public double TyreRelaxScale { get; set; } = 1;
 
-	/// <summary>Practice / qualifying: no scripted incident, cars may pit on their out lap.</summary>
+	/// <summary>Practice / qualifying: no crashes, cars may pit on their out lap.</summary>
 	public bool TimedSession { get; set; }
 
 	/// <summary>Puts a car in its garage (in the pit lane at the box, stationary, not drawn).</summary>
@@ -83,10 +82,10 @@ public sealed class CarSimulator
 		state.FromGarage = true;
 	}
 
-	private sealed class OffTrackTestState
+	private sealed class CrashState
 	{
-		public OffTrackPhase Phase = OffTrackPhase.Pending;
 		public double SlideElapsed;
+		public bool Parked;
 	}
 
 	private readonly Dictionary<string, SeededRandom> _rngByCarId = new();
@@ -94,7 +93,7 @@ public sealed class CarSimulator
 	private readonly double[] _cornerFactor;
 	private readonly double[] _speedKmh;
 	private readonly PitLaneDefinition? _pitZone;
-	private readonly EscapeZoneDefinition? _escapeZone;
+	private readonly IReadOnlyList<EscapeZoneDefinition> _escapeZones;
 	private readonly Dictionary<string, PitTestState> _pitStates = new();
 	private readonly Dictionary<string, DriverAbilities> _abilities = new();
 	private readonly double _pitLanePace;
@@ -105,7 +104,14 @@ public sealed class CarSimulator
 	private int _finishCount;
 	/// <summary>Race seconds over which a good or bad launch makes a difference.</summary>
 	private const double LaunchSeconds = 8;
-	private readonly Dictionary<string, OffTrackTestState> _offTrackTests = new();
+	private readonly Dictionary<string, CrashState> _crashes = new();
+	private readonly Dictionary<string, int> _mistakesSeen = new();
+	/// <summary>Opening lap: the car's corner-entry count when it started the lap (to number the first corners).</summary>
+	private readonly Dictionary<string, int> _openingFirstCorner = new();
+	private readonly Dictionary<string, int> _contactCorner = new();
+
+	/// <summary>Cars that crashed out since the engine last read this (it clears it): race control decides the flags.</summary>
+	public List<CrashReport> Crashes { get; } = new();
 
 	private readonly TrafficModel _traffic;
 
@@ -120,7 +126,7 @@ public sealed class CarSimulator
 		_speedKmh = speedKmh;
 		_cornerFactor = cornerFactor;
 		_pitZone = pitZone;
-		_escapeZone = escapeZones.Count > 0 ? escapeZones[0] : null;
+		_escapeZones = escapeZones;
 		foreach (var car in cars)
 		{
 			_rngByCarId[car.CarId] = rng.Fork();
@@ -129,19 +135,6 @@ public sealed class CarSimulator
 			_abilities[car.CarId] = Drivers.All.FirstOrDefault(d => d.Id == car.DriverId)?.Abilities ?? DriverAbilities.Average;
 		}
 
-		if (_escapeZone != null && cars.Count >= 4)
-		{
-			// The lap-2 off: drawn at random, weighted by the drivers' riskiness (low composure goes off more).
-			var weights = cars.Select(c => Drivers.All.FirstOrDefault(d => d.Id == c.DriverId)?.Riskiness ?? 0.5).ToList();
-			double pick = rng.Next() * weights.Sum();
-			int chosen = 0;
-			for (; chosen < cars.Count - 1; chosen++)
-			{
-				pick -= weights[chosen];
-				if (pick <= 0) break;
-			}
-			_offTrackTests[cars[chosen].CarId] = new OffTrackTestState();
-		}
 	}
 
 	/// <summary>
@@ -177,6 +170,7 @@ public sealed class CarSimulator
 		_roadGap = RoadGaps(cars);
 		// Battles: pressure from the car behind, and the lock-ups / running wide it causes.
 		BattleModel.Update(byPosition, _abilities, HeavyBraking, dt, caution || TimedSession, TrackWetness, !caution);
+		if (!TimedSession) UpdateIncidents(byPosition, caution);
 
 		var desired = new Dictionary<string, double>(cars.Count);
 		var reference = new Dictionary<string, (double Advance, double Kmh)>(cars.Count);
@@ -214,10 +208,17 @@ public sealed class CarSimulator
 				overridden = true;
 			}
 
-			if (!TimedSession && UpdateOffTrackTest(car, dt, progressDelta, speed) is { } off)
+			if (!TimedSession && UpdateCrash(car, dt, progressDelta, speed) is { } off)
 			{
 				(progressDelta, speed) = off;
 				overridden = true;
+			}
+
+			// Virtual safety car: everyone holds the delta (no overtaking: caution).
+			if (!overridden && conditions.Vsc)
+			{
+				progressDelta *= IncidentModel.VscPace;
+				speed *= IncidentModel.VscPace;
 			}
 
 			if (!overridden && safetyCar is { } sc)
@@ -264,7 +265,7 @@ public sealed class CarSimulator
 		}
 
 		// Resolve traffic: no car may drive through another; held-up cars look for a lane to pass.
-		var applied = _traffic.Apply(cars, desired, dt, safetyCar != null);
+		var applied = _traffic.Apply(cars, desired, dt, safetyCar != null || conditions.Vsc);
 
 		foreach (var car in cars)
 		{
@@ -497,36 +498,92 @@ public sealed class CarSimulator
 		}
 	}
 
-	/// <summary>Lap-2 test: lock up, slide into the gravel and park (retired).</summary>
-	private (double, double)? UpdateOffTrackTest(RaceCarState car, double dt, double normalDelta, double normalSpeed)
+	/// <summary>Street circuit: walls wherever there is no marked run-off (elsewhere there is at least grass).</summary>
+	public bool Street { get; set; }
+
+	/// <summary>Room to go off: a marked run-off, or anywhere on a permanent circuit (grass, asphalt).</summary>
+	private bool InRunOff(double progress) =>
+		!Street || _escapeZones.Any(z => ProgressInRange(progress, z.EntryProgress - 0.01, z.ExitProgress + 0.01));
+
+	/// <summary>
+	/// Crashes come only from what happens on track (<see cref="IncidentModel"/>): an off from a battle or the
+	/// rain sometimes ends in the barrier, and on the opening lap a car on the tail of another into the first
+	/// corners may touch it (a spin, or out).
+	/// </summary>
+	private void UpdateIncidents(List<RaceCarState> byPosition, bool caution)
 	{
-		var zone = _escapeZone;
-		if (zone == null || !_offTrackTests.TryGetValue(car.CarId, out var state) || state.Phase == OffTrackPhase.Parked) return null;
-		if (car.Lap != OffTrackTestLap) return null;
-
-		if (state.Phase == OffTrackPhase.Pending)
+		for (int i = 0; i < byPosition.Count; i++)
 		{
-			if (!ProgressInRange(car.Progress, zone.EntryProgress, zone.ApexProgress)) return null;
-			state.Phase = OffTrackPhase.Sliding;
-			state.SlideElapsed = 0;
+			var car = byPosition[i];
+			int seen = _mistakesSeen.GetValueOrDefault(car.CarId);
+			_mistakesSeen[car.CarId] = car.Mistakes;
+			if (car.Retired || car.PitLane || car.InGarage || car.Status != CarStatus.Racing || _crashes.ContainsKey(car.CarId)) continue;
+			var rng = _rngByCarId[car.CarId];
+			double kmh = _speedKmh.Length > 0 ? SampleLoop(_speedKmh, car.Progress) : _maxKmh;
+			bool runOff = InRunOff(car.Progress);
+
+			// An off: usually rejoins, sometimes into the barrier.
+			if (car.Mistakes > seen && car.Mistake == MistakeKind.OffTrack
+				&& rng.Next() < IncidentModel.CrashChance(runOff, kmh, TrackWetness, _abilities[car.CarId].Consistency))
+			{
+				Crash(car, runOff, kmh, contact: false);
+				continue;
+			}
+
+			// Opening lap: contact into the first braking zones of a bunched field.
+			if (caution || car.Lap != 1 || i == 0) continue;
+			if (!_openingFirstCorner.ContainsKey(car.CarId)) _openingFirstCorner[car.CarId] = car.CornerEntry;
+			int corner = car.CornerEntry - _openingFirstCorner[car.CarId] - 1;
+			if (corner < 0 || _contactCorner.GetValueOrDefault(car.CarId, -1) == corner || !car.InBrakingZone) continue;
+			_contactCorner[car.CarId] = corner;
+			var ahead = byPosition[i - 1];
+			if (ahead.Retired || ahead.PitLane) continue;
+			double chance = IncidentModel.ContactChance(car.GapToCarAhead, _abilities[car.CarId].Aggression, corner);
+			if (chance <= 0 || rng.Next() >= chance) continue;
+			if (rng.Next() < IncidentModel.ContactCrash) Crash(car, runOff, kmh, contact: true);
+			else Spin(car);
+			if (ahead.Mistake == MistakeKind.None && !_crashes.ContainsKey(ahead.CarId)) Spin(ahead, MistakeKind.RunWide);
 		}
+	}
 
+	private static void Spin(RaceCarState car, MistakeKind kind = MistakeKind.OffTrack)
+	{
+		var effect = BattleModel.Effect(kind);
+		car.Mistake = kind;
+		car.MistakeTime = effect.Seconds;
+		car.MistakeCooldown = 4;
+		car.Mistakes++;
+		car.TyreWear = Math.Min(1, car.TyreWear + effect.Wear);
+	}
+
+	private void Crash(RaceCarState car, bool runOff, double kmh, bool contact, bool breakdown = false)
+	{
+		_crashes[car.CarId] = new CrashState();
+		Crashes.Add(new CrashReport(car.CarId, car.Progress, runOff, kmh, car.Lap <= 1, TrackWetness, contact, breakdown));
+	}
+
+	/// <summary>A broken car that can't make it back: it pulls off where it is and stops.</summary>
+	public void BreakDown(RaceCarState car)
+	{
+		if (_crashes.ContainsKey(car.CarId) || car.Retired || car.PitLane) return;
+		Crash(car, InRunOff(car.Progress), _speedKmh.Length > 0 ? SampleLoop(_speedKmh, car.Progress) : _maxKmh, contact: false, breakdown: true);
+	}
+
+	/// <summary>A crashing car slides to a stop where it went off (into the run-off, or against the barrier) and retires.</summary>
+	private (double, double)? UpdateCrash(RaceCarState car, double dt, double normalDelta, double normalSpeed)
+	{
+		if (!_crashes.TryGetValue(car.CarId, out var state) || state.Parked) return null;
 		state.SlideElapsed += dt;
-		double t = Clamp(state.SlideElapsed / OffTrackSlideSeconds, 0, 1);
-		double decel = 1 - t;
-		double remaining = ForwardProgressDistance(car.Progress, zone.ApexProgress);
-
+		double t = Clamp(state.SlideElapsed / CrashSlideSeconds, 0, 1);
 		car.OffTrack = true;
-
-		if (t >= 1 || remaining < 0.0015)
+		if (t >= 1)
 		{
-			car.Progress = zone.ApexProgress;
 			car.Retired = true;
 			car.Status = CarStatus.Retired;
-			state.Phase = OffTrackPhase.Parked;
+			state.Parked = true;
 			return (0, 0);
 		}
-
+		double decel = (1 - t) * (1 - t);
 		return (normalDelta * decel, normalSpeed * decel);
 	}
 }

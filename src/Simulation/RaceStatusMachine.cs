@@ -9,7 +9,7 @@ public sealed class RaceStatusMachine
     {
         [RaceStatus.Formation] = new[] { RaceStatus.Racing, RaceStatus.RedFlag },
         [RaceStatus.Racing] = new[] { RaceStatus.Yellow, RaceStatus.SafetyCar, RaceStatus.Vsc, RaceStatus.RedFlag, RaceStatus.Finished },
-        [RaceStatus.Yellow] = new[] { RaceStatus.Racing, RaceStatus.SafetyCar, RaceStatus.RedFlag, RaceStatus.Finished },
+        [RaceStatus.Yellow] = new[] { RaceStatus.Racing, RaceStatus.SafetyCar, RaceStatus.Vsc, RaceStatus.RedFlag, RaceStatus.Finished },
         [RaceStatus.SafetyCar] = new[] { RaceStatus.Racing, RaceStatus.RedFlag, RaceStatus.Finished }, // races can end under the SC
         [RaceStatus.Vsc] = new[] { RaceStatus.Racing, RaceStatus.SafetyCar, RaceStatus.RedFlag, RaceStatus.Finished },
         [RaceStatus.RedFlag] = new[] { RaceStatus.Racing, RaceStatus.Finished },

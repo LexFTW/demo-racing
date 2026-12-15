@@ -26,6 +26,43 @@ if (args.Contains("online") || args.Contains("weather"))
     return failures == 0 ? 0 : 1;
 }
 
+// Incidents: how often races see crashes, yellows, VSCs and safety cars (no scripted incident any more).
+(int Races, int Crashes, int Opening, int Yellow, int Vsc, int Sc, int Clean) IncidentStats(int races, int laps, int speed)
+{
+    int crashes = 0, opening = 0, yellow = 0, vsc = 0, sc = 0, clean = 0;
+    var tracks = TrackLibrary.All.Keys.OrderBy(k => k).ToList();
+    for (int r = 0; r < races; r++)
+    {
+        string id = tracks[r % tracks.Count];
+        var engine = new RaceEngine(new RaceSimulationConfig((uint)(9000 + r * 7919), id, laps, "astonmartin"), TrackLibrary.Get(id));
+        int raceCrashes = 0;
+        engine.EventRaised += e =>
+        {
+            if (e.Message.StartsWith("Bandera amarilla") || e.Message.StartsWith("Otro accidente") || e.Message.EndsWith("se estrella"))
+            {
+                raceCrashes++;
+                if ((engine.LastSnapshot?.Cars.Max(c => c.Lap) ?? 1) <= 1) opening++;
+            }
+            if (e.Message.StartsWith("Bandera amarilla")) yellow++;
+            if (e.Message == "Virtual safety car") vsc++;
+            if (e.Message.StartsWith("Safety car en")) sc++;
+        };
+        engine.SetSpeed(speed);
+        engine.Start();
+        int guard = 0;
+        while (!engine.IsFinished && guard++ < 200_000) engine.Tick();
+        crashes += raceCrashes;
+        if (raceCrashes == 0) clean++;
+    }
+    return (races, crashes, opening, yellow, vsc, sc, clean);
+}
+if (args.Contains("incidents"))
+{
+    var st = IncidentStats(int.Parse(args.SkipWhile(x => x != "incidents").Skip(1).FirstOrDefault() ?? "66"), 30, 8);
+    Console.WriteLine($"{st.Races} races: {st.Crashes} crashes ({st.Opening} on the opening lap), {st.Yellow} yellows, {st.Vsc} VSC, {st.Sc} safety cars, {st.Clean} clean races");
+    return 0;
+}
+
 var overlapsByTrack = new Dictionary<string, int>();
 var overtakesByTrack = new Dictionary<string, int>();
 
@@ -261,7 +298,13 @@ var a = RunRace("barcelona-circuit", 20260101, 30, 1, out var barcelona, out var
 var b = RunRace("barcelona-circuit", 20260101, 30, 1, out _, out _);
 Check(a == b, "same seed => identical race");
 Check(barcelona.Status == RaceStatus.Finished, "30-lap race reaches the chequered flag");
-Check(scCount >= 1, "yellow flag / safety car after the scripted retirement");
+{
+    // No scripted incident: crashes come from offs and opening-lap contact, and race control picks the flag.
+    var st = IncidentStats(44, 30, 8);
+    double perRace = (double)st.Crashes / st.Races;
+    Check(perRace is > 0.2 and < 1.3 && st.Sc > 0 && st.Vsc > 0 && st.Yellow > st.Sc && st.Clean >= st.Races / 4 && st.Clean < st.Races,
+        $"incidents feel natural: {st.Crashes} crashes in {st.Races} races ({st.Opening} on the opening lap), {st.Sc} safety cars, {st.Vsc} VSC, {st.Clean} clean races");
+}
 Check(barcelona.Cars.Where(c => !c.Retired).All(c => c.PitStopCount >= 1), $"every running car makes at least one tyre stop ({barcelona.Cars.Sum(c => c.PitStopCount)} stops)");
 Check(barcelona.Cars.Where(c => !c.Retired).All(c => c.TyreWear < 0.95), "nobody runs the tyres to destruction");
 
@@ -615,8 +658,8 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         maxCar = Math.Max(maxCar, e.LastSnapshot!.Cars.Max(c => c.Mistakes));
     }
     double perRace = (double)total / races;
-    Check(perRace >= 2 && perRace <= 14 && maxCar <= 6 && seen.Count == 3 && attackerErrors > 0 && defenderErrors > 0,
-        $"battle mistakes: {perRace:0.0} per 30-lap race (max {maxCar} for one car), kinds {string.Join("/", seen)}, attackers {attackerErrors} / defenders {defenderErrors}");
+    Check(perRace >= 2 && perRace <= 17 && maxCar <= 6 && seen.Count == 3 && attackerErrors > 0 && defenderErrors > 0,
+        $"battle mistakes (and opening-lap spins): {perRace:0.0} per 30-lap race (max {maxCar} for one car), kinds {string.Join("/", seen)}, attackers {attackerErrors} / defenders {defenderErrors}");
 }
 
 {

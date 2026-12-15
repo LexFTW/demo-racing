@@ -31,6 +31,17 @@ Instalar en el teléfono:
 
 Si falla la exportación, lo habitual es una ruta mal puesta del JDK/SDK o que falten las plantillas .NET de la misma versión que el editor.
 
+## Accidentes y safety car (`IncidentModel`)
+
+Ya no hay ningún accidente programado (antes un coche siempre se salía en la vuelta 2 y el safety car salía el 60 % de las veces). Ahora los accidentes salen de lo que pasa en pista:
+
+- **Salidas de pista**: cuando un piloto se va fuera (`MistakeKind.OffTrack`, peleando una posición o solo con lluvia) normalmente vuelve a la pista; a veces acaba en las barreras. Es más probable cuanto más rápida es la curva, el doble con lluvia, menos con un piloto regular y mucho más en un circuito urbano sin escapatoria (Mónaco).
+- **Primera vuelta**: con el pelotón apretado en las primeras frenadas, un coche pegado a otro puede tocarle (sobre todo en la T1 y con pilotos agresivos): casi siempre es un trompo y a veces un abandono.
+- **Averías** (ligas): de vez en cuando el coche no llega a boxes y se para en la pista.
+- **Dirección de carrera** decide según dónde y cómo: un coche en la grava o la hierba suele necesitar solo bandera amarilla mientras lo retiran (25-50 s); en las barreras, en una curva rápida, en la primera vuelta, con lluvia o en un circuito urbano hay más probabilidad de **VSC** (todos a un 62 % del ritmo, sin adelantar, una vuelta o dos) o de **safety car** (tras unos segundos de amarilla). Un segundo accidente solo puede empeorar la situación.
+- El coche se queda donde se salió: en la escapatoria si la curva tiene, si no junto a las barreras por el exterior de la curva.
+- En 88 carreras de prueba de 30 vueltas: unos 0,65 accidentes por carrera, algo más de la mitad de las carreras limpias, safety car en una de cada cuatro y VSC en una de cada cinco o seis (`dotnet run -- incidents 88` en `tests/SimTests`).
+
 ## Banderas de los comisarios, accidentes y casco del piloto (v34)
 
 - **Comisarios con bandera** (`MarshalFlags`): cada puesto tiene un comisario que, cuando toca, cambia a la pose con el brazo levantado (`marshal_flag.glb`) y agita la bandera (`flag.glb`, ondea y se balancea con un shader): **amarilla** en los puestos cercanos a un accidente (en todos con safety car o VSC), **roja** en todos con bandera roja y **azul** en el puesto más cercano a un coche que va a ser doblado.
@@ -753,7 +764,7 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
   - La IA reparte a sus técnicos con `AutoPlan`: cada uno donde es más fuerte, el de la pieza siempre en prestaciones, y lidera el mejor líder. Contrata un jefe para cada departamento. El mercado tiene 48 jefes para que siempre queden libres.
 - **Piezas por coche**: al terminar el diseño, las unidades van al almacén y cada una se monta en un coche (**MONTAR C1/C2**). Los dos coches del mismo equipo pueden llevar piezas distintas y rendir distinto.
 - **Desgaste y averías**: cada carrera las piezas montadas pierden un 6 % de estado más un 25 % de lo que les falta de fiabilidad. Por debajo del 50 % de estado rinden algo menos (hasta 3 puntos); el riesgo de verdad es la avería. En invierno las piezas montadas se reconstruyen y empiezan la temporada como nuevas. **REPARAR TODAS** arregla de una vez las que bajan del 70 %. Cada pieza tiene una probabilidad de romperse de (1 − fiabilidad) × 8 %, más un 6 % si está por debajo del 35 % de estado.
-  - En carrera, el coche con la avería vuelve renqueando a su garaje y abandona, sin bandera amarilla.
+  - En carrera, el coche con la avería suele volver renqueando a su garaje y abandona, sin bandera amarilla; una de cada cuatro veces se para en la pista y dirección de carrera actúa como en un accidente (casi siempre VSC).
   - La pieza rota vuelve muy dañada. **REPARAR** la deja nueva por 400 K.
 - **IA**: los equipos de la IA diseñan desde la pretemporada (un diseño a la vez, normalmente equilibrado y para la pieza más atrasada), montan sus mejores piezas en los dos coches y reparan las muy gastadas.
 - En la página Coches ves lo que pide el próximo circuito, el ritmo previsto de cada coche frente a la media de la parrilla, el riesgo de avería y una tabla con los 22 coches.
