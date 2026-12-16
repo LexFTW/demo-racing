@@ -45,7 +45,7 @@ public static class GameServices
     /// The Google OAuth client of type "Web application" that Supabase's Google provider uses: the phone's
     /// account picker asks Google for a token for it. Empty = no native picker (the browser is used).
     /// </summary>
-    public const string DefaultGoogleWebClientId = "";
+    public const string DefaultGoogleWebClientId = "197582024949-d6bs4rn2b4f42gqdoptkkihb6hkolrfs.apps.googleusercontent.com";
 
     private static bool _ready;
     private static ConfigFile _cfg = null!;
