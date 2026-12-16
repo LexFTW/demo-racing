@@ -375,6 +375,14 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         return Done(ApiResult<LeagueResponse>.Ok(league));
     }
 
+    /// <summary>Joins the league whose invitation code this is.</summary>
+    public Task<ApiResult<LeagueResponse>> JoinByCode(AddParticipantRequest req)
+    {
+        var league = FindByJoinCode(req.JoinCode ?? "");
+        if (league == null) return Done(ApiResult<LeagueResponse>.Fail("NotFound", "No hay ninguna liga con ese código", 404));
+        return AddParticipant(league.Id, req);
+    }
+
     /// <summary>Private leagues found by their invitation code (what the join link carries online).</summary>
     public LeagueResponse? FindByJoinCode(string code) =>
         _s.Leagues.FirstOrDefault(l => string.Equals(l.JoinCode, code?.Trim(), StringComparison.OrdinalIgnoreCase));

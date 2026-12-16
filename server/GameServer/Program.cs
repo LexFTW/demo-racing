@@ -100,6 +100,13 @@ app.MapPost("/leagues/{id}/participants", (HttpContext ctx, string id) => Signed
     req.PlayerId = c.UserId;   // you can only join yourself
     return Reply(await api.AddParticipant(id, req));
 }));
+app.MapPost("/leagues/join", Task<IResult> (HttpContext ctx) => Signed(ctx, async c =>
+{
+    var req = await Body<AddParticipantRequest>(ctx);
+    req.PlayerId = c.UserId;
+    if (string.IsNullOrWhiteSpace(req.JoinCode)) return Fail("ValidationError", "Escribe el código de invitación", 400);
+    return Reply(await api.JoinByCode(req));
+}));
 app.MapPost("/leagues/{id}/start", (HttpContext ctx, string id) => AsOwner(ctx, id, async _ => Reply(await api.StartLeague(id))));
 app.MapGet("/leagues/{id}/drivers", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetLeagueDrivers(id))));
 app.MapPost("/leagues/{id}/drivers/{driverId}/train", (HttpContext ctx, string id, string driverId) => Signed(ctx, async c =>

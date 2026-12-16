@@ -225,10 +225,9 @@ public partial class HomeScreen : MenuScreen
         async void Join()
         {
             string c = code.Text.Trim().ToUpperInvariant();
-            // Online the code travels in the join link with the league id; the local server can look it up.
-            var league = GameServices.Local?.FindByJoinCode(c);
-            if (league == null) { Menu.Toast(Menu.Api.IsLocal ? "No hay ninguna liga con ese código" : "Abre el enlace de invitación para unirte", MainMenu.ToastKind.Error); return; }
-            var joined = await Menu.Call(Menu.Api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = Menu.User!.UserId, JoinCode = c }));
+            if (c.Length == 0) { Menu.Toast("Escribe el código de invitación", MainMenu.ToastKind.Error); return; }
+            // The server finds the league by its code (online and on the device alike).
+            var joined = await Menu.Call(Menu.Api.JoinByCode(new AddParticipantRequest { PlayerId = Menu.User!.UserId, JoinCode = c }));
             if (joined == null) return;
             Menu.Toast($"Te has unido a {joined.Name}", MainMenu.ToastKind.Success);
             Menu.Go(new LobbyScreen(joined.Id));

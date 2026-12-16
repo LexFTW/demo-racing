@@ -21,6 +21,7 @@ public interface IGameApi
     Task<ApiResult<LeagueResponse>> GetLeague(string leagueId);                                  // GET  /leagues/{id}
     Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId);                 // GET  /leagues/{id}/participants
     Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req);  // POST /leagues/{id}/participants
+    Task<ApiResult<LeagueResponse>> JoinByCode(AddParticipantRequest req);                       // POST /leagues/join (the code finds the league)
     Task<ApiResult<LeagueResponse>> StartLeague(string leagueId);                                // POST /leagues/{id}/start
     Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId);               // GET  /leagues/{id}/drivers
     Task<ApiResult<LeagueDriverResponse>> TrainDriver(string leagueId, string driverId, TrainDriverRequest req); // POST /leagues/{id}/drivers/{driverId}/train
