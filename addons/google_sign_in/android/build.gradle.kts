@@ -2,7 +2,7 @@
 // (needs the Android SDK: ANDROID_HOME or local.properties sdk.dir) and it copies the .aar to ../bin.
 plugins {
     id("com.android.library") version "8.5.2"
-    id("org.jetbrains.kotlin.android") version "1.9.24"
+    id("org.jetbrains.kotlin.android") version "2.1.0"   // Godot 4.7's library is built with Kotlin 2.1
 }
 
 android {
@@ -13,7 +13,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {
