@@ -11,6 +11,7 @@ namespace DemoRacing.Game;
 /// against the layout the race runs on. Command line (desktop, from the project folder):
 /// <code>
 /// godot --path . -- --bake-track=monaco-circuit                # writes assets/tracks/baked/monaco-circuit.glb (needs a window, not --headless)
+/// godot --path . -- --bake-track=monaco-circuit --bake-out=/tmp/monaco.glb   # somewhere else (tools/blender/tracks/regenerar.sh)
 /// godot --headless --path . -- --check-baked=monaco-circuit     # lists anything standing on the track or pit lane
 /// </code>
 /// The game loads the baked file instead of generating that scenery (TrackBuilder.UseBakedScenery) once
@@ -25,7 +26,7 @@ public static class TrackBaker
         string? Arg(string key) => args.FirstOrDefault(a => a.StartsWith($"--{key}="))?.Split('=', 2)[1];
         if (Arg("bake-track") is { } bake)
         {
-            int code = Bake(host, bake);
+            int code = Bake(host, bake, Arg("bake-out"));
             host.GetTree().Quit(code);
             return true;
         }
@@ -39,7 +40,7 @@ public static class TrackBaker
     }
 
     /// <summary>Generates the circuit and writes its static scenery (everything tagged "bake") to the baked path.</summary>
-    public static int Bake(Node host, string trackId)
+    public static int Bake(Node host, string trackId, string? outPath = null)
     {
         // Multimesh instances live in the rendering server: without one (--headless) they all export at the
         // origin. Bake with a window (it closes by itself).
@@ -50,22 +51,59 @@ public static class TrackBaker
         }
         var layout = new TrackLayout(TrackLibrary.Get(trackId));
         var world = TrackBuilder.Build(layout, useBaked: false);
+        // One node per group (they become collections in Blender), and readable names for the instanced pieces.
         var scenery = new Node3D { Name = trackId };
+        var groups = new Dictionary<string, Node3D>();
         foreach (var child in world.GetChildren().Where(c => c.HasMeta("bake")).ToList())
         {
+            string group = child.HasMeta("bake_group") ? (string)child.GetMeta("bake_group") : "Escenario";
+            if (!groups.TryGetValue(group, out var holder))
+            {
+                holder = new Node3D { Name = group };
+                groups[group] = holder;
+                scenery.AddChild(holder);
+            }
             world.RemoveChild(child);
-            scenery.AddChild(child);
+            holder.AddChild(child);
+        }
+        NameInstances(scenery);
+        // Reference for Blender only (never exported back): the water, whose shader stays generated in the game.
+        foreach (var water in world.GetChildren().OfType<MeshInstance3D>().Where(m => m.Name == "Water"))
+        {
+            var reference = new Node3D { Name = "Referencia" };
+            scenery.AddChild(reference);
+            reference.AddChild(new MeshInstance3D
+            {
+                Name = "Agua",
+                Mesh = water.Mesh,
+                Transform = water.Transform,
+                MaterialOverride = new StandardMaterial3D { ResourceName = "Agua", AlbedoColor = new Color(0.2f, 0.45f, 0.75f) },
+            });
         }
         host.AddChild(scenery);
         var doc = new GltfDocument();
         var state = new GltfState();
         var err = doc.AppendFromScene(scenery, state);
-        string path = ProjectSettings.GlobalizePath(TrackBuilder.BakedPath(trackId));
+        string path = outPath ?? ProjectSettings.GlobalizePath(TrackBuilder.BakedPath(trackId));
         System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         if (err == Error.Ok) err = doc.WriteToFilesystem(state, path);
         GD.Print(err == Error.Ok ? $"[bake] {trackId}: wrote {path}" : $"[bake] {trackId}: failed ({err})");
         world.Free();
         return err == Error.Ok ? 0 : 1;
+    }
+
+    /// <summary>Multimeshes are named after their mesh (the kit piece they repeat) instead of the node type.</summary>
+    private static void NameInstances(Node node)
+    {
+        foreach (var c in node.GetChildren()) NameInstances(c);
+        if (node is MultiMeshInstance3D mmi && mmi.Multimesh?.Mesh is { } mesh)
+        {
+            string name = !string.IsNullOrEmpty(mesh.ResourceName) ? mesh.ResourceName
+                : !string.IsNullOrEmpty(mesh.ResourcePath) ? System.IO.Path.GetFileNameWithoutExtension(mesh.ResourcePath.Split("::")[0])
+                : node.GetParent()?.Name + "_piezas";
+            if (name.EndsWith("_Mesh")) name = name[..^5];
+            node.Name = name.ValidateNodeName();
+        }
     }
 
     /// <summary>

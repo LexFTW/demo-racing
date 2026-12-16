@@ -382,16 +382,36 @@ public static class TrackLibrary
         var rawLine = new List<TrackPoint>(raw.Points.Length / 2);
         for (int i = 0; i < raw.Points.Length; i += 2) rawLine.Add(new TrackPoint(raw.Points[i], raw.Points[i + 1]));
 
-        rawLine = PlaceStartLine(rawLine);
+        // Circuits drawn in Blender come as the final line: evenly spaced, starting on the start line, with
+        // their own heights. They are used as they are, so the race runs exactly where the scenery was built.
+        bool drawn = BlenderLayouts.All.TryGetValue(raw.Id, out var blender);
+        if (drawn)
+        {
+            rawLine = new List<TrackPoint>(blender.Points.Length / 2);
+            for (int i = 0; i < blender.Points.Length; i += 2) rawLine.Add(new TrackPoint(blender.Points[i], blender.Points[i + 1]));
+        }
+        else rawLine = PlaceStartLine(rawLine);
         // The drawn layout is a smoothed version of the traced SVG whose bends are never tighter than the
         // kit's road pieces can follow cleanly. Speeds and braking are computed on that same layout, so
         // cars slow down exactly where the bends you see are.
         // Circuits traced from real GPS data (Monaco) are already clean: no jitter passes, which would also
         // pull narrow hairpins (Mirabeau - Grand Hotel) together.
         bool surveyed = MinRadiusFor.ContainsKey(raw.Id);
-        var drawable = TrackGeometry.SmoothToMinRadius(rawLine, surveyed ? MinRadiusFor[raw.Id] : MinRadiusTrackUnits,
-            allowScale: !surveyed, jitterPasses: surveyed ? 0 : 3);
-        var (line, width, height) = TrackGeometry.PadTrackBounds(drawable);
+        List<TrackPoint> line;
+        double width, height;
+        if (drawn)
+        {
+            // Already in place: the bounds keep the scenery margin beyond the furthest point.
+            line = rawLine;
+            width = line.Max(p => p.X) + TrackGeometry.SceneryMargin;
+            height = line.Max(p => p.Y) + TrackGeometry.SceneryMargin;
+        }
+        else
+        {
+            var drawable = TrackGeometry.SmoothToMinRadius(rawLine, surveyed ? MinRadiusFor[raw.Id] : MinRadiusTrackUnits,
+                allowScale: !surveyed, jitterPasses: surveyed ? 0 : 3);
+            (line, width, height) = TrackGeometry.PadTrackBounds(drawable);
+        }
         double[] headings = TrackGeometry.ComputeHeadings(line);
         var pitLane = Fixed.TryGetValue(raw.Id, out var fixedParts) ? fixedParts.Pit
             : raw.PitForwardBias is { } bias
@@ -423,7 +443,7 @@ public static class TrackLibrary
             Curvature = SignedCurvature(headings, System.Math.Max(length, 1) / line.Count),
             // Pits on the outside of the lap, except where the real pit building is in the infield.
             PitSide = InfieldPits.Contains(raw.Id) ? (interior >= 0 ? 1 : -1) : (interior >= 0 ? -1 : 1),
-            Elevation = TrackElevation.Build(raw.Id, line.Count),
+            Elevation = drawn ? blender.Heights : TrackElevation.Build(raw.Id, line.Count),
             Id = raw.Id,
             Name = raw.Name,
             Width = width,

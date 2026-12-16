@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://lqcsfk54kk85"
-path="res://.godot/imported/monaco-circuit_pitsGarage_tankcoBanner.png-a24a3bffff785bffe77be885a0392850.ctex"
+uid="uid://dh1bjtdm3y5bd"
+path="res://.godot/imported/yasmarina-circuit_billboardLow_tankcoBanner.png-898304e8437637785e377ac9d8b1059a.ctex"
 metadata={
 "vram_texture": false
 }
@@ -13,8 +13,8 @@ generator_parameters={
 
 [deps]
 
-source_file="res://assets/tracks/baked/monaco-circuit_pitsGarage_tankcoBanner.png"
-dest_files=["res://.godot/imported/monaco-circuit_pitsGarage_tankcoBanner.png-a24a3bffff785bffe77be885a0392850.ctex"]
+source_file="res://assets/tracks/baked/yasmarina-circuit_billboardLow_tankcoBanner.png"
+dest_files=["res://.godot/imported/yasmarina-circuit_billboardLow_tankcoBanner.png-898304e8437637785e377ac9d8b1059a.ctex"]
 
 [params]
 

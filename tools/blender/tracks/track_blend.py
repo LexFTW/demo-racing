@@ -1,0 +1,239 @@
+"""Circuits as Blender files: what the game shows is what is in tools/blender/tracks/<id>.blend.
+
+Each .blend has three collections:
+  Trazado   the curve "Trazado": the centre line the race runs on (point 0 on the start line, in driving
+            order, heights included). Edit it and export: the simulator, the AI and the cameras follow it.
+  Generado  what the game generated from the trazado (ground, asphalt, kerbs, walls, stands...), one
+            sub-collection per kind. Retouch it freely; it is only rebuilt when you ask (regenerar).
+  Decorado  everything placed by hand (decorar.py adds the Kenney dressing here). Never rebuilt.
+  Referencia  what the game keeps generating, shown for reference only (the water: the game draws it at
+            this level wherever the ground is lower). Not exported.
+  Biblioteca  hidden: one copy of each Kenney model, which the Decorado pieces share. Not exported.
+
+Run with Blender in the background (python3 with the bpy module works too):
+  blender -b -P track_blend.py -- crear <id> <baked.glb> <trazado.json>   new .blend from a game bake
+  blender -b <id>.blend -P track_blend.py -- exportar <id>               scenery glb + trazado json
+  blender -b <id>.blend -P track_blend.py -- regenerar <id> <baked.glb>  swap Generado for a new bake
+The shell wrappers next to this file (exportar.sh, regenerar.sh) chain these with the game's tools.
+"""
+import json
+import os
+import re
+import sys
+
+import bpy
+from mathutils import Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+TRAZADO, GENERADO, DECORADO, REFERENCIA = "Trazado", "Generado", "Decorado", "Referencia"
+# Collections that stay in Blender: never exported to the game.
+NOT_EXPORTED = (TRAZADO, REFERENCIA, "Biblioteca")
+
+
+def blend_path(track_id):
+    return os.path.join(HERE, f"{track_id}.blend")
+
+
+def baked_path(track_id):
+    return os.path.join(REPO, "assets", "tracks", "baked", f"{track_id}.glb")
+
+
+def trazado_path(track_id):
+    return os.path.join(HERE, f"{track_id}.trazado.json")
+
+
+def collection(name, parent=None):
+    col = bpy.data.collections.get(name)
+    if col is None:
+        col = bpy.data.collections.new(name)
+        (parent or bpy.context.scene.collection).children.link(col)
+    return col
+
+
+# ---------- Trazado ----------
+
+def build_trazado(track_id, json_path):
+    """The centre line as a closed poly curve. Game (x, z, height) -> Blender (x, -z, height)."""
+    data = json.load(open(json_path))
+    col = collection(TRAZADO)
+    old = bpy.data.objects.get(TRAZADO)
+    if old:
+        bpy.data.objects.remove(old, do_unlink=True)
+    curve = bpy.data.curves.new(TRAZADO, "CURVE")
+    curve.dimensions = "3D"
+    spline = curve.splines.new("POLY")
+    pts = data["points"]
+    spline.points.add(len(pts) - 1)
+    for sp, (x, z, h) in zip(spline.points, pts):
+        sp.co = (x, -z, h, 1)
+    spline.use_cyclic_u = True
+    curve.bevel_depth = 0.15
+    obj = bpy.data.objects.new(TRAZADO, curve)
+    obj.show_in_front = True
+    obj["samples"] = data.get("samples", len(pts))
+    obj["track_id"] = track_id
+    mat = bpy.data.materials.get("Trazado") or bpy.data.materials.new("Trazado")
+    mat.diffuse_color = (1.0, 0.85, 0.0, 1)
+    curve.materials.append(mat)
+    col.objects.link(obj)
+    # A flag over the start line, so point 0 is easy to find.
+    flag = bpy.data.objects.get("Salida") or bpy.data.objects.new("Salida", None)
+    flag.empty_display_type = "SINGLE_ARROW"
+    flag.empty_display_size = 6
+    flag.location = (pts[0][0], -pts[0][1], pts[0][2])
+    if flag.name not in col.objects:
+        col.objects.link(flag)
+    return obj
+
+
+def trazado_points(obj):
+    """Points of the curve in driving order, back in game coordinates (x, z, height)."""
+    deps = bpy.context.evaluated_depsgraph_get()
+    spline = obj.data.splines[0]
+    mw = obj.matrix_world
+    if spline.type == "BEZIER":
+        # Evaluated as the curve is drawn.
+        mesh = obj.evaluated_get(deps).to_mesh()
+        # Without bevel the evaluated mesh is a vertex chain in order.
+        verts = [mw @ v.co for v in mesh.vertices]
+        obj.evaluated_get(deps).to_mesh_clear()
+    else:
+        verts = [mw @ Vector(p.co[:3]) for p in spline.points]
+    return [[round(v.x, 5), round(-v.y, 5), round(v.z, 5)] for v in verts]
+
+
+# ---------- Generado ----------
+
+def import_generated(glb_path):
+    """Imports a game bake into Generado/<group>: one sub-collection per group node of the bake."""
+    gen = collection(GENERADO)
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    new = [o for o in bpy.data.objects if o not in before]
+    roots = [o for o in new if o.parent is None]
+    for root in roots:
+        for group in list(root.children):
+            name = group.name.split(".")[0]
+            sub = collection(name) if name == REFERENCIA else collection(name, gen)
+            for o in [group] + list(group.children_recursive):
+                for c in list(o.users_collection):
+                    c.objects.unlink(o)
+                sub.objects.link(o)
+    # The bake root and group nodes are identity transforms: drop them, keeping their children in place.
+    for root in roots:
+        for group in list(root.children):
+            for child in list(group.children):
+                mw = child.matrix_world.copy()
+                child.parent = None
+                child.matrix_world = mw
+            bpy.data.objects.remove(group, do_unlink=True)
+        bpy.data.objects.remove(root, do_unlink=True)
+    for o in bpy.data.objects:
+        if o in before:
+            continue
+        # Kit pieces arrive as "noExport" or numbered nodes: name them after their mesh.
+        # Godot names instanced copies "<mesh>_Mesh <piece><n>": keep the piece.
+        if " " in o.name:
+            o.name = re.sub(r"\d+$", "", o.name.split(" ")[-1]) or o.name
+        o.name = o.name.replace("(Clone)", "")
+        if o.type == "MESH" and (o.name.startswith("noExport") or re.match(r"^\d+(\.\d+)?$", o.name) or o.name.startswith("_")):
+            o.name = re.sub(r"_Mesh$", "", o.data.name.split(" ")[0])
+    return gen
+
+
+def remove_generated():
+    gen = bpy.data.collections.get(GENERADO)
+    if gen is None:
+        return
+    ref = bpy.data.collections.get(REFERENCIA)
+    for col in [gen] + list(gen.children_recursive) + ([ref] if ref else []):
+        for o in list(col.objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+    for col in list(gen.children_recursive):
+        bpy.data.collections.remove(col)
+    for block in (bpy.data.meshes, bpy.data.materials, bpy.data.images):
+        for item in list(block):
+            if item.users == 0:
+                block.remove(item)
+
+
+# ---------- Export ----------
+
+def export_scenery(track_id, out_path=None):
+    """Every collection except Trazado, Referencia and Biblioteca, hidden or not, to the glb the game loads.
+    An object with the custom property no_exportar stays out. The file is not saved afterwards."""
+    out_path = out_path or baked_path(track_id)
+
+    def walk(layer):
+        layer.exclude = layer.name in NOT_EXPORTED
+        layer.hide_viewport = False
+        layer.collection.hide_viewport = False
+        for child in layer.children:
+            if not layer.exclude:
+                walk(child)
+    for child in bpy.context.view_layer.layer_collection.children:
+        walk(child)
+    for o in bpy.context.view_layer.objects:
+        o.hide_set(bool(o.get("no_exportar")))
+        o.hide_viewport = bool(o.get("no_exportar"))
+    bpy.ops.export_scene.gltf(
+        filepath=out_path, export_format="GLB", use_visible=True, export_yup=True,
+        export_apply=True, export_extras=False, export_cameras=False, export_lights=False,
+        export_animations=False)
+    print(f"[track_blend] {track_id}: scenery -> {out_path}")
+
+
+def export_trazado(track_id, out_path=None):
+    obj = bpy.data.objects.get(TRAZADO)
+    if obj is None:
+        raise SystemExit("no Trazado curve in this file")
+    pts = trazado_points(obj)
+    out_path = out_path or trazado_path(track_id)
+    samples = int(obj.get("samples", 720))
+    # Unchanged curve: the file keeps the exact line it carries (tools/trackdata uses it to full precision).
+    if os.path.exists(out_path):
+        old = json.load(open(out_path))
+        if len(old.get("points", [])) == len(pts) and all(
+                abs(a - b) < 1e-3 for p, q in zip(pts, old["points"]) for a, b in zip(p, q)):
+            print(f"[track_blend] {track_id}: trazado unchanged")
+            return
+    json.dump({"id": track_id, "units": "world metres: x, z, height", "samples": samples, "points": pts},
+              open(out_path, "w"))
+    print(f"[track_blend] {track_id}: trazado ({len(pts)} points) -> {out_path}")
+
+
+def save(track_id):
+    # The glTF importer leaves empty "Orphan Nodes" collections behind.
+    for col in list(bpy.data.collections):
+        if col.name.startswith("Orphan Nodes") and not col.all_objects:
+            bpy.data.collections.remove(col)
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path(track_id), compress=True)
+    print(f"[track_blend] {track_id}: saved {blend_path(track_id)}")
+
+
+def main(argv):
+    cmd, track_id = argv[0], argv[1]
+    if cmd != "crear" and os.path.abspath(bpy.data.filepath or "") != blend_path(track_id):
+        bpy.ops.wm.open_mainfile(filepath=blend_path(track_id))
+    if cmd == "crear":
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.context.scene.name = track_id
+        build_trazado(track_id, argv[3])
+        import_generated(argv[2])
+        collection(DECORADO)
+        save(track_id)
+    elif cmd == "exportar":
+        export_trazado(track_id)
+        export_scenery(track_id)
+    elif cmd == "regenerar":
+        remove_generated()
+        import_generated(argv[2])
+        save(track_id)
+    else:
+        raise SystemExit(f"unknown command {cmd}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    main(args)

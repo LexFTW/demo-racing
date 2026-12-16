@@ -35,14 +35,17 @@ public sealed partial class LocalGameApi
         int place = ConstructorsPlace(league, team);
         int maxPrestige = Sponsors.MaxPrestige(place);
         double offices = Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId));
-        // Brands already on this car don't offer again; brands on other cars may (it is a market).
-        var usedBrands = new HashSet<string>(taken.Select(c => c.SponsorId));
+        // Brands already on this car, or already offering for another of its places, don't offer again;
+        // brands on other cars may (it is a market).
+        var usedBrands = new HashSet<string>(taken.Select(c => c.SponsorId)
+            .Concat(_s.SponsorOffers.Where(o => o.LeagueTeamId == team.Id).Select(o => o.SponsorId)));
         foreach (var slot in Sponsors.Slots)
         {
             string name = slot.ToString();
             if (taken.Any(c => c.Slot == name) || _s.SponsorOffers.Any(o => o.LeagueTeamId == team.Id && o.Slot == name)) continue;
             var pool = Sponsors.Brands.Where(b => b.Prestige <= maxPrestige && !usedBrands.Contains(b.Id))
                 .OrderBy(b => Roll($"{league.Id}|{team.Id}|{round}|{name}|{b.Id}")).Take(OffersPerSlot).ToList();
+            usedBrands.UnionWith(pool.Select(b => b.Id));
             foreach (var brand in pool)
             {
                 string key = $"{league.Id}|{team.Id}|{round}|{name}|{brand.Id}|";
@@ -109,7 +112,8 @@ public sealed partial class LocalGameApi
             Slot = offer.Slot, PerRace = terms.PerRace, Bonus = terms.Bonus, Objective = offer.Objective, Races = offer.Races, RacesLeft = offer.Races,
             Paid = terms.Upfront,
         });
-        _s.SponsorOffers.RemoveAll(o => o.LeagueTeamId == team.Id && o.Slot == offer.Slot);
+        // The place is taken, and a brand goes on the car only once: its offers for other places go too.
+        _s.SponsorOffers.RemoveAll(o => o.LeagueTeamId == team.Id && (o.Slot == offer.Slot || o.SponsorId == offer.SponsorId));
         return null;
     }
 

@@ -53,27 +53,27 @@ public static partial class TrackBuilder
         var root = new Node3D { Name = "Track" };
         // Static scenery is tagged "bake" (see Bakeable): it is what TrackBaker exports for Blender and what a
         // baked scene replaces. Everything that moves, lights up or is driven by the race stays generated.
-        Bakeable(root, () => root.AddChild(BuildGround(layout)));
-        Bakeable(root, () => root.AddChild(BuildCircuit(layout)));
-        if (!_street) Bakeable(root, () => { if (BuildEmbankments(layout) is { } bank) root.AddChild(bank); });
-        Bakeable(root, () => AddPitWall(root, layout));
+        Bakeable(root, "Suelo", () => root.AddChild(BuildGround(layout)));
+        Bakeable(root, "Pista", () => root.AddChild(BuildCircuit(layout)));
+        if (!_street) Bakeable(root, "Terraplenes", () => { if (BuildEmbankments(layout) is { } bank) root.AddChild(bank); });
+        Bakeable(root, "Muro de boxes", () => AddPitWall(root, layout));
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
         var crowd = new CrowdBuilder(layout.Def.Id);
-        Bakeable(root, () => AddPitBuildings(root, layout, structures, crowd));
-        Bakeable(root, () => AddGrandstands(root, layout, structures, crowd));
-        Bakeable(root, () => AddPaddock(root, layout, structures));
-        Bakeable(root, () => AddLandmarks(root, layout, structures));
-        Bakeable(root, () => root.AddChild(BuildFoundations(layout, structures)));
+        Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
+        Bakeable(root, "Gradas", () => AddGrandstands(root, layout, structures, crowd));
+        Bakeable(root, "Paddock", () => AddPaddock(root, layout, structures));
+        Bakeable(root, "Monumentos", () => AddLandmarks(root, layout, structures));
+        Bakeable(root, "Cimientos", () => root.AddChild(BuildFoundations(layout, structures)));
         AddStartGantry(root, layout);
-        Bakeable(root, () => AddBillboards(root, layout, structures));
+        Bakeable(root, "Vallas publicitarias", () => AddBillboards(root, layout, structures));
         // Every circuit has floodlights: on for night races, and switched on by the weather when it clouds over or rains.
         AddFloodlights(root, layout, structures);
         // Tyre barriers made in Blender line the whole circuit (the kit's barrier blocks are the fallback).
-        Bakeable(root, () => { if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout); });
+        Bakeable(root, "Barreras", () => { if (!AddTrackWalls(root, layout, structures)) AddBarriers(root, layout); });
         // Braking boards, LED flag panels and Overtake Mode boards.
         TracksideSigns.Build(root, layout, SurfaceReach(layout), structures.Select(st => (st.Position, st.Size)).ToList());
-        Bakeable(root, () =>
+        Bakeable(root, "Paisaje", () =>
         {
             if (_street) BuildMonaco(root, layout, structures);
             else if (IsSilverstone(layout.Def)) BuildSilverstone(root, layout, structures);
@@ -98,15 +98,20 @@ public static partial class TrackBuilder
         return root;
     }
 
-    /// <summary>Tags what <paramref name="add"/> puts under the root as static scenery, unless it marked itself "runtime".</summary>
-    private static void Bakeable(Node3D root, Action add)
+    /// <summary>
+    /// Tags what <paramref name="add"/> puts under the root as static scenery, unless it marked itself "runtime".
+    /// <paramref name="group"/> is the collection it goes in when baked for Blender.
+    /// </summary>
+    private static void Bakeable(Node3D root, string group, Action add)
     {
         int before = root.GetChildCount();
         add();
         for (int k = before; k < root.GetChildCount(); k++)
         {
             var child = root.GetChild(k);
-            if (!child.HasMeta("runtime")) child.SetMeta("bake", true);
+            if (child.HasMeta("runtime")) continue;
+            child.SetMeta("bake", true);
+            child.SetMeta("bake_group", group);
         }
     }
 

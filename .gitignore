@@ -14,3 +14,10 @@ build/
 
 # Android export side files
 *.idsig
+
+# Blender backups and the track data tool's build
+*.blend1
+tools/trackdata/bin/
+tools/trackdata/obj/
+tools/trackdata/global.json
+tools/trackdata/nuget.config

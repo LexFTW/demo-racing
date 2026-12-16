@@ -456,26 +456,57 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 - **Edificios con más detalle y variedad** (`tools/blender/make_monaco.py`): nueve bloques belle époque (crema, salmón, ocre, blanco, rosa, amarillo, melocotón, uno estrecho y otro de piedra) con marcos de piedra en las ventanas, impostas en cada planta, planta baja almohadillada, pilastras en las esquinas, balcones en todas las plantas o en plantas alternas, chimeneas o azoteas con depósito. La tercera fila y el relleno de la ladera usan su versión `_far` (paredes, tejado y ventanas, una quinta parte de triángulos), así que el escenario tiene un 25 % menos de triángulos que antes con más detalle en primera fila.
 - **Borde de calle**: pianos planos pintados de Mónaco (`kerb_monaco`), bordillo de granito al pie del guardarraíl, acera de losas detrás de él (textura en espacio de mundo, la misma en arcenes, muelle y aceras) y guardarraíles con más postes, placas de patrocinio sin marcas y valla anti-escombros de malla de alambre (textura con transparencia).
 - **Boxes** (`MonacoPits`, `tools/blender/make_monaco.py` con `ONLY=pits`): el edificio de boxes permanente del puerto (2004), en vez de los garajes genéricos. Los garajes van entre pilares de piedra crema, cada uno con su rótulo. La planta de hospitality está acristalada, detrás de un balcón con barandilla de vidrio. En la azotea hay una terraza bajo velas blancas, y en las torres de escalera de los extremos ondea la bandera de Mónaco. Mide 12 m de fondo, porque la franja es estrecha.
-- **Escenario horneado** (`assets/tracks/baked/monaco-circuit.glb`): Mónaco se carga desde su versión horneada para poder retocarla en Blender (ver *Circuitos horneados*).
+- **Escenario en Blender** (`tools/blender/tracks/monaco-circuit.blend`): como todos los circuitos (ver *Circuitos en Blender*).
 
-## Circuitos horneados para Blender (`TrackBaker`)
+## Circuitos en Blender (`tools/blender/tracks`)
 
-Un circuito se genera desde sus datos, pero su escenario estático se puede **hornear** a un `.glb`, retocarlo a mano en Blender y que el juego cargue esa versión. La simulación sigue usando los mismos datos del trazado.
+Los 11 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `tools/blender/tracks/<id>.blend`, exportado a `assets/tracks/baked/<id>.glb`. El trazado sobre el que corre la carrera también sale de Blender.
 
-**Qué se hornea y qué no**
-- **Se hornea** (lo que `TrackBuilder` marca como `bake`): el suelo, el asfalto con pianos, escapatorias y pit lane, el muro de boxes, los boxes y gradas (sin público), el paddock, los edificios y monumentos, los cimientos, las vallas publicitarias, los guardarraíles y todo el decorado propio del circuito (en Mónaco: ciudad, muelle, túnel, muros de contención, yates y palmeras).
-- Los materiales que glTF no admite se recuperan por nombre al cargar (el pavimento de Mónaco, mapeado en espacio de mundo).
-- **Sigue generándose**: lo que se mueve o lo controla la carrera, es decir el público, los comisarios, el semáforo de salida, los focos, los carteles de frenada y los paneles LED de banderas, los marcadores de boxes y el agua (su shader no pasa por glTF). Los generadores siguen ejecutándose al cargar, así que la cámara, los carteles y los comisarios se colocan igual que sin hornear.
+**Qué hay en cada `.blend`**
+- **Trazado**: la curva `Trazado` es la línea central de la pista, con sus alturas. El punto 0 es la línea de salida (la flecha `Salida`) y los puntos van en el sentido de la marcha. El simulador, la IA, los boxes, el DRS y las cámaras la siguen. Las referencias por fracción de vuelta (curvas con nombre, zonas de boxes y DRS) siguen valiendo mientras no se cambie mucho el trazado.
+- **Generado**: lo que el juego generó a partir del trazado, en una subcolección por tipo: Suelo, Pista (asfalto, pianos, escapatorias, pit lane), Terraplenes, Muro de boxes, Edificios de boxes, Gradas, Paddock, Monumentos, Cimientos, Vallas publicitarias, Barreras y Paisaje. Se puede retocar libremente.
+- **Decorado**: lo colocado a mano. `Decorado/Kenney` es la decoración con modelos de Kenney que pone `decorar.py`.
+- **Referencia** (no se exporta): el agua. El juego la sigue dibujando con su shader a esa altura allí donde el suelo queda por debajo.
+- **Biblioteca** (oculta, no se exporta): una copia de cada modelo de Kenney. Las piezas de Decorado comparten su malla.
 
-**Flujo de trabajo**
-1. **Hornear**, desde la carpeta del proyecto y con ventana (no `--headless`: las instancias necesitan el renderizador):
-   `godot --path . -- --bake-track=monaco-circuit`
-   Escribe `assets/tracks/baked/monaco-circuit.glb`. **Ojo:** sobrescribe los retoques que hubiera.
-2. **Retocar en Blender**: *File › Import › glTF 2.0* con ese archivo. Cada objeto conserva el nombre de su modelo (`building_pink`, `armco_green`, `yacht_large`…) y las copias comparten malla, así que duplica con **Alt+D** (copia enlazada) para no perder el instanciado. Después, *File › Export › glTF 2.0 (.glb)* al mismo archivo, con las opciones por defecto (+Y arriba).
-3. **Comprobar**: `godot --headless --path . -- --check-baked=monaco-circuit` lista cualquier objeto que se haya quedado encima de la calzada o del pit lane, desde el asfalto hasta la altura de un coche, con su punto de la vuelta. Si no encuentra nada, termina con código 0.
-4. **Probar**: Godot reimporta el `.glb` y el juego lo usa en lugar del escenario generado. Al cargarlo, las copias que comparten malla vuelven a agruparse en multimeshes, así que dibujarlo cuesta lo mismo que la versión generada.
+**Flujo de trabajo** (desde la carpeta del proyecto; las variables `BLENDER` y `GODOT` indican los ejecutables si no están en el PATH)
+1. Abre `tools/blender/tracks/<id>.blend` y retoca lo que quieras. Duplica con **Alt+D** (copia enlazada) para que las copias compartan malla y el juego las dibuje como multimesh. Un objeto con la propiedad `no_exportar` se queda fuera.
+2. `tools/blender/tracks/exportar.sh <id>` (o `todos`) escribe el `.glb` y el trazado (`src/Domain/Track/TrackData.Blender.Generated.cs`, con `tools/trackdata`). Si la curva no se ha tocado, el trazado se conserva exactamente igual, así que las carreras no cambian.
+3. Abre Godot (o `godot --headless --import --path .`) para que reimporte el `.glb`.
+4. Comprueba con `godot --headless --path . -- --check-baked=<id>`. Lista lo que haya quedado encima de la calzada o del pit lane, desde el asfalto hasta la altura de un coche (las pasarelas y los edificios de boxes que vuelan sobre el pit lane salen siempre).
 
-Para volver al circuito generado, borra el `.glb`. Si se cambia la generación de un circuito horneado (sus edificios, muros…), hay que volver a hornearlo para que el cambio se vea.
+**Si cambias el trazado**: `tools/blender/tracks/regenerar.sh <id>`.
+- Exporta la curva nueva, el juego vuelve a generar el circuito a lo largo de ella (`--bake-track=<id> --bake-out=…`, con ventana) y se sustituye la colección Generado.
+- Decorado y las demás colecciones se conservan, pero lo retocado dentro de Generado se pierde: muévelo antes a Decorado.
+- Después hay que revisar que la decoración siga en su sitio. `decorar.py` la vuelve a colocar sola.
+
+**Decoración con Kenney** (`blender -b <id>.blend -P tools/blender/tracks/decorar.py -- <id>`):
+- Vacía `Decorado/Kenney` y lo vuelve a llenar, siempre con la misma semilla.
+- Una pieza solo se coloca si los rayos que se lanzan sobre su base caen en terreno libre (o en el agua, si es un barco) y está a suficiente distancia del trazado, de los árboles, los edificios y las barreras.
+- Pone en todos los circuitos:
+  - cámaras de TV en el exterior de las curvas más cerradas;
+  - torres con pancarta y banderas junto a la salida;
+  - carpas de hospitality cerca del paddock;
+  - farolas;
+  - detalle en el suelo (flores, arbustos y piedras; en Baréin y Yas Marina, rocas, cactus y plantas secas).
+- Según el circuito:
+  - troncos, tocones y rocas en el bosque (Spa, Austria, Brasil);
+  - vallas de madera en los prados (Silverstone, Austria, Spa);
+  - barcas de remo y veleros en el lago de Albert Park;
+  - lanchas y boyas en los puertos de Mónaco y Yas Marina;
+  - sombrillas (Melbourne, Yas Marina, Mónaco).
+
+**Qué sigue generándose en el juego**: lo que se mueve o lo controla la carrera.
+- Es decir: el público, los comisarios, el semáforo, los focos, los carteles de frenada, los paneles LED, los marcadores de boxes y el agua.
+- Los generadores siguen ejecutándose al cargar, así que todo eso se coloca igual que antes.
+- Los materiales que glTF no admite se recuperan por nombre al cargar (el pavimento de Mónaco y Yas Marina).
+- Las copias que comparten malla vuelven a agruparse en multimeshes, así que dibujar el circuito cuesta lo mismo que generado.
+
+Para recrear un `.blend` desde el juego (por ejemplo, de un circuito nuevo):
+1. `godot --path . -- --bake-track=<id> --bake-out=/tmp/<id>.glb`
+2. `cd tools/trackdata && dotnet run -- dump /tmp <id>`
+3. `blender -b -P tools/blender/tracks/track_blend.py -- crear <id> /tmp/<id>.glb /tmp/<id>.trazado.json`
+4. Copia el `.trazado.json` a `tools/blender/tracks`.
 
 ## Radio del equipo
 

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Moves circuit layouts between the game and Blender (see tools/blender/tracks/README.md). Run with dotnet run, from this folder. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Simulation/**/*.cs" />
+    <Compile Include="../../src/Domain/**/*.cs" />
+  </ItemGroup>
+</Project>
