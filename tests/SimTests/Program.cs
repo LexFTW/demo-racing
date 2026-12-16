@@ -16,6 +16,14 @@ void Check(bool ok, string what)
     if (!ok) failures++;
 }
 
+if (args.Contains("gridfit"))
+{
+    foreach (var t in TrackLibrary.All.Values)
+    {
+        Console.WriteLine($"{t.Id} len={t.Length:F0} grid={(22 * RaceEngine.GridSlotTrackUnits):F0} units = {22 * RaceEngine.GridSlotTrackUnits / t.Length:P2} of lap");
+    }
+    return 0;
+}
 OnlineChecks();
 WeatherChecks();
 CarDevelopmentChecks();

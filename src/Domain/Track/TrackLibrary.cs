@@ -226,10 +226,12 @@ public static class TrackLibrary
                 new DrsZone(AustriaLandmarks.T1Exit + 0.010, AustriaLandmarks.T3 - 0.022),
                 new DrsZone(AustriaLandmarks.T3Exit + 0.010, AustriaLandmarks.T4 - 0.024),
             }),
-        // Spa: pit lane on the infield of the start straight, in before the Bus Stop, out before La Source (the
-        // real exit loops inside the hairpin, which an offset lane can't follow). Overtaking on the Kemmel straight and into La Source.
+        // Spa: pit lane on the infield of the start straight, out before La Source (the real exit loops inside
+        // the hairpin, which an offset lane can't follow). In just after the Bus Stop: the real entry leaves at
+        // the chicane, but an offset lane there wiggles with it and drags the pit building into the corner.
+        // Overtaking on the Kemmel straight and into La Source.
         ["spa-circuit"] = (
-            new PitLaneDefinition(SpaLandmarks.PitEntry, SpaLandmarks.PitExit, (SpaLandmarks.PitEntry + 1 + SpaLandmarks.PitExit) / 2 % 1),
+            new PitLaneDefinition(SpaLandmarks.BusStopExit + 0.002, SpaLandmarks.PitExit, (SpaLandmarks.BusStopExit + 0.002 + 1 + SpaLandmarks.PitExit) / 2 % 1),
             new[]
             {
                 new DrsZone(SpaLandmarks.BusStopExit + 0.006, SpaLandmarks.LaSource - 0.012),
@@ -281,6 +283,18 @@ public static class TrackLibrary
         ["austria-circuit"] = 30,       // real GPS layout: Remus and Schlossgold are tight hairpins
         ["madring-circuit"] = 30,       // real GPS layout: T2, the T5-T6 chicane and T20 are tight           // real GPS layout: La Source and the Bus Stop are tight
     };
+
+    /// <summary>
+    /// Grid slot spacing where the straight behind the line is too short for the usual 26 units (22 cars):
+    /// Spa's line sits ~360 m after the Bus Stop, so the back rows were painted in the chicane.
+    /// </summary>
+    private static readonly Dictionary<string, double> GridSlotFor = new()
+    {
+        ["spa-circuit"] = 19,
+    };
+
+    /// <summary>Track units between grid slots on this circuit (two columns, staggered).</summary>
+    public static double GridSlotUnits(string trackId) => GridSlotFor.TryGetValue(trackId, out var v) ? v : Simulation.RaceEngine.GridSlotTrackUnits;
 
     /// <summary>Track units the starting grid needs behind the line (20 slots plus a margin).</summary>
     private const double GridLengthTrackUnits = 22 * 26 + 80; // up to 22 cars (11 teams)

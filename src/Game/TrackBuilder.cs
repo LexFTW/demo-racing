@@ -590,7 +590,7 @@ public static partial class TrackBuilder
         var def = l.Def;
         double laneUnits = Math.Min(Math.Max(def.TrackWidth * 0.3, Simulation.TrafficModel.CarWidth + 1), def.TrackWidth / 2 + 1);
         float lane = (float)laneUnits * TrackLayout.Scale;
-        float slotArc = (float)(RaceEngine.GridSlotTrackUnits / def.Length) * l.LapLength;
+        float slotArc = (float)(TrackLibrary.GridSlotUnits(def.Id) / def.Length) * l.LapLength;
         const float width = 1.25f, length = 1.9f, bar = 0.09f;
         float lift = top + 0.01f;
         var verts = new List<Vector3>();

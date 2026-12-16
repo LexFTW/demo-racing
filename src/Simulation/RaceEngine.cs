@@ -22,7 +22,7 @@ public sealed class RaceEngine
 	private const double BaseDtSeconds = TickIntervalSeconds * TimeScale;
 	private const double YellowDurationSeconds = 6;
 	private const double OvertakeCooldownSeconds = 3;
-	/// <summary>Grid slot spacing in track units (two columns, so ~5 m between cars in the same column).</summary>
+	/// <summary>Grid slot spacing in track units (two columns, so ~5 m between cars in the same column); a circuit can use less (<see cref="TrackLibrary.GridSlotUnits"/>).</summary>
 	public const double GridSlotTrackUnits = 26;
 
 	public static readonly int[] Speeds = { 1, 2, 4, 8 };
@@ -69,7 +69,7 @@ public sealed class RaceEngine
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
 		_control = new SeededRandom(config.Seed ^ 0x5afe7c42u);
-		_cars = RaceGrid.Create(_rng, GridSlotTrackUnits / track.Length, config.StartingGrid);
+		_cars = RaceGrid.Create(_rng, TrackLibrary.GridSlotUnits(track.Id) / track.Length, config.StartingGrid);
 		var climate = config.Climate ?? track.Weather;
 		double length = config.Session switch
 		{
