@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://8j71kwn0ubjb"
-path="res://.godot/imported/bahrain-circuit_NeumaticoRojoLado.png-45fd3e48e174e47c9ca4177bb24b32d5.ctex"
+uid="uid://bobwhu1ismg7h"
+path="res://.godot/imported/bahrain-circuit_NeumaticoLado.png-bb6ec716873828195e1e23cb4687d074.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "4a8fab1ea35087a74ec8641dbcdb1452"
+"md5": "460cbc34c064fdd6f0e361e51abb5d08"
 }
 
 [deps]
 
-source_file="res://assets/tracks/baked/bahrain-circuit_NeumaticoRojoLado.png"
-dest_files=["res://.godot/imported/bahrain-circuit_NeumaticoRojoLado.png-45fd3e48e174e47c9ca4177bb24b32d5.ctex"]
+source_file="res://assets/tracks/baked/bahrain-circuit_NeumaticoLado.png"
+dest_files=["res://.godot/imported/bahrain-circuit_NeumaticoLado.png-bb6ec716873828195e1e23cb4687d074.ctex"]
 
 [params]
 

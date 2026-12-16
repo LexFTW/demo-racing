@@ -40,7 +40,9 @@ LINES = os.path.join(HERE, f"{TRACK}.pianos_barreras.json")
 KERB_IN = 0.06       # over the asphalt edge
 KERB_OUT = 0.58      # beyond the edge (the game's kerb is 0.55)
 STRIPE = 0.7         # length of a red or a white stripe
-WALL_H, WALL_T = 0.4, 0.5   # tyre wall: two rows of tyre stacks (a real tyre ~0.6 m), five tyres high
+WALL_H, WALL_T = 0.45, 0.5  # painted wall in front, two rows of black tyre stacks behind it
+WALL_D = 0.16               # thickness of the painted wall (the rest of WALL_T is tyres)
+FENCE_GAP = 0.2             # fence this far behind WALL_T, clear of the back row of stacks
 PANEL = 1.6          # length of a red or a white panel on the wall
 FENCE_H, FENCE_LEAN = 1.55, 0.25
 POST_EVERY = 2.6
@@ -290,13 +292,15 @@ def net_image():
     return im
 
 
-def mat(name, color, image=None, rough=0.8, metal=0.0):
+def mat(name, color, image=None, rough=0.8, metal=0.0, spec=None):
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes["Principled BSDF"]
     b.inputs["Base Color"].default_value = (*color, 1)
     b.inputs["Roughness"].default_value = rough
     b.inputs["Metallic"].default_value = metal
+    if spec is not None:   # matt rubber: no shine from the floodlights
+        b.inputs["Specular IOR Level"].default_value = spec
     if image:
         t = m.node_tree.nodes.new("ShaderNodeTexImage")
         t.image = image
@@ -309,8 +313,8 @@ def mat(name, color, image=None, rough=0.8, metal=0.0):
     return m
 
 
-TYRE_D = 0.3          # diameter of a tyre stack (world units; a little over a real tyre, so it reads from the car)
-TYRE_LAYERS = 4
+TYRE_D = 0.26         # diameter of a tyre stack (world units; a little over a real tyre, so it reads from the car)
+TYRE_LAYERS = 5
 SEGS = 6   # low-poly: six sides, smooth shaded
 
 
@@ -344,12 +348,12 @@ def stack_mesh(name, rgb):
     old = bpy.data.meshes.get(name)
     if old:
         bpy.data.meshes.remove(old)
-    side = mat(name + "Lado", (1, 1, 1), image=stack_side_image(name + "Lado", rgb), rough=0.9)
+    side = mat(name + "Lado", (1, 1, 1), image=stack_side_image(name + "Lado", rgb), rough=1.0, spec=0.0)
     for l in list(side.node_tree.links):
         if l.to_socket.name == "Alpha":
             side.node_tree.links.remove(l)
-    rubber = mat(name + "Goma", tuple(((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb), rough=0.85)
-    inner = mat("NeumaticoInterior", (0.012, 0.012, 0.013), rough=0.95)
+    rubber = mat(name + "Goma", tuple(((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb), rough=1.0, spec=0.0)
+    inner = mat("NeumaticoInterior", (0.012, 0.012, 0.013), rough=1.0, spec=0.0)
     r = TYRE_D / 2
     H = TYRE_LAYERS * 0.1
     rings = [  # (radius, height): top of the column, rounded edge onto the sidewall, hole lip, hole bottom
@@ -407,7 +411,8 @@ def place_stacks(secs, ground, col, meshes):
         return 0
     total = secs[-1][5]
     placed = 0
-    for row, depth, shift in ((0, 0.26, 0.0), (1, 0.74, 0.5)):
+    w = WALL_D / WALL_T
+    for row, depth, shift in ((0, w + 0.28, 0.0), (1, w + 0.72, 0.5)):
         k = 0
         s = TYRE_D * (0.5 + shift)
         seg = 0
@@ -439,7 +444,8 @@ def build_barriers(line, ground, col):
     white = mat("CintaBlanca", (0.86, 0.86, 0.86), rough=0.6)
     steel = mat("PosteValla", (0.33, 0.35, 0.38), rough=0.4, metal=0.7)
     net = mat("RedValla", (1, 1, 1), image=net_image())
-    MAT = [steel, red, white, steel, net]
+    concrete = mat("MuroBlanco", (0.78, 0.78, 0.76), rough=0.8)
+    MAT = [concrete, red, white, steel, net]
     verts, faces, fmat, uvs = [], [], [], []
 
     def quad(a, b, c, d, m, uv=None):
@@ -451,7 +457,7 @@ def build_barriers(line, ground, col):
 
     posts = 0
     stacks = 0
-    stack_meshes = [stack_mesh("NeumaticoRojo", (178, 20, 26)), stack_mesh("NeumaticoBlanco", (228, 228, 224))]
+    stack_meshes = [stack_mesh("Neumatico", (30, 30, 32))] * 2
     for side in (1, -1):
         vals = line[side]
         flags = [v is not None for v in vals]
@@ -481,8 +487,8 @@ def build_barriers(line, ground, col):
                     t = a + k + f
                     front = lateral(t, side * (l - WALL_T / 2))
                     back = lateral(t, side * (l + WALL_T / 2))
-                    fence = lateral(t, side * (l + WALL_T / 2 + 0.05))
-                    lean = lateral(t, side * (l + WALL_T / 2 + 0.05 - FENCE_LEAN))
+                    fence = lateral(t, side * (l + WALL_T / 2 + FENCE_GAP))
+                    lean = lateral(t, side * (l + WALL_T / 2 + FENCE_GAP - FENCE_LEAN))
                     mid = (front + back) / 2
                     if last is not None:
                         arc += (mid - last).length
@@ -494,13 +500,12 @@ def build_barriers(line, ground, col):
                 f1, b1, n1, l1, z1, a1 = s1
                 lo = -0.15  # into the ground: no gap under the wall on slopes
                 panel = MAT.index(red) if int(((a0 + a1) / 2) / PANEL) % 2 == 0 else MAT.index(white)
-                # Track face: the conveyor belt bolted across the stacks (painted red / white), with its
-                # thickness (top edge and back); the stacks themselves are separate pieces (place_stacks).
-                belt_h = TYRE_LAYERS * 0.1 - 0.05
-                fb0 = f0.lerp(b0, 0.05); fb1 = f1.lerp(b1, 0.05)
-                quad((f0.x, f0.y, z0 + lo), (f1.x, f1.y, z1 + lo), (f1.x, f1.y, z1 + belt_h), (f0.x, f0.y, z0 + belt_h), panel)
-                quad((f0.x, f0.y, z0 + belt_h), (f1.x, f1.y, z1 + belt_h), (fb1.x, fb1.y, z1 + belt_h), (fb0.x, fb0.y, z0 + belt_h), panel)
-                quad((fb0.x, fb0.y, z0 + belt_h), (fb1.x, fb1.y, z1 + belt_h), (fb1.x, fb1.y, z1 + lo), (fb0.x, fb0.y, z0 + lo), MAT.index(steel))
+                # The painted wall: red / white panels on the track face, white concrete on top and behind;
+                # the tyre stacks stand behind it (place_stacks).
+                wb0 = f0.lerp(b0, WALL_D / WALL_T); wb1 = f1.lerp(b1, WALL_D / WALL_T)
+                quad((f0.x, f0.y, z0 + lo), (f1.x, f1.y, z1 + lo), (f1.x, f1.y, z1 + WALL_H), (f0.x, f0.y, z0 + WALL_H), panel)
+                quad((f0.x, f0.y, z0 + WALL_H), (f1.x, f1.y, z1 + WALL_H), (wb1.x, wb1.y, z1 + WALL_H), (wb0.x, wb0.y, z0 + WALL_H), MAT.index(concrete))
+                quad((wb0.x, wb0.y, z0 + WALL_H), (wb1.x, wb1.y, z1 + WALL_H), (wb1.x, wb1.y, z1 + lo), (wb0.x, wb0.y, z0 + lo), MAT.index(concrete))
                 # Net: straight up from the wall's back edge, then leaning in over the wall.
                 u0, u1 = a0 / 0.5, a1 / 0.5
                 top0, top1 = z0 + FENCE_H, z1 + FENCE_H
@@ -508,6 +513,9 @@ def build_barriers(line, ground, col):
                      MAT.index(net), ((u0, 0), (u1, 0), (u1, (FENCE_H - 0.25 - WALL_H) / 0.5), (u0, (FENCE_H - 0.25 - WALL_H) / 0.5)))
                 quad((n0.x, n0.y, top0 - 0.25), (n1.x, n1.y, top1 - 0.25), (l1.x, l1.y, top1), (l0.x, l0.y, top0),
                      MAT.index(net), ((u0, 0), (u1, 0), (u1, 0.7), (u0, 0.7)))
+            for (f, b_, _, _, z, _) in (secs[0], secs[-1]):   # close the ends of the wall
+                w_ = f.lerp(b_, WALL_D / WALL_T)
+                quad((f.x, f.y, z - 0.15), (w_.x, w_.y, z - 0.15), (w_.x, w_.y, z + WALL_H), (f.x, f.y, z + WALL_H), MAT.index(concrete))
             stacks += place_stacks(secs, ground, col, stack_meshes)
             # Posts: a square tube up the back of the wall, bent in at the top.
             next_post = 0.0
