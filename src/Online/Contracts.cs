@@ -358,6 +358,90 @@ public sealed class LeagueDriverResponse
     public Dictionary<string, int> Trained { get; set; } = new();
     /// <summary>Experience gained in the last Grand Prix (for the screen).</summary>
     public int LastXp { get; set; }
+    /// <summary>Season salary while he has a seat (0 for a free agent).</summary>
+    public long Salary { get; set; }
+    /// <summary>Races done when he last changed team (he can't move again until the next race).</summary>
+    public int? MovedAtRound { get; set; }
+}
+
+/// <summary>A driver without a seat: anyone may sign him straight away.</summary>
+public sealed class FreeAgentResponse
+{
+    public string DriverId { get; set; } = "";
+    /// <summary>Paid once on signing.</summary>
+    public long SigningFee { get; set; }
+    /// <summary>His season salary from then on.</summary>
+    public long Salary { get; set; }
+}
+
+/// <summary>A driver of another team on the market: what his team would want for him.</summary>
+public sealed class ListedDriverResponse
+{
+    public string DriverId { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    /// <summary>For a computer-run team, the fee it accepts; null for another player (they decide).</summary>
+    public long? AskingFee { get; set; }
+    public long Salary { get; set; }
+    /// <summary>Why he can't be bought now (he just moved), or null.</summary>
+    public string? Locked { get; set; }
+}
+
+public static class TransferStatus
+{
+    public const string Pending = "PENDING";
+    public const string Accepted = "ACCEPTED";
+    public const string Rejected = "REJECTED";
+    public const string Withdrawn = "WITHDRAWN";
+    public const string Expired = "EXPIRED";
+}
+
+/// <summary>An offer from one team (the buyer) for a driver of another, with the fee and who leaves to make room.</summary>
+public sealed class DriverTransferResponse
+{
+    public string Id { get; set; } = "";
+    public string DriverId { get; set; } = "";
+    public string FromLeagueTeamId { get; set; } = "";
+    public string ToLeagueTeamId { get; set; } = "";
+    public long Fee { get; set; }
+    /// <summary>The buyer's driver who leaves for a free agent (null if the buyer has a free seat).</summary>
+    public string? ReleaseDriverId { get; set; }
+    public string Status { get; set; } = TransferStatus.Pending;
+    /// <summary>Races done when it was made (it lapses at the next race).</summary>
+    public int Round { get; set; }
+    public string? Message { get; set; }
+}
+
+public sealed class DriverMarketResponse
+{
+    /// <summary>False during the auction (the market opens once it is over).</summary>
+    public bool Open { get; set; }
+    public List<FreeAgentResponse> FreeAgents { get; set; } = new();
+    public List<ListedDriverResponse> Listed { get; set; } = new();
+    /// <summary>Offers for your drivers.</summary>
+    public List<DriverTransferResponse> Incoming { get; set; } = new();
+    /// <summary>Your offers (this round's, whatever came of them).</summary>
+    public List<DriverTransferResponse> Outgoing { get; set; } = new();
+    /// <summary>What letting a driver go costs (a share of his salary).</summary>
+    public double ReleaseShare { get; set; }
+}
+
+public sealed class SignFreeAgentRequest
+{
+    public string DriverId { get; set; } = "";
+    /// <summary>Your driver who leaves (required when both seats are taken).</summary>
+    public string? ReleaseDriverId { get; set; }
+}
+
+public sealed class TransferOfferRequest
+{
+    public string DriverId { get; set; } = "";
+    public long Fee { get; set; }
+    public string? ReleaseDriverId { get; set; }
+}
+
+public sealed class RespondTransferRequest
+{
+    public bool Accept { get; set; }
 }
 
 public sealed class SponsorOfferResponse

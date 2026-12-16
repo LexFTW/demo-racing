@@ -181,7 +181,7 @@ public partial class LeagueScreen
 
     private string PhaseText(LeagueResponse league) => league.Status switch
     {
-        LeagueStatus.DriverAuction => $"Subasta de pilotos, ronda {Math.Min(4, 1 + ((_timeline?.Day ?? 0) - league.SeasonStartDay) * 4 / Math.Max(1, league.AuctionDays))} de 4: puja en Equipo › Subastas.",
+        LeagueStatus.DriverAuction => $"Subasta de pilotos, ronda {Math.Min(4, 1 + ((_timeline?.Day ?? 0) - league.SeasonStartDay) * 4 / Math.Max(1, league.AuctionDays))} de 4.",
         LeagueStatus.StaffNegotiations => "Ficha a tu personal en Equipo › Mercado.",
         LeagueStatus.Preseason => $"Pretemporada: prepara el coche para el {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
         LeagueStatus.Offseason or LeagueStatus.Closed => ChampionText(),
@@ -293,7 +293,8 @@ public partial class LeagueScreen
         Page.Cars => "Coche › Piezas",
         Page.Factory => "Coche › Fábrica",
         Page.Rules => "Campeonato › Reglamento",
-        Page.Auctions => "Equipo › Subastas",
+        Page.Auctions => "Subasta de pilotos",
+        Page.DriverMarket => "Equipo › Fichajes",
         Page.Market => "Equipo › Mercado",
         Page.Facilities => "Sede › Instalaciones",
         _ => "",

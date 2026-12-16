@@ -28,7 +28,7 @@ public partial class LeagueScreen
         var drivers = mine?.DriverIds.Select(id => _drivers.FirstOrDefault(d => d.DriverId == id)).Where(d => d != null).Select(d => d!).ToList() ?? new();
         if (mine == null || team == null || drivers.Count == 0)
         {
-            stage.AddChild(Ui.Paragraph(_league?.Status == LeagueStatus.DriverAuction ? "Todavía no tienes pilotos: consíguelos en Equipo › Subastas." : "Sin pilotos en plantilla."));
+            stage.AddChild(Ui.Paragraph(_league?.Status == LeagueStatus.DriverAuction ? "Todavía no tienes pilotos: consíguelos en la subasta." : "Sin pilotos en plantilla."));
             return stage;
         }
         _driverSeat = Math.Clamp(_driverSeat, 1, drivers.Count);

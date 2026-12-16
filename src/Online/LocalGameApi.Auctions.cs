@@ -64,7 +64,8 @@ public sealed partial class LocalGameApi
     private void SeedLeagueDrivers(LeagueResponse league)
     {
         if (_s.Drivers.Any(d => d.LeagueId == league.Id)) return;
-        foreach (var d in Drivers.All) _s.Drivers.Add(ToLeagueDriver(d, league.Id));
+        // The grid's drivers and the free agents: more drivers than seats, so the auction leaves some unsold.
+        foreach (var d in Drivers.All.Concat(Drivers.Reserves)) _s.Drivers.Add(ToLeagueDriver(d, league.Id));
     }
 
     public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId)
@@ -319,6 +320,13 @@ public sealed partial class LocalGameApi
         }
         Resolve(league);
         extra.AuctionRound = 5;
+        // The auction never comes back: what is left of the transfer budget goes into the team's cash,
+        // which pays for the driver market from now on.
+        foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
+        {
+            t.Finances.Balance += t.Finances.TransferBudget;
+            t.Finances.TransferBudget = 0;
+        }
         league.Status = LeagueStatus.StaffNegotiations;
         Publish(league.Id, "DriverAuctionsResolved", new { leagueId = league.Id });
     }
@@ -379,7 +387,8 @@ public sealed partial class LocalGameApi
         var unsold = auctions.Where(a => a.Winner == null)
             .Select(a => _s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == a.DriverId))
             .OrderByDescending(d => d.Overall).ToList();
-        // Free seats go round the teams in a league-specific order (every car is equal).
+        // Free seats go round the teams in a league-specific order (every car is equal); whoever is still
+        // unsold after that is a free agent on the driver market.
         var order = teams.Values.OrderBy(t => Roll(league.Id + t.TeamId)).ToList();
         foreach (var d in unsold)
         {
@@ -396,10 +405,14 @@ public sealed partial class LocalGameApi
         team.DriverIds.Add(driverId);
         var d = _s.Drivers.First(x => x.LeagueId == team.LeagueId && x.DriverId == driverId);
         // Season salary: a fifth of the market value, from the driver payroll.
-        team.Finances.DriverPayroll.Committed += d.MarketValue / 5;
+        d.Salary = DriverSalary(d);
+        team.Finances.DriverPayroll.Committed += d.Salary;
     }
 
-    /// <summary>Each team's two drivers (league driver ids = <see cref="Drivers.KeyOf"/>) for the race.</summary>
-    public Dictionary<string, List<string>> Lineup(string leagueId) =>
-        _s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
+    /// <summary>Each team's two drivers (league driver ids = <see cref="Drivers.KeyOf"/>) for the race (an empty seat gets a free agent first).</summary>
+    public Dictionary<string, List<string>> Lineup(string leagueId)
+    {
+        if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is { } league && FillEmptySeats(league)) Commit();
+        return _s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
+    }
 }

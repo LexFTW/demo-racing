@@ -15,14 +15,17 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery }
+    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
 
-    /// <summary>The five sections of the bottom bar, each with its pages (the first one opens by default).</summary>
+    /// <summary>
+    /// The five sections of the bottom bar, each with its pages (the first one opens by default). The driver
+    /// auction is not among them: while it runs it is the only screen of the league, and afterwards it is gone.
+    /// </summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
     {
         ("Paddock", "home", new[] { Page.Summary }),
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid, Page.Livery }),
-        ("Equipo", "users", new[] { Page.Drivers, Page.Personal, Page.Market, Page.Auctions }),
+        ("Equipo", "users", new[] { Page.Drivers, Page.DriverMarket, Page.Personal, Page.Market }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
         ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances }),
     };
@@ -34,7 +37,8 @@ public partial class LeagueScreen : MenuScreen
         Page.Grid => "Parrilla",
         Page.Drivers => "Pilotos",
         Page.Personal => "Personal",
-        Page.Market => "Mercado",
+        Page.Market => "Mercado de personal",
+        Page.DriverMarket => "Fichajes",
         Page.Auctions => "Subastas",
         Page.Calendar => "Calendario",
         Page.Standings => "Clasificación",
@@ -87,10 +91,16 @@ public partial class LeagueScreen : MenuScreen
         await LoadCars();
         _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
         _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
+        if (AuctionPhase) _page = Page.Auctions;
+        else if (_page == Page.Auctions) _page = Page.DriverMarket;
         if (_page == Page.Sponsors) await LoadSponsors();
-        if (_page is Page.Auctions or Page.Drivers || _league.Status == LeagueStatus.DriverAuction) await LoadAuctions();
+        if (_page == Page.DriverMarket) await LoadMarket();
+        if (AuctionPhase) await LoadAuctions();
         Build();
     }
+
+    /// <summary>The league's first stage: until the driver auction ends, it is all there is.</summary>
+    private bool AuctionPhase => _league?.Status == LeagueStatus.DriverAuction;
 
     private async Task LoadAuctions()
     {
@@ -128,7 +138,24 @@ public partial class LeagueScreen : MenuScreen
                 if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);
                 break;
             case "DriverAuctionsResolved":
-                Menu.Toast("Subastas resueltas: ya conoces a tus pilotos", MainMenu.ToastKind.Success);
+                Menu.Toast("Subasta resuelta: ya conoces a tus pilotos y se abre el mercado de fichajes", MainMenu.ToastKind.Success);
+                _ = Refresh();
+                break;
+            case "TransferOffered":
+                if (message.Payload.TryGetProperty("sellerTeamId", out var st) && st.GetString() == MyTeam?.Id)
+                {
+                    Menu.Toast("Te han hecho una oferta por un piloto: míralo en Equipo › Fichajes");
+                    if (_page == Page.DriverMarket) _ = Refresh();
+                }
+                break;
+            case "TransferAnswered":
+                if (message.Payload.TryGetProperty("buyerTeamId", out var bt) && bt.GetString() == MyTeam?.Id
+                    && message.Payload.TryGetProperty("status", out var status))
+                {
+                    Menu.Toast(status.GetString() == TransferStatus.Accepted ? "¡Han aceptado tu oferta! Ya es tu piloto" : "Han rechazado tu oferta",
+                        status.GetString() == TransferStatus.Accepted ? MainMenu.ToastKind.Success : MainMenu.ToastKind.Info);
+                    _ = Refresh();
+                }
                 break;
         }
     }
@@ -142,6 +169,15 @@ public partial class LeagueScreen : MenuScreen
         Ui.Clear(this);
         AddChild(BuildHeader());
         _body = Ui.VBox(16);
+        if (AuctionPhase)
+        {
+            // Everyone starts from the same place: no car, team or money screens until the drivers are shared out.
+            _page = Page.Auctions;
+            AddChild(BuildAuctionBanner());
+            AddChild(BuildAuctionStage());
+            return;
+        }
+        if (_page == Page.Auctions) _page = Page.DriverMarket;
         var section = Sections.First(x => x.Pages.Contains(_page));
         if (section.Pages.Length > 1) AddChild(BuildTabs(section.Pages));
         if (_page == Page.Summary) AddChild(BuildPaddock());
@@ -149,7 +185,6 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Cars) AddChild(BuildCarStage());
         else if (_page == Page.Livery) AddChild(BuildLiveryPage());
         else if (_page == Page.Drivers) AddChild(BuildDrivers());
-        else if (_page == Page.Auctions) AddChild(BuildAuctionStage());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
         if (keep > 0) RestoreScroll(keep);
@@ -161,7 +196,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Rules: BuildRules(); break;
             case Page.Personal: BuildPersonal(); break;
             case Page.Market: BuildMarket(); break;
-            case Page.Auctions: break;
+            case Page.DriverMarket: BuildDriverMarket(); break;
             case Page.Finances: BuildFinances(); break;
             case Page.Sponsors: BuildSponsorsPage(); break;
             case Page.Calendar: BuildCalendar(); break;
@@ -173,6 +208,16 @@ public partial class LeagueScreen : MenuScreen
     }
 
     private Page? _builtPage;
+
+    /// <summary>What the auction stage is about, above it (the only screen while it runs).</summary>
+    private Control BuildAuctionBanner()
+    {
+        var card = Ui.Card(new Color(Ui.Warning, 0.1f), Ui.Warning, 22, 12);
+        var v = Ui.VBox(4, card);
+        v.AddChild(Ui.Label("ETAPA INICIAL · SUBASTA DE PILOTOS", 20, Ui.Warning, Ui.Black));
+        v.AddChild(Ui.Paragraph("Todos los equipos empiezan igual: mismo coche, mismo dinero y ningún piloto. Puja por tus dos pilotos. El resto de la liga se abre al acabar la subasta, que no se repite: después, los pilotos se fichan en el mercado.", 17, Ui.TextSecondary));
+        return card;
+    }
 
     private async void RestoreScroll(int value)
     {
@@ -296,7 +341,7 @@ public partial class LeagueScreen : MenuScreen
         grid.AddThemeConstantOverride("v_separation", 18);
         _body.AddChild(grid);
         grid.AddChild(MoneyCard("Caja", f.Balance, "Lo que dejan las carreras: ingresos menos gastos de cada Gran Premio."));
-        grid.AddChild(MoneyCard("Presupuesto de fichajes", f.TransferBudget, "Para pujar por pilotos en las subastas."));
+        if (f.TransferBudget > 0) grid.AddChild(MoneyCard("Presupuesto de fichajes", f.TransferBudget, "Para pujar por pilotos en la subasta inicial; lo que sobre pasa a la caja."));
         grid.AddChild(MoneyCard("Presupuesto de desarrollo", f.DevelopmentBudget, "Para desarrollar las piezas del coche."));
         grid.AddChild(PayrollCard("Nómina de pilotos", f.DriverPayroll, "por temporada"));
         grid.AddChild(PayrollCard("Nómina de personal", f.StaffPayroll, "por semana"));

@@ -75,6 +75,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<SeasonSummary> History { get; set; } = new();
         public List<SponsorContractResponse> SponsorContracts { get; set; } = new();
         public List<SponsorOfferResponse> SponsorOffers { get; set; } = new();
+        public List<DriverTransferResponse> Transfers { get; set; } = new();
     }
 
     /// <summary>The vote for the next era (one per league and season).</summary>
@@ -280,8 +281,9 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         if (team.AssignedPlayerId != null && team.AssignedPlayerId != playerId) return Done(Conflict<LeagueTeamResponse>("Ese equipo ya tiene manager"));
         foreach (var other in _s.LeagueTeams.Where(t => t.LeagueId == leagueId && t.AssignedPlayerId == playerId)) other.AssignedPlayerId = null;
         team.AssignedPlayerId = playerId;
-        Commit();
         Publish(leagueId, "LeagueTeamAssigned", new { leagueTeamId, playerId });
+        TryAutoStart(league);
+        Commit();
         return Done(ApiResult<LeagueTeamResponse>.Ok(team));
     }
 
@@ -377,24 +379,44 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     public LeagueResponse? FindByJoinCode(string code) =>
         _s.Leagues.FirstOrDefault(l => string.Equals(l.JoinCode, code?.Trim(), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Why the league can't start yet (null: it can).</summary>
+    private string? StartBlocker(LeagueResponse league)
+    {
+        if (league.Players.Count < league.MaxPlayers) return "No se puede iniciar la liga hasta que todos los jugadores se hayan unido";
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
+        if (league.Players.Any(p => teams.All(t => t.AssignedPlayerId != p))) return "No se puede iniciar la liga hasta que todos los jugadores hayan elegido equipo";
+        return null;
+    }
+
+    /// <summary>Once every player has joined and picked a team, the league starts by itself with the driver auction.</summary>
+    private void TryAutoStart(LeagueResponse league)
+    {
+        if (league.Status == LeagueStatus.Waiting && StartBlocker(league) == null) Begin(league);
+    }
+
     public Task<ApiResult<LeagueResponse>> StartLeague(string leagueId)
     {
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<LeagueResponse>("Liga"));
+        // Already started by itself when the last team was picked.
+        if (league.Status == LeagueStatus.DriverAuction) return Done(ApiResult<LeagueResponse>.Ok(league));
         if (league.Status != LeagueStatus.Waiting) return Done(Conflict<LeagueResponse>("La liga ya ha empezado"));
-        if (league.Players.Count < league.MaxPlayers)
-            return Done(Conflict<LeagueResponse>("No se puede iniciar la liga hasta que todos los jugadores se hayan unido"));
-        var teams = _s.LeagueTeams.Where(t => t.LeagueId == leagueId).ToList();
-        if (league.Players.Any(p => teams.All(t => t.AssignedPlayerId != p)))
-            return Done(Conflict<LeagueResponse>("No se puede iniciar la liga hasta que todos los jugadores hayan elegido equipo"));
+        if (StartBlocker(league) is { } blocker) return Done(Conflict<LeagueResponse>(blocker));
+        Begin(league);
+        Commit();
+        return Done(ApiResult<LeagueResponse>.Ok(league));
+    }
+
+    /// <summary>The league starts: everyone goes into the driver auction (the only thing open until it ends).</summary>
+    private void Begin(LeagueResponse league)
+    {
+        string leagueId = league.Id;
         league.Status = LeagueStatus.DriverAuction;
         StartCalendar(league);
         SeedLeagueDrivers(league);
         SeedLeagueStaff(league);
         CreateAuctions(league);
-        Commit();
         Publish(leagueId, "LeagueStarted", new { leagueId });
-        return Done(ApiResult<LeagueResponse>.Ok(league));
     }
 
     public Task<ApiResult<List<ParticipantResponse>>> FillWithBots(string leagueId)
@@ -418,6 +440,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             }
             n++;
         }
+        TryAutoStart(league);
         Commit();
         return Done(ApiResult<List<ParticipantResponse>>.Ok(league.Players.Select(User).ToList()));
     }

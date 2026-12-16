@@ -109,6 +109,18 @@ public static class Drivers
 
 	public static IReadOnlyList<Driver> All => _all;
 
+	/// <summary>Number of drivers without a seat on the grid (the leagues' free agents).</summary>
+	public const int ReserveCount = 12;
+
+	private static IReadOnlyList<Driver>? _reserves;
+
+	/// <summary>
+	/// Drivers without a seat: the free agents a league starts with (those the auction leaves unsold join
+	/// them). Not on the grid until a lineup seats one (<see cref="UseLineup"/>). From the roster when there
+	/// is one (the next best after the 22 on the grid), else generated, rated below the grid.
+	/// </summary>
+	public static IReadOnlyList<Driver> Reserves => _reserves ??= GeneratedReserves(new HashSet<string>());
+
 	/// <summary>
 	/// How much of the drivers' pace rating counts (the era's <see cref="Era.DriverScale"/>; 1 = the
 	/// roster's full spread). Set by the game for each weekend; the tests keep 1.
@@ -124,7 +136,30 @@ public static class Drivers
 	public static void UseGenerated()
 	{
 		Set(Generated());
+		_reserves = GeneratedReserves(new HashSet<string>());
 		FromRoster = false;
+	}
+
+	private static readonly string[] ReserveFirst = { "Jonas", "Marco", "Tomás", "Ilya", "Rafael", "Sven", "Adrien", "Kenta", "Luca", "Diego", "Niklas", "Pablo", "Arvid", "Owen" };
+	private static readonly string[] ReserveLast = { "Vidal", "Strand", "Ricci", "Moran", "Bauer", "Leclair", "Ogawa", "Petrov", "Duarte", "Fischer", "Lowe", "Navarro", "Holm", "Sato" };
+
+	/// <summary>Generated free agents: young hopefuls and veterans, rated below the grid's own drivers.</summary>
+	private static List<Driver> GeneratedReserves(HashSet<string> takenSurnames)
+	{
+		var list = new List<Driver>();
+		for (int k = 0; list.Count < ReserveCount && k < ReserveFirst.Length * 2; k++)
+		{
+			string last = ReserveLast[k % ReserveLast.Length];
+			if (takenSurnames.Contains(last)) continue;
+			int Rate(int salt) => 30 + (k * salt + salt * 5) % 41; // 30..70
+			int pace = 28 + k * 11 % 30;                             // 28..57: below the grid
+			list.Add(new Driver(
+				Id: $"res-gen-{k + 1}", TeamId: "", Name: $"{ReserveFirst[k % ReserveFirst.Length]} {last}",
+				Number: 40 + k, Skill: 1 + (pace - 50) * (RosterEntry.SkillPerPoint / RosterEntry.Spread), Riskiness: 0.3 + k * 7 % 10 / 20.0,
+				Abilities: new DriverAbilities(Pace: pace, Braking: Rate(13), Racecraft: Rate(29), Defending: Rate(41), Consistency: Rate(17),
+					TyreManagement: Rate(23), Aggression: Rate(31), Starts: Rate(19))) { Key = $"res-gen-{k + 1}" });
+		}
+		return list;
 	}
 
 	/// <summary>
@@ -195,6 +230,19 @@ public static class Drivers
 		var order = Teams.All.Select((t, i) => (t.Id, i)).ToDictionary(x => x.Id, x => x.i);
 		Set(result.OrderBy(d => order[d.TeamId]).ThenBy(d => d.Id, System.StringComparer.Ordinal).ToList());
 		FromRoster = true;
+
+		// The next best of the roster have no seat; generated ones make up the rest.
+		var spareRoster = roster.Except(picked)
+			.OrderByDescending(r => r.Overall).ThenBy(r => r.LastName, System.StringComparer.Ordinal).ThenBy(r => r.FirstName, System.StringComparer.Ordinal)
+			.Take(ReserveCount)
+			.Select((r, k) => new Driver(
+				Id: $"res-{k + 1}", TeamId: "", Name: $"{r.FirstName} {r.LastName}",
+				Number: r.DorsalNumber is > 0 && !usedNumbers.Contains(r.DorsalNumber.Value) ? r.DorsalNumber.Value : NextFree(),
+				Skill: r.Skill, Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
+				Abilities: r.ToAbilities(), Country: r.CountryCode, Overall: r.Overall) { RosterId = r.Id, Key = r.Id })
+			.ToList();
+		foreach (var d in spareRoster) takenSurnames.Add(d.Name.Split(' ')[^1]);
+		_reserves = spareRoster.Concat(GeneratedReserves(takenSurnames).Take(ReserveCount - spareRoster.Count)).ToList();
 	}
 
 	/// <summary>
@@ -233,7 +281,7 @@ public static class Drivers
 	/// </summary>
 	public static void UseLineup(IReadOnlyDictionary<string, List<string>> lineup, IReadOnlyDictionary<string, Dictionary<string, int>>? trained = null)
 	{
-		var byKey = _all.ToDictionary(KeyOf);
+		var byKey = _all.Concat(Reserves).GroupBy(KeyOf).ToDictionary(g => g.Key, g => g.First());
 		var used = new HashSet<string>();
 		var seats = new List<(Team Team, int Seat, Driver? Driver)>();
 		foreach (var team in Teams.All)

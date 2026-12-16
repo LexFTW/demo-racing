@@ -660,7 +660,7 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
     - Arriba a la izquierda se cambia entre el coche 1 y el 2, que muestran su piloto y su ritmo. Abajo a la izquierda están las estadísticas del coche frente a lo que pide el próximo circuito y el riesgo de avería.
     - Al tocar una pieza se desliza un panel a la derecha. Muestra qué estadísticas mejora, la pieza montada con su estado, su fiabilidad y el botón de reparar, la del otro coche, los repuestos del almacén con su diferencia y el botón **MONTAR**. Si esa pieza no se está diseñando, también hay un acceso directo a **NUEVO DISEÑO**, que abre la Fábrica con esa pieza elegida.
     - Sin ninguna pieza tocada, el panel resume las seis piezas montadas, el botón para reparar las gastadas, el almacén y los diseños en curso.
-  - **Equipo**: Pilotos, Personal, Mercado y Subastas.
+  - **Equipo**: Pilotos, Fichajes, Personal y Mercado de personal. La subasta no está en la barra: mientras dura es la única pantalla de la liga y, al acabar, desaparece (ver Etapas de la liga).
     - **Pilotos** (`Screens.Drivers.cs`), al estilo del Motorsport Manager pero pensado para el móvil:
       - A la izquierda, un selector con los dos pilotos sobre una foto grande con el mono del equipo (`DriverArt.Portrait`, la misma del HUD de carrera). Debajo van el nombre, el país, la edad, el equipo, la media y las estrellas.
       - A la derecha, un solo tema cada vez, elegido con pestañas y en letra grande:
@@ -669,11 +669,12 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
         - **Contrato:** salario por temporada (una quinta parte de su valor) y por carrera, valor de mercado, fichaje, duración e ingeniero de pista.
         - **Coche:** estado medio, ritmo frente a la parrilla, riesgo de avería, las seis piezas y un acceso al garaje con ese coche.
     - **Personal:** la nómina y los tres departamentos con sus puestos uno a uno; los vacíos abren el Mercado filtrado por ese rol.
-    - **Subastas** (`BuildAuctionStage`):
+    - **Subasta de pilotos** (`BuildAuctionStage`, solo en la etapa inicial, con un aviso arriba y sin barra inferior):
       - Arriba, las cuatro rondas (la actual resaltada) con lo que se descubre en ella, el presupuesto libre y, en ligas locales, el botón para cerrar la ronda.
       - A la izquierda, los pilotos en tarjetas grandes: una silueta con «?» hasta que se revela quién es y su foto después; la media o su horquilla, el país cuando se conoce, el interés, las pujas y tu puja; al cerrar, quién lo fichó y por cuánto.
       - A la derecha, el piloto elegido con sus habilidades en barras de segmentos (el tramo de la horquilla en contorno, «??» si aún están ocultas) y la puja ahí mismo, sin diálogo: botones − y + grandes, atajos de +1, +2,5 y +5 M $, y **PUJAR** o **SUBIR**, que se desactiva si no te llega el presupuesto.
-    - **Mercado:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
+    - **Fichajes** (`Screens.DriverMarket.cs`): arriba, las ofertas recibidas (**ACEPTAR** / **RECHAZAR**) y las tuyas con su estado (**RETIRAR** mientras esperan). Debajo hay dos pestañas: **Agentes libres**, cada uno con su media, potencial, edad, fichaje y sueldo, y el botón **FICHAR**; y **Otros equipos**, con su precio (lo que pide la IA, o «equipo de un jugador») y el botón **OFERTA**, que abre un diálogo con − / + y atajos. Si tienes los dos asientos ocupados, un diálogo pregunta quién sale y cuánto cuesta su rescisión.
+    - **Mercado de personal:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
     - **Calendario:** una tira horizontal de Grandes Premios, centrada en el siguiente, con un punto de progreso por ronda. Cada tarjeta lleva la fecha de juego, el país, el trazado del circuito y el ganador con lo que sumó tu equipo, o **CORRER** cuando el GP está abierto.
     - **Clasificación:** el podio de los tres primeros con el color de su equipo y, debajo, la tabla completa con la diferencia con el líder.
@@ -729,10 +730,16 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
   - Puesto: 15 puntos si es el que prefiere, 5 si no.
 
   Firma con 80 o más. Tiene 3 de paciencia: cada oferta rechazada le quita uno y, al llegar a cero, rompe las negociaciones contigo. Despedir a alguien libera su salario, pero ese miembro ya no vuelve a negociar contigo.
-- **Subastas**: los 22 pilotos de la parrilla salen a subasta anónimos, en 4 rondas (Descubrimiento, Investigación, Evaluación y Resolución). Cada ronda revela más: en la primera solo ves el código del piloto; en la segunda, la nacionalidad, la edad, una horquilla de la media y tres atributos; después todos los atributos en horquilla y, al final, el nombre.
+- **Etapas de la liga**: la liga arranca sola cuando todos los jugadores se han unido y han elegido equipo (`TryAutoStart`, también al rellenar con bots). Empieza por la **subasta de pilotos**, que es lo único que se ve: todos parten igual (mismo coche, mismo dinero, ningún piloto). Al resolverse, lo que sobre del presupuesto de fichajes pasa a la caja y la subasta no vuelve en ninguna temporada. Desde entonces los pilotos se mueven en el **mercado de fichajes**.
+- **Subastas**: los 22 pilotos de la parrilla y 12 agentes libres (`Drivers.Reserves`: los siguientes mejores del roster, o generados por debajo de la parrilla) salen a subasta anónimos, en 4 rondas (Descubrimiento, Investigación, Evaluación y Resolución). Cada ronda revela más: en la primera solo ves el código del piloto; en la segunda, la nacionalidad, la edad, una horquilla de la media y tres atributos; después todos los atributos en horquilla y, al final, el nombre.
   - La puja mínima va del 25 % del valor de mercado en la primera ronda al 80 % en la última. Para subir tu propia puja tienes que añadir al menos 500 K, y la suma de tus pujas no puede pasar del presupuesto de fichajes.
   - Al cerrar cada ronda pujan los equipos de la IA.
-  - Al resolver, cada piloto va a la puja más alta de un equipo que aún tenga plaza y dinero. El precio sale del presupuesto de fichajes y una quinta parte de su valor pasa a la nómina de pilotos. Los asientos que queden vacíos se cubren gratis con los pilotos no vendidos.
+  - Al resolver, cada piloto va a la puja más alta de un equipo que aún tenga plaza y dinero. El precio sale del presupuesto de fichajes y una quinta parte de su valor pasa a la nómina de pilotos. Los asientos que queden vacíos se cubren gratis con los pilotos no vendidos, y los demás no vendidos quedan como agentes libres.
+- **Mercado de fichajes** (`LocalGameApi.Transfers.cs`), abierto desde la negociación de personal hasta el fin de temporada:
+  - **Agentes libres:** se fichan al momento pagando un 25 % de su valor. Su sueldo es una quinta parte del valor.
+  - **Pilotos de otros equipos:** se compran con una oferta. Un equipo de la IA acepta si llegas a lo que pide (1,6 veces el valor por su mejor piloto, 1,3 por el otro) y, si no, te dice su precio; después ficha a un agente libre para el asiento. Otro jugador recibe la oferta y la acepta o la rechaza. Las ofertas caducan en la próxima carrera.
+  - Con los dos asientos ocupados eliges quién sale: pasa a agente libre, dejas de pagar su sueldo y su rescisión cuesta la mitad. El fichaje entra en su coche.
+  - Un piloto que acaba de cambiar de equipo no puede volver a moverse hasta la siguiente carrera. Un asiento vacío lo ocupa el mejor agente libre el día de la carrera, sin coste de fichaje.
 - **Carrera**: `Drivers.UseLineup` sienta la parrilla según la liga, y `Drivers.KeyOf` es el id estable de cada piloto.
 
 ### Música y sonidos del menú

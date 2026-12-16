@@ -51,6 +51,11 @@ public interface IGameApi
     Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId);                    // GET  /leagues/{id}/cars
     Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId);        // GET  /leagues/{id}/teams/{teamId}/sponsors
     Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req); // PUT /leagues/{id}/teams/{teamId}/livery
+    Task<ApiResult<DriverMarketResponse>> GetDriverMarket(string leagueId, string leagueTeamId);              // GET  /leagues/{id}/teams/{teamId}/driver-market
+    Task<ApiResult<DriverMarketResponse>> SignFreeAgent(string leagueId, string leagueTeamId, SignFreeAgentRequest req); // POST /leagues/{id}/teams/{teamId}/free-agents
+    Task<ApiResult<DriverMarketResponse>> OfferForDriver(string leagueId, string leagueTeamId, TransferOfferRequest req); // POST /leagues/{id}/teams/{teamId}/transfers
+    Task<ApiResult<DriverMarketResponse>> RespondTransfer(string leagueId, string leagueTeamId, string transferId, RespondTransferRequest req); // POST /leagues/{id}/teams/{teamId}/transfers/{transferId}/respond
+    Task<ApiResult<DriverMarketResponse>> WithdrawTransfer(string leagueId, string leagueTeamId, string transferId); // DELETE /leagues/{id}/teams/{teamId}/transfers/{transferId}
     Task<ApiResult<SponsorsResponse>> SignSponsor(string leagueId, string leagueTeamId, SignSponsorRequest req); // POST /leagues/{id}/teams/{teamId}/sponsors
     Task<ApiResult<DevelopmentResponse>> GetDevelopment(string leagueId, string leagueTeamId);   // GET  /league-teams/{leagueId}/{leagueTeamId}/development
     Task<ApiResult<DevelopmentResponse>> StartDesign(string leagueId, string leagueTeamId, DesignRequest req); // POST .../development/designs

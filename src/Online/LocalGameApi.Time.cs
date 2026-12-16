@@ -104,6 +104,8 @@ public sealed partial class LocalGameApi
 
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
         if (league.Status is LeagueStatus.Waiting or LeagueStatus.DriverAuction) return;
+        // A seat left empty by a sale is filled on race day (the team had until then to sign someone).
+        if (league.Status == LeagueStatus.Season && league.RaceDays.Contains(day)) FillEmptySeats(league);
         BuildDay(league);
         if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season && LeagueSchedule.IsSponsorDay(start, day, league.RaceWeekdays))
         {
@@ -159,6 +161,7 @@ public sealed partial class LocalGameApi
     {
         int round = RacesOf(league.Id).Count + 1;
         string trackId = league.Calendar[round - 1];
+        FillEmptySeats(league);
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
         var lineup = teams.ToDictionary(t => t.TeamId, t => t.DriverIds.ToList());
         var era = Eras.Get(league.EraId);

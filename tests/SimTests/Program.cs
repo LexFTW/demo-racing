@@ -852,9 +852,9 @@ void OnlineChecks()
     // Auctions: rounds reveal more, bids follow the rules, every team ends with two drivers.
     var auctions = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!;
     var first = auctions[0];
-    Check(auctions.Count == 22 && first.CurrentPhase == 1 && !first.IdentityRevealed && first.Stats.Values.All(s => s.State == "hidden")
+    Check(auctions.Count == 22 + Drivers.ReserveCount && first.CurrentPhase == 1 && !first.IdentityRevealed && first.Stats.Values.All(s => s.State == "hidden")
         && first.PublicInfo.Country == null && first.PublicInfo.Age == null,
-        "22 masked auctions, round 1 hides every stat, the nationality and the age");
+        $"{22 + Drivers.ReserveCount} masked auctions (more drivers than seats), round 1 hides every stat, the nationality and the age");
     Check(api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value - 100_000).Result.IsFailure, "a bid below the round minimum is refused");
     var bid = api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value).Result;
     Check(bid.IsSuccess && bid.Value!.YourBid == first.MinBid && bid.Value.BidCount == 1, "a valid bid is stored as yours");
@@ -885,8 +885,8 @@ void OnlineChecks()
     var mine = finalTeams.First(t => t.Id == ferrari.Id);
     var won = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.First(a => a.Id == target.Id);
     long paid = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.Where(a => a.Winner?.TeamId == ferrari.Id).Sum(a => a.Winner!.Amount);
-    Check(won.Winner?.TeamId == ferrari.Id && mine.Finances.TransferBudget == LocalGameApi.StartingFinances("ferrari").TransferBudget - paid,
-        $"the winning bid is paid from the transfer budget ({won.DriverName}, {won.Winner?.Amount:N0})");
+    Check(won.Winner?.TeamId == ferrari.Id && mine.Finances.TransferBudget == 0 && paid > 0,
+        $"the winning bid is paid from the transfer budget, and what is left goes into the cash ({won.DriverName}, {won.Winner?.Amount:N0})");
     Check(won.IdentityRevealed && won.Overall > 0, "closed auctions reveal the driver");
 
     // Persistence and the race grid.
@@ -897,6 +897,63 @@ void OnlineChecks()
     var grid = Drivers.All.Where(d => d.TeamId == "ferrari").Select(Drivers.KeyOf).ToList();
     Check(grid.SequenceEqual(mine.DriverIds) && Drivers.All.Count == 22, "the race grid follows the league lineup");
     Drivers.UseGenerated();
+
+    // The driver dmarket (after the auction): free agents, offers to computer-run teams and to players.
+    {
+        var dmarket = api.GetDriverMarket(league.Id, ferrari.Id).Result.Value!;
+        Check(dmarket.Open && dmarket.FreeAgents.Count == Drivers.ReserveCount && dmarket.Listed.Count == 20,
+            $"the market opens after the auction: {dmarket.FreeAgents.Count} free agents and the other teams' 20 drivers");
+        var dmFerr = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id);
+        dmFerr.Finances.Balance += 100_000_000; // room to buy (the stored team, as the server sees it)
+        var dmFa = dmarket.FreeAgents[0];
+        Check(api.SignFreeAgent(league.Id, ferrari.Id, new SignFreeAgentRequest { DriverId = dmFa.DriverId }).Result.IsFailure,
+            "with both seats taken you must name who leaves");
+        string dmLeaving = dmFerr.DriverIds[1];
+        var dmLeavingDriver = api.GetLeagueDrivers(league.Id).Result.Value!.First(d => d.DriverId == dmLeaving);
+        long dmCash0 = dmFerr.Finances.Balance, dmPay0 = dmFerr.Finances.DriverPayroll.Committed;
+        long dmRescission = LocalGameApi.ReleaseCost(dmLeavingDriver), dmOldSalary = dmLeavingDriver.Salary;
+        var dmSigned = api.SignFreeAgent(league.Id, ferrari.Id, new SignFreeAgentRequest { DriverId = dmFa.DriverId, ReleaseDriverId = dmLeaving }).Result;
+        dmFerr = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id);
+        Check(dmSigned.IsSuccess && dmFerr.DriverIds[1] == dmFa.DriverId && dmSigned.Value!.FreeAgents.Any(x => x.DriverId == dmLeaving)
+            && dmFerr.Finances.Balance == dmCash0 - dmFa.SigningFee - dmRescission && dmRescission > 0
+            && dmFerr.Finances.DriverPayroll.Committed == dmPay0 - dmOldSalary + dmFa.Salary,
+            "signing a free agent: his fee, the rescission of the one who leaves (now a free agent), salaries swapped, same car");
+
+        // A computer-run team: below its asking price it says no, at it the dmDeal is done and it signs a free agent.
+        var dmAi = dmarket.Listed.First(x => x.AskingFee != null && x.Locked == null);
+        var dmLow = api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmAi.DriverId, Fee = dmAi.AskingFee!.Value - 1_000_000, ReleaseDriverId = dmFerr.DriverIds[0] }).Result.Value!;
+        Check(dmLow.Outgoing.Single().Status == TransferStatus.Rejected && dmLow.Outgoing[0].Message!.Contains("No vendemos"), "a lowball offer to the AI is turned down with its price");
+        var dmSellerBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == dmAi.LeagueTeamId);
+        long dmSellerCash = dmSellerBefore.Finances.Balance;
+        var dmDeal = api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmAi.DriverId, Fee = dmAi.AskingFee!.Value, ReleaseDriverId = dmFerr.DriverIds[0] }).Result;
+        var dmTeams = api.GetLeagueTeams(league.Id).Result.Value!;
+        var dmSeller = dmTeams.First(t => t.Id == dmAi.LeagueTeamId);
+        Check(dmDeal.IsSuccess && dmTeams.First(t => t.Id == ferrari.Id).DriverIds[0] == dmAi.DriverId && dmSeller.DriverIds.Count == 2
+            && !dmSeller.DriverIds.Contains(dmAi.DriverId) && dmSeller.Finances.Balance == dmSellerCash + dmAi.AskingFee.Value,
+            $"at its price the AI sells ({dmAi.AskingFee.Value:N0}), gets the money and signs a free agent for the seat");
+        Check(api.OfferForDriver(league.Id, dmTeams.First(t => t.Id != ferrari.Id).Id, new TransferOfferRequest { DriverId = dmAi.DriverId, Fee = 90_000_000, ReleaseDriverId = dmTeams.First(t => t.Id != ferrari.Id).DriverIds[0] }).Result.IsFailure,
+            "a driver who just moved can't move again until the next race");
+
+        // Between two players: the offer waits for the other manager.
+        var dmRival = dmTeams.First(t => t.Id != ferrari.Id && t.Id != dmSeller.Id);
+        dmRival.AssignedPlayerId = "rival-player";
+        var dmTarget = dmRival.DriverIds[0];
+        long dmRivalCash = dmRival.Finances.Balance;
+        var dmPending = api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmTarget, Fee = 5_000_000, ReleaseDriverId = dmTeams.First(t => t.Id == ferrari.Id).DriverIds[1] }).Result.Value!;
+        var dmIncoming = api.GetDriverMarket(league.Id, dmRival.Id).Result.Value!.Incoming;
+        Check(dmPending.Outgoing.Any(o => o.DriverId == dmTarget && o.Status == TransferStatus.Pending) && dmIncoming.Single(o => o.Status == TransferStatus.Pending).Fee == 5_000_000,
+            "an offer to another player waits for their answer");
+        var dmAnswer = api.RespondTransfer(league.Id, dmRival.Id, dmIncoming.Single(o => o.Status == TransferStatus.Pending).Id, new RespondTransferRequest { Accept = true }).Result;
+        dmRival = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == dmRival.Id);
+        Check(dmAnswer.IsSuccess && dmRival.DriverIds.Count == 1 && dmRival.Finances.Balance == dmRivalCash + 5_000_000
+            && api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).DriverIds.Contains(dmTarget),
+            "when they accept, the driver moves and the money goes to them; their seat stays empty for now");
+        api.Lineup(league.Id);
+        Check(api.GetLeagueTeams(league.Id).Result.Value!.All(t => t.DriverIds.Count == 2)
+            && api.Lineup(league.Id).Values.SelectMany(x => x).Distinct().Count() == 22,
+            "before the race an empty seat gets the best free agent: 22 different drivers on the grid");
+        dmRival.AssignedPlayerId = null; // back to the computer for the rest of the checks
+    }
     api.AdvanceLeagueStage(league.Id).Wait();
     Check(api.AdvanceLeagueStage(league.Id).Result.Value?.Status == LeagueStatus.Season, "the league moves on to preseason and season");
 
@@ -920,7 +977,7 @@ void OnlineChecks()
 
     List<RaceEntry> Result(int shift)
     {
-        Drivers.UseLineup(lineup);
+        Drivers.UseLineup(api.Lineup(league.Id));
         var order = Drivers.All.Select((d, i) => (d, i)).OrderBy(x => (x.i + shift * 5) % Drivers.All.Count).Select(x => x.d).ToList();
         var list = order.Select((d, i) => new RaceEntry { CarId = d.Id, TeamId = d.TeamId, DriverId = Drivers.KeyOf(d), Position = i + 1, Retired = i >= 20, PitStops = 1 }).ToList();
         Drivers.UseGenerated();
