@@ -810,6 +810,7 @@ El servidor de las ligas online. Es un ASP.NET Core (.NET 8, sin paquetes NuGet)
 - **Permisos:** lo que toca a un equipo (pujas, personal, patrocinadores, mercado, desarrollo, voto de era...) solo lo puede hacer su mánager. Empezar la liga y generar subastas o personal, solo el creador.
 - **Tiempo:** el reloj va en hora de España (`LEAGUE_TIME_ZONE`) y cada minuto pone al día todas las ligas, aunque nadie abra el juego. `POST /leagues/{id}/time/advance` y `POST /leagues/{id}/races` no existen online: el tiempo y los resultados son del servidor (un GP que nadie ha corrido lo simula al día siguiente; el GP en directo viene después).
 - **Tiempo real:** `/ws/leagues/{id}`, solo para los jugadores de la liga, con los mismos mensajes que `LocalGameApi.Published`.
+- **Despliegue:** en Render, como servicio Docker con `server/Dockerfile` (contexto: la raíz del repo; `.dockerignore` deja fuera todo menos el código del servidor y las reglas). Se vuelve a desplegar con cada push a `main`.
 - **Configuración:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PORT` (8080). Para probar en local: `AUTH_DEV=1 dotnet run` y la cabecera `X-Dev-User: <id>` en lugar del token. Nunca con `AUTH_DEV` en producción.
 
 Reglas del servidor local: el repo de la API todavía no tiene personal ni subastas, así que estas reglas están aquí y habrá que llevarlas al backend.

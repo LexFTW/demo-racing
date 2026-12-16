@@ -1,0 +1,10 @@
+# Only the server's sources go into the image (see server/Dockerfile).
+*
+!src/Simulation/**
+!src/Domain/**
+!src/Online/**
+!server/GameServer/**
+server/GameServer/bin
+server/GameServer/obj
+server/GameServer/nuget.config
+server/GameServer/global.json
