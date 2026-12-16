@@ -32,3 +32,8 @@ server/**/obj/
 server/**/nuget.config
 server/**/global.json
 server/**/league_server.json
+
+# Google Sign-In plugin build (the .aar goes to addons/google_sign_in/bin)
+addons/google_sign_in/android/build/
+addons/google_sign_in/android/.gradle/
+addons/google_sign_in/android/local.properties

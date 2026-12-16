@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Godot finds the plugin by this name (Engine.GetSingleton("GoogleSignIn")). -->
+        <meta-data
+            android:name="org.godotengine.plugin.v2.GoogleSignIn"
+            android:value="com.sailex.googlesignin.GoogleSignInPlugin" />
+    </application>
+</manifest>

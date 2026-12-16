@@ -46,7 +46,7 @@ public partial class LoginScreen : MenuScreen
         async void Google()
         {
             google.Disabled = true;
-            google.Text = "ESPERANDO A GOOGLE…  (VUELVE AQUÍ AL TERMINAR)";
+            google.Text = Engine.HasSingleton("GoogleSignIn") ? "ENTRANDO CON GOOGLE…" : "ESPERANDO A GOOGLE…  (VUELVE AQUÍ AL TERMINAR)";
             var r = await GameServices.SignInWithGoogle();
             if (!IsInstanceValid(google)) return;
             google.Disabled = false;

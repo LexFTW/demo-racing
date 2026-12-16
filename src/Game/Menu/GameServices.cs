@@ -41,6 +41,11 @@ public static class GameServices
     public const string DefaultApiUrl = "https://demo-racing-league-server.onrender.com";
     public const string DefaultSupabaseUrl = "https://yvuiwcbjkczvamggskvt.supabase.co";
     public const string DefaultSupabaseKey = "sb_publishable_2uhN5EiQdTwaPRc1-HhrrA_ye0atALw";
+    /// <summary>
+    /// The Google OAuth client of type "Web application" that Supabase's Google provider uses: the phone's
+    /// account picker asks Google for a token for it. Empty = no native picker (the browser is used).
+    /// </summary>
+    public const string DefaultGoogleWebClientId = "";
 
     private static bool _ready;
     private static ConfigFile _cfg = null!;
@@ -90,12 +95,41 @@ public static class GameServices
         Use((string)_cfg.GetValue("server", "mode", "local") == "online" && _google.Current != null);
     }
 
-    /// <summary>Signs in with Google and switches to the online server.</summary>
+    /// <summary>
+    /// Signs in with Google and switches to the online server: on Android with the phone's account picker
+    /// (the GoogleSignIn plugin), elsewhere through the browser.
+    /// </summary>
     public static async Task<ApiResult<UserSession>> SignInWithGoogle()
     {
-        var r = await _google.SignInWithGoogle();
+        string clientId = Cfg("server", "google_web_client_id", DefaultGoogleWebClientId);
+        var r = clientId.Length > 0 && Engine.HasSingleton("GoogleSignIn")
+            ? await NativeGoogle(clientId)
+            : await _google.SignInWithGoogle();
         if (r.IsSuccess) Use(true);
         return r;
+    }
+
+    private static async Task<ApiResult<UserSession>> NativeGoogle(string clientId)
+    {
+        var plugin = Engine.GetSingleton("GoogleSignIn");
+        var (raw, hashed) = SupabaseAuthService.NewNonce();
+        var done = new TaskCompletionSource<(string? Token, string? Error)>();
+        var ok = Callable.From<string>(token => done.TrySetResult((token, null)));
+        var fail = Callable.From<string, string>((_, message) => done.TrySetResult((null, message)));
+        plugin.Connect("sign_in_succeeded", ok);
+        plugin.Connect("sign_in_failed", fail);
+        try
+        {
+            plugin.Call("signIn", clientId, hashed);
+            var (token, error) = await done.Task;
+            if (token == null) return ApiResult<UserSession>.Fail("AuthCancelled", error ?? "Inicio de sesión cancelado");
+            return await _google.SignInWithIdToken(token, raw);
+        }
+        finally
+        {
+            plugin.Disconnect("sign_in_succeeded", ok);
+            plugin.Disconnect("sign_in_failed", fail);
+        }
     }
 
     /// <summary>Plays offline, on the device (the local profile signs in with a name).</summary>

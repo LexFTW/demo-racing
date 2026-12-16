@@ -119,6 +119,35 @@ public sealed class SupabaseAuthService : IAuthService
         }
     }
 
+    /// <summary>A random nonce for a native sign-in: the raw one for Supabase and its SHA-256 (hex) for Google.</summary>
+    public static (string Raw, string Hashed) NewNonce()
+    {
+        string raw = RandomUrlSafe(32);
+        return (raw, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// Signs in with a Google ID token from the phone's own account picker (Android Credential Manager),
+    /// with the raw nonce whose hash was given to Google.
+    /// </summary>
+    public async Task<ApiResult<UserSession>> SignInWithIdToken(string idToken, string rawNonce)
+    {
+        try
+        {
+            var body = JsonSerializer.Serialize(new { provider = "google", id_token = idToken, nonce = rawNonce });
+            using var res = await _http.PostAsync("token?grant_type=id_token", new StringContent(body, Encoding.UTF8, "application/json")).ConfigureAwait(false);
+            string text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return ApiResult<UserSession>.Fail("AuthFailed", "Supabase no aceptó la cuenta de Google", (int)res.StatusCode);
+            _session = ParseSession(text);
+            _save(JsonSerializer.Serialize(_session, Json.Options));
+            return ApiResult<UserSession>.Ok(_session.User);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException)
+        {
+            return ApiResult<UserSession>.Fail("AuthFailed", "No se pudo conectar con el servidor de inicio de sesión");
+        }
+    }
+
     /// <summary>
     /// The access token for the game server, refreshed first when it expires within a minute.
     /// Null when signed out or the session can no longer be refreshed.
