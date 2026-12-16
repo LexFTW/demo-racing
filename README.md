@@ -494,7 +494,12 @@ Los 11 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `too
   - vallas de madera en los prados (Silverstone, Austria, Spa);
   - barcas de remo y veleros en el lago de Albert Park;
   - lanchas y boyas en los puertos de Mónaco y Yas Marina;
-  - sombrillas (Melbourne, Yas Marina, Mónaco).
+  - sombrillas (Melbourne, Yas Marina, Mónaco);
+  - edificios del kit City de Kenney donde el entorno real es ciudad moderna. Todos van a la misma escala, así que las plantas tienen la misma altura, y se orientan a escuadra con la calle:
+    - Mónaco: torres de pisos blancas en la ladera, detrás de la primera fila, y toldos en los bajos de las fachadas que dan a la pista;
+    - Albert Park: rascacielos del centro alrededor de las torres de la CBD, bloques de pisos y relleno lejano;
+    - Madring: bloques, torres y relleno lejano;
+    - Yas Marina: torres, bloques y relleno lejano.
 
 **Qué sigue generándose en el juego**: lo que se mueve o lo controla la carrera.
 - Es decir: el público, los comisarios, el semáforo, los focos, los carteles de frenada, los paneles LED, los marcadores de boxes y el agua.

@@ -293,6 +293,107 @@ def outside_spot(c, i, near, far, radius, steps=8):
     return None, None
 
 
+# ---------- City (Kenney City kit) ----------
+
+CITY_SCALE = 5.0  # one uniform scale for the kit, so every block has the same storey height (~2.1 units)
+MIDRISE = ["building-a", "building-b", "building-c", "building-d", "building-e", "building-f", "building-g",
+           "building-h", "building-i", "building-j", "building-k", "building-l", "building-n"]
+TOWERS = ["building-m", "building-skyscraper-a", "building-skyscraper-b", "building-skyscraper-c",
+          "building-skyscraper-d", "building-skyscraper-e"]
+FAR = ["low-detail-building-%s" % k for k in "abcdefghijklm"] + ["low-detail-building-wide-a", "low-detail-building-wide-b"]
+
+
+def face_yaw(dx, dy):
+    """Yaw that turns a Kenney model (front towards -Y here) to face the direction (dx, dy)."""
+    return math.atan2(dx, -dy)
+
+
+def blocks(c, col, rng, names, count, near, far, around=None, spread=None, scale=CITY_SCALE, face_track=True, tries=60):
+    """Buildings on free ground between `near` and `far` from the track (or around a point), turned to face it."""
+    done = 0
+    for _ in range(count * tries):
+        if done >= count:
+            break
+        name = rng.choice(names)
+        s = scale * rng.uniform(0.95, 1.08)
+        dims = size_of(model("city", name)) * s
+        radius = max(dims.x, dims.y) * 0.55
+        if around is not None:
+            ang = rng.uniform(0, 2 * math.pi); r = spread * math.sqrt(rng.random())
+            x, y = around.x + r * math.cos(ang), around.y + r * math.sin(ang)
+        else:
+            i = rng.randrange(c.n)
+            p, t, nrm = c.frame(i)
+            side = rng.choice((-1, 1))
+            off = rng.uniform(near, far) * side
+            x, y = p.x + nrm.x * off, p.y + nrm.y * off
+        z = c.spot(x, y, radius, near, slope=1.2)
+        if z is None:
+            continue
+        _, idx, _ = c.kd.find(Vector((x, y, 0)))
+        q = c.pts[idx]
+        yaw = face_yaw(q.x - x, q.y - y) if face_track else rng.uniform(-math.pi, math.pi)
+        # Square to the street: the nearest quarter turn of the track's own direction.
+        _, t, _ = c.frame(idx)
+        base = math.atan2(t.y, t.x)
+        yaw = base + round((yaw - base) / (math.pi / 2)) * (math.pi / 2)
+        put(col, "city", name, Vector((x, y, z)), yaw, scale=s, sink=0.3)
+        c.remember(x, y, radius)
+        done += 1
+    return done
+
+
+def facade_canopies(c, col, rng, every=4, reach=9.0, prefix="building_", skip="_far"):
+    """Shop canopies on the street fronts: a ray from the kerb, at shoulder height, finds a facade facing the
+    track; a canopy goes on it, turned to the street."""
+    done = 0
+    names = ["detail-overhang", "detail-overhang-wide", "detail-awning", "detail-awning-wide"]
+    for i in range(0, c.n, every):
+        p, t, nrm = c.frame(i)
+        for side in (-1, 1):
+            if rng.random() < 0.45:
+                continue
+            d = Vector((nrm.x * side, nrm.y * side, 0))
+            origin = Vector((p.x, p.y, p.z + 1.2)) + d * 2.5
+            hit, loc, normal, _, obj, _ = bpy.context.scene.ray_cast(c.deps, origin, d, distance=reach)
+            if not hit or not obj.name.startswith(prefix) or skip in obj.name:
+                continue
+            if abs(normal.z) > 0.3:
+                continue
+            name = rng.choice(names)
+            s = CITY_SCALE * 0.9
+            ground = loc.z - 1.2
+            depth = size_of(model("city", name)).y * s
+            pos = Vector((loc.x, loc.y, ground + 1.15)) - d * (depth / 2 + 0.02)
+            put(col, "city", name, pos, face_yaw(-normal.x, -normal.y) if normal.length else face_yaw(-d.x, -d.y), scale=s)
+            done += 1
+    return done
+
+
+def dress_city(c, root, rng, track_id, counts):
+    city = sub(root, "Ciudad")
+    if track_id == "monaco-circuit":
+        # Behind the Belle Epoque front row: the white apartment towers that climb the hill.
+        counts["edificios"] = blocks(c, city, rng, MIDRISE, 55, 22, 75)
+        counts["rascacielos"] = blocks(c, city, rng, TOWERS, 22, 45, 120)
+        counts["toldos"] = facade_canopies(c, sub(root, "Toldos"), rng)
+    elif track_id == "melbourne-circuit":
+        towers = [o for o in bpy.data.objects if o.name.startswith(("cbd_tower", "eureka_tower")) and o.type == "MESH"]
+        if towers:
+            cbd = sum((o.matrix_world.translation for o in towers), Vector()) / len(towers)
+            counts["cbd"] = blocks(c, city, rng, TOWERS, 30, 45, 0, around=cbd, spread=70, face_track=False)
+        counts["edificios"] = blocks(c, city, rng, MIDRISE, 40, 26, 70)
+        counts["fondo"] = blocks(c, city, rng, FAR, 40, 90, 160, face_track=False)
+    elif track_id == "madring-circuit":
+        counts["edificios"] = blocks(c, city, rng, MIDRISE, 60, 24, 80)
+        counts["rascacielos"] = blocks(c, city, rng, TOWERS, 16, 60, 130)
+        counts["fondo"] = blocks(c, city, rng, FAR, 50, 100, 170, face_track=False)
+    elif track_id == "yasmarina-circuit":
+        counts["rascacielos"] = blocks(c, city, rng, TOWERS, 24, 70, 150)
+        counts["edificios"] = blocks(c, city, rng, MIDRISE, 30, 30, 90)
+        counts["fondo"] = blocks(c, city, rng, FAR, 40, 110, 180, face_track=False)
+
+
 # ---------- What each circuit gets ----------
 
 def dress(track_id):
@@ -348,6 +449,10 @@ def dress(track_id):
         # Light posts along the back of the run-offs.
         posts = [("racing", "lightPostModern", 5.0, None)]
         counts["farolas"] = scatter(c, sub(root, "Farolas"), rng, posts, 14, 14, 24, yaw_jitter=0.0)
+
+    # Kenney City blocks where the real surroundings are a modern city (before the small detail takes the spots).
+    if track_id in ("monaco-circuit", "melbourne-circuit", "madring-circuit", "yasmarina-circuit"):
+        dress_city(c, root, rng, track_id, counts)
 
     # Ground detail: flowers, bushes, rocks (desert: rocks, cacti, dry plants).
     if desert:
