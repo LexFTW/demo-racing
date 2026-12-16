@@ -92,7 +92,8 @@ public partial class MainMenu : Control
 
         ApplySafeArea();
         GetViewport().SizeChanged += ApplySafeArea;
-        GameServices.Realtime.MessageReceived += OnRealtime;
+        GameServices.RealtimeMessage += OnRealtime;
+        GameServices.Changed += OnServerChanged;
 
         if (User == null) Go(new LoginScreen());
         else if (GameSession.LeagueId is { } leagueId) { GameSession.Clear(); Go(new LeagueScreen(leagueId)); }
@@ -102,7 +103,8 @@ public partial class MainMenu : Control
     public override void _ExitTree()
     {
         if (_tooling) return;
-        GameServices.Realtime.MessageReceived -= OnRealtime;
+        GameServices.RealtimeMessage -= OnRealtime;
+        GameServices.Changed -= OnServerChanged;
         // The race scene applies its own scale; hand it a clean window.
         if (GetViewport() is Window w) w.ContentScaleFactor = 1f;
     }
@@ -227,6 +229,13 @@ public partial class MainMenu : Control
     }
 
     private void OnRealtime(RealtimeMessage message) => _screen?.OnRealtime(message);
+
+    /// <summary>Signed in with Google or went offline: new server label, and the league socket starts over.</summary>
+    private void OnServerChanged()
+    {
+        _serverLabel.Text = GameServices.ServerLabel;
+        _realtimeLeague = null;
+    }
 
     public override void _Process(double delta)
     {

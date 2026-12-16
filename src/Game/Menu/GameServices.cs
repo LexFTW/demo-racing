@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using DemoRacing.Online;
 using Godot;
 
@@ -22,22 +24,46 @@ public sealed class GodotFileStore : ILocalStore
 }
 
 /// <summary>
-/// The backend the menus talk to. <c>user://server.cfg</c> picks it: <c>[server] mode="online"</c> with
-/// <c>api_url</c> (the Fastify API, same as the web's VITE_API_URL) uses <see cref="HttpGameApi"/>;
-/// anything else, the on-device <see cref="LocalGameApi"/>.
+/// The backend the menus talk to, picked by how the manager signs in:
+/// <list type="bullet">
+/// <item>With Google (Supabase Auth): the online server (<see cref="HttpGameApi"/> and its WebSocket).</item>
+/// <item>With a name: the on-device server (<see cref="LocalGameApi"/>), offline.</item>
+/// </list>
+/// <c>user://server.cfg</c> remembers the choice and the Google session, and can point the game at
+/// another server (<c>[server] api_url</c>, <c>supabase_url</c>, <c>supabase_key</c>).
 /// </summary>
 public static class GameServices
 {
     public const string ConfigPath = "user://server.cfg";
     public const string LocalDataPath = "user://league_server.json";
 
+    // The online project: these are public (the web uses the same ones); the server checks every token.
+    public const string DefaultApiUrl = "https://demo-racing-league-server.onrender.com";
+    public const string DefaultSupabaseUrl = "https://yvuiwcbjkczvamggskvt.supabase.co";
+    public const string DefaultSupabaseKey = "sb_publishable_2uhN5EiQdTwaPRc1-HhrrA_ye0atALw";
+
     private static bool _ready;
+    private static ConfigFile _cfg = null!;
+    private static LocalGameApi _local = null!;
+    private static LocalAuthService _localAuth = null!;
+    private static SupabaseAuthService _google = null!;
+    private static ILeagueRealtime? _realtime;
+
     public static IGameApi Api { get; private set; } = null!;
-    public static ILeagueRealtime Realtime { get; private set; } = null!;
+    public static ILeagueRealtime Realtime => _realtime!;
     public static IAuthService Auth { get; private set; } = null!;
     /// <summary>The on-device server, when that's the one in use.</summary>
     public static LocalGameApi? Local { get; private set; }
-    public static string ServerLabel { get; private set; } = "";
+    public static bool IsOnline { get; private set; }
+    public static string ServerLabel => IsOnline ? "ONLINE" : "SERVIDOR LOCAL";
+
+    /// <summary>League events from whichever server is in use (subscribe once).</summary>
+    public static event Action<RealtimeMessage>? RealtimeMessage;
+    /// <summary>The server changed (signed in with Google, or went back to playing offline).</summary>
+    public static event Action? Changed;
+
+    private static string Cfg(string section, string key, string fallback) =>
+        (string)_cfg.GetValue(section, key, fallback) is { Length: > 0 } v ? v : fallback;
 
     public static void Init()
     {
@@ -45,31 +71,64 @@ public static class GameServices
         _ready = true;
         RaceController.LoadRoster(); // league drivers come from the race grid
 
-        var cfg = new ConfigFile();
-        cfg.Load(ConfigPath);
-        string mode = (string)cfg.GetValue("server", "mode", "local");
-        string url = (string)cfg.GetValue("server", "api_url", "");
+        _cfg = new ConfigFile();
+        _cfg.Load(ConfigPath);
 
-        // Auth stays local until Supabase is back: the local id is also the player id online.
-        var local = new LocalGameApi(new GodotFileStore(LocalDataPath));
-        Auth = new LocalAuthService(local,
-            () => (string)cfg.GetValue("profile", "user_id", ""),
-            id => { cfg.SetValue("profile", "user_id", id ?? ""); cfg.Save(ConfigPath); });
+        _local = new LocalGameApi(new GodotFileStore(LocalDataPath));
+        _localAuth = new LocalAuthService(_local,
+            () => (string)_cfg.GetValue("profile", "user_id", ""),
+            id => { _cfg.SetValue("profile", "user_id", id ?? ""); _cfg.Save(ConfigPath); });
+        _google = new SupabaseAuthService(
+            Cfg("server", "supabase_url", DefaultSupabaseUrl),
+            Cfg("server", "supabase_key", DefaultSupabaseKey),
+            url => OS.ShellOpen(url),
+            (string)_cfg.GetValue("auth", "session", ""),
+            json => { _cfg.SetValue("auth", "session", json ?? ""); _cfg.Save(ConfigPath); });
 
-        if (mode == "online" && url.Length > 0)
+        // Online when the last sign-in was with Google and that session is still here.
+        Use((string)_cfg.GetValue("server", "mode", "local") == "online" && _google.Current != null);
+    }
+
+    /// <summary>Signs in with Google and switches to the online server.</summary>
+    public static async Task<ApiResult<UserSession>> SignInWithGoogle()
+    {
+        var r = await _google.SignInWithGoogle();
+        if (r.IsSuccess) Use(true);
+        return r;
+    }
+
+    /// <summary>Plays offline, on the device (the local profile signs in with a name).</summary>
+    public static void UseLocal() => Use(false);
+
+    private static void Use(bool online)
+    {
+        if (_ready && Api != null && IsOnline == online) return;
+        _realtime?.Disconnect();
+        if (_realtime != null) _realtime.MessageReceived -= Forward;
+
+        IsOnline = online;
+        if (online)
         {
-            Api = new HttpGameApi(url);
-            Realtime = new LocalRealtime(local); // TODO: WebSocket /ws/leagues/{id} when the API is online
-            ServerLabel = "ONLINE";
+            string url = Cfg("server", "api_url", DefaultApiUrl);
+            Api = new HttpGameApi(url, _google.AccessToken);
+            _realtime = new WebSocketRealtime(url, _google.AccessToken);
+            Auth = _google;
+            Local = null;
         }
         else
         {
-            Local = local;
-            Api = local;
-            Realtime = new LocalRealtime(local);
-            ServerLabel = "SERVIDOR LOCAL";
+            Api = _local;
+            _realtime = new LocalRealtime(_local);
+            Auth = _localAuth;
+            Local = _local;
         }
+        _realtime.MessageReceived += Forward;
+        _cfg.SetValue("server", "mode", online ? "online" : "local");
+        _cfg.Save(ConfigPath);
+        Changed?.Invoke();
     }
+
+    private static void Forward(RealtimeMessage m) => RealtimeMessage?.Invoke(m);
 }
 
 /// <summary>What the race scene needs from the menus (and where to go back to).</summary>

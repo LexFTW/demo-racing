@@ -8,7 +8,7 @@ using Godot;
 
 namespace DemoRacing.Game.Menu;
 
-/// <summary>Inicio: sign in (local profile now, Google through Supabase once online).</summary>
+/// <summary>Inicio: sign in with Google (online leagues) or with a name (offline, on this device).</summary>
 public partial class LoginScreen : MenuScreen
 {
     public override bool ShowHeader => false;
@@ -40,22 +40,36 @@ public partial class LoginScreen : MenuScreen
         appTitle.AutowrapMode = TextServer.AutowrapMode.Word;
         appTitle.CustomMinimumSize = new Vector2(300, 0);
         col.AddChild(appTitle);
-        col.AddChild(Ui.Paragraph("Elige tu nombre de manager para empezar. Cuando el servidor online vuelva, entrarás con tu cuenta de Google y tus ligas se jugarán con otros managers."));
+        col.AddChild(Ui.Paragraph("Entra con tu cuenta de Google para jugar ligas online con otros managers, o elige un nombre para jugar sin conexión en este dispositivo."));
+
+        Button google = null!;
+        async void Google()
+        {
+            google.Disabled = true;
+            google.Text = "ESPERANDO A GOOGLE…  (VUELVE AQUÍ AL TERMINAR)";
+            var r = await GameServices.SignInWithGoogle();
+            if (!IsInstanceValid(google)) return;
+            google.Disabled = false;
+            google.Text = "ENTRAR CON GOOGLE";
+            if (r.IsFailure) { Menu.Toast(r.Error!.Message, MainMenu.ToastKind.Error); return; }
+            Menu.Go(new HomeScreen());
+        }
+        google = Ui.Button("ENTRAR CON GOOGLE", Google, Ui.Variant.Primary, 0, 76);
+        col.AddChild(google);
+        col.AddChild(Ui.Caption("O JUEGA SIN CONEXIÓN", 16));
 
         var name = new LineEdit { PlaceholderText = "Nombre de manager", CustomMinimumSize = new Vector2(0, 72), MaxLength = 32 };
         if (GameServices.Local?.Snapshot.Users.FirstOrDefault(u => !u.IsBot) is { } known) name.Text = known.FullName;
         col.AddChild(name);
         async void SignIn()
         {
+            GameServices.UseLocal();
             var r = await GameServices.Auth.SignIn(name.Text);
             if (r.IsFailure) { Menu.Toast(r.Error!.Message, MainMenu.ToastKind.Error); return; }
             Menu.Go(new HomeScreen());
         }
         name.TextSubmitted += _ => SignIn();
-        col.AddChild(Ui.Button("ENTRAR", SignIn, Ui.Variant.Primary, 0, 76));
-        var google = Ui.Button("INICIAR SESIÓN CON GOOGLE  ·  PRÓXIMAMENTE", () => { }, Ui.Variant.Ghost, 0, 68);
-        google.Disabled = true;
-        col.AddChild(google);
+        col.AddChild(Ui.Button("JUGAR SIN CONEXIÓN", SignIn, Ui.Variant.Ghost, 0, 68));
 
         var features = Ui.HBox(26, col);
         features.AddChild(Feature("LIGAS", "Crea tu campeonato e invita a tus amigos con un código."));

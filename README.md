@@ -792,14 +792,11 @@ Está preparado para ser online:
 - `IGameApi`: un método por endpoint de `src/shared/api` de la web. `HttpGameApi` usa exactamente esas rutas (`/leagues`, `/league-teams/{leagueId}/{leagueTeamId}/...`, `/leagues/{id}/driver-auctions`...).
 - `LocalGameApi`: el servidor dentro del móvil mientras Supabase está apagado. Aplica las mismas reglas y guarda todo en `user://league_server.json`. Lo que online harían el resto de managers y el reloj del servidor (rellenar plazas, cerrar rondas de subasta, pasar de fase) se hace con `ILocalServerControls`, que solo aparece con el servidor local.
 - `ILeagueRealtime`: eventos de la liga (`ParticipantJoined`, `DriverBidPlaced`, `DriverAuctionRoundChanged`...), los mismos que el WebSocket `/ws/leagues/{id}`.
-- `IAuthService`: perfil local por ahora. El id de usuario se guarda en `user://server.cfg` y será el mismo cuando entre Supabase Auth.
-- Para apuntar al servidor real, añade en `user://server.cfg` lo siguiente (la APK ya pide permiso de Internet):
-
-  ```
-  [server]
-  mode="online"
-  api_url="https://tu-api"
-  ```
+- **Inicio de sesión** (`IAuthService`):
+  - **Con Google** (`SupabaseAuthService`): juegas online con el servidor de Render (`HttpGameApi` y el WebSocket `WebSocketRealtime`). El juego abre Google en el navegador, escucha en `http://127.0.0.1:43823/auth/callback` y cambia el código que devuelve Supabase por la sesión (flujo PKCE). La sesión se guarda en `user://server.cfg` y el token se renueva solo antes de caducar.
+  - **Sin conexión** (`LocalAuthService`): eliges un nombre y juegas con el servidor local. El id de usuario se guarda en `user://server.cfg`.
+  - El juego recuerda con cuál entraste la última vez. En Supabase, Authentication → URL Configuration → Redirect URLs tiene que incluir `http://127.0.0.1:43823/**`.
+- Las direcciones del servidor y de Supabase vienen de serie (`GameServices.Default*`). Para usar otras, en `user://server.cfg`: `[server] api_url="…"`, `supabase_url="…"` y `supabase_key="…"`.
 
 ### Servidor online (`server/GameServer`)
 
