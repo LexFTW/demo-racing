@@ -136,6 +136,9 @@ public partial class LeagueScreen : MenuScreen
     private void Build()
     {
         if (_page != Page.Livery) { CarLivery.EndPreview(); _livLoaded = false; }
+        // Rebuilding the page (after a tap, a refresh) keeps where its list was scrolled to.
+        int keep = _builtPage == _page ? FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Select(x => x.ScrollVertical).DefaultIfEmpty(0).Max() : 0;
+        _builtPage = _page;
         Ui.Clear(this);
         AddChild(BuildHeader());
         _body = Ui.VBox(16);
@@ -149,6 +152,7 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Auctions) AddChild(BuildAuctionStage());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
+        if (keep > 0) RestoreScroll(keep);
         switch (_page)
         {
             case Page.Factory: BuildFactoryPage(); break;
@@ -166,6 +170,16 @@ public partial class LeagueScreen : MenuScreen
             case Page.Summary: break;
             default: break;
         }
+    }
+
+    private Page? _builtPage;
+
+    private async void RestoreScroll(int value)
+    {
+        // The new content has no size until it is laid out: wait for that, then put the list back.
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree()) return;
+        foreach (var sc in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()) sc.ScrollVertical = value;
     }
 
     private Control BuildHeader()

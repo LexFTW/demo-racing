@@ -648,6 +648,7 @@ La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `Session
 El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inicio** (perfil), **Mis ligas**, **Crear liga**, **Sala de espera** (código de invitación, participantes y selector de escudería) y la **liga**, pensada para el móvil (al estilo de Motorsport Manager Mobile y F1 Clash):
 
 - Una cabecera fina con la caja y el presupuesto de desarrollo siempre a la vista.
+- **Scroll táctil** (`TouchScroll`): las listas se arrastran con el dedo desde cualquier sitio, también encima de botones y tarjetas, y siguen un poco por inercia al soltar. Escucha los eventos táctiles (en el ordenador, el ratón emulado como toque). Al empezar a arrastrar, el botón que había debajo se suelta sin pulsarse. Con un diálogo abierto, solo se arrastra lo que hay dentro del diálogo. Al reconstruir una página (tras tocar algo) se conserva la posición del scroll.
 - Una barra inferior con cinco iconos:
   - **Paddock**: el inicio.
   - **Coche**: Piezas, Fábrica, Parrilla y Pintura.

@@ -81,6 +81,7 @@ public partial class MainMenu : Control
         _overlay = new Control { Visible = false };
         _overlay.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_overlay);
+        TouchScroll.RegisterModal(_overlay);
 
         _toasts = Ui.VBox(10);
         _toasts.MouseFilter = MouseFilterEnum.Ignore;
