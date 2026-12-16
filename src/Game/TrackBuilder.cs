@@ -348,85 +348,176 @@ public static partial class TrackBuilder
 
     /// <summary>
     /// Short red/white stripes on the inside and outside of each bend, starting at the white edge line.
-    /// They taper in width and height at both ends of a run so they blend into the verge. The stripes are
-    /// laid along the kerb's own line, not the centre line: on the inside of a hairpin the kerb is much
-    /// shorter than the centre line, and stripes spaced by the centre line piled up into a fan. Where the
-    /// inside of the bend leaves less room than a kerb's width it narrows, and where there is none it stops.
+    /// They taper in width and height at both ends of a run so they blend into the verge.
+    /// <para>Each kerb follows its own path, not an offset of the centre line. On the inside of a hairpin the
+    /// road's edge comes to a point (the offset of the centre line folds there and is clamped), so the edge is
+    /// traced, its backward steps dropped and the result smoothed into a curve that rounds the apex. The
+    /// stripes are spaced along that curve, and the kerb's width is held below the curve's own radius, so it
+    /// bends round however tight the corner is instead of being cut short. It only stops where there is no room
+    /// (another stretch of road right behind) or where the pit lane runs alongside.</para>
     /// </summary>
     private static void AddF1Kerbs(MeshBatch batch, TrackLayout l, float unit)
     {
         var piece = PieceAt(_street && ResourceLoader.Exists(MonacoKerb) ? MonacoKerb : F1Kerb);
         float edge = (0.5f - Verge) * unit;
-        const float taper = 1.2f, fine = 0.15f, minWidth = 0.22f;
+        const float taper = 1.2f, fine = 0.12f, minWidth = 0.18f;
+        float lap = l.LapLength;
         foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
         {
             float s0 = l.ArcAt(from), s1 = l.ArcAt(to);
-            if (s1 < s0) s1 += l.LapLength;
+            if (s1 < s0) s1 += lap;
             foreach (float side in new[] { -sign, sign })
             {
-                // Room for the kerb beyond the edge line, and the kerb line's own length, along the run.
-                int steps = Mathf.Max(2, Mathf.CeilToInt((s1 - s0) / fine));
-                var centreArc = new float[steps + 1];
-                var kerbArc = new float[steps + 1];
-                var width = new float[steps + 1];
-                Vector3 last = default;
-                for (int k = 0; k <= steps; k++)
-                {
-                    float s = s0 + (s1 - s0) * k / steps;
-                    var (i, _) = l.AtArc(((s % l.LapLength) + l.LapLength) % l.LapLength);
-                    float room = Mathf.Min(l.InnerRoom(i, side), l.InnerRoom(i + 1, side)) - edge - 0.05f;
-                    width[k] = Mathf.Clamp(room, 0, F1KerbWidth);
-                    // Not where the pit lane runs alongside or merges (the kerb lay across the pit lane's asphalt).
-                    if (side == l.PitSign)
-                    {
-                        double pr = (double)i / l.N;
-                        if (l.PitBlend(pr) > 0.001f || l.PitBlend(pr + 0.008) > 0.001f || l.PitBlend(pr - 0.008) > 0.001f) width[k] = 0;
-                    }
-                    var p = l.PointAt(((s % l.LapLength) + l.LapLength) % l.LapLength, side * (edge + Mathf.Max(width[k], 0.01f) * 0.5f));
-                    centreArc[k] = s;
-                    var step2 = new Vector2(p.X - last.X, p.Z - last.Z);
-                    // Where the kerb line runs backwards or bunches up (the inside of a bend tighter than the
-                    // road is wide), the stripes would fold over each other: no kerb there.
-                    if (k > 0)
-                    {
-                        var c0 = l.PointAt(((centreArc[k - 1] % l.LapLength) + l.LapLength) % l.LapLength, 0);
-                        var c1 = l.PointAt(((s % l.LapLength) + l.LapLength) % l.LapLength, 0);
-                        var dir = new Vector2(c1.X - c0.X, c1.Z - c0.Z);
-                        if (dir.LengthSquared() > 1e-8f && step2.Dot(dir.Normalized()) < (s - centreArc[k - 1]) * 0.3f) { width[k] = 0; width[k - 1] = 0; }
-                    }
-                    kerbArc[k] = k == 0 ? 0 : kerbArc[k - 1] + step2.Length();
-                    last = p;
-                }
-                float length = kerbArc[steps];
+                if (KerbPath(l, s0, s1, side, edge, fine) is not { } path) continue;
+                var (pts, norms, room, arc) = path;
+                int m = pts.Length - 1;
+                float length = arc[m];
                 if (length < F1KerbSegment * 0.5f) continue;
                 int pieces = Mathf.Max(1, Mathf.RoundToInt(length / F1KerbSegment));
                 float step = length / pieces;
-                // Centre-line arc and kerb width at a distance along the kerb line.
-                (float S, float W) At(float d)
+                (Vector3 P, Vector3 N, float W) At(float d)
                 {
-                    int k = Array.BinarySearch(kerbArc, d);
+                    int k = Array.BinarySearch(arc, d);
                     if (k < 0) k = ~k;
-                    k = Mathf.Clamp(k, 1, steps);
-                    float span = kerbArc[k] - kerbArc[k - 1];
-                    float t = span > 1e-6f ? Mathf.Clamp((d - kerbArc[k - 1]) / span, 0, 1) : 0;
-                    return (Mathf.Lerp(centreArc[k - 1], centreArc[k], t), Mathf.Lerp(width[k - 1], width[k], t));
+                    k = Mathf.Clamp(k, 1, m);
+                    float span = arc[k] - arc[k - 1];
+                    float t = span > 1e-6f ? Mathf.Clamp((d - arc[k - 1]) / span, 0, 1) : 0;
+                    return (pts[k - 1].Lerp(pts[k], t), norms[k - 1].Lerp(norms[k], t).Normalized(), Mathf.Lerp(room[k - 1], room[k], t));
                 }
                 for (int p = 0; p < pieces; p++)
                 {
                     float a = p * step;
-                    if (Mathf.Min(At(a).W, Mathf.Min(At(a + step * 0.5f).W, At(a + step).W)) < minWidth) continue;   // no room on the inside of the bend: no kerb
+                    if (Mathf.Min(At(a).W, Mathf.Min(At(a + step * 0.5f).W, At(a + step).W)) < minWidth) continue;   // no room: no kerb
                     batch.Add(piece, v =>
                     {
                         float d = a + v.Z * step;
-                        var (along, w) = At(d);
+                        var (at, n, w) = At(d);
                         float t = Mathf.Clamp(Mathf.Min(d, length - d) / taper, 0.3f, 1f);
-                        float lateral = side * (edge + v.X / F1KerbModelWidth * w * t);
+                        float across = v.X / F1KerbModelWidth * w * t;
                         float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t * Mathf.Clamp(w / F1KerbWidth, 0.5f, 1f) : v.Y;
-                        return l.PointAt(((along % l.LapLength) + l.LapLength) % l.LapLength, lateral) + Vector3.Up * y;
+                        return at + n * across + Vector3.Up * y;
                     });
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The path of one kerb along a bend: the road's edge (where the kerb starts) traced every
+    /// <paramref name="fine"/> of centre line, without the steps where it runs backwards (the inside of a bend
+    /// tighter than the road is wide), smoothed and resampled by its own length. For each point: the direction
+    /// away from the road, and the kerb width that fits (the room before another stretch of road, the curve's
+    /// own radius on the inside so the outer edge never folds, none beside the pit lane). Null if nothing is left.
+    /// </summary>
+    private static (Vector3[] P, Vector3[] N, float[] W, float[] Arc)? KerbPath(TrackLayout l, float s0, float s1, float side, float edge, float fine)
+    {
+        float lap = l.LapLength;
+        float Wrap(float s) => ((s % lap) + lap) % lap;
+        int steps = Mathf.Max(2, Mathf.CeilToInt((s1 - s0) / fine));
+        // The edge as a true offset of the centre line (raw: not clamped). On the inside of a bend tighter
+        // than the road is wide it forms a loop; the loop is cut out at the point where the line crosses itself,
+        // which is the inner corner of the road there, so the kerb runs into it along one leg and out along
+        // the other.
+        var raw = new List<(Vector3 P, float S)>();
+        for (int k = 0; k <= steps; k++)
+        {
+            float s = s0 + (s1 - s0) * k / steps;
+            var p = l.PointAt(Wrap(s), side * edge, raw: true);
+            p.Y = l.PointAt(Wrap(s), side * edge).Y;
+            raw.Add((p, s));
+        }
+        static bool Cross(Vector3 a, Vector3 b, Vector3 c, Vector3 d, out float t)
+        {
+            float d1x = b.X - a.X, d1z = b.Z - a.Z, d2x = d.X - c.X, d2z = d.Z - c.Z;
+            float den = d1x * d2z - d1z * d2x;
+            t = 0;
+            if (Mathf.Abs(den) < 1e-9f) return false;
+            float u = ((c.X - a.X) * d2z - (c.Z - a.Z) * d2x) / den;
+            float v = ((c.X - a.X) * d1z - (c.Z - a.Z) * d1x) / den;
+            t = u;
+            return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+        }
+        for (int a = 0; a < raw.Count - 3; a++)
+        {
+            // The farthest later segment this one crosses: everything between is the loop.
+            for (int b = raw.Count - 2; b > a + 1; b--)
+            {
+                if (!Cross(raw[a].P, raw[a + 1].P, raw[b].P, raw[b + 1].P, out float t)) continue;
+                var x = raw[a].P.Lerp(raw[a + 1].P, t);
+                float sx = (raw[a].S + raw[b + 1].S) / 2;
+                raw.RemoveRange(a + 1, b - a);
+                raw.Insert(a + 1, (x, sx));
+                break;
+            }
+        }
+        if (raw.Count < 3) return null;
+        // Smooth (ends fixed): the cusp at the apex becomes a curve.
+        var pts = raw.Select(r => r.P).ToArray();
+        var ss = raw.Select(r => r.S).ToArray();
+        // Enough passes to round the inner corner of a hairpin to a radius the kerb can follow (~1 unit).
+        for (int pass = 0; pass < 40; pass++)
+        {
+            var next = (Vector3[])pts.Clone();
+            for (int k = 1; k < pts.Length - 1; k++) next[k] = pts[k - 1] * 0.25f + pts[k] * 0.5f + pts[k + 1] * 0.25f;
+            pts = next;
+        }
+        // Resample by the path's own length.
+        var arc0 = new float[pts.Length];
+        for (int k = 1; k < pts.Length; k++) arc0[k] = arc0[k - 1] + (pts[k] - pts[k - 1]).FlatY().Length();
+        float length = arc0[^1];
+        if (length < 0.2f) return null;
+        int count = Mathf.Max(3, Mathf.CeilToInt(length / 0.08f));
+        var P = new Vector3[count + 1];
+        var S = new float[count + 1];
+        var A = new float[count + 1];
+        for (int q = 0, k = 1; q <= count; q++)
+        {
+            float d = length * q / count;
+            while (k < pts.Length - 1 && arc0[k] < d) k++;
+            float span = arc0[k] - arc0[k - 1];
+            float t = span > 1e-6f ? Mathf.Clamp((d - arc0[k - 1]) / span, 0, 1) : 0;
+            P[q] = pts[k - 1].Lerp(pts[k], t);
+            S[q] = Mathf.Lerp(ss[k - 1], ss[k], t);
+            A[q] = d;
+        }
+        // Away from the road, the width that fits.
+        var N = new Vector3[count + 1];
+        var W = new float[count + 1];
+        for (int q = 0; q <= count; q++)
+        {
+            var tan = (P[Math.Min(q + 1, count)] - P[Math.Max(q - 1, 0)]).FlatY().Normalized();
+            // The lateral direction of the path itself (as Side is of the centre line), on the kerb's side:
+            // consistent all along, even round the corner where the centre line is far away.
+            N[q] = new Vector3(-tan.Z, 0, tan.X) * side;
+            var (i, _) = l.AtArc(Wrap(S[q]));
+            // Room before another stretch of the circuit (the fold on the inside is handled by the path itself).
+            float room = Mathf.Min(l.ClearanceAt(i), l.ClearanceAt(i + 1)) - edge - 0.05f;
+            float w = Mathf.Clamp(room, 0, F1KerbWidth);
+            if (side == l.PitSign)
+            {
+                double pr = (double)i / l.N;
+                if (l.PitBlend(pr) > 0.001f || l.PitBlend(pr + 0.008) > 0.001f || l.PitBlend(pr - 0.008) > 0.001f) w = 0;
+            }
+            W[q] = w;
+        }
+        // On the inside of the curve (it bends towards N) the outer edge must not fold: width below its radius.
+        int span2 = 3;
+        for (int q = 0; q <= count; q++)
+        {
+            int a = Math.Max(0, q - span2), b = Math.Min(count, q + span2);
+            if (b - a < 2) continue;
+            var ta = (P[a + 1] - P[a]).FlatY().Normalized();
+            var tb = (P[b] - P[b - 1]).FlatY().Normalized();
+            float turn = Mathf.Atan2(ta.Cross(tb).Y, ta.Dot(tb));
+            float dist = A[b] - A[a];
+            if (dist < 1e-4f) continue;
+            float kappa = turn / dist;
+            // Turning towards N (the side the kerb grows on)?
+            var bend = (tb - ta);
+            if (bend.Dot(N[q]) > 0 && Mathf.Abs(kappa) > 1e-4f)
+                W[q] = Mathf.Min(W[q], 0.75f / Mathf.Abs(kappa));
+        }
+        return (P, N, W, A);
     }
 
     // ---------- The circuit ----------

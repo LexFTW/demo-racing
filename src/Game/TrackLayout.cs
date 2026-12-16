@@ -312,6 +312,9 @@ public sealed class TrackLayout
     /// <paramref name="i"/>: on the inside of a tight bend, short of the centre of the bend (see
     /// <see cref="ClampLateral"/>); elsewhere unlimited.
     /// </summary>
+    /// <summary>Half the distance (world units) from sample <paramref name="i"/> to the nearest other stretch of the circuit.</summary>
+    public float ClearanceAt(int i) => _clearance[((i % N) + N) % N];
+
     public float InnerRoom(int i, float side)
     {
         i = ((i % N) + N) % N;

@@ -35,7 +35,12 @@ Si falla la exportación, lo habitual es una ruta mal puesta del JDK/SDK o que f
 
 - **Suelo bajo la pista en las subidas** (`TrackLayout.Slab`): el terreno se ajustaba a la pista con un radio alrededor de cada punto de la línea central, así que en una cuesta cada celda tomaba la altura de un punto unos metros más arriba o más abajo y luego otra la recortaba: en la subida a Remus el suelo quedaba más de un metro por debajo del asfalto (y casi tres en Raidillon, en Spa). Ahora cada celda toma la altura del tramo de pista que tiene al lado (su sección transversal, con la pendiente) y solo del tramo más cercano. Huecos máximos en el borde: Austria 1,5 → 0,6 m, Spa 2,7 → 1,3 m, Barcelona 1,1 → 0,9 m.
 - **Terraplenes** (`BuildEmbankments`): una franja de hierba desde el borde de las superficies (arcén, escapatoria, pit lane) hasta el suelo, solo donde el suelo queda por debajo, para que nunca se vea el hueco bajo el borde de la pista. No en Mónaco (ahí están los muros de contención).
-- **Pianos en las horquillas** (`AddF1Kerbs`): las franjas se colocan a lo largo de la propia línea del piano y no de la línea central; por dentro de una horquilla el piano es mucho más corto y las franjas se amontonaban en abanico. Donde no hay sitio para todo el ancho se estrecha y, si no cabe, se corta.
+- **Pianos en las horquillas** (`AddF1Kerbs`, `KerbPath`): cada piano sigue su propio trazado, no un desplazamiento de la línea central. Antes, por dentro de las curvas muy cerradas el piano se cortaba justo en el vértice.
+  - El borde del asfalto se calcula como un desplazamiento real de la línea central. Por dentro de una horquilla más cerrada que el ancho de la pista ese borde forma un bucle, que se recorta por el punto donde se cruza: ahí está la esquina interior de la pista.
+  - Ese trazado se suaviza para redondear la esquina, se vuelve a muestrear por su propia longitud y las franjas se reparten a lo largo de él.
+  - El ancho se mantiene por debajo del radio de la curva del propio piano, así que el borde exterior nunca se pliega, y su orientación sigue el trazado sin invertirse.
+  - El piano rodea la curva por cerrada que sea. Solo se corta donde otro tramo de pista queda justo detrás o donde corre el pit lane.
+  - Vale para todos los circuitos, incluido Mónaco (rehorneado) con sus pianos planos.
 - Las sombras no eran la causa: el asfalto y el suelo no proyectan sombra (solo la reciben) y con o sin sombras se veía igual.
 
 ## Accidentes y safety car (`IncidentModel`)
