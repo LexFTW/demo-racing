@@ -11,5 +11,7 @@
     <!-- The headless test runner has its own project. -->
     <Compile Remove="tests/**" />
     <Compile Remove="tools/**" />
+    <!-- The online server is its own ASP.NET Core project (server/GameServer). -->
+    <Compile Remove="server/**" />
   </ItemGroup>
 </Project>
