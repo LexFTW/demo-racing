@@ -358,7 +358,9 @@ public static partial class TrackBuilder
     /// </summary>
     private static void AddF1Kerbs(MeshBatch batch, TrackLayout l, float unit)
     {
-        var piece = PieceAt(_street && ResourceLoader.Exists(MonacoKerb) ? MonacoKerb : F1Kerb);
+        bool monaco = _street && ResourceLoader.Exists(MonacoKerb);
+        var piece = PieceAt(monaco ? MonacoKerb : F1Kerb);
+        string arcStyle = monaco ? "monaco" : "f1";
         float edge = (0.5f - Verge) * unit;
         const float taper = 1.2f, fine = 0.12f, minWidth = 0.18f;
         float lap = l.LapLength;
@@ -373,8 +375,6 @@ public static partial class TrackBuilder
                 int m = pts.Length - 1;
                 float length = arc[m];
                 if (length < F1KerbSegment * 0.5f) continue;
-                int pieces = Mathf.Max(1, Mathf.RoundToInt(length / F1KerbSegment));
-                float step = length / pieces;
                 (Vector3 P, Vector3 N, float W) At(float d)
                 {
                     int k = Array.BinarySearch(arc, d);
@@ -384,22 +384,137 @@ public static partial class TrackBuilder
                     float t = span > 1e-6f ? Mathf.Clamp((d - arc[k - 1]) / span, 0, 1) : 0;
                     return (pts[k - 1].Lerp(pts[k], t), norms[k - 1].Lerp(norms[k], t).Normalized(), Mathf.Lerp(room[k - 1], room[k], t));
                 }
-                for (int p = 0; p < pieces; p++)
-                {
-                    float a = p * step;
-                    if (Mathf.Min(At(a).W, Mathf.Min(At(a + step * 0.5f).W, At(a + step).W)) < minWidth) continue;   // no room: no kerb
-                    batch.Add(piece, v =>
+                // The tight part of the corner gets ready-made curved kerbs; the rest the straight kerb, bent.
+                var arcs = ArcKerbs(arcStyle, pts, norms, room, arc);
+                foreach (var a in arcs)
+                    foreach (var (file, c, y0, sc, beta) in a.Pieces)
                     {
-                        float d = a + v.Z * step;
-                        var (at, n, w) = At(d);
-                        float t = Mathf.Clamp(Mathf.Min(d, length - d) / taper, 0.3f, 1f);
-                        float across = v.X / F1KerbModelWidth * w * t;
-                        float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t * Mathf.Clamp(w / F1KerbWidth, 0.5f, 1f) : v.Y;
-                        return at + n * across + Vector3.Up * y;
-                    });
+                        var asset = PieceAt(file);
+                        batch.Add(asset, v =>
+                        {
+                            float r = new Vector2(v.X, v.Z).Length() * sc, ang = Mathf.Atan2(v.Z, v.X) + beta;
+                            return new Vector3(c.X + r * Mathf.Cos(ang), y0 + v.Y, c.Z + r * Mathf.Sin(ang));
+                        });
+                    }
+                var gaps = new List<(float A, float B)>();
+                float cursor = 0;
+                foreach (var a in arcs.OrderBy(a => a.DFrom))
+                {
+                    if (a.DFrom > cursor) gaps.Add((cursor, a.DFrom));
+                    cursor = Mathf.Max(cursor, a.DTo);
+                }
+                if (cursor < length) gaps.Add((cursor, length));
+                foreach (var (g0, g1) in gaps)
+                {
+                    float glen = g1 - g0;
+                    if (glen < 0.3f) continue;
+                    int pieces = Mathf.Max(1, Mathf.RoundToInt(glen / F1KerbSegment));
+                    float step = glen / pieces;
+                    // Next to a curved piece the bent kerb takes its width, so the two meet edge to edge.
+                    float Join(float d, float w)
+                    {
+                        foreach (var a in arcs)
+                        {
+                            float near = Mathf.Min(Mathf.Abs(d - a.DFrom), Mathf.Abs(d - a.DTo));
+                            if (near < 1.0f) w = Mathf.Lerp(Mathf.Min(w, a.Width), w, near);
+                        }
+                        return w;
+                    }
+                    for (int p = 0; p < pieces; p++)
+                    {
+                        float a = g0 + p * step;
+                        if (Mathf.Min(At(a).W, Mathf.Min(At(a + step * 0.5f).W, At(a + step).W)) < minWidth) continue;   // no room: no kerb
+                        batch.Add(piece, v =>
+                        {
+                            float d = a + v.Z * step;
+                            var (at, n, w) = At(d);
+                            w = Join(d, w);
+                            // Tapered only at the real ends of the kerb, not where it meets a curved piece.
+                            float t = Mathf.Clamp(Mathf.Min(d, length - d) / taper, 0.3f, 1f);
+                            float across = v.X / F1KerbModelWidth * w * t;
+                            float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t * Mathf.Clamp(w / F1KerbWidth, 0.5f, 1f) : v.Y;
+                            return at + n * across + Vector3.Up * y;
+                        });
+                    }
                 }
             }
         }
+    }
+
+    /// <summary>Road-side radii (game units) of the curved kerb pieces (tools/blender/make_kerb_arcs.py).</summary>
+    private static readonly float[] KerbArcRadii = { 1.0f, 1.3f, 1.7f, 2.2f, 2.8f, 3.6f, 4.6f, 5.8f, 7.4f };
+
+    /// <summary>A run of curved kerb pieces: one per stripe pair, each anchored on the kerb's path.</summary>
+    private sealed record KerbArc(List<(string File, Vector3 Centre, float Y, float Scale, float Start)> Pieces, float Theta, float DFrom, float DTo, float Width)
+    {
+        public int Count => Pieces.Count;
+    }
+
+    /// <summary>
+    /// Where the kerb's path curves tightly towards its own side (the inside of a hairpin or slow corner), the
+    /// curved pieces: one stripe pair at a time along the path, each the piece whose radius is nearest the
+    /// path's own there, set on the path (its road side on the road's edge, turning the way the path turns).
+    /// </summary>
+    private static List<KerbArc> ArcKerbs(string style, Vector3[] P, Vector3[] N, float[] W, float[] A)
+    {
+        var result = new List<KerbArc>();
+        int count = P.Length - 1;
+        const float tight = 8f;
+        var radius = new float[count + 1];
+        for (int q = 0; q <= count; q++)
+        {
+            radius[q] = float.MaxValue;
+            int a = Math.Max(0, q - 5), b = Math.Min(count, q + 5);
+            if (b - a < 4) continue;
+            var ta = (P[a + 1] - P[a]).FlatY().Normalized();
+            var tb = (P[b] - P[b - 1]).FlatY().Normalized();
+            float turn = Mathf.Abs(Mathf.Atan2(ta.Cross(tb).Y, ta.Dot(tb)));
+            float dist = A[b] - A[a];
+            if (turn < 1e-3f || dist < 1e-4f || (tb - ta).Dot(N[q]) <= 0) continue;   // straight, or curving away from the kerb
+            radius[q] = dist / turn;
+        }
+        int At(float d)
+        {
+            int k = Array.BinarySearch(A, d);
+            return Mathf.Clamp(k < 0 ? ~k : k, 0, count);
+        }
+        for (int q = 0; q <= count;)
+        {
+            if (radius[q] > tight || W[q] < 0.18f) { q++; continue; }
+            int e = q;
+            while (e <= count && radius[e] <= tight && W[e] >= 0.18f) e++;
+            float dA = A[q], dB = A[e - 1];
+            q = e;
+            if (dB - dA < 0.9f) continue;
+            // Whole stripe pairs, centred on the stretch.
+            int pieces = Mathf.FloorToInt(dB - dA);
+            float d0 = (dA + dB) / 2 - pieces / 2f;
+            var list = new List<(string, Vector3, float, float, float)>();
+            float width = float.MaxValue;
+            for (int k = 0; k < pieces; k++)
+            {
+                float d = d0 + k, dm = d + 0.5f;
+                int i0 = At(d), i1 = At(d + 1f), im = At(dm);
+                float r = Mathf.Min(radius[im], tight);
+                float best = KerbArcRadii.OrderBy(x => Mathf.Abs(x - r)).First();
+                string file = PropsDir + $"kerb_arcs/kerb_arc_{style}_r{Mathf.RoundToInt(best * 10)}.glb";
+                if (!ResourceLoader.Exists(file)) { list.Clear(); break; }
+                float scale = Mathf.Clamp(r / best, 0.85f, 1.15f);
+                // The piece's start on the path, its centre a radius away on the kerb's side.
+                var p0 = P[i0];
+                var centre = p0 + N[i0] * (best * scale);
+                float start = Mathf.Atan2(p0.Z - centre.Z, p0.X - centre.X);
+                var grows = new Vector3(-Mathf.Sin(start), 0, Mathf.Cos(start));   // direction of increasing angle at the start
+                var along = (P[i1] - p0).FlatY();
+                float theta = 1f / best;
+                if (along.Dot(grows) < 0) start -= theta * (along.Length() / Mathf.Max(0.001f, best * scale * theta));
+                list.Add((file, centre, (P[i0].Y + P[i1].Y) / 2, scale, start));
+                width = Mathf.Min(width, Mathf.Min(style == "monaco" ? 0.57f : 0.8f, 0.72f * best) * scale);
+            }
+            if (list.Count == 0) continue;
+            result.Add(new KerbArc(list, 0, d0, d0 + pieces, width));
+        }
+        return result;
     }
 
     /// <summary>

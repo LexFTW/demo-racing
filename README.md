@@ -40,6 +40,9 @@ Si falla la exportación, lo habitual es una ruta mal puesta del JDK/SDK o que f
   - Ese trazado se suaviza para redondear la esquina, se vuelve a muestrear por su propia longitud y las franjas se reparten a lo largo de él.
   - El ancho se mantiene por debajo del radio de la curva del propio piano, así que el borde exterior nunca se pliega, y su orientación sigue el trazado sin invertirse.
   - El piano rodea la curva por cerrada que sea. Solo se corta donde otro tramo de pista queda justo detrás o donde corre el pit lane.
+  - **Piezas curvas para las curvas cerradas** (`assets/props/kerb_arcs`, `tools/blender/make_kerb_arcs.py`, `ArcKerbs`): donde el trazado del piano gira con un radio de menos de 8 unidades hacia su lado (el interior de las horquillas y de las curvas lentas), no se dobla el piano recto. En su lugar se colocan arcos de piano modelados ya curvos, rígidos: un par de franjas (rojo y blanco) por pieza, con el perfil y las estrías del piano F1, o planos en Mónaco.
+    - Hay 9 radios, de 1 a 7,4 unidades por el lado de la pista. En los más cerrados el piano es más estrecho (como máximo 0,72 veces el radio), para que el lado de la hierba no acabe en punta.
+    - Cada pieza se elige por el radio del trazado en ese punto (con un escalado de ±15 %) y se apoya sobre el borde de la pista, girando en el mismo sentido que el trazado. El piano recto continúa antes y después, con el ancho de la pieza curva en la unión.
   - Vale para todos los circuitos, incluido Mónaco (rehorneado) con sus pianos planos.
 - Las sombras no eran la causa: el asfalto y el suelo no proyectan sombra (solo la reciben) y con o sin sombras se veía igual.
 
