@@ -1,4 +1,4 @@
-"""Bahrain: new kerbs laid flush on the road, and new barriers (painted concrete wall + catch fence) in one
+"""Bahrain: new kerbs laid flush on the road, and new barriers (tyre wall with a belt + catch fence) in one
 continuous piece along the old barrier line.
 
   python3 pianos_barreras.py        (bpy module; or blender -b tools/blender/tracks/bahrain-circuit.blend -P ...)
@@ -13,6 +13,9 @@ Runs again from scratch each time:
   Barreras   the generated tyre walls and their fences (Generado/Barreras) give the line (their lateral distance,
              side by side, sample by sample) and are removed; along it go a concrete wall painted red and white on
              the track side and a catch fence (posts, a wire net with transparency, the top leaning in).
+             Since v2 of this script the wall is a tyre wall: two rows of stacks of red and white tyres (seen
+             from above with their holes, from behind as stacked tyres), a conveyor belt painted red and white
+             bolted across the front, and the same catch fence.
 Both go in Decorado (Decorado/Pianos, Decorado/Barreras), so they stay if Generado is rebuilt: after
 regenerar.sh run this again (it takes the line from the new Generado).
 """
@@ -37,7 +40,8 @@ LINES = os.path.join(HERE, f"{TRACK}.pianos_barreras.json")
 KERB_IN = 0.06       # over the asphalt edge
 KERB_OUT = 0.58      # beyond the edge (the game's kerb is 0.55)
 STRIPE = 0.7         # length of a red or a white stripe
-WALL_H, WALL_T = 0.55, 0.24
+WALL_H, WALL_T = 0.5, 0.5   # tyre wall: two rows of tyre stacks (a real tyre ~0.6 m), five tyres high
+TYRE_TILE = 0.5             # arc length covered by one tile of the tyre textures (two stacks)
 PANEL = 1.6          # length of a red or a white panel on the wall
 FENCE_H, FENCE_LEAN = 1.55, 0.25
 POST_EVERY = 2.6
@@ -287,6 +291,52 @@ def net_image():
     return im
 
 
+def tyre_images():
+    """Textures of a tile of tyre wall (TYRE_TILE of arc = two stacks): the top (two rows of tyres, holes
+    showing) and a side (five tyres stacked, rounded by shading). Red and white alternate stack by stack."""
+    from PIL import Image, ImageDraw
+    red, white, dark, hole = (170, 18, 24), (225, 225, 222), (22, 22, 24), (8, 8, 9)
+    n = 128
+    top = Image.new("RGB", (n, n), dark)
+    d = ImageDraw.Draw(top)
+    cell = n // 2
+    for col in range(2):
+        for row in range(2):
+            c = red if (col + row) % 2 == 0 else white
+            cx, cy = col * cell + cell / 2, row * cell + cell / 2
+            r = cell * 0.48
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=tuple(int(v * 0.8) for v in c))
+            r2 = cell * 0.42
+            d.ellipse((cx - r2, cy - r2, cx + r2, cy + r2), fill=c)
+            r3 = cell * 0.22
+            d.ellipse((cx - r3, cy - r3, cx + r3, cy + r3), fill=hole)
+    side = Image.new("RGB", (n, n), dark)
+    px = side.load()
+    layers = 5
+    for x in range(n):
+        col = x // cell
+        u = (x % cell) / cell                      # across the stack: darker at its edges (round)
+        shade = 0.55 + 0.45 * math.sin(math.pi * u)
+        for y in range(n):
+            lay = y * layers // n
+            v = (y * layers / n) - lay              # within a tyre: tread band with a groove each side
+            c = red if (col + lay) % 2 == 0 else white
+            k = shade * (0.35 if v < 0.08 or v > 0.92 else (0.8 if v < 0.2 or v > 0.8 else 1.0))
+            px[x, y] = tuple(int(ch * k) for ch in c)
+    out = []
+    for name, im in (("NeumaticosArriba", top), ("NeumaticosLado", side)):
+        path = os.path.join(bpy.app.tempdir or "/tmp", name + ".png")
+        im.save(path)
+        img = bpy.data.images.get(name)
+        if img:
+            bpy.data.images.remove(img)
+        img = bpy.data.images.load(path)
+        img.pack()
+        img.name = name
+        out.append(img)
+    return out
+
+
 def mat(name, color, image=None, rough=0.8, metal=0.0):
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m.use_nodes = True
@@ -307,12 +357,24 @@ def mat(name, color, image=None, rough=0.8, metal=0.0):
 
 
 def build_barriers(line, ground, col):
-    concrete = mat("MuroHormigon", (0.55, 0.55, 0.53))
-    red = mat("MuroRojo", (0.62, 0.03, 0.035))
-    white = mat("MuroBlanco", (0.86, 0.86, 0.86))
+    top_img, side_img = tyre_images()
+    tyres_top = mat("NeumaticosArriba", (1, 1, 1), image=top_img, rough=0.9)
+    tyres_side = mat("NeumaticosLado", (1, 1, 1), image=side_img, rough=0.9)
+    for m in (tyres_top, tyres_side):   # whole texture, no transparency
+        try:
+            m.blend_method = "OPAQUE"
+        except (AttributeError, TypeError):
+            pass
+        links = m.node_tree.links
+        for l in list(links):
+            if l.to_socket.name == "Alpha":
+                links.remove(l)
+    concrete = tyres_side
+    red = mat("CintaRoja", (0.62, 0.03, 0.035), rough=0.6)
+    white = mat("CintaBlanca", (0.86, 0.86, 0.86), rough=0.6)
     steel = mat("PosteValla", (0.33, 0.35, 0.38), rough=0.4, metal=0.7)
     net = mat("RedValla", (1, 1, 1), image=net_image())
-    MAT = [concrete, red, white, steel, net]
+    MAT = [tyres_side, red, white, steel, net, tyres_top]
     verts, faces, fmat, uvs = [], [], [], []
 
     def quad(a, b, c, d, m, uv=None):
@@ -365,10 +427,16 @@ def build_barriers(line, ground, col):
                 f1, b1, n1, l1, z1, a1 = s1
                 lo = -0.15  # into the ground: no gap under the wall on slopes
                 panel = MAT.index(red) if int(((a0 + a1) / 2) / PANEL) % 2 == 0 else MAT.index(white)
-                # Track face (painted), top, back.
-                quad((f0.x, f0.y, z0 + lo), (f1.x, f1.y, z1 + lo), (f1.x, f1.y, z1 + WALL_H), (f0.x, f0.y, z0 + WALL_H), panel)
-                quad((f0.x, f0.y, z0 + WALL_H), (f1.x, f1.y, z1 + WALL_H), (b1.x, b1.y, z1 + WALL_H), (b0.x, b0.y, z0 + WALL_H), MAT.index(concrete))
-                quad((b0.x, b0.y, z0 + WALL_H), (b1.x, b1.y, z1 + WALL_H), (b1.x, b1.y, z1 + lo), (b0.x, b0.y, z0 + lo), MAT.index(concrete))
+                # Track face: the conveyor belt (painted red / white, a little short of the top so the tyres
+                # show over it); then the tyres: top (holes) and back (stacked).
+                t0, t1 = a0 / TYRE_TILE, a1 / TYRE_TILE
+                quad((f0.x, f0.y, z0 + lo), (f1.x, f1.y, z1 + lo), (f1.x, f1.y, z1 + WALL_H - 0.04), (f0.x, f0.y, z0 + WALL_H - 0.04), panel)
+                quad((f0.x, f0.y, z0 + WALL_H - 0.04), (f1.x, f1.y, z1 + WALL_H - 0.04), (f1.x, f1.y, z1 + WALL_H), (f0.x, f0.y, z0 + WALL_H),
+                     MAT.index(tyres_side), ((t0, 0.92), (t1, 0.92), (t1, 1.0), (t0, 1.0)))
+                quad((f0.x, f0.y, z0 + WALL_H), (f1.x, f1.y, z1 + WALL_H), (b1.x, b1.y, z1 + WALL_H), (b0.x, b0.y, z0 + WALL_H),
+                     MAT.index(tyres_top), ((t0, 1), (t1, 1), (t1, 0), (t0, 0)))
+                quad((b0.x, b0.y, z0 + WALL_H), (b1.x, b1.y, z1 + WALL_H), (b1.x, b1.y, z1 + lo), (b0.x, b0.y, z0 + lo),
+                     MAT.index(tyres_side), ((t0, 1), (t1, 1), (t1, lo / WALL_H), (t0, lo / WALL_H)))
                 # Net: straight up from the wall's back edge, then leaning in over the wall.
                 u0, u1 = a0 / 0.5, a1 / 0.5
                 top0, top1 = z0 + FENCE_H, z1 + FENCE_H
@@ -378,7 +446,8 @@ def build_barriers(line, ground, col):
                      MAT.index(net), ((u0, 0), (u1, 0), (u1, 0.7), (u0, 0.7)))
             # Ends of the wall.
             for (f, b_, n, l, z, ar) in (secs[0], secs[-1]):
-                quad((f.x, f.y, z - 0.15), (b_.x, b_.y, z - 0.15), (b_.x, b_.y, z + WALL_H), (f.x, f.y, z + WALL_H), MAT.index(concrete))
+                quad((f.x, f.y, z - 0.15), (b_.x, b_.y, z - 0.15), (b_.x, b_.y, z + WALL_H), (f.x, f.y, z + WALL_H),
+                     MAT.index(tyres_side), ((0, -0.3), (1, -0.3), (1, 1), (0, 1)))
             # Posts: a square tube up the back of the wall, bent in at the top.
             next_post = 0.0
             for f, b_, n, l, z, ar in secs:
