@@ -513,6 +513,18 @@ Para recrear un `.blend` desde el juego (por ejemplo, de un circuito nuevo):
 3. `blender -b -P tools/blender/tracks/track_blend.py -- crear <id> /tmp/<id>.glb /tmp/<id>.trazado.json`
 4. Copia el `.trazado.json` a `tools/blender/tracks`.
 
+## Pianos y barreras de Bahréin (`tools/blender/tracks/bahrain/pianos_barreras.py`)
+
+Los pianos y las barreras de Bahréin están rehechos en su `.blend`, en la colección Decorado (así no se pierden si se regenera Generado):
+- **Pianos** (`Decorado/Pianos`): las caras de piano que llevaba la malla de la pista se quitan, y en los mismos tramos va un piano continuo.
+  - Sigue el borde de la pista muestra a muestra y empieza unos centímetros sobre el asfalto.
+  - Su altura se mide sobre la pista que tiene debajo, así que no flota ni se hunde.
+  - Tiene un perfil redondeado, franjas rojas y blancas y termina en punta. En las horquillas no se pliega.
+- **Barreras** (`Decorado/Barreras nuevas`): los muros de neumáticos generados marcan la línea (la misma distancia a la pista, así que comisarios y carteles siguen detrás) y se quitan. En su lugar van piezas nuevas de una sola tirada, sin huecos en las curvas:
+  - un muro de hormigón pintado de rojo y blanco por el lado de la pista;
+  - una valla de seguridad con postes y malla con transparencia, con la parte de arriba inclinada hacia dentro.
+- Las guías del trazado (`bahrain-circuit.guides.json`) y dónde estaban los pianos y las barreras generados (`bahrain-circuit.pianos_barreras.json`) están junto al script. Se puede volver a ejecutar cuando se quiera.
+
 ## Bahréin v2 (archivado)
 
 Se probó un Bahréin rehecho desde cero en Blender con piezas de Kenney: trazado redibujado sobre OSM (`tools/blender/tracks/bahrain/sakhir.py`) y construcción con `build_bahrain.py`. Quedaba peor que el anterior, así que el juego sigue con el de siempre.
