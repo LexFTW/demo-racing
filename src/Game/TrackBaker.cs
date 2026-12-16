@@ -30,6 +30,11 @@ public static class TrackBaker
             host.GetTree().Quit(code);
             return true;
         }
+        if (Arg("dump-guides") is { } guides)
+        {
+            host.GetTree().Quit(DumpGuides(guides, Arg("out") ?? $"/tmp/{guides}.guides.json"));
+            return true;
+        }
         if (Arg("check-baked") is { } check)
         {
             int problems = Check(check);
@@ -90,6 +95,59 @@ public static class TrackBaker
         GD.Print(err == Error.Ok ? $"[bake] {trackId}: wrote {path}" : $"[bake] {trackId}: failed ({err})");
         world.Free();
         return err == Error.Ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Writes what a circuit built by hand in Blender has to line up with (tools/blender/tracks/bahrain): the
+    /// race's own line, road, pit lane, run-offs, grid slots and ground, in world coordinates (x, height, z).
+    /// </summary>
+    public static int DumpGuides(string trackId, string path)
+    {
+        var l = new TrackLayout(TrackLibrary.Get(trackId));
+        var def = l.Def;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string F(float v) => v.ToString("0.####", inv);
+        string V(Vector3 v) => $"[{F(v.X)},{F(v.Y)},{F(v.Z)}]";
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"{{\"id\":\"{trackId}\",\"halfWidth\":{F(l.HalfWidth)},\"kerbWidth\":{F(TrackLayout.KerbWidth)},");
+        sb.Append($"\"pitLaneWidth\":{F(TrackLayout.PitLaneWidth)},\"pitLaneOffset\":{F(l.PitLaneOffset)},\"pitSign\":{F(l.PitSign)},");
+        sb.Append($"\"lapLength\":{F(l.LapLength)},\"pit\":[{def.PitLane.EntryProgress.ToString(inv)},{def.PitLane.ExitProgress.ToString(inv)}],");
+        sb.Append("\"samples\":[");
+        for (int i = 0; i < l.N; i++)
+        {
+            double p = (double)i / l.N;
+            if (i > 0) sb.Append(',');
+            sb.Append($"{{\"c\":{V(l.Center[i])},\"s\":{V(l.Side[i])},\"pit\":{F(l.PitLateral(p))},\"k\":{F(l.CurvatureAt(i))},\"clr\":{F(Mathf.Min(l.ClearanceAt(i), 999))}}}");
+        }
+        sb.Append("],\"escapes\":[");
+        sb.Append(string.Join(",", def.EscapeZones.Select(z => $"[{z.EntryProgress.ToString(inv)},{z.ExitProgress.ToString(inv)},{F(l.EscapeSign(z))}]")));
+        sb.Append("],\"drs\":[");
+        sb.Append(string.Join(",", def.DrsZones.Select(z => $"[{z.Start.ToString(inv)},{z.End.ToString(inv)}]")));
+        // Grid slots as RaceGrid lines the cars up (and GridMarkings paints them): staggered, nose at "p".
+        double laneUnits = Math.Min(Math.Max(def.TrackWidth * 0.3, DemoRacing.Simulation.TrafficModel.CarWidth + 1), def.TrackWidth / 2 + 1);
+        float lane = (float)laneUnits * TrackLayout.Scale;
+        float slotArc = (float)(TrackLibrary.GridSlotUnits(def.Id) / def.Length) * l.LapLength;
+        sb.Append("],\"grid\":[");
+        int slots = DemoRacing.Domain.Teams.All.Count * 2;
+        for (int k = 0; k < slots; k++)
+        {
+            float s = -k * slotArc;
+            float x = (k % 2 == 0 ? 1 : -1) * lane;
+            var a = l.PointAt(s, x);
+            var b = l.PointAt(s + 0.5f, x);
+            if (k > 0) sb.Append(',');
+            sb.Append($"{{\"p\":{V(a)},\"f\":{V((b - a).Normalized())}}}");
+        }
+        var grid = l.TerrainGrid;
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        sb.Append($"],\"terrain\":{{\"origin\":{V(l.TerrainOrigin)},\"cell\":{F(l.TerrainCellSize)},\"w\":{w},\"h\":{h},\"heights\":[");
+        for (int z = 0; z < h; z++)
+            for (int x = 0; x < w; x++)
+                sb.Append(z == 0 && x == 0 ? "" : ",").Append(F(grid[x, z]));
+        sb.Append("]}}");
+        System.IO.File.WriteAllText(path, sb.ToString());
+        GD.Print($"[guides] {trackId}: {l.N} samples, {slots} grid slots, terrain {w}x{h} -> {path}");
+        return 0;
     }
 
     /// <summary>Multimeshes are named after their mesh (the kit piece they repeat) instead of the node type.</summary>

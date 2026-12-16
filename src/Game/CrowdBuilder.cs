@@ -47,7 +47,10 @@ public sealed class CrowdBuilder
     public void AddModuleStand(Node3D stand) => _stands.Add(new Stand(stand.Transform, ModuleHeight, ModuleDepth, 3.75f, 0.78f));
     /// <summary>A Blender grandstand module bent onto the track: <paramref name="map"/> takes model metres to world.</summary>
     public void AddBentModuleStand(Func<Vector3, Vector3> map) => _stands.Add(new Stand(Transform3D.Identity, ModuleHeight, ModuleDepth, 3.75f, 0.78f, map));
-    public void AddGarage(Node3D garage, float size) => _garages.Add(new Garage(garage.Transform, size, _garages.Count));
+    public void AddGarage(Node3D garage, float size) => AddGarage(garage.Transform, size);
+    /// <summary>A Kenney grandstand / garage by its world transform (a circuit built by hand in Blender).</summary>
+    public void AddStand(Transform3D stand, float size) => _stands.Add(new Stand(stand, RowHeight, RowDepth, SeatHalfWidth, 0.31f / size));
+    public void AddGarage(Transform3D garage, float size) => _garages.Add(new Garage(garage, size, _garages.Count));
     public void AddMarshal(Vector3 position, float yaw) => _marshals.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw), position));
 
     // ---------------------------------------------------------------- building

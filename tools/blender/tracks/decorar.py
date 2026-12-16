@@ -119,8 +119,12 @@ class Circuit:
         self.top = top
         # What already stands there (trees, buildings, barriers...) keeps its footprint: big merged meshes
         # (ground, asphalt, stands) are found by the rays instead.
-        gen = bpy.data.collections.get(track_blend.GENERADO)
-        for o in (gen.all_objects if gen else []):
+        # (Circuito: the pieces of a circuit built by hand, tools/blender/tracks/bahrain.)
+        objs = []
+        for name in (track_blend.GENERADO, "Circuito"):
+            col = bpy.data.collections.get(name)
+            objs += list(col.all_objects) if col else []
+        for o in objs:
             if o.type != "MESH" or self.is_ground(o):
                 continue
             d = o.dimensions

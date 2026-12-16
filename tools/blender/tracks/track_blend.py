@@ -93,11 +93,41 @@ def trazado_points(obj):
     spline = obj.data.splines[0]
     mw = obj.matrix_world
     if spline.type == "BEZIER":
-        # Evaluated as the curve is drawn.
-        mesh = obj.evaluated_get(deps).to_mesh()
-        # Without bevel the evaluated mesh is a vertex chain in order.
-        verts = [mw @ v.co for v in mesh.vertices]
-        obj.evaluated_get(deps).to_mesh_clear()
+        # Evaluated segment by segment, as the curve is drawn (the start is the first control point).
+        from mathutils.geometry import interpolate_bezier
+        bp = spline.bezier_points
+        n = len(bp)
+        res = max(int(obj.data.resolution_u), 12)
+        verts = []
+        starts = []
+        for i in range(n if spline.use_cyclic_u else n - 1):
+            a, b = bp[i], bp[(i + 1) % n]
+            seg = interpolate_bezier(a.co, a.handle_right, b.handle_left, b.co, res + 1)
+            starts.append(len(verts))
+            verts += [mw @ v for v in seg[:-1]]
+        # Heights follow the distance driven, not the curve's parameter (which slows down in tight bends and
+        # would put kinks in the slope there): a smooth monotone spline through the control points' heights.
+        if spline.use_cyclic_u and n >= 3:
+            arc = [0.0]
+            for u, v in zip(verts, verts[1:] + verts[:1]):
+                arc.append(arc[-1] + ((v.x - u.x) ** 2 + (v.y - u.y) ** 2) ** 0.5)
+            total = arc[-1]
+            ka = [arc[k] for k in starts]
+            kz = [verts[k].z for k in starts]
+            m = len(ka)
+            seg_len = [((ka[(j + 1) % m] - ka[j]) % total) or 1e-6 for j in range(m)]
+            slope = [(kz[(j + 1) % m] - kz[j]) / seg_len[j] for j in range(m)]
+            tang = []
+            for j in range(m):
+                d0, d1 = slope[j - 1], slope[j]
+                tang.append(0.0 if d0 * d1 <= 0 else 2 * d0 * d1 / (d0 + d1))   # harmonic mean: no overshoot
+            for j in range(m):
+                k0, k1 = starts[j], (starts[j + 1] if j + 1 < m else len(verts))
+                h = seg_len[j]
+                for k in range(k0, k1):
+                    t = (arc[k] - ka[j]) / h
+                    h00, h10, h01, h11 = 2 * t**3 - 3 * t**2 + 1, t**3 - 2 * t**2 + t, -2 * t**3 + 3 * t**2, t**3 - t**2
+                    verts[k].z = h00 * kz[j] + h10 * h * tang[j] + h01 * kz[(j + 1) % m] + h11 * h * tang[(j + 1) % m]
     else:
         verts = [mw @ Vector(p.co[:3]) for p in spline.points]
     return [[round(v.x, 5), round(-v.y, 5), round(v.z, 5)] for v in verts]

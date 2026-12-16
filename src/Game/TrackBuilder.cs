@@ -51,6 +51,10 @@ public static partial class TrackBuilder
     {
         _street = IsStreet(layout.Def);
         var root = new Node3D { Name = "Track" };
+        // A circuit built by hand in Blender (tools/blender/tracks/bahrain) replaces every generator: its file
+        // has an "EscenaManual" node, and gives the crowd, the garages and the buildings (see UseManualScene).
+        var manual = useBaked ? LoadManualScene(layout) : null;
+        _manual = manual != null;
         // Static scenery is tagged "bake" (see Bakeable): it is what TrackBaker exports for Blender and what a
         // baked scene replaces. Everything that moves, lights up or is driven by the race stays generated.
         Bakeable(root, "Suelo", () => root.AddChild(BuildGround(layout)));
@@ -60,6 +64,7 @@ public static partial class TrackBuilder
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
         var crowd = new CrowdBuilder(layout.Def.Id);
+        if (manual != null) UseManualScene(root, manual, structures, crowd);
         Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
         Bakeable(root, "Gradas", () => AddGrandstands(root, layout, structures, crowd));
         Bakeable(root, "Paddock", () => AddPaddock(root, layout, structures));
@@ -94,8 +99,79 @@ public static partial class TrackBuilder
         // LED flag panels beside the marshal posts, behind the barriers.
         TracksideSigns.AddFlagPanels(root, layout, posts);
         crowd.Build(root);
-        if (useBaked) UseBakedScenery(root, layout);
+        if (useBaked && manual == null) UseBakedScenery(root, layout);
+        _manual = false;
         return root;
+    }
+
+    /// <summary>True while building a circuit made by hand: the generators (everything Bakeable) don't run.</summary>
+    private static bool _manual;
+
+    private static Node3D? LoadManualScene(TrackLayout layout)
+    {
+        string path = BakedPath(layout.Def.Id);
+        if (!ResourceLoader.Exists(path)) return null;
+        var scene = GD.Load<PackedScene>(path).Instantiate<Node3D>();
+        if (scene.FindChild("EscenaManual", true, false) != null) return scene;
+        scene.Free();
+        return null;
+    }
+
+    /// <summary>Meshes of a hand-built circuit that are ground or road, not buildings to keep clear of.</summary>
+    private static readonly string[] ManualSurfaces = { "Ground", "Pista", "Pianos", "Escapatorias", "PitLane" };
+
+    /// <summary>Pieces laid end to end along the track (barriers, fences): not buildings to keep clear of.</summary>
+    private static readonly string[] ManualLines = { "barrier", "fence", "rail" };
+
+    /// <summary>
+    /// A circuit built by hand: its scene goes in as it is (instanced again, like a baked one), and what the race
+    /// places at runtime follows it. Kenney grandstands get their crowd, Kenney garages their mechanics and the pit
+    /// floodlights, and every other object is a building the marshals, signs, floodlights and cameras keep clear of.
+    /// </summary>
+    private static void UseManualScene(Node3D root, Node3D scene, List<Structure> structures, CrowdBuilder crowd)
+    {
+        PitFronts.Clear();
+        var garages = new List<Transform3D>();
+        void Walk(Node n, Transform3D parent)
+        {
+            var t = n is Node3D n3 ? parent * n3.Transform : parent;
+            if (n is MeshInstance3D mi && mi.Mesh != null)
+            {
+                string name = mi.Name;
+                float size = t.Basis.Scale.X;
+                if (name.StartsWith("grandStand")) crowd.AddStand(t, size);
+                else if (name.StartsWith("pitsGarage")) garages.Add(t);
+                if (!ManualSurfaces.Any(name.StartsWith) && !ManualLines.Any(name.StartsWith))
+                {
+                    var box = t * mi.Mesh.GetAabb();
+                    float footprint = Mathf.Max(box.Size.X, box.Size.Z);
+                    // Buildings, stands, tents, boards, cars: not the small dressing (flowers, rocks, flags).
+                    if (footprint is > 1.5f and < 60f && box.Size.Y > 0.9f)
+                    {
+                        var fwd = t.Basis.Z with { Y = 0 };
+                        structures.Add(new Structure(new Vector3(box.GetCenter().X, box.Position.Y, box.GetCenter().Z),
+                            Mathf.Atan2(fwd.X, fwd.Z), footprint, box.Size.Y, false));
+                    }
+                }
+            }
+            foreach (var c in n.GetChildren()) Walk(c, t);
+        }
+        Walk(scene, Transform3D.Identity);
+        // Garages in pit-lane order, so mechanics and pit lights go team by team as in a generated pit row.
+        var center = garages.Count > 0 ? garages.Aggregate(Vector3.Zero, (a, g) => a + g.Origin) / garages.Count : Vector3.Zero;
+        var along = garages.Count > 1 ? (garages[^1].Origin - garages[0].Origin).Normalized() : Vector3.Right;
+        foreach (var g in garages.OrderBy(g => (g.Origin - center).Dot(along)))
+        {
+            float size = g.Basis.Scale.X;
+            crowd.AddGarage(g, size);
+            var toPits = (g.Basis.Z with { Y = 0 }).Normalized();
+            PitFronts.Add((g.Origin + toPits * (size / 2), toPits, 0.7f * size));
+        }
+        foreach (var mi in scene.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            for (int k = 0; mi.Mesh != null && k < mi.Mesh.GetSurfaceCount(); k++)
+                if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName.StartsWith(PavementName) == true) mi.Mesh.SurfaceSetMaterial(k, Pavement());
+        scene.Name = "ManualScenery";
+        root.AddChild(Reinstance(scene));
     }
 
     /// <summary>
@@ -104,6 +180,7 @@ public static partial class TrackBuilder
     /// </summary>
     private static void Bakeable(Node3D root, string group, Action add)
     {
+        if (_manual) return;
         int before = root.GetChildCount();
         add();
         for (int k = before; k < root.GetChildCount(); k++)

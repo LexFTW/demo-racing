@@ -513,6 +513,36 @@ Para recrear un `.blend` desde el juego (por ejemplo, de un circuito nuevo):
 3. `blender -b -P tools/blender/tracks/track_blend.py -- crear <id> /tmp/<id>.glb /tmp/<id>.trazado.json`
 4. Copia el `.trazado.json` a `tools/blender/tracks`.
 
+## Bahréin v2: hecho a mano en Blender (`tools/blender/tracks/bahrain`)
+
+El circuito de Sakhir está rehecho desde cero en `tools/blender/tracks/bahrain-circuit.blend`. La versión anterior, generada, está guardada en `tools/blender/tracks/archivo/` (el `.blend`, su trazado y sus landmarks) y en `assets/tracks/archivo/bahrain-circuit.v1.glb`. Esa carpeta lleva `.gdignore` y el juego no la carga.
+
+**El trazado** se dibuja de nuevo como curva Bezier editable (`sakhir.py trazado`):
+- Los puntos de control están en los vértices reales de OpenStreetMap (`tools/bahrain/bh-2002.geojson`), con las alturas reales y la salida 290 m antes de la curva 1.
+- Donde la curva cerraría más de lo que permite la pista (radio 3,5), el punto se abre un poco hacia sus vecinos.
+- Tras exportarlo, `sakhir.py landmarks <trazado.json>` reescribe `BahrainLandmarks.cs` (curvas, rectas, boxes, DRS y perfil de alturas) para la línea nueva.
+
+**Las guías**: `godot --headless --path . -- --dump-guides=bahrain-circuit --out=<guías.json>` escribe lo que la carrera usa del trazado: línea, ancho, pit lane, escapatorias, huecos de la parrilla y suelo. `build_bahrain.py <guías.json>` lo construye todo encima:
+- **Suelo**: el desierto, rebajado bajo el circuito y con dunas suaves lejos de él.
+- **Circuito**: asfalto con líneas, salida a cuadros y parrilla en los huecos reales; pianos en las curvas cerradas; escapatorias de asfalto en las frenadas fuertes y arcén en el resto; pit lane.
+- Piezas de Kenney:
+  - muros de hormigón en las rectas y bloques rojos y blancos en las curvas, con su valla detrás;
+  - muro de boxes;
+  - 19 garajes con sus oficinas detrás;
+  - gradas: la tribuna principal cubierta enfrente de los boxes y gradas en el exterior de las curvas 1, 4, 10, 11 y 14;
+  - vallas publicitarias, una torre de control, aparcamientos con coches de calle, palmeras, rocas y edificios bajos en el horizonte.
+- **Decorado**: `decorar.py` (cámaras de TV, banderas, carpas, farolas, detalle del suelo).
+
+**En el juego**:
+- El objeto vacío `EscenaManual` indica que el circuito está hecho a mano. Así `TrackBuilder` no ejecuta ningún generador: carga la escena y coloca lo dinámico según lo que hay en ella:
+  - el público en las gradas de Kenney (`grandStand*`);
+  - los mecánicos y los focos del pit lane en los garajes (`pitsGarage*`);
+  - el resto de objetos grandes cuentan como edificios: los comisarios, los focos, los carteles de frenada y las cámaras los esquivan.
+- Las barreras y vallas están a la distancia a la que el juego coloca comisarios y carteles (justo detrás).
+- Después de exportar hay que abrir Godot para que reimporte el `.glb`. Este `.glb` tiene desactivada la generación de LOD para que el suelo no asome sobre la pista.
+
+`regenerar.sh` no vale para este circuito: no tiene colección Generado. Si cambias el trazado, vuelve a sacar las guías y a ejecutar `build_bahrain.py` (rehace todo menos Decorado y Trazado), luego `decorar.py`.
+
 ## Radio del equipo
 
 Mensajes de radio de tus dos pilotos y de tu ingeniero, al estilo F1 Manager (`Simulation/TeamRadio.cs`, panel en `RaceHud.Radio.cs`). El panel sale encima de la barra de control, con la foto del piloto (o «ING» para el ingeniero), el color del equipo, un medidor de voz mientras habla y el mensaje entre comillas.
