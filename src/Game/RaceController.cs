@@ -755,10 +755,13 @@ public partial class RaceController : Node3D
 
 /// <summary>
 /// Safety car visual: the GT coupé made in Blender (tools/blender/make_safety_car.py) with its light bar on the
-/// roof, whose lamps flash while the lights are on. Falls back to the Kenney sports car with a bar on top.
+/// roof, whose lamps flash while the lights are on. A local build from the Asset Store pack goes first if there is
+/// one (tools/blender/make_safety_car_arcade.py: not in the repository, its licence doesn't allow sharing it).
+/// Falls back to the Kenney sports car with a bar on top.
 /// </summary>
 public sealed class SafetyCarView
 {
+    public const string LocalModel = "res://assets/props/local/safety_car_arcade.glb";
     public const string Model = "res://assets/props/safety_car.glb";
     private readonly TrackLayout _layout;
     private readonly StandardMaterial3D _lightMaterial;
@@ -774,10 +777,11 @@ public sealed class SafetyCarView
             Emission = new Color("#ff9d00"),
             EmissionEnergyMultiplier = 3f,
         };
-        if (ResourceLoader.Exists(Model))
+        string? model = ResourceLoader.Exists(LocalModel) ? LocalModel : ResourceLoader.Exists(Model) ? Model : null;
+        if (model != null)
         {
             // Already in game units: the same scale as the F1 car.
-            Root = ModelLibrary.Instance(Model, 1f);
+            Root = ModelLibrary.Instance(model, 1f);
             foreach (var mi in Root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
                 for (int k = 0; mi.Mesh != null && k < mi.Mesh.GetSurfaceCount(); k++)
                     if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName == "SCLights") mi.SetSurfaceOverrideMaterial(k, _lightMaterial);

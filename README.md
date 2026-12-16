@@ -971,3 +971,8 @@ Un GT coupé de dos puertas modelado con un script (`tools/blender/make_safety_c
 - Mide 4,73 m reales a la misma escala que el F1 (~1,95 unidades) y tiene unas 950 caras.
 - `SafetyCarView` hace parpadear los pilotos de la barra mientras tiene las luces encendidas: sustituye el material `SCLights` por el suyo.
 - Si falta el `.glb`, vuelve al deportivo de Kenney con una barra encima.
+
+**Versión con el pack "ARCADE: FREE Racing Car" de la Asset Store** (`tools/blender/make_safety_car_arcade.py`):
+- Lee el `.unitypackage` de la caché de descargas de Unity (en Windows, `%AppData%/Unity/Asset Store-5.x/Mena/3D ModelsVehiclesLand/`). Lo pinta de plateado con las franjas del capó en rojo, le pone la barra de luces y "SAFETY CAR" en las puertas.
+- Escribe `assets/props/local/safety_car_arcade.glb`. Si existe, el juego usa ese en lugar del coupé.
+- La licencia de la Asset Store permite usarlo dentro del juego, pero no compartir los archivos, y el repo es público. Por eso `assets/props/local/` está en `.gitignore`: cada uno lo genera en su máquina con su propia descarga.

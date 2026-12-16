@@ -21,3 +21,6 @@ tools/trackdata/bin/
 tools/trackdata/obj/
 tools/trackdata/global.json
 tools/trackdata/nuget.config
+
+# Assets built locally from packs whose licence doesn't allow sharing them (see tools/blender/make_safety_car_arcade.py)
+assets/props/local/
