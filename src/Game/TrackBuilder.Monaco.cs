@@ -20,6 +20,10 @@ public static partial class TrackBuilder
     /// <summary>Real metres to world units for the Monaco models (cars are ~2 m wide = 0.55 units).</summary>
     private const float MonacoScale = 0.34f;
 
+    /// <summary>The permanent pit building on the harbour (tools/blender/make_monaco.py, ONLY=pits): 12 m deep, the strip is narrow.</summary>
+    private static readonly PitBuildingSpec MonacoPits = new(MonacoDir, MonacoScale, 12f, 6f, 6f,
+        "monaco_pits_bay.glb", "monaco_pits_end_a.glb", "monaco_pits_end_b.glb", 17f);
+
     private static bool _street;
 
     public static bool IsStreet(TrackDefinition def) => def.Id == "monaco-circuit";

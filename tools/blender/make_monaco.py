@@ -11,6 +11,9 @@ Circuit de Monaco:
 - yacht_*      : superyachts (white hull, tiered decks, tinted windows) and small motor boats.
 - pool_deck    : the swimming-pool complex on the harbour (Stade nautique Rainier III).
 - harbour_quay : 8 m bay of quay edge (stone face, bollards).
+- monaco_pits_bay / _end_a / _end_b : the permanent pit building on the harbour (2004): stone-clad garages,
+                 a glazed hospitality floor behind a glass balcony, a roof terrace under white sails, stair
+                 towers with the flag of Monaco at the ends. ONLY=pits builds just these.
 
 Run:  python make_monaco.py -- <output folder>     (bpy module, Blender 4.x / 5.x)
 Units: metres, Z up in Blender (exported +Y up). Track side / front is -Y in Blender (= +Z in glTF).
@@ -599,6 +602,117 @@ def kerb_monaco():
     export("kerb_monaco", [b.finish()])
 
 
+# ---------------------------------------------------------------- pit building
+
+PIT_BAY = 12.0
+PIT_FRONT, PIT_BACK = -6.0, 6.0   # garage doors (pit lane side) and harbour wall: the strip is narrow
+
+
+def pit_mats():
+    return dict(
+        stone=material("MonacoPitStone", (0.90, 0.86, 0.76), 0.75),
+        white=material("MonacoPitWhite", (0.95, 0.95, 0.93), 0.4, 0.05),
+        door=material("MonacoPitDoor", (0.34, 0.36, 0.40), 0.5, 0.3),
+        inner=material("MonacoPitInner", (0.62, 0.64, 0.67), 0.6),
+        frame=material("MonacoPitFrame", (0.20, 0.22, 0.25), 0.4, 0.5),
+        glass=material("MonacoPitGlass", (0.12, 0.20, 0.26), 0.08, 0.5),
+        rail=material("MonacoPitRail", (0.70, 0.80, 0.84), 0.05, 0.2, alpha=0.35),
+        sail=material("MonacoPitSail", (0.97, 0.97, 0.95), 0.8),
+        board=material("MonacoPitBoard", (0.10, 0.12, 0.15), 0.5),
+        concrete=material("MonacoPitConcrete", (0.68, 0.67, 0.64), 0.9),
+    )
+
+
+def pit_core(b, x0, x1, m):
+    """One length of the pit building (as the permanent one on the harbour, 2004): stone-clad garages at
+    pit-lane level, a glazed hospitality floor behind a balcony with glass railing, and a roof terrace
+    under white sail awnings looking over the track."""
+    w = x1 - x0
+    F, B = PIT_FRONT, PIT_BACK
+    # plinth (buried) and ground floor: garages two per bay, between stone piers
+    b.face([(x0, F, -2), (x1, F, -2), (x1, F, 0), (x0, F, 0)], m["concrete"])
+    doors = max(1, round(w / 6.0)); dw = w / doors
+    for k in range(doors):
+        a = x0 + k * dw
+        pier = 0.6
+        b.box((a + pier / 2, F + 0.3, 2.3), (pier, 0.6, 4.6), m["stone"])
+        b.box((a + dw - pier / 2, F + 0.3, 2.3), (pier, 0.6, 4.6), m["stone"])
+        # recessed roller door with a lit interior strip on top, and the garage's name board
+        b.face([(a + pier, F + 0.6, 0), (a + dw - pier, F + 0.6, 0), (a + dw - pier, F + 0.6, 3.6), (a + pier, F + 0.6, 3.6)], m["door"])
+        b.face([(a + pier, F + 0.6, 3.6), (a + dw - pier, F + 0.6, 3.6), (a + dw - pier, F + 0.6, 4.0), (a + pier, F + 0.6, 4.0)], m["inner"])
+        b.face([(a + pier, F, 4.0), (a + dw - pier, F, 4.0), (a + dw - pier, F, 4.6), (a + pier, F, 4.6)], m["board"])
+        for xx in (a + pier, a + dw - pier):
+            b.face([(xx, F, 0), (xx, F + 0.6, 0), (xx, F + 0.6, 4.0), (xx, F, 4.0)], m["stone"])
+        b.face([(a + pier, F, 4.0), (a + dw - pier, F, 4.0), (a + dw - pier, F + 0.6, 4.0), (a + pier, F + 0.6, 4.0)], m["stone"])
+    # cornice and balcony slab projecting over the doors
+    b.box(((x0 + x1) / 2, F - 0.4, 4.75), (w, 1.4, 0.3), m["white"])
+    # first floor: glazing between slim white mullions, set back behind the balcony
+    b.face([(x0, F + 0.8, 4.9), (x1, F + 0.8, 4.9), (x1, F + 0.8, 7.7), (x0, F + 0.8, 7.7)], m["glass"])
+    n = max(2, round(w / 2.0))
+    for k in range(n + 1):
+        x = x0 + w * k / n
+        b.box((x, F + 0.75, 6.3), (0.14, 0.14, 2.8), m["white"])
+    b.face([(x0, F - 1.1, 4.9), (x1, F - 1.1, 4.9), (x1, F - 1.1, 5.95), (x0, F - 1.1, 5.95)], m["rail"])
+    b.box(((x0 + x1) / 2, F - 1.1, 5.98), (w, 0.08, 0.06), m["frame"])
+    # roof slab with a white fascia, terrace railing and sail awnings
+    b.box(((x0 + x1) / 2, (F - 0.6 + B) / 2, 7.9), (w, B - F + 0.6, 0.4), m["white"])
+    b.face([(x0, F - 0.55, 8.1), (x1, F - 0.55, 8.1), (x1, F - 0.55, 9.1), (x0, F - 0.55, 9.1)], m["rail"])
+    b.box(((x0 + x1) / 2, F - 0.55, 9.12), (w, 0.07, 0.05), m["frame"])
+    sails = max(1, round(w / 6.0)); sw = w / sails
+    for k in range(sails):
+        cx = x0 + sw * (k + 0.5)
+        hx = sw / 2 - 0.4
+        # a stretched sail rising towards the track, on two masts at the back
+        b.quad2([(cx - hx, F + 0.2, 10.6), (cx + hx, F + 0.2, 10.6), (cx + hx * 0.8, F + 4.2, 11.4), (cx - hx * 0.8, F + 4.2, 11.4)], m["sail"])
+        for sx in (-1, 1):
+            b.box((cx + sx * hx * 0.8, F + 4.2, 9.75), (0.1, 0.1, 3.3), m["frame"])
+            b.box((cx + sx * hx, F + 0.2, 9.35), (0.07, 0.07, 2.5), m["frame"])
+    # harbour side: stone wall with two rows of windows
+    b.face([(x1, B, -2), (x0, B, -2), (x0, B, 7.8), (x1, B, 7.8)], m["stone"])
+    for z in (1.4, 5.3):
+        for k in range(doors):
+            a = x0 + k * dw
+            b.face([(a + dw - 1.0, B + 0.02, z), (a + 1.0, B + 0.02, z), (a + 1.0, B + 0.02, z + 1.8), (a + dw - 1.0, B + 0.02, z + 1.8)], m["glass"])
+
+
+def pits_bay_monaco():
+    reset()
+    b = Builder("MonacoPits")
+    pit_core(b, -PIT_BAY / 2, PIT_BAY / 2, pit_mats())
+    export("monaco_pits_bay", [b.finish()])
+
+
+def pits_end_monaco(name, side):
+    """End of the building: a stone-clad stair tower with a tall window strip, the red-and-white flag of
+    Monaco on a mast. `side` = +1: the tower on the piece's +X half; -1: on its -X half."""
+    reset()
+    m = pit_mats()
+    b = Builder("MonacoPitsEnd")
+    pit_core(b, -PIT_BAY / 2, PIT_BAY / 2, m)
+    cx = side * (PIT_BAY / 2 - 2.6)
+    b.box((cx, 0, 4.5), (5.2, PIT_BACK - PIT_FRONT, 13.0), m["stone"])
+    b.box((cx, 0, 11.1), (5.6, PIT_BACK - PIT_FRONT + 0.4, 0.3), m["white"])
+    b.face([(cx - 1.4, PIT_FRONT - 0.02, 1.0), (cx + 1.4, PIT_FRONT - 0.02, 1.0), (cx + 1.4, PIT_FRONT - 0.02, 10.4), (cx - 1.4, PIT_FRONT - 0.02, 10.4)], m["glass"])
+    for z in range(2, 11, 2):
+        b.box((cx, PIT_FRONT - 0.05, z), (2.9, 0.08, 0.1), m["white"])
+    red = material("MonacoFlagRed", (0.82, 0.06, 0.10), 0.7)
+    mx = cx + side * 1.8
+    b.box((mx, PIT_FRONT + 1.0, 14.5), (0.12, 0.12, 6.6), m["frame"])
+    b.quad2([(mx, PIT_FRONT + 1.0, 16.9), (mx - side * 2.6, PIT_FRONT + 1.0, 16.9), (mx - side * 2.6, PIT_FRONT + 1.0, 17.7), (mx, PIT_FRONT + 1.0, 17.7)], red)
+    b.quad2([(mx, PIT_FRONT + 1.0, 16.1), (mx - side * 2.6, PIT_FRONT + 1.0, 16.1), (mx - side * 2.6, PIT_FRONT + 1.0, 16.9), (mx, PIT_FRONT + 1.0, 16.9)], m["white"])
+    export(name, [b.finish()])
+
+
+def pits_monaco():
+    pits_bay_monaco()
+    pits_end_monaco("monaco_pits_end_a", -1)
+    pits_end_monaco("monaco_pits_end_b", +1)
+
+
+if os.environ.get("ONLY") == "pits":
+    pits_monaco()
+    sys.exit(0)
+
 # ---------------------------------------------------------------- build all
 
 kerb_monaco()
@@ -635,3 +749,4 @@ motorboat("boat_white", (0.95, 0.95, 0.95))
 motorboat("boat_navy", (0.08, 0.12, 0.25))
 pool_deck()
 harbour_quay()
+pits_monaco()
