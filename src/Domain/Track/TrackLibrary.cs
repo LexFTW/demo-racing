@@ -23,6 +23,7 @@ public static class TrackLibrary
         ["austria-circuit"] = 4318,
         ["summit-circuit"] = 3500,
         ["monaco-circuit"] = 3337,
+        ["melbourne-circuit"] = 5278,
     };
 
     public static IReadOnlyDictionary<string, TrackDefinition> All => _tracks ??= TrackData.All.Select(Build).ToDictionary(t => t.Id);
@@ -44,6 +45,7 @@ public static class TrackLibrary
         ["summit-circuit"] = 0.50,
         ["silverstone-circuit"] = 0.40,
         ["austria-circuit"] = 0.35,
+        ["melbourne-circuit"] = 0.45,    // the 2022 changes opened it up: four DRS zones, the lakeside run into T11
         ["brasil-circuit"] = 0.30,
         ["spa-circuit"] = 0.30,
         ["bahrain-circuit"] = 0.25,      // long straights into heavy braking zones
@@ -58,6 +60,7 @@ public static class TrackLibrary
         ["summit-circuit"] = -2,
         ["brasil-circuit"] = 0,
         ["austria-circuit"] = 1,
+        ["melbourne-circuit"] = -4,      // a public park road, green and smooth at the start of the year
         ["spa-circuit"] = 3,
         ["bahrain-circuit"] = 4,         // abrasive, hot
         ["yasmarina-circuit"] = -3,      // smooth, cooling as the sun sets
@@ -110,6 +113,17 @@ public static class TrackLibrary
             Escape(AustriaLandmarks.T7, 0.010, 0.008),
             Escape(AustriaLandmarks.T9, 0.012, 0.010),
             Escape(AustriaLandmarks.T10, 0.008, 0.006),
+        },
+        // Albert Park: gravel and tarmac at Turn 1, Turn 3, Turn 6, the hard Turn 11 at the end of the lakeside,
+        // and the last corners onto the start straight.
+        ["melbourne-circuit"] = new[]
+        {
+            Escape(MelbourneLandmarks.T1, 0.010, 0.008),
+            Escape(MelbourneLandmarks.T3, 0.010, 0.008),
+            Escape(MelbourneLandmarks.T6, 0.008, 0.006),
+            Escape(MelbourneLandmarks.T11, 0.012, 0.008),
+            Escape(MelbourneLandmarks.T13, 0.008, 0.006),
+            Escape(MelbourneLandmarks.T15, 0.008, 0.006),
         },
         // Yas Marina: run-offs at T1, the North Hairpin, the T6-T7 chicane, Turn 9 and the last two corners.
         ["yasmarina-circuit"] = new[]
@@ -174,7 +188,8 @@ public static class TrackLibrary
         ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
         ["monaco-circuit"] = new(0.15, 0.40, 0.40, 22),      // rare, but when it rains it pours (2016, 2024 qualifying)
         ["summit-circuit"] = new(0.25, 0.30, 0.55, 18),      // mountain weather
-        ["austria-circuit"] = new(0.32, 0.50, 0.65, 23),     // afternoon thunderstorms in the Styrian hills
+        ["austria-circuit"] = new(0.32, 0.50, 0.65, 23),
+        ["melbourne-circuit"] = new(0.22, 0.35, 0.50, 22),   // early autumn in Melbourne: four seasons in a day     // afternoon thunderstorms in the Styrian hills
         ["silverstone-circuit"] = new(0.38, 0.30, 0.65, 19), // British summer: light rain that comes and goes
         ["brasil-circuit"] = new(0.45, 0.50, 0.75, 21),      // Interlagos in November: tropical downpours
         ["spa-circuit"] = new(0.52, 0.40, 0.85, 17),         // the Ardennes: wet on one side of the lap, dry on the other
@@ -226,6 +241,18 @@ public static class TrackLibrary
                 new DrsZone(AustriaLandmarks.T1Exit + 0.010, AustriaLandmarks.T3 - 0.022),
                 new DrsZone(AustriaLandmarks.T3Exit + 0.010, AustriaLandmarks.T4 - 0.024),
             }),
+        // Albert Park: pit lane on the lake side of the start straight, in after the last corner, out before
+        // Turn 1 (the real one joins after Turn 2; an offset lane through T1-T2 would wiggle with them). DRS on
+        // the start straight, down to Turn 3, along the lakeside and into Turn 11.
+        ["melbourne-circuit"] = (
+            new PitLaneDefinition(MelbourneLandmarks.PitEntry, MelbourneLandmarks.PitExit, (MelbourneLandmarks.PitEntry + 1 + MelbourneLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(MelbourneLandmarks.T15Exit + 0.006, MelbourneLandmarks.T1 - 0.012),
+                new DrsZone(MelbourneLandmarks.T2Exit + 0.008, MelbourneLandmarks.T3 - 0.016),
+                new DrsZone(MelbourneLandmarks.LakesideStart + 0.006, MelbourneLandmarks.T9 - 0.010),
+                new DrsZone(MelbourneLandmarks.T10Exit + 0.010, MelbourneLandmarks.T11 - 0.016),
+            }),
         // Spa: pit lane on the infield of the start straight, out before La Source (the real exit loops inside
         // the hairpin, which an offset lane can't follow). In just after the Bus Stop: the real entry leaves at
         // the chicane, but an offset lane there wiggles with it and drags the pit building into the corner.
@@ -269,7 +296,7 @@ public static class TrackLibrary
             ["madring-circuit"] = new[] { (MadringLandmarks.MonumentalEntry - 0.006, MadringLandmarks.MonumentalExit + 0.004, 0.24) },
         };
 
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
@@ -281,6 +308,7 @@ public static class TrackLibrary
         ["yasmarina-circuit"] = 30,     // real GPS layout: the North Hairpin and the hotel section are tight
         ["spa-circuit"] = 30,
         ["austria-circuit"] = 30,       // real GPS layout: Remus and Schlossgold are tight hairpins
+        ["melbourne-circuit"] = 30,     // real GPS layout: Turns 1, 3 and 11 are tight
         ["madring-circuit"] = 30,       // real GPS layout: T2, the T5-T6 chicane and T20 are tight           // real GPS layout: La Source and the Bus Stop are tight
     };
 

@@ -81,6 +81,7 @@ public static partial class TrackBuilder
             else if (IsBahrain(layout.Def)) BuildBahrain(root, layout, structures);
             else if (IsSpa(layout.Def)) BuildSpa(root, layout, structures);
             else if (IsAustria(layout.Def)) BuildAustria(root, layout, structures);
+            else if (IsMelbourne(layout.Def)) BuildMelbourne(root, layout, structures);
             else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
             else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
             else AddScenery(root, layout, structures);
@@ -1234,6 +1235,16 @@ public static partial class TrackBuilder
             new(AustriaLandmarks.T6 - 0.012, AustriaLandmarks.T6 + 0.008, StandSide.Outside, AustriaLandmarks.T6, Open, 5.0f),       // Rauch (T6)
             new(AustriaLandmarks.T9 - 0.010, AustriaLandmarks.T10 + 0.004, StandSide.Outside, AustriaLandmarks.T9, Covered, 5.5f),   // T9-T10, down to the main straight
         },
+        ["melbourne-circuit"] = new StandBlock[]
+        {
+            new(MelbourneLandmarks.T15Exit + 0.010, MelbourneLandmarks.T1 - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),   // Fangio and Moss, the start straight
+            new(MelbourneLandmarks.T1 - 0.012, MelbourneLandmarks.T2 + 0.004, StandSide.Outside, MelbourneLandmarks.T1, Covered, 5.5f), // Brabham and Jones, Turns 1-2
+            new(MelbourneLandmarks.T3 - 0.012, MelbourneLandmarks.T3 + 0.006, StandSide.Outside, MelbourneLandmarks.T3, Open, 5.5f),   // Turn 3
+            new(MelbourneLandmarks.T6 - 0.010, MelbourneLandmarks.T6 + 0.006, StandSide.Outside, MelbourneLandmarks.T6, Open, 5.0f),   // Whiteford, Turn 6
+            new(MelbourneLandmarks.T9 - 0.012, MelbourneLandmarks.T10 + 0.004, StandSide.Outside, MelbourneLandmarks.T9, Open, 5.0f),  // the lakeside
+            new(MelbourneLandmarks.T11 - 0.012, MelbourneLandmarks.T11 + 0.006, StandSide.Outside, MelbourneLandmarks.T11, Covered, 5.5f), // Waite, Turn 11
+            new(MelbourneLandmarks.T13 - 0.010, MelbourneLandmarks.T14 + 0.004, StandSide.Outside, MelbourneLandmarks.T13, Open, 5.0f), // Stewart, the last corners
+        },
         ["spa-circuit"] = new StandBlock[]
         {
             new(SpaLandmarks.BusStopExit + 0.008, SpaLandmarks.LaSource - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),     // Gold 1-2, the start straight
@@ -1910,6 +1921,18 @@ public static partial class TrackBuilder
                 new Prop(CityKit + "low-detail-building-wide-a.glb", 7f, 2, 120),
                 new Prop(CityKit + "low-detail-building-e.glb", 7f, 2, 120),
             }, 40, false);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 400, false);
+            yield break;
+        }
+        if (IsMelbourne(def))
+        {
+            // Albert Park: lawns with shrubs under the gums (the gums and palms are placed in BuildMelbourne).
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushLarge.glb", 3.6f, 2),
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.2f, 3),
+                new Prop(NatureKit + "tree_default.glb", 3.8f, 1),
+            }, 220, true);
             yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 400, false);
             yield break;
         }

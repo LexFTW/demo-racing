@@ -144,8 +144,69 @@ public sealed class TrackLayout
 
     // ---------- Water (Monaco: the harbour and the sea) ----------
 
-    /// <summary>True for circuits beside the sea (the ground drops to a seabed there and water is drawn).</summary>
-    public bool HasWater => Waterfront != null;
+    /// <summary>True for circuits beside the sea or round a lake (the ground drops to a bed there and water is drawn).</summary>
+    public bool HasWater => Waterfront != null || HasLake;
+
+    /// <summary>Albert Park: the circuit runs round Albert Park Lake, which fills the middle of the infield.</summary>
+    public bool HasLake => Def.Id == "melbourne-circuit";
+
+    private Vector2[]? _outline;
+
+    /// <summary>
+    /// How far (world units) a point lies into the lake, negative on land: inside the circuit, beyond a band of
+    /// parkland along the road (wider along the start straight, where the pits and the paddock are), with a
+    /// shore that wanders a little.
+    /// </summary>
+    private float LakeDistance(float x, float z, int nearest, float distance)
+    {
+        if (_outline == null)
+        {
+            _outline = new Vector2[N];
+            for (int i = 0; i < N; i++) _outline[i] = new Vector2(Center[i].X, Center[i].Z);
+        }
+        if (!InsidePolygon(_outline, new Vector2(x, z))) return -1000;
+        double p = (double)nearest / N;
+        var pit = Def.PitLane;
+        bool paddock = RaceMath.ProgressInRange(p, pit.EntryProgress - 0.03, pit.ExitProgress + 0.03);
+        // Along Lakeside Drive (from Turn 8 round to Turn 11) the road runs right by the water, a strip of palms
+        // between; elsewhere lawns and trees separate them.
+        bool lakeside = RaceMath.ProgressInRange(p, MelbourneLandmarks.T8Exit + 0.01, MelbourneLandmarks.T11 - 0.02);
+        float park = paddock ? 38f : lakeside ? 6.5f : 16f;
+        park += 2.5f * Mathf.Sin(x * 0.045f + 0.7f) * Mathf.Cos(z * 0.038f + 1.9f) + 1.5f * Mathf.Sin((x + z) * 0.09f);
+        // The wooded island near the north end of the lake.
+        _island ??= LakeIsland();
+        float island = new Vector2(x - _island.Value.X, z - _island.Value.Z).Length();
+        return Mathf.Min(distance - park, island - 7f);
+    }
+
+    private Vector3? _island;
+
+    /// <summary>Centre of Albert Park Lake's island (radius ~7 world units); null without a lake.</summary>
+    public Vector3? Island => HasLake ? (_island ??= LakeIslandAfterOutline()) : null;
+
+    private Vector3 LakeIslandAfterOutline()
+    {
+        WaterDistance(Center[0].X, Center[0].Z);   // builds the outline
+        return _island ?? LakeIsland();
+    }
+
+    /// <summary>The island: in the lake off Turn 4, a third of the way across.</summary>
+    private Vector3 LakeIsland()
+    {
+        int c = IndexOf(MelbourneLandmarks.T4);
+        var probe = Center[c] + Side[c] * 12f;
+        var inward = InsidePolygon(_outline!, new Vector2(probe.X, probe.Z)) ? Side[c] : -Side[c];
+        return Center[c] + inward * 34f;
+    }
+
+    private static bool InsidePolygon(Vector2[] poly, Vector2 p)
+    {
+        bool inside = false;
+        for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+            if ((poly[i].Y > p.Y) != (poly[j].Y > p.Y) && p.X < (poly[j].X - poly[i].X) * (p.Y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X)
+                inside = !inside;
+        return inside;
+    }
 
     /// <summary>
     /// The stretch of the lap with water beside it, and on which side: Monaco from Portier round the harbour
@@ -198,6 +259,7 @@ public sealed class TrackLayout
             float d = dx * dx + dz * dz;
             if (d < bestD) { bestD = d; best = k; }
         }
+        if (Waterfront == null) return LakeDistance(x, z, best, Mathf.Sqrt(bestD));
         double p = (double)best / N;
         var (from, to, side) = Waterfront!.Value;
         if (!RaceMath.ProgressInRange(p, from, to)) return -1000;
@@ -534,7 +596,14 @@ public sealed class TrackLayout
             {
                 // (A little short of the quay edge too: the quay itself is built as a wall, see TrackBuilder.Monaco,
                 // so the ground never shows a jagged slope at the water's edge.)
-                if (WaterDistance(x, z) > -TerrainCell * 0.8f) _terrain[gx, gz] = WaterLevel - 1.8f;
+                float wd = WaterDistance(x, z);
+                if (HasLake)
+                {
+                    // A lake in a park: the lawn slopes gently into the water (the shore line then runs smoothly
+                    // between grid points instead of in steps), down to a shallow bed.
+                    if (wd > -6f) _terrain[gx, gz] = Mathf.Max(WaterLevel - 1.8f, Mathf.Min(_terrain[gx, gz], WaterLevel - 0.1f - wd * 0.25f));
+                }
+                else if (wd > -TerrainCell * 0.8f) _terrain[gx, gz] = WaterLevel - 1.8f;
                 // Behind the town the land climbs steeply to the limestone mountains above Monaco.
                 else if (Def.Id == "monaco-circuit") _terrain[gx, gz] += Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Sqrt(nearest) - 40f) / 170f, 0, 1)) * 30f;
             }

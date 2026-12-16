@@ -34,6 +34,7 @@ public static class TrackElevation
     private const double BahrainRealToWorld = 0.2;
     private const double SpaRealToWorld = 0.17;
     private const double AustriaRealToWorld = 0.17;
+    private const double MelbourneRealToWorld = 0.22;
     private const double MadringRealToWorld = 0.22;
     private const double YasMarinaRealToWorld = 0.22;
 
@@ -75,6 +76,12 @@ public static class TrackElevation
         {
             // Real profile: ~63 m from Turn 10 (lowest) up the main straight and the long climb to Remus.
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(AustriaLandmarks.Heights, (double)i / samples) * AustriaRealToWorld;
+            return heights;
+        }
+        if (trackId == "melbourne-circuit")
+        {
+            // Real profile: parkland round the lake, ~5 m from the lakeside (lowest) to the start straight.
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MelbourneLandmarks.Heights, (double)i / samples) * MelbourneRealToWorld;
             return heights;
         }
         if (trackId == "spa-circuit")

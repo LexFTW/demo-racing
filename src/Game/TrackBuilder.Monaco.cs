@@ -251,7 +251,7 @@ void fragment() {
 }";
 
     /// <summary>One plane at sea level under the whole map: the ground hides it everywhere but the harbour and the sea.</summary>
-    private static void AddWater(Node3D root, TrackLayout l)
+    private static void AddWater(Node3D root, TrackLayout l, Color? deep = null, Color? shallow = null)
     {
         var origin = l.TerrainOrigin;
         var grid = l.TerrainGrid;
@@ -261,13 +261,21 @@ void fragment() {
         {
             Name = "Water",
             Mesh = mesh,
-            MaterialOverride = new ShaderMaterial { Shader = new Shader { Code = WaterShader } },
+            MaterialOverride = WaterMaterial(deep, shallow),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Position = new Vector3(origin.X + w / 2, l.WaterLevel, origin.Z + h / 2),
         };
         // The water's shader doesn't survive glTF: it stays generated when the scenery is baked.
         water.SetMeta("runtime", true);
         root.AddChild(water);
+    }
+
+    private static ShaderMaterial WaterMaterial(Color? deep, Color? shallow)
+    {
+        var m = new ShaderMaterial { Shader = new Shader { Code = WaterShader } };
+        if (deep is { } d) m.SetShaderParameter("deep", d);
+        if (shallow is { } s) m.SetShaderParameter("shallow", s);
+        return m;
     }
 
     /// <summary>

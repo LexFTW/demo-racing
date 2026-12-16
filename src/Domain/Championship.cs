@@ -12,10 +12,11 @@ public static class LeagueCalendar
 {
     public sealed record Event(string TrackId, string Name, string Country, string CountryCode, bool FlyAway, int Month, int Day);
 
-    /// <summary>Season order, as in the real calendar (Bahrain opens, Abu Dhabi closes).</summary>
+    /// <summary>Season order, as in the real calendar (Melbourne opens, Abu Dhabi closes).</summary>
     public static readonly IReadOnlyList<Event> Events = new[]
     {
-        new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true, 3, 8),
+        new Event("melbourne-circuit", "GP de Australia", "Australia", "AU", true, 3, 8),
+        new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true, 4, 12),
         new Event("monaco-circuit", "GP de Mónaco", "Mónaco", "MC", false, 6, 7),
         new Event("barcelona-circuit", "GP de Barcelona-Catalunya", "España", "ES", false, 6, 14),
         new Event("austria-circuit", "GP de Austria", "Austria", "AT", false, 6, 28),

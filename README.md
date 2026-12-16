@@ -543,6 +543,22 @@ Rehecho desde cero con el trazado real (`tools/spa/make_spa.py`), con el mismo m
   - Las **Ardenas** alrededor: laderas empinadas y boscosas, bosque de abetos con algo de roble, plantaciones de abetos en filas, prados con granjas de piedra y zonas de acampada.
   - Los pueblos de **Francorchamps** (junto a La Source) y **Stavelot** (detrás de la curva que lleva su nombre), con casas encaladas y tejados de pizarra.
 
+## Albert Park (`melbourne-circuit`)
+
+Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo método que el resto (`tools/melbourne/make_melbourne.py`):
+
+- **Trazado**: línea central real de 5,278 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap), con el trazado de 2022 sin la antigua chicane 9-10. Va en sentido horario alrededor del lago, con 1,3 unidades/m y radio mínimo de 30 m. La meta está a 270 m de la curva 1, para que la parrilla quepa en la recta. Las curvas están en `MelbourneLandmarks`.
+- **Altimetría**: casi llana, unos 5 m, con la recta de meta arriba y el tramo junto al lago abajo.
+- **Boxes**: pit lane en el lado del lago de la recta de meta. Entra tras la última curva y sale antes de la 1 (la salida real se incorpora tras la 2, pero un carril paralelo haría zigzag con ellas).
+- **Carrera**: cuatro zonas de DRS (recta de meta, hacia la 3, el tramo junto al lago y hacia la 11). Escapatorias en las curvas 1, 3, 6, 11, 13 y 15. Gradas en la recta de meta, en las curvas 1-2, 3, 6 y 11, junto al lago y en las últimas curvas.
+- **El lago** (`TrackLayout.HasLake`): el lago de Albert Park ocupa el interior del circuito. Junto a Lakeside Drive (de la 8 a la 11) llega casi hasta el muro, con solo una franja de palmeras. En el resto hay césped entre la pista y el agua, y una franja más ancha junto a la recta de meta, donde están los boxes y el paddock. Tiene una isla con árboles y orillas en pendiente suave. El agua es verde grisácea, más apagada que la del mar.
+- **Escenario** (`TrackBuilder.Melbourne.cs`, modelos en `assets/props/melbourne`, generados con `tools/blender/make_melbourne.py`, siguiendo una vista aérea real):
+  - El **edificio de boxes**: garajes blancos, una planta de hospitality acristalada tras lamas gris azuladas, una azotea y una marquesina sobre el pit lane, con torres de escalera acristaladas en los extremos.
+  - El **parque**: arboledas de eucaliptos (`gum_tree`), las palmeras canarias de Lakeside Drive y dos clubes de remo en la orilla.
+  - **Middle Park y Albert Park**, al oeste y al sur: calles de casas victorianas adosadas (`terrace_row`), con fachadas de ladrillo y verandas de hierro blanco.
+  - **St Kilda Road**, al este: bloques de apartamentos y oficinas más allá de los árboles.
+  - Al norte, el **perfil del CBD y Southbank**, con una torre alta de corona dorada.
+
 ## Red Bull Ring (`austria-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/austria/make_austria.py`), con el mismo método que Spa, Bahrain, Barcelona y Silverstone:
