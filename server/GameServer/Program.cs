@@ -9,6 +9,7 @@ using DemoRacing.Server;
 //   STATE_FILE                            development store (default league_server.json)
 //   AUTH_DEV=1                            accept X-Dev-User (local runs only, never in production)
 //   LEAGUE_TIME_ZONE                      default Europe/Madrid
+//   PUBLIC_URL                            this server's address (Google sign-in comes back to it)
 //   PORT                                  default 8080
 
 var builder = WebApplication.CreateBuilder(args);
@@ -77,6 +78,10 @@ Task<IResult> AsOwner(HttpContext ctx, string leagueId, Func<Caller, Task<IResul
 string? Q(HttpContext ctx, string k) => ctx.Request.Query.TryGetValue(k, out var v) && !string.IsNullOrEmpty(v) ? v.ToString() : null;
 
 app.MapGet("/health", () => Results.Ok(new { ok = true }));
+
+// Google sign-in: the browser hands the code back here and the game collects it (see AuthRelay).
+if (supabaseUrl != null)
+    AuthRelay.Map(app, supabaseUrl, Env("PUBLIC_URL") ?? "https://demo-racing-league-server.onrender.com");
 
 // ---------- Leagues ----------
 

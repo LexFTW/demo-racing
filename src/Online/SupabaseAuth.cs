@@ -1,9 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,19 +15,16 @@ namespace DemoRacing.Online;
 /// <summary>
 /// Sign-in with Google through Supabase Auth (the same project as the web), for the online server.
 ///
-/// The OAuth flow is PKCE with a loopback redirect, which works the same on a phone and on a desktop:
-/// the game opens the browser at Supabase's <c>/authorize</c> (Google), listens on
-/// <c>http://127.0.0.1:43823/auth/callback</c>, and Supabase sends the browser back there with a one-time
-/// code that the game swaps for the session (<c>/token?grant_type=pkce</c>). The session (access and
-/// refresh token) is kept by the game, and the access token is refreshed when it's about to expire.
-/// Supabase only redirects to allowed URLs: <c>http://127.0.0.1:43823/**</c> must be in Authentication →
-/// URL Configuration → Redirect URLs.
+/// The OAuth flow is PKCE, with the game server relaying the code (see the server's <c>AuthRelay</c>):
+/// the game makes a random state and a PKCE challenge, opens <c>{server}/auth/start</c> in the browser
+/// (which goes on to Google through Supabase and comes back to <c>{server}/auth/callback</c>), and polls
+/// <c>{server}/auth/poll</c> until the code is there. Then it swaps the code for the session itself
+/// (<c>/token?grant_type=pkce</c>, with the verifier only the game knows). It works even when the phone
+/// freezes the game while the browser is open: polling resumes when the manager comes back.
+/// The session (access and refresh token) is kept by the game and refreshed before it expires.
 /// </summary>
 public sealed class SupabaseAuthService : IAuthService
 {
-    public const int CallbackPort = 43823;
-    public static string RedirectUrl => $"http://127.0.0.1:{CallbackPort}/auth/callback";
-
     private sealed class Session
     {
         public string AccessToken { get; set; } = "";
@@ -37,7 +34,9 @@ public sealed class SupabaseAuthService : IAuthService
     }
 
     private readonly string _url;
+    private readonly string _serverUrl;
     private readonly HttpClient _http;
+    private readonly HttpClient _server;
     private readonly Action<string> _openBrowser;
     private readonly Action<string?> _save;
     private Session? _session;
@@ -45,10 +44,11 @@ public sealed class SupabaseAuthService : IAuthService
 
     /// <param name="supabaseUrl">https://&lt;project&gt;.supabase.co</param>
     /// <param name="publishableKey">The project's public (publishable / anon) key.</param>
+    /// <param name="serverUrl">The game server (it relays the sign-in code).</param>
     /// <param name="openBrowser">Opens a URL in the system browser (OS.ShellOpen in the game).</param>
     /// <param name="savedSession">The session JSON saved last time, if any.</param>
     /// <param name="saveSession">Keeps the session JSON (null = forget it).</param>
-    public SupabaseAuthService(string supabaseUrl, string publishableKey, Action<string> openBrowser,
+    public SupabaseAuthService(string supabaseUrl, string publishableKey, string serverUrl, Action<string> openBrowser,
         string? savedSession, Action<string?> saveSession)
     {
         _url = supabaseUrl.TrimEnd('/');
@@ -56,6 +56,8 @@ public sealed class SupabaseAuthService : IAuthService
         _save = saveSession;
         _http = new HttpClient { BaseAddress = new Uri(_url + "/auth/v1/"), Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.Add("apikey", publishableKey);
+        _serverUrl = serverUrl.TrimEnd('/');
+        _server = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         if (!string.IsNullOrEmpty(savedSession))
         {
             try { _session = JsonSerializer.Deserialize<Session>(savedSession, Json.Options); }
@@ -70,37 +72,34 @@ public sealed class SupabaseAuthService : IAuthService
         Task.FromResult(ApiResult<UserSession>.Fail("Unsupported", "Entra con tu cuenta de Google"));
 
     /// <summary>
-    /// Opens Google in the browser and waits (up to five minutes) for Supabase to send it back to the
-    /// game with the sign-in code.
+    /// Opens Google in the browser and waits (up to ten minutes) for the code to reach the game server.
     /// </summary>
     public async Task<ApiResult<UserSession>> SignInWithGoogle(CancellationToken ct = default)
     {
+        string state = RandomUrlSafe(32);
         string verifier = RandomUrlSafe(48);
         string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-
-        TcpListener listener;
         try
         {
-            listener = new TcpListener(IPAddress.Loopback, CallbackPort);
-            listener.Start();
-        }
-        catch (SocketException)
-        {
-            return ApiResult<UserSession>.Fail("AuthBusy", "Ya hay un inicio de sesión abierto. Termínalo en el navegador o reinicia el juego.");
-        }
+            _openBrowser($"{_serverUrl}/auth/start?state={state}&challenge={challenge}");
 
-        try
-        {
-            string authorize = $"{_url}/auth/v1/authorize?provider=google" +
-                               $"&redirect_to={Uri.EscapeDataString(RedirectUrl)}" +
-                               $"&code_challenge={challenge}&code_challenge_method=s256";
-            _openBrowser(authorize);
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(5));
-            var (code, error) = await WaitForCallback(listener, timeout.Token).ConfigureAwait(false);
-            if (code == null)
-                return ApiResult<UserSession>.Fail("AuthCancelled", error ?? "No se completó el inicio de sesión");
+            var until = DateTime.UtcNow.AddMinutes(10);
+            string? code = null;
+            while (code == null)
+            {
+                if (DateTime.UtcNow > until) return ApiResult<UserSession>.Fail("AuthTimeout", "Se acabó el tiempo para iniciar sesión");
+                await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                try
+                {
+                    using var poll = await _server.GetAsync($"{_serverUrl}/auth/poll?state={state}", ct).ConfigureAwait(false);
+                    if (poll.StatusCode != HttpStatusCode.OK) continue;   // 202: not yet
+                    using var doc = JsonDocument.Parse(await poll.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+                    if (doc.RootElement.TryGetProperty("error", out var err))
+                        return ApiResult<UserSession>.Fail("AuthCancelled", err.GetString() ?? "Inicio de sesión cancelado");
+                    code = doc.RootElement.GetProperty("code").GetString();
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
+            }
 
             var body = JsonSerializer.Serialize(new { auth_code = code, code_verifier = verifier });
             using var res = await _http.PostAsync("token?grant_type=pkce", new StringContent(body, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
@@ -112,15 +111,11 @@ public sealed class SupabaseAuthService : IAuthService
         }
         catch (OperationCanceledException)
         {
-            return ApiResult<UserSession>.Fail("AuthTimeout", "Se acabó el tiempo para iniciar sesión");
+            return ApiResult<UserSession>.Fail("AuthCancelled", "Inicio de sesión cancelado");
         }
-        catch (Exception e) when (e is HttpRequestException or JsonException or IOException)
+        catch (Exception e) when (e is HttpRequestException or JsonException or IOException or KeyNotFoundException)
         {
             return ApiResult<UserSession>.Fail("AuthFailed", "No se pudo conectar con el servidor de inicio de sesión");
-        }
-        finally
-        {
-            listener.Stop();
         }
     }
 
@@ -213,65 +208,6 @@ public sealed class SupabaseAuthService : IAuthService
 
     private static UserSession MergeUser(UserSession fresh, UserSession old) =>
         string.IsNullOrEmpty(fresh.UserId) ? old : fresh;
-
-    /// <summary>
-    /// Serves the loopback redirect: answers every request with a short page and returns the code (or the
-    /// error) from the first one on /auth/callback.
-    /// </summary>
-    private static async Task<(string? Code, string? Error)> WaitForCallback(TcpListener listener, CancellationToken ct)
-    {
-        while (true)
-        {
-            using var client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
-            using var stream = client.GetStream();
-            var buffer = new byte[8192];
-            int n = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
-            string request = Encoding.ASCII.GetString(buffer, 0, n);
-            string line = request.Split("\r\n", 2)[0];                 // GET /auth/callback?code=... HTTP/1.1
-            string[] parts = line.Split(' ');
-            string target = parts.Length > 1 ? parts[1] : "/";
-            bool callback = target.StartsWith("/auth/callback", StringComparison.Ordinal);
-
-            string? code = null, error = null;
-            if (callback)
-            {
-                var q = Query(target);
-                code = q("code");
-                error = q("error_description") ?? q("error");
-            }
-            string page = !callback ? "" : code != null
-                ? Page("Sesión iniciada", "Ya puedes volver al juego.")
-                : Page("No se pudo iniciar sesión", WebUtility.HtmlEncode(error ?? "Vuelve al juego e inténtalo otra vez."));
-            byte[] body = Encoding.UTF8.GetBytes(page);
-            string head = $"HTTP/1.1 {(callback ? "200 OK" : "404 Not Found")}\r\nContent-Type: text/html; charset=utf-8\r\n" +
-                          $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n";
-            await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct).ConfigureAwait(false);
-            await stream.WriteAsync(body, ct).ConfigureAwait(false);
-            if (callback) return (code, code == null ? error ?? "Inicio de sesión cancelado" : null);
-        }
-    }
-
-    private static Func<string, string?> Query(string target)
-    {
-        int i = target.IndexOf('?');
-        string qs = i < 0 ? "" : target[(i + 1)..];
-        return key =>
-        {
-            foreach (var pair in qs.Split('&', StringSplitOptions.RemoveEmptyEntries))
-            {
-                int eq = pair.IndexOf('=');
-                string k = Uri.UnescapeDataString(eq < 0 ? pair : pair[..eq]);
-                if (k == key) return Uri.UnescapeDataString((eq < 0 ? "" : pair[(eq + 1)..]).Replace('+', ' '));
-            }
-            return null;
-        };
-    }
-
-    private static string Page(string title, string text) =>
-        "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-        $"<title>{title}</title></head><body style=\"font-family:sans-serif;background:#15151e;color:#fff;display:flex;" +
-        "align-items:center;justify-content:center;height:100vh;margin:0;text-align:center\">" +
-        $"<div><h1 style=\"font-size:28px\">{title}</h1><p style=\"font-size:18px;color:#bbb\">{text}</p></div></body></html>";
 
     private static string RandomUrlSafe(int bytes) => Base64Url(RandomNumberGenerator.GetBytes(bytes));
 

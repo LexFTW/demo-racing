@@ -81,6 +81,7 @@ public static class GameServices
         _google = new SupabaseAuthService(
             Cfg("server", "supabase_url", DefaultSupabaseUrl),
             Cfg("server", "supabase_key", DefaultSupabaseKey),
+            Cfg("server", "api_url", DefaultApiUrl),
             url => OS.ShellOpen(url),
             (string)_cfg.GetValue("auth", "session", ""),
             json => { _cfg.SetValue("auth", "session", json ?? ""); _cfg.Save(ConfigPath); });
