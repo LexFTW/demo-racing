@@ -521,7 +521,7 @@ Los pianos y las barreras de Bahréin están rehechos en su `.blend`, en la cole
   - Su altura se mide sobre la pista que tiene debajo, así que no flota ni se hunde.
   - Tiene un perfil redondeado, franjas rojas y blancas y termina en punta. En las horquillas no se pliega.
 - **Barreras** (`Decorado/Barreras nuevas`): los muros de neumáticos generados marcan la línea (la misma distancia a la pista, así que comisarios y carteles siguen detrás) y se quitan. En su lugar van piezas nuevas de una sola tirada, sin huecos en las curvas:
-  - un muro de neumáticos: dos filas de pilas de neumáticos rojos y blancos alternos (con los agujeros a la vista desde arriba) y, por el lado de la pista, una cinta atornillada pintada de rojo y blanco;
+  - un muro de neumáticos modelado en 3D: pilas sueltas de cuatro neumáticos (columna de seis lados con sombreado suave, el neumático de arriba con el borde redondeado y el agujero hundido), en dos filas al tresbolillo, rojas y blancas alternas y un poco giradas cada una. Todas comparten dos mallas (`NeumaticoRojo` / `NeumaticoBlanco`), así que el juego las agrupa en multimeshes. Por el lado de la pista lleva una cinta roja y blanca con grosor;
   - una valla de seguridad con postes y malla con transparencia, con la parte de arriba inclinada hacia dentro.
 - Las guías del trazado (`bahrain-circuit.guides.json`) y dónde estaban los pianos y las barreras generados (`bahrain-circuit.pianos_barreras.json`) están junto al script. Se puede volver a ejecutar cuando se quiera.
 
