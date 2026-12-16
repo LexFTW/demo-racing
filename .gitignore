@@ -25,3 +25,10 @@ tools/trackdata/nuget.config
 # Assets built locally from packs whose licence doesn't allow sharing them (see tools/blender/make_safety_car_arcade.py)
 assets/props/local/
 __pycache__/
+
+# Server: local build files
+server/**/bin/
+server/**/obj/
+server/**/nuget.config
+server/**/global.json
+server/**/league_server.json

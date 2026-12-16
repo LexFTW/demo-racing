@@ -801,6 +801,17 @@ Está preparado para ser online:
   api_url="https://tu-api"
   ```
 
+### Servidor online (`server/GameServer`)
+
+El servidor de las ligas online. Es un ASP.NET Core (.NET 8, sin paquetes NuGet) que compila las mismas reglas que el móvil (`src/Simulation`, `src/Domain` y `src/Online`) y las sirve con las rutas de `HttpGameApi`, así que no hay una segunda copia de la lógica.
+
+- **Estado:** el mismo documento JSON que `user://league_server.json`, guardado en la tabla de Supabase `public.game_server_state` (con RLS y sin políticas: solo el servidor, con la clave de servicio, lo lee y lo escribe). Sin la clave de servicio usa un archivo (`STATE_FILE`).
+- **Sesión:** cada petición lleva el token de Supabase Auth (`Authorization: Bearer`, o `?access_token=` en el WebSocket). El servidor pregunta a Supabase de quién es (`GET /auth/v1/user`) y lo guarda 5 minutos. El id de usuario manda: al crear una liga eres el creador, al unirte o elegir equipo lo haces para ti.
+- **Permisos:** lo que toca a un equipo (pujas, personal, patrocinadores, mercado, desarrollo, voto de era...) solo lo puede hacer su mánager. Empezar la liga y generar subastas o personal, solo el creador.
+- **Tiempo:** el reloj va en hora de España (`LEAGUE_TIME_ZONE`) y cada minuto pone al día todas las ligas, aunque nadie abra el juego. `POST /leagues/{id}/time/advance` y `POST /leagues/{id}/races` no existen online: el tiempo y los resultados son del servidor (un GP que nadie ha corrido lo simula al día siguiente; el GP en directo viene después).
+- **Tiempo real:** `/ws/leagues/{id}`, solo para los jugadores de la liga, con los mismos mensajes que `LocalGameApi.Published`.
+- **Configuración:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PORT` (8080). Para probar en local: `AUTH_DEV=1 dotnet run` y la cabecera `X-Dev-User: <id>` en lugar del token. Nunca con `AUTH_DEV` en producción.
+
 Reglas del servidor local: el repo de la API todavía no tiene personal ni subastas, así que estas reglas están aquí y habrá que llevarlas al backend.
 
 - **Equipos**: los 11 de la parrilla, todos iguales al empezar la liga: el mismo coche (`LeagueTeamResponse.CarPerformance` = 1, que la carrera aplica con `Teams.CarOverride`) y el mismo dinero: 45 M de fichajes, 30 M de nómina de pilotos por temporada, 650 K de nómina de personal por semana, 60 M de desarrollo y 15 M de caja. Lo que los separa son los pilotos y el personal que fichen y lo que ganen con los resultados. Las carreras rápidas (fuera de liga) mantienen los coches de la parrilla real.

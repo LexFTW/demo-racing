@@ -1,0 +1,217 @@
+using System.Text.Json;
+using DemoRacing.Online;
+using DemoRacing.Server;
+
+// The online league server. Same routes as HttpGameApi (and the web's src/shared/api), same JSON
+// envelope { isSuccess, value, error }. Configuration (environment variables):
+//   SUPABASE_URL, SUPABASE_ANON_KEY       sign-in check (GET /auth/v1/user)
+//   SUPABASE_SERVICE_ROLE_KEY             storage in public.game_server_state; without it, STATE_FILE
+//   STATE_FILE                            development store (default league_server.json)
+//   AUTH_DEV=1                            accept X-Dev-User (local runs only, never in production)
+//   LEAGUE_TIME_ZONE                      default Europe/Madrid
+//   PORT                                  default 8080
+
+var builder = WebApplication.CreateBuilder(args);
+string? Env(string k) => Environment.GetEnvironmentVariable(k) is { Length: > 0 } v ? v : null;
+
+string? supabaseUrl = Env("SUPABASE_URL");
+string? serviceKey = Env("SUPABASE_SERVICE_ROLE_KEY");
+ILocalStore store = supabaseUrl != null && serviceKey != null
+    ? new SupabaseStore(supabaseUrl, serviceKey)
+    : new FileStore(Env("STATE_FILE") ?? "league_server.json");
+var zone = TimeZoneInfo.FindSystemTimeZoneById(Env("LEAGUE_TIME_ZONE") ?? "Europe/Madrid");
+
+builder.Services.AddSingleton(new GameHost(store, zone));
+builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
+builder.Services.AddHostedService<LeagueClock>();
+builder.WebHost.UseUrls($"http://0.0.0.0:{Env("PORT") ?? "8080"}");
+
+var app = builder.Build();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+
+var host = app.Services.GetRequiredService<GameHost>();
+var auth = app.Services.GetRequiredService<SupabaseAuth>();
+var api = host.Api;
+
+// ---------- Plumbing ----------
+
+static IResult Reply<T>(ApiResult<T> r) =>
+    Results.Json(r, Json.Options, statusCode: r.IsSuccess ? 200 : r.Error?.HttpStatus is >= 400 and < 600 ? r.Error.HttpStatus : 400);
+
+static IResult Fail(string name, string message, int status) => Reply(ApiResult<object>.Fail(name, message, status));
+
+static async Task<T> Body<T>(HttpContext ctx) where T : new()
+{
+    if (ctx.Request.ContentLength is 0) return new T();
+    try { return await JsonSerializer.DeserializeAsync<T>(ctx.Request.Body, Json.Options) ?? new T(); }
+    catch (JsonException) { return new T(); }
+}
+
+// Every call is signed in; the manager is registered (name for the participant lists) on the way.
+async Task<IResult> Signed(HttpContext ctx, Func<Caller, Task<IResult>> run)
+{
+    var caller = await auth.Resolve(ctx);
+    if (caller == null) return Fail("Unauthorized", "Inicia sesión", 401);
+    return await host.Run(async () =>
+    {
+        api.RegisterUser(caller.UserId, caller.FullName);
+        return await run(caller);
+    });
+}
+
+// Calls on a team: only its manager.
+Task<IResult> AsTeam(HttpContext ctx, string leagueId, string leagueTeamId, Func<Caller, Task<IResult>> run) =>
+    Signed(ctx, async c => await host.Owns(c.UserId, leagueId, leagueTeamId)
+        ? await run(c)
+        : Fail("Forbidden", "Ese equipo no es tuyo", 403));
+
+// Calls on a whole league: only its creator.
+Task<IResult> AsOwner(HttpContext ctx, string leagueId, Func<Caller, Task<IResult>> run) =>
+    Signed(ctx, async c =>
+    {
+        var l = await api.GetLeague(leagueId);
+        if (!l.IsSuccess) return Reply(l);
+        return l.Value!.OwnerId == c.UserId ? await run(c) : Fail("Forbidden", "Solo el creador de la liga puede hacerlo", 403);
+    });
+
+string? Q(HttpContext ctx, string k) => ctx.Request.Query.TryGetValue(k, out var v) && !string.IsNullOrEmpty(v) ? v.ToString() : null;
+
+app.MapGet("/health", () => Results.Ok(new { ok = true }));
+
+// ---------- Leagues ----------
+
+app.MapPost("/leagues", Task<IResult> (HttpContext ctx) => Signed(ctx, async c =>
+{
+    var req = await Body<CreateLeagueRequest>(ctx);
+    req.OwnerId = c.UserId;
+    return Reply(await api.CreateLeague(req));
+}));
+app.MapGet("/leagues", Task<IResult> (HttpContext ctx) => Signed(ctx, async c => Reply(await api.GetLeagues(Q(ctx, "playerId")))));
+app.MapGet("/leagues/{id}", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetLeague(id))));
+app.MapGet("/leagues/{id}/participants", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetParticipants(id))));
+app.MapPost("/leagues/{id}/participants", (HttpContext ctx, string id) => Signed(ctx, async c =>
+{
+    var req = await Body<AddParticipantRequest>(ctx);
+    req.PlayerId = c.UserId;   // you can only join yourself
+    return Reply(await api.AddParticipant(id, req));
+}));
+app.MapPost("/leagues/{id}/start", (HttpContext ctx, string id) => AsOwner(ctx, id, async _ => Reply(await api.StartLeague(id))));
+app.MapGet("/leagues/{id}/drivers", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetLeagueDrivers(id))));
+app.MapPost("/leagues/{id}/drivers/{driverId}/train", (HttpContext ctx, string id, string driverId) => Signed(ctx, async c =>
+{
+    var req = await Body<TrainDriverRequest>(ctx);
+    return await host.Owns(c.UserId, id, req.LeagueTeamId)
+        ? Reply(await api.TrainDriver(id, driverId, req))
+        : Fail("Forbidden", "Ese equipo no es tuyo", 403);
+}));
+
+// ---------- Teams ----------
+
+app.MapGet("/teams", Task<IResult> (HttpContext ctx) => Signed(ctx, async _ => Reply(await api.GetTeams())));
+app.MapGet("/league-teams/{id}", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetLeagueTeams(id))));
+app.MapPost("/league-teams/{id}/{teamId}/assign-player", (HttpContext ctx, string id, string teamId) =>
+    Signed(ctx, async c => Reply(await api.AssignPlayer(id, teamId, c.UserId))));   // you pick a team for yourself
+
+// ---------- Staff ----------
+
+app.MapGet("/leagues/{id}/staff", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetStaffMarket(id))));
+app.MapPost("/leagues/{id}/staff/generate", (HttpContext ctx, string id) => AsOwner(ctx, id, async _ => Reply(await api.GenerateStaff(id))));
+app.MapGet("/staff", Task<IResult> (HttpContext ctx) => Signed(ctx, async _ => Reply(await api.GetStaffCatalog())));
+app.MapDelete("/league-teams/{id}/{teamId}/staff/{staffId}", (HttpContext ctx, string id, string teamId, string staffId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.FireStaff(id, teamId, staffId))));
+app.MapPost("/league-teams/{id}/{teamId}/staff/{staffId}/negotiations", (HttpContext ctx, string id, string teamId, string staffId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.OpenNegotiation(id, teamId, staffId))));
+app.MapPost("/league-teams/{id}/{teamId}/negotiations/{negotiationId}/proposals", (HttpContext ctx, string id, string teamId, string negotiationId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.Propose(id, teamId, negotiationId, await Body<ProposalRequest>(ctx)))));
+
+// ---------- Driver auctions ----------
+
+app.MapGet("/leagues/{id}/driver-auctions", (HttpContext ctx, string id) => Signed(ctx, async c =>
+{
+    // Your own bids are only shown to you.
+    string? teamId = Q(ctx, "leagueTeamId");
+    if (teamId != null && !await host.Owns(c.UserId, id, teamId)) teamId = null;
+    return Reply(await api.GetDriverAuctions(id, teamId));
+}));
+app.MapPost("/leagues/{id}/driver-auctions/generate", (HttpContext ctx, string id) => AsOwner(ctx, id, async _ => Reply(await api.GenerateDriverAuctions(id))));
+app.MapPost("/league-teams/{id}/{teamId}/driver-auctions/{auctionId}/bids", (HttpContext ctx, string id, string teamId, string auctionId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.PlaceBid(id, teamId, auctionId, (await Body<PlaceBidRequest>(ctx)).Amount))));
+
+// ---------- Season ----------
+
+app.MapGet("/leagues/{id}/season", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetSeason(id))));
+// Online the Grand Prix is the server's: a result sent by a phone is not accepted (a GP nobody raced is
+// simulated by the league clock the next day; the live GP comes later).
+app.MapPost("/leagues/{id}/races", () => Fail("Forbidden", "En una liga online el resultado lo pone el servidor", 403));
+
+// ---------- Cars, sponsors, market, development ----------
+
+app.MapGet("/leagues/{id}/cars", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetLeagueCars(id))));
+app.MapGet("/leagues/{id}/teams/{teamId}/sponsors", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.GetSponsors(id, teamId))));
+app.MapPost("/leagues/{id}/teams/{teamId}/sponsors", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.SignSponsor(id, teamId, await Body<SignSponsorRequest>(ctx)))));
+app.MapPut("/leagues/{id}/teams/{teamId}/livery", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.SetLivery(id, teamId, await Body<SetLiveryRequest>(ctx)))));
+app.MapGet("/leagues/{id}/teams/{teamId}/driver-market", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.GetDriverMarket(id, teamId))));
+app.MapPost("/leagues/{id}/teams/{teamId}/free-agents", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.SignFreeAgent(id, teamId, await Body<SignFreeAgentRequest>(ctx)))));
+app.MapPost("/leagues/{id}/teams/{teamId}/transfers", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.OfferForDriver(id, teamId, await Body<TransferOfferRequest>(ctx)))));
+app.MapPost("/leagues/{id}/teams/{teamId}/transfers/{transferId}/respond", (HttpContext ctx, string id, string teamId, string transferId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.RespondTransfer(id, teamId, transferId, await Body<RespondTransferRequest>(ctx)))));
+app.MapDelete("/leagues/{id}/teams/{teamId}/transfers/{transferId}", (HttpContext ctx, string id, string teamId, string transferId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.WithdrawTransfer(id, teamId, transferId))));
+
+const string Dev = "/league-teams/{id}/{teamId}/development";
+app.MapGet(Dev, (HttpContext ctx, string id, string teamId) => AsTeam(ctx, id, teamId, async _ => Reply(await api.GetDevelopment(id, teamId))));
+app.MapPost(Dev + "/designs", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.StartDesign(id, teamId, await Body<DesignRequest>(ctx)))));
+app.MapPost(Dev + "/parts/{partId}/fit", (HttpContext ctx, string id, string teamId, string partId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.FitPart(id, teamId, partId, (await Body<FitPartRequest>(ctx)).Slot))));
+app.MapPost(Dev + "/parts/{partId}/repair", (HttpContext ctx, string id, string teamId, string partId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.RepairPart(id, teamId, partId))));
+app.MapPost(Dev + "/facilities/{facility}/upgrade", (HttpContext ctx, string id, string teamId, string facility) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.UpgradeFacility(id, teamId, facility))));
+app.MapPost(Dev + "/prep", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.InvestPrep(id, teamId, await Body<PrepRequest>(ctx)))));
+
+// ---------- Eras and the calendar ----------
+
+app.MapGet("/leagues/{id}/era", (HttpContext ctx, string id) => Signed(ctx, async c =>
+{
+    string? teamId = Q(ctx, "leagueTeamId");
+    if (teamId != null && !await host.Owns(c.UserId, id, teamId)) teamId = null;
+    return Reply(await api.GetEra(id, teamId));
+}));
+app.MapPost("/leagues/{id}/era/votes", (HttpContext ctx, string id) => Signed(ctx, async c =>
+{
+    var req = await Body<EraVoteRequest>(ctx);
+    return await host.Owns(c.UserId, id, req.LeagueTeamId)
+        ? Reply(await api.VoteEra(id, req))
+        : Fail("Forbidden", "Ese equipo no es tuyo", 403);
+}));
+app.MapGet("/leagues/{id}/timeline", (HttpContext ctx, string id) => Signed(ctx, async c =>
+{
+    string? teamId = Q(ctx, "leagueTeamId");
+    if (teamId != null && !await host.Owns(c.UserId, id, teamId)) teamId = null;
+    return Reply(await api.GetTimeline(id, teamId));
+}));
+// Online the server keeps the time: no skipping days.
+app.MapPost("/leagues/{id}/time/advance", () => Fail("Forbidden", "En una liga online el tiempo lo lleva el servidor", 403));
+
+// ---------- Realtime ----------
+
+app.Map("/ws/leagues/{id}", async (HttpContext ctx, string id) =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+    var caller = await auth.Resolve(ctx);
+    if (caller == null) { ctx.Response.StatusCode = 401; return; }
+    var league = await host.Run(() => api.GetLeague(id));
+    if (!league.IsSuccess || !league.Value!.Players.Contains(caller.UserId)) { ctx.Response.StatusCode = 403; return; }
+    using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+    await host.Serve(id, socket, ctx.RequestAborted);
+});
+
+app.Run();

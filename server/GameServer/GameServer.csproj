@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The online league server: the same rules as the on-device server (src/Online), over HTTP, with
+       Supabase for sign-in and storage. No NuGet packages: only the ASP.NET Core shared framework. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DemoRacing.Server</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Simulation/**/*.cs" />
+    <Compile Include="../../src/Domain/**/*.cs" />
+    <Compile Include="../../src/Online/**/*.cs" />
+  </ItemGroup>
+</Project>
