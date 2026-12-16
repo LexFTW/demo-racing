@@ -964,3 +964,10 @@ node gen.mjs
 4. Pulsa **Export Project** y obtendrás el `.apk`. Con el móvil conectado por USB y la depuración activada, el botón de Android de la barra superior lo instala y lo lanza directamente.
 
 Las carpetas de Kenney que no se usan (OBJ, FBX, STL, DAE y renders PNG de todos los kits, y el kit de barcos entero) llevan un `.gdignore`: Godot no las importa y no engordan el APK. Si quieres usar alguna, borra su `.gdignore`.
+
+## Safety car (`assets/props/safety_car.glb`)
+
+Un GT coupé de dos puertas modelado con un script (`tools/blender/make_safety_car.py`, con el módulo `bpy` o con `blender -b -P`). Tiene capó largo, cabina retrasada, techo fastback, aletas traseras anchas y alerón fijo. Va en plateado con una franja roja, "SAFETY CAR" en las puertas y en la cola, y la barra de luces en el techo. No lleva logotipos de ninguna marca.
+- Mide 4,73 m reales a la misma escala que el F1 (~1,95 unidades) y tiene unas 950 caras.
+- `SafetyCarView` hace parpadear los pilotos de la barra mientras tiene las luces encendidas: sustituye el material `SCLights` por el suyo.
+- Si falta el `.glb`, vuelve al deportivo de Kenney con una barra encima.

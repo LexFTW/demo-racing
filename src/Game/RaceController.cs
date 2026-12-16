@@ -753,9 +753,13 @@ public partial class RaceController : Node3D
     }
 }
 
-/// <summary>Safety car visual: a sports car with a light bar that flashes while its lights are on.</summary>
+/// <summary>
+/// Safety car visual: the GT coupé made in Blender (tools/blender/make_safety_car.py) with its light bar on the
+/// roof, whose lamps flash while the lights are on. Falls back to the Kenney sports car with a bar on top.
+/// </summary>
 public sealed class SafetyCarView
 {
+    public const string Model = "res://assets/props/safety_car.glb";
     private readonly TrackLayout _layout;
     private readonly StandardMaterial3D _lightMaterial;
     private double _time;
@@ -763,11 +767,6 @@ public sealed class SafetyCarView
     public SafetyCarView(Node3D parent, TrackLayout layout)
     {
         _layout = layout;
-        Root = ModelLibrary.Instance(ModelLibrary.CarKit + "sedan-sports.glb", 0.9f);
-        Root.Name = "SafetyCar";
-        Root.Visible = false;
-        parent.AddChild(Root);
-
         _lightMaterial = new StandardMaterial3D
         {
             AlbedoColor = new Color("#ff9d00"),
@@ -775,13 +774,27 @@ public sealed class SafetyCarView
             Emission = new Color("#ff9d00"),
             EmissionEnergyMultiplier = 3f,
         };
-        var bar = new MeshInstance3D
+        if (ResourceLoader.Exists(Model))
         {
-            Mesh = new BoxMesh { Size = new Vector3(0.9f, 0.12f, 0.22f) },
-            MaterialOverride = _lightMaterial,
-            Position = new Vector3(0, 1.3f, -0.1f),
-        };
-        Root.AddChild(bar);
+            // Already in game units: the same scale as the F1 car.
+            Root = ModelLibrary.Instance(Model, 1f);
+            foreach (var mi in Root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                for (int k = 0; mi.Mesh != null && k < mi.Mesh.GetSurfaceCount(); k++)
+                    if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName == "SCLights") mi.SetSurfaceOverrideMaterial(k, _lightMaterial);
+        }
+        else
+        {
+            Root = ModelLibrary.Instance(ModelLibrary.CarKit + "sedan-sports.glb", 0.9f);
+            Root.AddChild(new MeshInstance3D
+            {
+                Mesh = new BoxMesh { Size = new Vector3(0.9f, 0.12f, 0.22f) },
+                MaterialOverride = _lightMaterial,
+                Position = new Vector3(0, 1.3f, -0.1f),
+            });
+        }
+        Root.Name = "SafetyCar";
+        Root.Visible = false;
+        parent.AddChild(Root);
     }
 
     public Node3D Root { get; }
