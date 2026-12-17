@@ -5,9 +5,9 @@ written and synthesised from scratch (no samples): G minor, 96 BPM, 48 bars (120
   0-8    intro     sub pulse on G and a closed choir pad
   8-16   build     a low string ostinato and cinematic booms on 1 and 3; the pad opens
   16-24  drive     full drums, brass swells on the chord changes
-  24-32  theme     the theme, soft, over strings
+  24-32  theme     strings and brass at full width, no melody yet
   32-36  breakdown pad, choir and pulse
-  36-44  finale    everything, the theme an octave up
+  36-44  finale    everything, and only here the theme
   44-48  outro     drums and theme drop out, the pad closes back to the intro's colour
 
 The progression (Gm - Eb - Bb - F) ends on F, which leads back to G minor, the outro thins back to exactly the intro's texture and the
@@ -300,8 +300,9 @@ def music():
             for k in range(16):
                 drums.add(S * (0.08 + 0.4 * k / 16), t0 + k * BEAT / 4)
         # the theme
-        if sec in ("theme", "finale"):
-            octave = 12 if sec == "finale" else 0
+        # (only in the finale, as in the soundtrack that inspired it: before that the strings carry it)
+        if sec == "finale":
+            octave = 12
             pb = bar % 8
             for (b, beat, length, note) in THEME:
                 if b == pb:
