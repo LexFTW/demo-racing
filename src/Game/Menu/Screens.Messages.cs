@@ -95,6 +95,17 @@ public partial class LeagueScreen
         : seconds >= 3600 ? $"{seconds / 3600} H {seconds % 3600 / 60:00} MIN"
         : $"{Math.Max(1, seconds / 60)} MIN";
 
+    /// <summary>A line of a message row: one line, cut with "…" when it doesn't fit.</summary>
+    private static Label RowLine(string text, int size, Color color, FontFile? font = null)
+    {
+        var l = Ui.Label(text, size, color, font);
+        l.ClipText = true;
+        l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        l.MouseFilter = MouseFilterEnum.Ignore;
+        return l;
+    }
+
     private static Color Tone(string tone) => tone switch { "good" => Ui.Success, "bad" => Ui.Danger, _ => Ui.TextSecondary };
 
     // ---------- On the Paddock ----------
@@ -113,19 +124,20 @@ public partial class LeagueScreen
         head.AddChild(Ui.Button("VER TODOS  ›", () => Go(Page.Messages), Ui.Variant.Ghost, 0, 48));
         foreach (var m in pending.Take(2))
         {
-            var row = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 78) };
+            var row = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 84) };
             foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
                 row.AddThemeStyleboxOverride(st, Ui.Box(st == "normal" ? new Color(1, 1, 1, 0.05f) : new Color(1, 1, 1, 0.1f), 10, 12, 8));
             var h = Ui.HBox(14);
             h.MouseFilter = MouseFilterEnum.Ignore;
             h.SetAnchorsPreset(LayoutPreset.FullRect);
-            h.OffsetLeft = 12; h.OffsetRight = -12;
+            h.OffsetLeft = 12; h.OffsetRight = -12; h.OffsetTop = 8; h.OffsetBottom = -8;
             var pic = SenderPicture(m, 54);
             h.AddChild(pic);
-            var t = Ui.Expand(Ui.VBox(0));
+            var t = Ui.Expand(Ui.VBox(2));
             t.MouseFilter = MouseFilterEnum.Ignore;
-            t.AddChild(Ui.Label($"{m.SenderName} · {SenderRole(m)}", 15, Ui.TextSecondary));
-            t.AddChild(Ui.Label(m.Subject, 20, Ui.Text, Ui.Bold));
+            t.Alignment = BoxContainer.AlignmentMode.Center;
+            t.AddChild(RowLine($"{m.SenderName} · {SenderRole(m)}", 15, Ui.TextSecondary));
+            t.AddChild(RowLine(m.Subject, 20, Ui.Text, Ui.Bold));
             h.AddChild(t);
             h.AddChild(m.Notice
                 ? Ui.Label("NUEVO", 15, Ui.Secondary, Ui.Bold, HorizontalAlignment.Right)
@@ -176,7 +188,7 @@ public partial class LeagueScreen
     private Control MessageRow(TeamMessageResponse m)
     {
         bool on = m.Id == _msgSel, pending = m.AnsweredOptionId == null, fresh = pending || m.Notice && !m.Read;
-        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 76) };
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 84), ClipContents = true };
         foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
             var box = Ui.Box(on ? new Color(Ui.Primary, 0.16f) : st == "normal" ? Ui.Panel : new Color(1, 1, 1, 0.08f), 10, 0, 0);
@@ -186,11 +198,12 @@ public partial class LeagueScreen
         }
         var h = Ui.HBox(12);
         h.SetAnchorsPreset(LayoutPreset.FullRect);
-        h.OffsetLeft = 12; h.OffsetRight = -14;
+        h.OffsetLeft = 12; h.OffsetRight = -14; h.OffsetTop = 8; h.OffsetBottom = -8;
         h.AddChild(SenderPicture(m, 50));
-        var t = Ui.Expand(Ui.VBox(0));
-        t.AddChild(Ui.Label($"{m.SenderName} · {When(m)}", 14, Ui.TextSecondary));
-        t.AddChild(Ui.Label(m.Subject, 18, fresh ? Ui.Text : Ui.TextSecondary, Ui.Bold));
+        var t = Ui.Expand(Ui.VBox(2));
+        t.Alignment = BoxContainer.AlignmentMode.Center;
+        t.AddChild(RowLine($"{m.SenderName} · {When(m)}", 14, Ui.TextSecondary));
+        t.AddChild(RowLine(m.Subject, 18, fresh ? Ui.Text : Ui.TextSecondary, Ui.Bold));
         h.AddChild(t);
         if (fresh) h.AddChild(new ColorRect { Color = pending ? Ui.Primary : Ui.Secondary, CustomMinimumSize = new Vector2(12, 12), SizeFlagsVertical = SizeFlags.ShrinkCenter });
         foreach (var c in h.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
