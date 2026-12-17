@@ -31,14 +31,6 @@ public partial class LeagueScreen
     private long _bidAmount;
     private VBoxContainer? _auctionDetail;
     private readonly Dictionary<string, Button> _auctionCards = new();
-    private static readonly string[] RoundHints =
-    {
-        "Solo sabes el país de cada piloto. Las primeras pujas son las más baratas.",
-        "Ya ves la edad, una horquilla de la media y tres habilidades.",
-        "Todas las habilidades en horquillas estrechas.",
-        "Se revela quién es cada piloto. Última oportunidad de pujar.",
-    };
-
     /// <summary>
     /// Subastas for the phone: the round and the budget on top; the drivers as big cards on the left (photo once
     /// revealed, media or its range, demand, your bid); the chosen one on the right with everything known
@@ -81,22 +73,26 @@ public partial class LeagueScreen
 
         // Top: the four rounds, the budget, closing the round in local leagues.
         var top = Ui.HBox(14, stage);
-        var rounds = Ui.Expand(Ui.VBox(6));
-        top.AddChild(rounds);
-        var steps = Ui.HBox(8, rounds);
+        // The rounds as tall as the budget card and the buttons beside them.
+        var steps = Ui.Expand(Ui.HBox(8));
+        top.AddChild(steps);
         for (int i = 1; i <= 4; i++)
         {
             bool cur = open != null && i == phase, done = open == null || i < phase;
             var c = Ui.Card(cur ? new Color(Ui.Warning, 0.2f) : done ? new Color(1, 1, 1, 0.06f) : Ui.Panel, cur ? Ui.Warning : Ui.Border, 14, 8);
             c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            var cv = Ui.VBox(0, c);
+            c.SizeFlagsVertical = SizeFlags.ExpandFill;
+            var cv = Ui.VBox(2, c);
+            cv.Alignment = BoxContainer.AlignmentMode.Center;
             cv.AddChild(Ui.Label($"RONDA {i}", 14, cur ? Ui.Warning : Ui.TextMuted, Ui.Bold));
             cv.AddChild(Ui.Label(LocalGameApi.PhaseNames[i - 1], 20, cur ? Ui.Text : done ? Ui.TextSecondary : Ui.TextMuted, Ui.Bold));
-            if (cur && open!.PhaseEndsInSeconds is long secs) cv.AddChild(RoundCountdown(secs));
+            if (cur && open!.PhaseEndsInSeconds is long secs)
+            {
+                cv.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6), MouseFilter = MouseFilterEnum.Ignore });
+                cv.AddChild(RoundCountdown(secs));
+            }
             steps.AddChild(c);
         }
-        rounds.AddChild(Ui.Label(open != null ? RoundHints[phase - 1]
-            : _auctions.Count == 0 ? "Las subastas empiezan al iniciar la liga." : "Subastas cerradas: cada piloto fue para la puja más alta con plaza libre y presupuesto.", 19, Ui.TextSecondary));
         if (mine != null)
         {
             long pledged = _auctions.Where(a => a.Status == "OPEN").Sum(a => a.YourBid ?? 0);
