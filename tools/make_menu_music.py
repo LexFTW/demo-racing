@@ -5,12 +5,12 @@ written and synthesised from scratch (no samples): G minor, 96 BPM, 48 bars (120
   0-8    intro     sub pulse on G and a closed choir pad
   8-16   build     a low string ostinato and cinematic booms on 1 and 3; the pad opens
   16-24  drive     full drums, brass swells on the chord changes
-  24-32  theme     the horn theme over strings
+  24-32  theme     the theme, soft, over strings
   32-36  breakdown pad, choir and pulse
   36-44  finale    everything, the theme an octave up
   44-48  outro     drums and theme drop out, the pad closes back to the intro's colour
 
-The progression ends on D (the dominant), the outro thins back to exactly the intro's texture and the
+The progression (Gm - Eb - Bb - F) ends on F, which leads back to G minor, the outro thins back to exactly the intro's texture and the
 reverb tail is wrapped onto the start, so the loop has no seam.
 
 Run:  python3 tools/make_menu_music.py     (numpy + scipy; ffmpeg with libvorbis for the .ogg)
@@ -144,8 +144,9 @@ def horn(note, seconds, amp):
     t = np.arange(n) / SR
     vib = 1 + 0.004 * np.sin(2 * np.pi * 5 * t) * np.clip(t * 2 - 0.4, 0, 1)
     f = midi(note)
-    x = saw(f, t * vib, 0) * 0.7 + np.sin(2 * np.pi * f * t * vib) * 0.5
-    return np.tanh(lp(x, 1800) * 1.4) * env(n, 0.06, 0.3, 0.8, 0.4) * amp
+    # mostly the fundamental: round and warm, not buzzy
+    x = saw(f, t * vib, 0) * 0.35 + np.sin(2 * np.pi * f * t * vib) * 0.8 + np.sin(2 * np.pi * f * 2 * t * vib) * 0.12
+    return lp(x, 1300) * env(n, 0.12, 0.3, 0.85, 0.5) * amp
 
 
 def sub_pulse(note, cutoff, amp):
@@ -207,19 +208,20 @@ GM = (43, [55, 58, 62])   # G minor
 EB = (39, [55, 58, 63])   # Eb
 CM = (36, [55, 60, 63])   # C minor
 BB = (46, [53, 58, 62])   # Bb
-DM = (38, [54, 57, 62])   # D major
-PROGRESSION = [GM, GM, EB, EB, CM, CM, GM, DM]
+FM = (41, [53, 57, 60])   # F
+# i - VI - III - VII: the heroic, "epic trailer" turn of a minor key, back to G minor through F
+PROGRESSION = [GM, GM, EB, EB, BB, BB, FM, FM]
 
-# the horn theme over 8 bars: (bar, beat, beats, MIDI)
+# the theme over 8 bars: (bar, beat, beats, MIDI). It climbs to the Bb chord and lands on the fifth of F.
 THEME = [
-    (0, 0, 2, 62), (0, 2, 1, 65), (0, 3, 1, 67),
-    (1, 0, 4, 70),
-    (2, 0, 2, 67), (2, 2, 1, 70), (2, 3, 1, 72),
-    (3, 0, 3, 70), (3, 3, 1, 67),
-    (4, 0, 2, 72), (4, 2, 2, 75),
+    (0, 0, 1.5, 62), (0, 1.5, 0.5, 65), (0, 2, 2, 67),
+    (1, 0, 3, 70), (1, 3, 1, 69),
+    (2, 0, 2, 67), (2, 2, 2, 70),
+    (3, 0, 4, 70),
+    (4, 0, 2, 74), (4, 2, 2, 77),
     (5, 0, 3, 74), (5, 3, 1, 72),
-    (6, 0, 2, 70), (6, 2, 2, 74),
-    (7, 0, 4, 66),
+    (6, 0, 2, 72), (6, 2, 2, 69),
+    (7, 0, 4, 72),
 ]
 
 
@@ -270,8 +272,8 @@ def music():
                 strings.add(spiccato(note, 1600 if sec == "build" else 2400, amp * (1.0 if k % 2 == 0 else 0.75)), t0 + k * BEAT / 2,
                             pan=-0.35 if k % 2 else 0.35)
         # brass swells when the harmony moves (into Eb, Cm and D)
-        if sec in ("drive", "theme", "finale") and bar % 8 in (2, 4, 7):
-            brass_bus.add(brass([n - 12 for n in tones], BAR * (0.9 if bar % 8 != 7 else 0.95), 2400 if sec == "finale" else 1800), t0, 0.55)
+        if sec in ("drive", "theme", "finale") and bar % 8 in (2, 4, 6):
+            brass_bus.add(brass([n - 12 for n in tones], BAR * 1.9, 2400 if sec == "finale" else 1800), t0, 0.5)
         # percussion
         if sec in ("build",):
             for b in (0, 2):
@@ -313,11 +315,11 @@ def music():
         if ducked: l, r = l * duck, r * duck
         return l, r
 
-    parts = [bus(pads, 0.55, True), bus(strings, 0.55, True), bus(brass_bus, 0.5, True), bus(lead, 0.6), bus(drums, 0.75), bus(sub, 0.55, True)]
+    parts = [bus(pads, 0.55, True), bus(strings, 0.55, True), bus(brass_bus, 0.5, True), bus(lead, 0.3), bus(drums, 0.75), bus(sub, 0.55, True)]
     dry_l = sum(p[0] for p in parts)
     dry_r = sum(p[1] for p in parts)
-    send_l = parts[0][0] * 0.6 + parts[1][0] * 0.5 + parts[2][0] * 0.5 + parts[3][0] * 0.6 + parts[4][0] * 0.25
-    send_r = parts[0][1] * 0.6 + parts[1][1] * 0.5 + parts[2][1] * 0.5 + parts[3][1] * 0.6 + parts[4][1] * 0.25
+    send_l = parts[0][0] * 0.6 + parts[1][0] * 0.5 + parts[2][0] * 0.5 + parts[3][0] * 0.9 + parts[4][0] * 0.25
+    send_r = parts[0][1] * 0.6 + parts[1][1] * 0.5 + parts[2][1] * 0.5 + parts[3][1] * 0.9 + parts[4][1] * 0.25
     ir_n = int(4.2 * SR)
     tt = np.arange(ir_n) / SR
     pre = int(0.03 * SR)

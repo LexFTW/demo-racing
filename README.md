@@ -878,10 +878,10 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
 ### Música y sonidos del menú
 
 Todo sintetizado (numpy + scipy, ffmpeg para el `.ogg`). `tools/make_menu_music.py` hace `menu_music.ogg`: un
-bucle épico de 120 s a 96 BPM en sol menor, al estilo de la banda sonora de Motorsport Manager (coro y cuerdas,
+bucle épico de 120 s a 96 BPM en sol menor (Sol m – Mi♭ – Si♭ – Fa), al estilo de la banda sonora de Motorsport Manager (coro y cuerdas,
 ostinato de cuerdas graves, golpes cinematográficos, metales que crecen en los cambios de acorde y un tema de
-trompa; intro → build → drive → tema → break → final → outro). El outro vuelve exactamente a la textura de la
-intro, la progresión acaba en Re (la dominante) y la cola de reverb se suma al principio, así que el corte del
+trompa suave, en segundo plano; intro → build → drive → tema → break → final → outro). El outro vuelve exactamente a la textura de la
+intro, la progresión acaba en Fa, que vuelve a Sol menor y la cola de reverb se suma al principio, así que el corte del
 bucle no se nota. `tools/make_menu_audio.py` hace `ui_click/tab/confirm/back/error/notify.wav`, los sonidos de
 interfaz. `MenuAudio` (lo crea `MainMenu`) pone la
 música con un fundido y engancha solo cada botón que aparece: los chips y pestañas suenan más suaves, las
