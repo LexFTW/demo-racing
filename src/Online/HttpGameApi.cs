@@ -119,6 +119,14 @@ public sealed class HttpGameApi : IGameApi
         Send<List<TeamMessageResponse>>(HttpMethod.Get, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages");
     public Task<ApiResult<TeamMessageResponse>> AnswerMessage(string leagueId, string leagueTeamId, string messageId, AnswerMessageRequest req) =>
         Send<TeamMessageResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages/{E(messageId)}/answer", req);
+    public Task<ApiResult<TeamMessageResponse>> ProposeRaise(string leagueId, string leagueTeamId, string messageId, RaiseProposalRequest req) =>
+        Send<TeamMessageResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages/{E(messageId)}/raise", req);
+    public Task<ApiResult<ContractsResponse>> GetContracts(string leagueId, string leagueTeamId) =>
+        Send<ContractsResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/contracts");
+    public Task<ApiResult<ContractsResponse>> MakeDriverOffer(string leagueId, string leagueTeamId, DriverOfferRequest req) =>
+        Send<ContractsResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/contracts/offers", req);
+    public Task<ApiResult<ContractsResponse>> WithdrawDriverOffer(string leagueId, string leagueTeamId, string offerId) =>
+        Send<ContractsResponse>(HttpMethod.Delete, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/contracts/offers/{E(offerId)}");
     public Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId) =>
         Send<TimelineResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/timeline" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
     public Task<ApiResult<TimelineResponse>> AdvanceTime(string leagueId, string? leagueTeamId) =>

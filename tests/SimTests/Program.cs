@@ -30,6 +30,7 @@ CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
 NoticeChecks();
+ContractChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -921,40 +922,10 @@ void OnlineChecks()
             && dmFerr.Finances.DriverPayroll.Committed == dmPay0 - dmOldSalary + dmFa.Salary,
             "signing a free agent: his fee, the rescission of the one who leaves (now a free agent), salaries swapped, same car");
 
-        // A computer-run team: below its asking price it says no, at it the dmDeal is done and it signs a free agent.
-        var dmAi = dmarket.Listed.First(x => x.AskingFee != null && x.Locked == null);
-        var dmLow = api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmAi.DriverId, Fee = dmAi.AskingFee!.Value - 1_000_000, ReleaseDriverId = dmFerr.DriverIds[0] }).Result.Value!;
-        Check(dmLow.Outgoing.Single().Status == TransferStatus.Rejected && dmLow.Outgoing[0].Message!.Contains("No vendemos"), "a lowball offer to the AI is turned down with its price");
-        var dmSellerBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == dmAi.LeagueTeamId);
-        long dmSellerCash = dmSellerBefore.Finances.Balance;
-        var dmDeal = api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmAi.DriverId, Fee = dmAi.AskingFee!.Value, ReleaseDriverId = dmFerr.DriverIds[0] }).Result;
-        var dmTeams = api.GetLeagueTeams(league.Id).Result.Value!;
-        var dmSeller = dmTeams.First(t => t.Id == dmAi.LeagueTeamId);
-        Check(dmDeal.IsSuccess && dmTeams.First(t => t.Id == ferrari.Id).DriverIds[0] == dmAi.DriverId && dmSeller.DriverIds.Count == 2
-            && !dmSeller.DriverIds.Contains(dmAi.DriverId) && dmSeller.Finances.Balance == dmSellerCash + dmAi.AskingFee.Value,
-            $"at its price the AI sells ({dmAi.AskingFee.Value:N0}), gets the money and signs a free agent for the seat");
-        Check(api.OfferForDriver(league.Id, dmTeams.First(t => t.Id != ferrari.Id).Id, new TransferOfferRequest { DriverId = dmAi.DriverId, Fee = 90_000_000, ReleaseDriverId = dmTeams.First(t => t.Id != ferrari.Id).DriverIds[0] }).Result.IsFailure,
-            "a driver who just moved can't move again until the next race");
-
-        // Between two players: the offer waits for the other manager.
-        var dmRival = dmTeams.First(t => t.Id != ferrari.Id && t.Id != dmSeller.Id);
-        dmRival.AssignedPlayerId = "rival-player";
-        var dmTarget = dmRival.DriverIds[0];
-        long dmRivalCash = dmRival.Finances.Balance;
-        var dmPending = api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmTarget, Fee = 5_000_000, ReleaseDriverId = dmTeams.First(t => t.Id == ferrari.Id).DriverIds[1] }).Result.Value!;
-        var dmIncoming = api.GetDriverMarket(league.Id, dmRival.Id).Result.Value!.Incoming;
-        Check(dmPending.Outgoing.Any(o => o.DriverId == dmTarget && o.Status == TransferStatus.Pending) && dmIncoming.Single(o => o.Status == TransferStatus.Pending).Fee == 5_000_000,
-            "an offer to another player waits for their answer");
-        var dmAnswer = api.RespondTransfer(league.Id, dmRival.Id, dmIncoming.Single(o => o.Status == TransferStatus.Pending).Id, new RespondTransferRequest { Accept = true }).Result;
-        dmRival = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == dmRival.Id);
-        Check(dmAnswer.IsSuccess && dmRival.DriverIds.Count == 1 && dmRival.Finances.Balance == dmRivalCash + 5_000_000
-            && api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).DriverIds.Contains(dmTarget),
-            "when they accept, the driver moves and the money goes to them; their seat stays empty for now");
-        api.Lineup(league.Id);
-        Check(api.GetLeagueTeams(league.Id).Result.Value!.All(t => t.DriverIds.Count == 2)
-            && api.Lineup(league.Id).Values.SelectMany(x => x).Distinct().Count() == 22,
-            "before the race an empty seat gets the best free agent: 22 different drivers on the grid");
-        dmRival.AssignedPlayerId = null; // back to the computer for the rest of the checks
+        // Drivers under contract only change team in the contract window (ContractChecks).
+        var dmOther = dmarket.Listed.First();
+        Check(api.OfferForDriver(league.Id, ferrari.Id, new TransferOfferRequest { DriverId = dmOther.DriverId, Fee = 90_000_000, ReleaseDriverId = dmFerr.DriverIds[0] }).Result.IsFailure,
+            "drivers under contract can't be bought outside the contract window");
     }
     api.AdvanceLeagueStage(league.Id).Wait();
     Check(api.AdvanceLeagueStage(league.Id).Result.Value?.Status == LeagueStatus.Season, "the league moves on to preseason and season");
@@ -1407,3 +1378,84 @@ void NoticeChecks()
     var read = api.AnswerMessage(league.Id, team.Id, n.Id, new AnswerMessageRequest { OptionId = "read" }).Result;
     Check(read.IsSuccess && read.Value!.Read && api.GetMessages(league.Id, team.Id).Result.Value!.First(m => m.Id == n.Id).Read, "opening a notice marks it read");
 }
+
+void ContractChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-contracts", "Alexis");
+    var cal = new List<string> { "bahrain-circuit", "monaco-circuit", "spa-circuit", "monza-circuit", "suzuka-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit" };
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Contratos", MaxPlayers = 4, OwnerId = me.UserId,
+        Calendar = cal, RaceWeekdays = new() { 0, 3 }, RaceHour = 20, AuctionDays = 2, StaffDays = 1, PreseasonDays = 3, ContractDays = 3 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    LeagueResponse L() => api.GetLeague(league.Id).Result.Value!;
+    for (int i = 0; i < 30 && L().Status is LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations; i++) now = now.AddDays(1);
+    var s = api.Snapshot;
+    var seated = s.LeagueTeams.Where(t => t.LeagueId == league.Id).SelectMany(t => t.DriverIds.Select(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id))).ToList();
+    Check(seated.Count > 0 && seated.All(d => d.ContractUntil is >= 1 and <= 3), $"every driver from the auction has a 1-3 season contract ({string.Join(",", seated.GroupBy(d => d.ContractUntil).Select(g => $"T{g.Key}:{g.Count()}"))})");
+    Check(s.LeagueTeams.Where(t => t.LeagueId == league.Id && t.DriverIds.Count == 2).All(t => t.DriverIds.Count(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id).Role == 1) == 1), "each team has one number one");
+    var c = api.GetContracts(league.Id, team.Id).Result.Value!;
+    Check(!c.Window && c.Market.All(x => x.Free) && c.Market.Count > 0, "during the season the market shows only free agents");
+    var other = s.LeagueTeams.First(t => t.LeagueId == league.Id && t.Id != team.Id);
+    Check(api.OfferForDriver(league.Id, team.Id, new TransferOfferRequest { DriverId = other.DriverIds[0], Fee = 50_000_000 }).Result.IsFailure, "drivers under contract can't be bought mid-season");
+    Check(api.MakeDriverOffer(league.Id, team.Id, new DriverOfferRequest { DriverId = other.DriverIds[0], Salary = 5_000_000 }).Result.IsFailure, "window offers are refused mid-season");
+
+    // A raise request, after making one of my drivers clearly underpaid.
+    var mine = s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == team.DriverIds[0]);
+    mine.ContractUntil = Math.Max(mine.ContractUntil, 2);
+    var team0 = s.LeagueTeams.First(t => t.Id == team.Id);
+    team0.Finances.DriverPayroll.Committed -= mine.Salary - 200_000;
+    mine.Salary = 200_000;
+    TeamMessageResponse? raise = null;
+    for (int i = 0; i < 60 && raise == null && L().Status is LeagueStatus.Preseason or LeagueStatus.Season; i++)
+    {
+        now = now.AddDays(1);
+        raise = api.GetMessages(league.Id, team.Id).Result.Value!.FirstOrDefault(m => m.Kind == "raise" && m.AnsweredOptionId == null);
+    }
+    Check(raise?.Raise != null, "an underpaid driver asks for a raise after a Grand Prix");
+    if (raise?.Raise is { } n)
+    {
+        int patience0 = n.Patience;
+        var low = api.ProposeRaise(league.Id, team.Id, raise.Id, new RaiseProposalRequest { Salary = n.CurrentSalary + 10_000, Until = n.MinUntil, Role = 2 }).Result;
+        Check(low.IsSuccess && low.Value!.AnsweredOptionId == null && low.Value.Raise!.Patience == patience0 - 1 && low.Value.Raise.LastReply != null, $"a low proposal gets an answer and costs patience ({low.Value?.Raise?.LastReply})");
+        var good = api.ProposeRaise(league.Id, team.Id, raise.Id, new RaiseProposalRequest { Salary = n.AskSalary, Until = n.AskUntil, Role = n.WantsLead ? 1 : 2 }).Result;
+        Check(good.IsSuccess && good.Value!.AnsweredOptionId == "accepted" && mine.Salary == RoundTo(n.AskSalary) && mine.ContractUntil == n.AskUntil, "his ask closes the deal: new salary and contract");
+    }
+
+    // The season ends: the window opens.
+    for (int i = 0; i < 80 && L().Status is LeagueStatus.Preseason or LeagueStatus.Season; i++) now = now.AddDays(1);
+    c = api.GetContracts(league.Id, team.Id).Result.Value!;
+    Check(c.Window && c.ClosesInSeconds > 0 && c.Market.Any(x => x.Expiring) && c.Market.Any(x => x.Clause > 0), $"after the last GP the window opens ({c.Market.Count(x => x.Expiring)} out of contract)");
+    Check(api.GetMessages(league.Id, team.Id).Result.Value!.Any(m => m.Notice && m.Subject.Contains("ventana de contratos")), "managers hear the window has opened");
+    // An offer at what an out-of-contract driver asks: he signs at midnight (unless a better one comes).
+    var target = c.Market.Where(x => x.Expiring && x.LeagueTeamId != null).OrderByDescending(x => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == x.DriverId).Overall).First();
+    var committedMine = s.LeagueTeams.First(t => t.Id == team.Id).DriverIds.Select(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id)).Where(d => d.ContractUntil > L().SeasonNumber && !d.Leaving).ToList();
+    var req = new DriverOfferRequest { DriverId = target.DriverId, Salary = (long)(target.Ask.Salary * 1.3), Seasons = target.Ask.Seasons, Role = 1,
+        ReleaseDriverId = committedMine.Count >= 2 ? committedMine[1].DriverId : null };
+    Check(LocalGameApi.OfferScore(target.Ask, req.Salary, req.Seasons, req.Role, target.Appeal) >= c.Threshold, "paying above his ask scores over the threshold");
+    var made = api.MakeDriverOffer(league.Id, team.Id, req).Result;
+    Check(made.IsSuccess && made.Value!.Offers.Any(o => o.DriverId == target.DriverId && o.Status == DriverOfferStatus.Pending), $"the offer waits for midnight ({made.Error?.Message})");
+    // A low offer to someone else is turned down.
+    var cheap = c.Market.Where(x => x.Expiring && x.DriverId != target.DriverId && x.LeagueTeamId != null).First();
+    api.MakeDriverOffer(league.Id, team.Id, new DriverOfferRequest { DriverId = cheap.DriverId, Salary = cheap.Ask.Salary / 2, Seasons = cheap.Ask.Seasons, Role = 2,
+        ReleaseDriverId = req.ReleaseDriverId }).Wait();
+    now = now.AddDays(1);
+    c = api.GetContracts(league.Id, team.Id).Result.Value!;
+    var signed = c.Offers.FirstOrDefault(o => o.DriverId == target.DriverId);
+    Check(signed?.Status == DriverOfferStatus.Accepted && s.LeagueTeams.First(t => t.Id == team.Id).DriverIds.Contains(target.DriverId), $"at midnight he takes it ({signed?.Status}: {signed?.Message})");
+    var low2 = c.Offers.FirstOrDefault(o => o.DriverId == cheap.DriverId);
+    Check(low2?.Status is DriverOfferStatus.Rejected or DriverOfferStatus.Lost && low2.Message != null, $"a low offer is turned down, saying why ({low2?.Message})");
+    // The window closes into the next season.
+    for (int i = 0; i < 10 && L().Status == LeagueStatus.Offseason; i++) now = now.AddDays(1);
+    var l2 = L();
+    var teams = s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
+    var all = teams.SelectMany(t => t.DriverIds.Select(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id))).ToList();
+    Check(l2.SeasonNumber == 2 && l2.Status == LeagueStatus.Preseason, "the window closes into the next season");
+    Check(teams.All(t => t.DriverIds.Count == 2) && all.All(d => d.ContractUntil >= 2 && !d.Leaving), "every seat is taken and every contract runs this season");
+    Check(s.LeagueTeams.First(t => t.Id == team.Id).DriverIds.Contains(target.DriverId) && all.First(d => d.DriverId == target.DriverId).ContractUntil == 1 + req.Seasons, "the signing races for his new team");
+    Check(s.DriverOffers.All(o => o.Status != DriverOfferStatus.Pending), "no offer is left pending");
+    Check(teams.All(t => t.Finances.DriverPayroll.Committed == t.DriverIds.Sum(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id).Salary)), "payrolls match the salaries");
+}
+static long RoundTo(long v, long step = 10_000) => (long)Math.Round(v / (double)step) * step;

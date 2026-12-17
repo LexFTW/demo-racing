@@ -138,7 +138,9 @@ public sealed partial class LocalGameApi
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });
         CloseEraVoteIfDue(league, next);
-        if (next == league.Calendar.Count) league.Status = LeagueStatus.Offseason;
+        RaiseRequests(league, next);
+        if (next == league.Calendar.Count - 2) NotifyExpiringSoon(league);
+        if (next == league.Calendar.Count) { league.Status = LeagueStatus.Offseason; OpenContractWindow(league); }
         Commit();
         Publish(leagueId, "RaceResultRecorded", new { round = next, trackId = req.TrackId });
         if (league.Status == LeagueStatus.Offseason) Publish(leagueId, "LeagueStageChanged", new { status = league.Status });

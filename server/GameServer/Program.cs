@@ -183,6 +183,17 @@ app.MapGet("/league-teams/{id}/{teamId}/messages", (HttpContext ctx, string id, 
     AsTeam(ctx, id, teamId, async _ => Reply(await api.GetMessages(id, teamId))));
 app.MapPost("/league-teams/{id}/{teamId}/messages/{messageId}/answer", (HttpContext ctx, string id, string teamId, string messageId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.AnswerMessage(id, teamId, messageId, await Body<AnswerMessageRequest>(ctx)))));
+app.MapPost("/league-teams/{id}/{teamId}/messages/{messageId}/raise", (HttpContext ctx, string id, string teamId, string messageId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.ProposeRaise(id, teamId, messageId, await Body<RaiseProposalRequest>(ctx)))));
+
+// ---------- Driver contracts ----------
+
+app.MapGet("/leagues/{id}/teams/{teamId}/contracts", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.GetContracts(id, teamId))));
+app.MapPost("/leagues/{id}/teams/{teamId}/contracts/offers", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.MakeDriverOffer(id, teamId, await Body<DriverOfferRequest>(ctx)))));
+app.MapDelete("/leagues/{id}/teams/{teamId}/contracts/offers/{offerId}", (HttpContext ctx, string id, string teamId, string offerId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.WithdrawDriverOffer(id, teamId, offerId))));
 
 const string Dev = "/league-teams/{id}/{teamId}/development";
 app.MapGet(Dev, (HttpContext ctx, string id, string teamId) => AsTeam(ctx, id, teamId, async _ => Reply(await api.GetDevelopment(id, teamId))));

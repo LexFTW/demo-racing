@@ -381,7 +381,8 @@ public sealed partial class LocalGameApi
                 var team = teams[bid.LeagueTeamId];
                 if (team.DriverIds.Count >= 2 || team.Finances.TransferBudget < bid.Amount) continue;
                 team.Finances.TransferBudget -= bid.Amount;
-                Seat(team, a.DriverId);
+                // Starting contracts run one to three seasons (the league's dice).
+                Seat(team, a.DriverId, league.SeasonNumber + (int)(Roll(league.Id + a.DriverId + "contract") * 3));
                 a.Winner = new AuctionWinner { TeamId = team.Id, Amount = bid.Amount };
                 break;
             }
@@ -397,19 +398,40 @@ public sealed partial class LocalGameApi
         {
             var team = order.Where(t => t.DriverIds.Count < 2).OrderBy(t => t.DriverIds.Count).FirstOrDefault();
             if (team == null) break;
-            Seat(team, d.DriverId);
+            Seat(team, d.DriverId, league.SeasonNumber + (int)(Roll(league.Id + d.DriverId + "contract") * 3));
             var a = auctions.First(x => x.DriverId == d.DriverId);
             a.Winner = new AuctionWinner { TeamId = team.Id, Amount = 0 };
         }
     }
 
-    private void Seat(LeagueTeamResponse team, string driverId)
+    /// <summary>
+    /// Seats a driver at the usual salary (a fifth of his market value, from the driver payroll), on a contract
+    /// to the end of <paramref name="until"/> (default: this season). The better of the two leads the team.
+    /// </summary>
+    private void Seat(LeagueTeamResponse team, string driverId, int? until = null)
     {
-        team.DriverIds.Add(driverId);
         var d = _s.Drivers.First(x => x.LeagueId == team.LeagueId && x.DriverId == driverId);
-        // Season salary: a fifth of the market value, from the driver payroll.
-        d.Salary = DriverSalary(d);
-        team.Finances.DriverPayroll.Committed += d.Salary;
+        SeatOnContract(team, d, DriverSalary(d), until ?? SeasonOf(team.LeagueId), 0);
+    }
+
+    private int SeasonOf(string leagueId) => _s.Leagues.FirstOrDefault(l => l.Id == leagueId)?.SeasonNumber ?? 1;
+
+    /// <summary>Seats a driver on the given terms (role 0: by overall against his teammate).</summary>
+    private void SeatOnContract(LeagueTeamResponse team, LeagueDriverResponse d, long salary, int until, int role, int seat = -1)
+    {
+        if (!team.DriverIds.Contains(d.DriverId))
+        {
+            if (seat >= 0 && seat <= team.DriverIds.Count) team.DriverIds.Insert(seat, d.DriverId);
+            else team.DriverIds.Add(d.DriverId);
+        }
+        team.Finances.DriverPayroll.Committed += salary - d.Salary;
+        d.Salary = salary;
+        d.ContractUntil = until;
+        d.Leaving = false;
+        var mate = team.DriverIds.Where(id => id != d.DriverId).Select(id => LeagueDriver(team.LeagueId, id)).FirstOrDefault();
+        if (role == 0) role = mate == null || d.Overall > mate.Overall || mate.Role != 1 && d.Overall == mate.Overall ? 1 : 2;
+        d.Role = role;
+        if (mate != null) mate.Role = role == 1 ? 2 : 1;
     }
 
     /// <summary>Each team's two drivers (league driver ids = <see cref="Drivers.KeyOf"/>) for the race (an empty seat gets a free agent first).</summary>

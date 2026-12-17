@@ -803,6 +803,18 @@ Está preparado para ser online:
   - El juego recuerda con cuál entraste la última vez. En Supabase, Authentication → URL Configuration → Redirect URLs tiene que incluir `https://demo-racing-league-server.onrender.com/auth/callback`.
 - Las direcciones del servidor y de Supabase vienen de serie (`GameServices.Default*`). Para usar otras, en `user://server.cfg`: `[server] api_url="…"`, `supabase_url="…"` y `supabase_key="…"`.
 
+### Contratos de pilotos (ventana al acabar la temporada)
+
+Como en Motorsport Manager. Código: `src/Online/LocalGameApi.Contracts.cs` y `src/Game/Menu/Screens.DriverMarket.cs` (Equipo › Contratos).
+
+- **Contrato:** cada piloto con asiento tiene salario, hasta qué temporada (`ContractUntil`) y papel (`Role`: nº 1 o nº 2). Los de la subasta inicial salen con 1 a 3 temporadas; los agentes libres fichados en temporada, hasta final de esa temporada. Las ligas guardadas antes reciben uno (esta temporada o la siguiente) al cargar.
+- **Durante la temporada** solo se fichan agentes libres (al momento, con su fichaje). Los pilotos con contrato no se pueden comprar.
+- **Ventana de contratos:** se abre tras el último GP y dura `ContractDays` días (5 por defecto, configurable al crear la liga). Se puede renovar a los propios que acaban contrato y hacer ofertas (salario, 1–3 temporadas, papel) a cualquiera: sin coste a los que acaban contrato o están libres, pagando la cláusula (1,5 × valor de mercado) a los que siguen con contrato. Con los dos asientos ocupados para la temporada siguiente hay que elegir quién deja su sitio (indemnización: media temporada de salario).
+- **Decisión:** cada medianoche, cada piloto mira sus ofertas (las hechas ese día esperan a la siguiente) y firma la de mejor puntuación si llega a 70 sobre 100 (`LocalGameApi.OfferScore`: salario frente a lo que pide, duración, papel y atractivo del equipo por su puesto en constructores). Los demás reciben un aviso: perdida o rechazada, diciendo lo que pedía.
+- **Al cerrar:** quien acababa contrato o había rescindido y no ha firmado deja su equipo; los asientos vacíos los ocupan los mejores libres con contrato de una temporada. La IA renueva a los que quiere conservar y hace una oferta al día por el mejor piloto que pueda pagar.
+- **Petición de subida:** tras un GP (desde el 3.º y sin contar los dos últimos), un piloto con contrato más allá de esta temporada que cobra claramente menos de lo que vale puede pedir una subida (una vez por temporada). Llega como mensaje `raise` y se negocia ahí (salario, hasta qué temporada, papel), con 3 intentos de paciencia. Si se llega a un acuerdo, el contrato nuevo vale al momento; si no hay acuerdo, se rechaza o se acaba el plazo, rescinde (`Leaving`) y en la ventana está libre para cualquiera.
+- **Avisos:** a falta de dos GP (quién acaba contrato), al abrir y al cerrar la ventana, y por cada oferta firmada, perdida o rechazada.
+
 ### Mensajes del equipo (antes y después de cada GP)
 
 Como en Motorsport Manager: dos días antes de cada Gran Premio y al día siguiente, alguien del equipo (un piloto, el ingeniero de carrera, un jefe, los mecánicos, un patrocinador) plantea una situación con 2–3 opciones. Llegan como mucho dos por equipo cada vez. Código: `src/Online/LocalGameApi.Messages.cs` y `src/Game/Menu/Screens.Messages.cs`.

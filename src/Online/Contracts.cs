@@ -83,6 +83,8 @@ public sealed class LeagueResponse
     public int AuctionDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultAuctionDays;
     public int StaffDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultStaffDays;
     public int PreseasonDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultPreseasonDays;
+    /// <summary>Days of the contract window after the last Grand Prix.</summary>
+    public int ContractDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultContractDays;
     /// <summary>Real date (yyyy-MM-dd) of day 0: the day the league started.</summary>
     public string StartDate { get; set; } = "";
     /// <summary>Day (since the start) the current season began.</summary>
@@ -113,6 +115,8 @@ public sealed class CreateLeagueRequest
     public int AuctionDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultAuctionDays;
     public int StaffDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultStaffDays;
     public int PreseasonDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultPreseasonDays;
+    /// <summary>Days of the contract window after the last Grand Prix.</summary>
+    public int ContractDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultContractDays;
 }
 
 public sealed class AddParticipantRequest
@@ -366,6 +370,136 @@ public sealed class LeagueDriverResponse
     public long Salary { get; set; }
     /// <summary>Races done when he last changed team (he can't move again until the next race).</summary>
     public int? MovedAtRound { get; set; }
+    /// <summary>Last season of his contract (0 while he has no seat).</summary>
+    public int ContractUntil { get; set; }
+    /// <summary>1 = the team's number one, 2 = its second driver (0 while he has no seat).</summary>
+    public int Role { get; set; }
+    /// <summary>He has rescinded: he leaves at the end of the season unless his team signs him again.</summary>
+    public bool Leaving { get; set; }
+    /// <summary>The season he last asked for a raise (once a season).</summary>
+    public int RaiseSeason { get; set; }
+}
+
+public static class DriverOfferStatus
+{
+    public const string Pending = "pending";
+    public const string Accepted = "accepted";
+    /// <summary>He said no (it fell short of what he wants).</summary>
+    public const string Rejected = "rejected";
+    /// <summary>He signed for someone else, or the offer could no longer go through.</summary>
+    public const string Lost = "lost";
+    public const string Withdrawn = "withdrawn";
+}
+
+/// <summary>An offer for a driver in the contract window: he chooses among his offers every midnight.</summary>
+public sealed class DriverOfferResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    public string DriverId { get; set; } = "";
+    /// <summary>Per season.</summary>
+    public long Salary { get; set; }
+    public int Seasons { get; set; }
+    public int Role { get; set; }
+    /// <summary>Your driver who makes room, when both seats are taken for next season.</summary>
+    public string? ReleaseDriverId { get; set; }
+    /// <summary>Release clause paid to his team (a driver still under contract), else 0.</summary>
+    public long Clause { get; set; }
+    public string Status { get; set; } = DriverOfferStatus.Pending;
+    public string? Message { get; set; }
+    public int Day { get; set; }
+    public int Season { get; set; }
+}
+
+public sealed class DriverOfferRequest
+{
+    public string DriverId { get; set; } = "";
+    public long Salary { get; set; }
+    public int Seasons { get; set; } = 2;
+    public int Role { get; set; } = 2;
+    public string? ReleaseDriverId { get; set; }
+}
+
+/// <summary>What a driver wants: a salary per season, a contract length and whether he wants to lead.</summary>
+public sealed class DriverAsk
+{
+    public long Salary { get; set; }
+    public int Seasons { get; set; }
+    public bool WantsLead { get; set; }
+}
+
+/// <summary>A driver as the contracts screen shows him to one team.</summary>
+public sealed class ContractDriverResponse
+{
+    public string DriverId { get; set; } = "";
+    /// <summary>His team (league team id), null for a free agent.</summary>
+    public string? LeagueTeamId { get; set; }
+    public long Salary { get; set; }
+    public int ContractUntil { get; set; }
+    public int Role { get; set; }
+    public bool Leaving { get; set; }
+    /// <summary>His contract ends this season (or he rescinded): anyone may sign him without a clause.</summary>
+    public bool Expiring { get; set; }
+    public bool Free { get; set; }
+    /// <summary>What signing him costs his team while under contract (0 when expiring or free).</summary>
+    public long Clause { get; set; }
+    /// <summary>During the season, a free agent's one-off signing fee.</summary>
+    public long SigningFee { get; set; }
+    /// <summary>What he asks of this team.</summary>
+    public DriverAsk Ask { get; set; } = new();
+    /// <summary>How much this team appeals to him (0..10 points of the offer score).</summary>
+    public int Appeal { get; set; }
+    /// <summary>Offers waiting for tonight (any team's).</summary>
+    public int Offers { get; set; }
+    public string? MyOfferId { get; set; }
+}
+
+public sealed class ContractsResponse
+{
+    /// <summary>The contract window is open (after the last Grand Prix).</summary>
+    public bool Window { get; set; }
+    public int Season { get; set; }
+    public int ContractDays { get; set; }
+    public string? ClosesAt { get; set; }
+    public long ClosesInSeconds { get; set; }
+    /// <summary>Seconds to the next midnight, when drivers choose.</summary>
+    public long DecidesInSeconds { get; set; }
+    /// <summary>Grands Prix left before the window opens (during the season).</summary>
+    public int RacesToWindow { get; set; }
+    /// <summary>The score an offer needs (0..100).</summary>
+    public int Threshold { get; set; }
+    public long Balance { get; set; }
+    public List<ContractDriverResponse> Mine { get; set; } = new();
+    public List<ContractDriverResponse> Market { get; set; } = new();
+    /// <summary>Your offers this window, whatever came of them.</summary>
+    public List<DriverOfferResponse> Offers { get; set; } = new();
+}
+
+/// <summary>A driver asking for a raise mid-season: the negotiation inside his message.</summary>
+public sealed class RaiseNegotiation
+{
+    public long CurrentSalary { get; set; }
+    public int CurrentUntil { get; set; }
+    public int CurrentRole { get; set; }
+    public long AskSalary { get; set; }
+    public int AskUntil { get; set; }
+    public bool WantsLead { get; set; }
+    /// <summary>Seasons the new contract may run to.</summary>
+    public int MinUntil { get; set; }
+    public int MaxUntil { get; set; }
+    public int Patience { get; set; }
+    public int MaxPatience { get; set; }
+    /// <summary>His answer to the last proposal.</summary>
+    public string? LastReply { get; set; }
+    public int? LastScore { get; set; }
+}
+
+public sealed class RaiseProposalRequest
+{
+    public long Salary { get; set; }
+    public int Until { get; set; }
+    public int Role { get; set; } = 2;
 }
 
 /// <summary>A driver without a seat: anyone may sign him straight away.</summary>
@@ -977,6 +1111,8 @@ public sealed class TeamMessageResponse
     public bool Read { get; set; }
     /// <summary>Where the notice takes you: cars, facilities or sponsors (null for none).</summary>
     public string? Link { get; set; }
+    /// <summary>A driver asking for a raise (kind "raise"): negotiated, with no options.</summary>
+    public RaiseNegotiation? Raise { get; set; }
 }
 
 public sealed class TeamMessageOption

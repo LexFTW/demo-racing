@@ -76,6 +76,12 @@ public interface IGameApi
     // Team messages: situations before and after a Grand Prix, each with choices.
     Task<ApiResult<List<TeamMessageResponse>>> GetMessages(string leagueId, string leagueTeamId);                              // GET  /league-teams/{id}/{teamId}/messages
     Task<ApiResult<TeamMessageResponse>> AnswerMessage(string leagueId, string leagueTeamId, string messageId, AnswerMessageRequest req); // POST /league-teams/{id}/{teamId}/messages/{messageId}/answer
+    Task<ApiResult<TeamMessageResponse>> ProposeRaise(string leagueId, string leagueTeamId, string messageId, RaiseProposalRequest req); // POST /league-teams/{id}/{teamId}/messages/{messageId}/raise
+
+    // Driver contracts: the screen, and offers in the contract window (drivers choose every midnight).
+    Task<ApiResult<ContractsResponse>> GetContracts(string leagueId, string leagueTeamId);                   // GET    /leagues/{id}/teams/{teamId}/contracts
+    Task<ApiResult<ContractsResponse>> MakeDriverOffer(string leagueId, string leagueTeamId, DriverOfferRequest req); // POST /leagues/{id}/teams/{teamId}/contracts/offers
+    Task<ApiResult<ContractsResponse>> WithdrawDriverOffer(string leagueId, string leagueTeamId, string offerId); // DELETE /leagues/{id}/teams/{teamId}/contracts/offers/{offerId}
 }
 
 /// <summary>Live league events (participants joining, bids, auction rounds). WebSocket <c>/ws/leagues/{id}</c> online.</summary>

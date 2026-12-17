@@ -34,10 +34,11 @@ public partial class LeagueScreen
         "cars" => ("IR A COCHES", Page.Cars),
         "facilities" => ("IR A LA SEDE", Page.Facilities),
         "sponsors" => ("IR A PATROCINADORES", Page.Sponsors),
+        "contracts" => ("IR A CONTRATOS", Page.DriverMarket),
         _ => null,
     };
 
-    private static string When(TeamMessageResponse m) => m.Notice ? "aviso" : m.Kind == "pre" ? "antes del GP" : "tras el GP";
+    private static string When(TeamMessageResponse m) => m.Notice ? "aviso" : m.Kind == "pre" ? "antes del GP" : m.Kind == "raise" ? "negociación" : "tras el GP";
 
     private async Task LoadMessages()
     {
@@ -239,7 +240,8 @@ public partial class LeagueScreen
         }
         v.AddChild(Ui.Paragraph(m.Body, 21, Ui.TextSecondary));
 
-        if (m.Notice)
+        if (m.Raise is { } raise) RaiseBlock(v, m, raise);
+        else if (m.Notice)
         {
             if (LinkOf(m) is { } link)
             {
@@ -268,6 +270,110 @@ public partial class LeagueScreen
             v.AddChild(done);
         }
         return card;
+    }
+
+    // ---------- A driver asking for a raise: negotiated ----------
+
+    private string? _raiseFor;
+    private long _raiseSalary;
+    private int _raiseUntil, _raiseRole;
+
+    private void RaiseBlock(VBoxContainer v, TeamMessageResponse m, RaiseNegotiation n)
+    {
+        var facts = Ui.Card(Ui.Surface, null, 16, 8);
+        var fh = Ui.HBox(24, facts);
+        fh.AddChild(Ui.Label($"Ahora: {Ui.Money(n.CurrentSalary)} · hasta la T{n.CurrentUntil} · nº {Math.Max(1, n.CurrentRole)}", 18, Ui.TextSecondary));
+        if (_drivers.FirstOrDefault(d => d.DriverId == m.DriverId) is { } dr)
+            fh.AddChild(Ui.Label($"Valor de mercado: {Ui.Money(dr.MarketValue)}", 18, Ui.TextSecondary));
+        v.AddChild(facts);
+        if (m.AnsweredOptionId != null)
+        {
+            bool deal = m.AnsweredOptionId == "accepted";
+            var done = Ui.Card(new Color(deal ? Ui.Success : Ui.Warning, 0.12f), deal ? Ui.Success : Ui.Warning, 18, 12);
+            var dv = Ui.VBox(8, done);
+            dv.AddChild(Ui.Label(deal ? "TRATO HECHO" : m.Expired ? "SE ACABÓ EL PLAZO · SE VA AL FINAL DE LA TEMPORADA" : "SIN ACUERDO · SE VA AL FINAL DE LA TEMPORADA", 15, deal ? Ui.Success : Ui.Warning, Ui.Black));
+            if (!string.IsNullOrEmpty(m.Reply)) dv.AddChild(Ui.Paragraph(m.Reply!, 20, Ui.Text));
+            if (!deal) dv.AddChild(Ui.Label("En la ventana de contratos estará libre: podrás intentar retenerlo, pero pedirá más.", 16, Ui.TextMuted));
+            v.AddChild(done);
+            return;
+        }
+        if (_raiseFor != m.Id)
+        {
+            _raiseFor = m.Id;
+            _raiseSalary = (long)Math.Round(n.CurrentSalary * 1.15 / 50_000.0) * 50_000;
+            _raiseUntil = n.CurrentUntil;
+            _raiseRole = Math.Max(1, n.CurrentRole);
+        }
+        var body = Ui.HBox(22, v);
+        var form = Ui.Expand(Ui.VBox(12));
+        body.AddChild(form);
+        form.AddChild(Ui.Caption("Tu propuesta", 15));
+        var st = Ui.HBox(10, form);
+        var sl = Ui.Label("Salario", 19, Ui.TextSecondary);
+        sl.CustomMinimumSize = new Vector2(150, 0);
+        st.AddChild(sl);
+        st.AddChild(Ui.Button("−", () => { _raiseSalary = Math.Max(n.CurrentSalary, _raiseSalary - 100_000); Build(); }, Ui.Variant.Secondary, 70, 62));
+        var amount = Ui.Card(Ui.Background2, Ui.Border, 12, 4);
+        amount.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        amount.AddChild(Ui.Label(Ui.Money(_raiseSalary), 30, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        st.AddChild(amount);
+        st.AddChild(Ui.Button("+", () => { _raiseSalary += 100_000; Build(); }, Ui.Variant.Secondary, 70, 62));
+        var uh = Ui.HBox(8, form);
+        var ul = Ui.Label("Hasta la", 19, Ui.TextSecondary);
+        ul.CustomMinimumSize = new Vector2(150, 0);
+        uh.AddChild(ul);
+        for (int s = n.MinUntil; s <= n.MaxUntil; s++)
+        {
+            int k = s;
+            uh.AddChild(Ui.Expand(Ui.Chip($"T{s}", _raiseUntil == s, () => { _raiseUntil = k; Build(); })));
+        }
+        var rh = Ui.HBox(8, form);
+        var rl = Ui.Label("Papel", 19, Ui.TextSecondary);
+        rl.CustomMinimumSize = new Vector2(150, 0);
+        rh.AddChild(rl);
+        rh.AddChild(Ui.Expand(Ui.Chip("PILOTO Nº 1", _raiseRole == 1, () => { _raiseRole = 1; Build(); })));
+        rh.AddChild(Ui.Expand(Ui.Chip("Nº 2", _raiseRole == 2, () => { _raiseRole = 2; Build(); })));
+
+        body.AddChild(new ColorRect { Color = Ui.Border, CustomMinimumSize = new Vector2(1, 0) });
+        var side = Ui.VBox(10);
+        side.CustomMinimumSize = new Vector2(480, 0);
+        body.AddChild(side);
+        var sh = Ui.HBox(10, side);
+        sh.AddChild(Ui.Expand(Ui.Caption("Cómo la ve", 15)));
+        sh.AddChild(Ui.Label("Paciencia " + new string('●', n.Patience) + new string('○', Math.Max(0, n.MaxPatience - n.Patience)), 18, Ui.Warning, Ui.Bold));
+        InterestBlock(side, LocalGameApi.RaiseScore(n, _raiseSalary, _raiseUntil, _raiseRole), LocalGameApi.OfferThreshold);
+        if (n.LastReply != null)
+        {
+            var reply = Ui.Card(Ui.Surface, null, 14, 10);
+            reply.AddChild(Ui.Paragraph(n.LastReply, 18, Ui.Text));
+            side.AddChild(reply);
+        }
+        side.AddChild(Ui.Label($"Si se le acaba la paciencia o el plazo ({Left(m.ExpiresInSeconds)}), rescinde al final de la temporada.", 15, Ui.TextMuted));
+
+        var nav = Ui.HBox(14, v);
+        nav.AddChild(Ui.Spacer());
+        nav.AddChild(Ui.Button("NO NEGOCIAR · SE VA AL FINAL DE TEMPORADA", async () =>
+        {
+            if (MyTeam is not { } mine) return;
+            var r = await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = "refuse" }));
+            if (r != null) Replace(r);
+        }, Ui.Variant.Ghost, 0, 70));
+        nav.AddChild(Ui.Button("PROPONER  ›", async () =>
+        {
+            if (MyTeam is not { } mine) return;
+            var r = await Menu.Call(Menu.Api.ProposeRaise(_leagueId, mine.Id, m.Id, new RaiseProposalRequest { Salary = _raiseSalary, Until = _raiseUntil, Role = _raiseRole }));
+            if (r == null) return;
+            if (r.AnsweredOptionId == "accepted") Menu.Toast($"{r.SenderName} renueva: {Ui.Money(_raiseSalary)} hasta la T{_raiseUntil}", MainMenu.ToastKind.Success);
+            Replace(r);
+        }, Ui.Variant.Primary, 280, 70));
+    }
+
+    private async void Replace(TeamMessageResponse r)
+    {
+        int i = _messages.FindIndex(x => x.Id == r.Id);
+        if (i >= 0) _messages[i] = r;
+        _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? _drivers;
+        Build();
     }
 
     private Control EffectChips(TeamMessageOption o)

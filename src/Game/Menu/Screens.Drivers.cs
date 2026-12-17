@@ -269,7 +269,7 @@ public partial class LeagueScreen
 
     private void ContractTab(VBoxContainer v, LeagueDriverResponse d, LeagueTeamResponse mine)
     {
-        long salary = d.MarketValue / 5;
+        long salary = d.Salary;
         int races = Math.Max(1, _league!.Calendar.Count);
         var signing = _auctions.FirstOrDefault(a => a.DriverId == d.DriverId)?.Winner;
         var tiles = Ui.HBox(12, v);
@@ -277,7 +277,9 @@ public partial class LeagueScreen
         tiles.AddChild(StatTile("Por carrera", Ui.Money(salary / races)));
         tiles.AddChild(StatTile("Valor de mercado", Ui.Money(d.MarketValue)));
         ContractRow(v, "Fichaje", signing == null ? "—" : signing.Amount > 0 ? $"{Ui.Money(signing.Amount)} en la subasta" : "Asiento libre asignado", Ui.Text);
-        ContractRow(v, "Duración", "Sin fecha de fin", Ui.Text);
+        ContractRow(v, "Duración", d.Leaving ? $"Rescindió: se va al final de la T{_league!.SeasonNumber}" : d.ContractUntil > 0 ? $"Hasta el final de la T{d.ContractUntil}" : "—",
+            d.Leaving || d.ContractUntil <= _league.SeasonNumber ? Ui.Warning : Ui.Text);
+        ContractRow(v, "Papel", d.Role == 1 ? "Piloto nº 1" : "Piloto nº 2", Ui.Text);
         var engineer = _staff.FirstOrDefault(s => s.LeagueTeamId == mine.Id && s.Role == StaffRole.RaceEngineer && s.Assignment?.Kind == "driver" && s.Assignment.DriverSlot == _driverSeat);
         if (engineer != null)
             ContractRow(v, "Ingeniero de pista", $"{StaffName(engineer)} · {Overall(engineer)}", Ui.Tone(Overall(engineer)));
@@ -286,7 +288,7 @@ public partial class LeagueScreen
             ContractRow(v, "Ingeniero de pista", "Sin asignar", Ui.Warning);
             v.AddChild(Ui.Button("FICHAR INGENIERO DE PISTA  ›", () => { _marketFilter = StaffRole.RaceEngineer; Go(Page.Market); }, Ui.Variant.Secondary, 0, 64));
         }
-        v.AddChild(Ui.Paragraph("El salario es una quinta parte de su valor de mercado y sale de la nómina de pilotos, repartido entre las carreras.", 18, Ui.TextMuted));
+        v.AddChild(Ui.Paragraph("El salario sale de la nómina de pilotos, repartido entre las carreras. Los contratos se renuevan en la ventana de contratos, al acabar la temporada.", 18, Ui.TextMuted));
     }
 
     /// <summary>The driver's car: pace against the grid, failure risk and the six parts, with a link to the garage.</summary>

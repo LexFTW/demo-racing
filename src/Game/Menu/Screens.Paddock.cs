@@ -46,6 +46,11 @@ public partial class LeagueScreen
             if (_dev.Works is { } works)
                 list.Add(new("Sede", $"Obras: {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({works.DaysLeft} días)", Ui.TextSecondary, Page.Facilities));
         }
+        if (league.Status == LeagueStatus.Offseason)
+        {
+            int ending = _drivers.Count(d => mine.DriverIds.Contains(d.DriverId) && (d.Leaving || d.ContractUntil <= league.SeasonNumber));
+            list.Add(new("Equipo", ending > 0 ? $"Ventana de contratos: {ending} piloto{(ending > 1 ? "s acaban" : " acaba")} contrato" : "Ventana de contratos abierta", Ui.Warning, Page.DriverMarket));
+        }
         if (_era?.Vote is { Open: true, YourVote: null })
             list.Add(new("Campeonato", "Vota la próxima era", Ui.Secondary, Page.Rules));
         if (league.Status == LeagueStatus.DriverAuction)
@@ -303,7 +308,7 @@ public partial class LeagueScreen
         Page.Rules => "Campeonato › Reglamento",
         Page.Auctions => "Subasta de pilotos",
         Page.Messages => "Paddock › Mensajes",
-        Page.DriverMarket => "Equipo › Fichajes",
+        Page.DriverMarket => "Equipo › Contratos",
         Page.Market => "Equipo › Mercado",
         Page.Facilities => "Sede › Instalaciones",
         _ => "",

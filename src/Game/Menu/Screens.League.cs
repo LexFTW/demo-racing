@@ -38,7 +38,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Drivers => "Pilotos",
         Page.Personal => "Personal",
         Page.Market => "Mercado de personal",
-        Page.DriverMarket => "Fichajes",
+        Page.DriverMarket => "Contratos",
         Page.Auctions => "Subastas",
         Page.Calendar => "Calendario",
         Page.Standings => "Clasificación",

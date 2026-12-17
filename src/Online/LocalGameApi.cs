@@ -77,6 +77,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<SponsorOfferResponse> SponsorOffers { get; set; } = new();
         public List<DriverTransferResponse> Transfers { get; set; } = new();
         public List<StoredMessage> Messages { get; set; } = new();
+        public List<DriverOfferResponse> DriverOffers { get; set; } = new();
     }
 
     /// <summary>The vote for the next era (one per league and season).</summary>
@@ -120,6 +121,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             if (l.Status is LeagueStatus.Season or LeagueStatus.Offseason)
                 l.RaceDays = Enumerable.Repeat(-1, done).Concat(LeagueSchedule.RaceDays(StartOf(l), 0, l.Calendar.Count - done, l.RaceWeekdays)).ToList();
         }
+        // Drivers saved before contracts get one (this season or the next) and a role.
+        EnsureContracts();
         // Staff payrolls were raised: leagues saved with the old (smaller) ones get the new amount.
         foreach (var t in _s.LeagueTeams)
             if (t.Finances.StaffPayroll.Available < StartingFinances(t.TeamId).StaffPayroll.Available)
@@ -325,6 +328,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             AuctionDays = Math.Clamp(request.AuctionDays, 1, 14),
             StaffDays = Math.Clamp(request.StaffDays, 1, 14),
             PreseasonDays = Math.Clamp(request.PreseasonDays, 1, 21),
+            ContractDays = Math.Clamp(request.ContractDays, 2, 10),
         };
         _s.Leagues.Add(league);
         foreach (var t in Teams.All)

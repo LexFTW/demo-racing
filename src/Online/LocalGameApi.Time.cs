@@ -117,7 +117,9 @@ public sealed partial class LocalGameApi
                 if (day >= LeagueSchedule.Opening(league.SeasonStartDay, first, league.AuctionDays, league.StaffDays, league.PreseasonDays)) EnterSeason(league, day);
                 break;
             case LeagueStatus.Offseason:
-                if (league.RaceDays.Count > 0 && day > league.RaceDays[^1] + LeagueSchedule.OffseasonDays) NextSeason(league, day);
+                // The contract window: drivers choose among their offers every midnight; it closes into the next season.
+                if (league.RaceDays.Count > 0 && day > league.RaceDays[^1] + league.ContractDays) NextSeason(league, day);
+                else { ResolveDriverOffers(league); RunAiContracts(league); }
                 break;
         }
 
@@ -275,8 +277,14 @@ public sealed partial class LocalGameApi
             int d = raceDays[round - 1];
             Add(d, TimelineKind.GrandPrix, LeagueCalendar.Get(league.Calendar[round - 1]).Name.ToUpperInvariant(), $"Ronda {round} de {raceDays.Count} · {league.RaceHour:00}:00", 0);
             if (vote is { Winner: null } && vote.ClosesAfterRound == round) Add(d, TimelineKind.Vote, "Se cierra la votación de la era", "Tras la carrera");
-            if (round == raceDays.Count) Add(d + 1, TimelineKind.SeasonEnd, "Fin de temporada", "Premios de constructores");
+            if (round == raceDays.Count)
+            {
+                Add(d + 1, TimelineKind.SeasonEnd, "Fin de temporada", $"Se abre la ventana de contratos · {league.ContractDays} días");
+                Add(d + 1 + league.ContractDays, TimelineKind.Phase, "Se cierra la ventana de contratos", "Empieza la pretemporada");
+            }
         }
+        if (league.Status == LeagueStatus.Offseason && raceDays.Count > 0)
+            Add(raceDays[^1] + 1 + league.ContractDays, TimelineKind.Phase, "Se cierra la ventana de contratos", "Empieza la pretemporada");
         if (done < raceDays.Count && league.Status == LeagueStatus.Season)
         {
             r.NextGpRound = done + 1;

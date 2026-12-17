@@ -16,7 +16,7 @@ public static class LeagueSchedule
     public const int DefaultAuctionDays = 4;
     public const int DefaultStaffDays = 3;
     public const int DefaultPreseasonDays = 5;
-    public const int OffseasonDays = 3;
+    public const int DefaultContractDays = 5;
 
     /// <summary>Sponsor events are held on Wednesdays (the next day without a race if Wednesday has one).</summary>
     public const DayOfWeek SponsorWeekday = DayOfWeek.Wednesday;

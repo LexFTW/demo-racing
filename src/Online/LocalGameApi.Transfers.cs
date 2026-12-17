@@ -122,7 +122,15 @@ public sealed partial class LocalGameApi
         team.Finances.Balance -= ReleaseCost(d);
         team.Finances.DriverPayroll.Committed = Math.Max(0, team.Finances.DriverPayroll.Committed - d.Salary);
         d.Salary = 0;
+        ClearContract(d);
         team.DriverIds.Remove(driverId);
+    }
+
+    private static void ClearContract(LeagueDriverResponse d)
+    {
+        d.ContractUntil = 0;
+        d.Role = 0;
+        d.Leaving = false;
     }
 
     /// <summary>Takes a driver off a team (sold): his salary goes with him.</summary>
@@ -131,6 +139,7 @@ public sealed partial class LocalGameApi
         var d = LeagueDriver(team.LeagueId, driverId);
         team.Finances.DriverPayroll.Committed = Math.Max(0, team.Finances.DriverPayroll.Committed - d.Salary);
         d.Salary = 0;
+        ClearContract(d);
         int seat = team.DriverIds.IndexOf(driverId);
         team.DriverIds.RemoveAt(seat);
     }
@@ -151,6 +160,8 @@ public sealed partial class LocalGameApi
         var (league, team, missing) = MarketTeam(leagueId, leagueTeamId);
         if (missing != null) return Done(NotFound<DriverMarketResponse>(missing));
         if (!MarketOpen(league!)) return Done(Conflict<DriverMarketResponse>("El mercado de pilotos abre al acabar la subasta"));
+        if (league!.Status == LeagueStatus.Offseason)
+            return Done(Conflict<DriverMarketResponse>("En la ventana de contratos, a los agentes libres también se les hace una oferta"));
         var d = FreeAgents(leagueId).FirstOrDefault(x => x.DriverId == req.DriverId);
         if (d == null) return Done(Conflict<DriverMarketResponse>("Ese piloto ya no está libre"));
         long fee = SigningFee(d);
@@ -171,6 +182,9 @@ public sealed partial class LocalGameApi
         var (league, team, missing) = MarketTeam(leagueId, leagueTeamId);
         if (missing != null) return Done(NotFound<DriverMarketResponse>(missing));
         if (!MarketOpen(league!)) return Done(Conflict<DriverMarketResponse>("El mercado de pilotos abre al acabar la subasta"));
+        // Drivers under contract change team only in the contract window (MakeDriverOffer).
+        if (league!.Status is LeagueStatus.Preseason or LeagueStatus.Season or LeagueStatus.StaffNegotiations or LeagueStatus.Offseason)
+            return Done(Conflict<DriverMarketResponse>("Los pilotos con contrato se fichan en la ventana de contratos, al acabar la temporada"));
         var seller = _s.LeagueTeams.FirstOrDefault(t => t.LeagueId == leagueId && t.Id != team!.Id && t.DriverIds.Contains(req.DriverId));
         if (seller == null) return Done(Conflict<DriverMarketResponse>("Ese piloto no está en otro equipo"));
         if (req.Fee <= 0) return Done(Invalid<DriverMarketResponse>("La oferta tiene que tener un importe"));

@@ -85,6 +85,16 @@ public sealed partial class LocalGameApi
             return Done(ApiResult<TeamMessageResponse>.Ok(View(stored, Clock())));
         }
         if (stored.Message.AnsweredOptionId != null) return Done(Conflict<TeamMessageResponse>("Ya está decidido"));
+        if (stored.Message.Raise != null)
+        {
+            // Not negotiating: he rescinds and leaves at the end of the season.
+            if (req.OptionId != "refuse") return Done(Invalid<TeamMessageResponse>("Esto se negocia: haz una propuesta"));
+            if (_s.Drivers.FirstOrDefault(d => d.LeagueId == leagueId && d.DriverId == stored.Message.DriverId) is { } driver) Rescind(driver, stored.Message);
+            stored.Message.Reply = "«Entendido. Cumpliré hasta final de temporada y luego buscaré equipo.»";
+            stored.Message.Raise.LastReply = stored.Message.Reply;
+            Commit();
+            return Done(ApiResult<TeamMessageResponse>.Ok(View(stored, Clock())));
+        }
         var option = TemplateOption(stored.Message, req.OptionId);
         if (option == null) return Done(Invalid<TeamMessageResponse>("Esa opción no existe"));
         var team = _s.LeagueTeams.First(t => t.Id == leagueTeamId);
@@ -399,6 +409,14 @@ public sealed partial class LocalGameApi
         {
             bool due = m.Expires <= now || (preOfNextRace && m.Message.Kind == "pre" && m.Message.Round <= next) || m.Message.Round < next - 1;
             if (!due) continue;
+            if (m.Message.Raise != null)
+            {
+                // Unanswered, a raise request ends as a no: he rescinds.
+                if (_s.Drivers.FirstOrDefault(d => d.LeagueId == league.Id && d.DriverId == m.Message.DriverId) is { } driver) Rescind(driver, m.Message);
+                else m.Message.AnsweredOptionId = "refused";
+                m.Message.Expired = true;
+                continue;
+            }
             var t = Templates.FirstOrDefault(x => x.Id == m.Message.TemplateId) ?? EventTemplates.Default.FirstOrDefault(x => x.Id == m.Message.TemplateId);
             var option = t?.Options.FirstOrDefault(o => o.Default) ?? t?.Options.FirstOrDefault();
             if (option != null) Resolve(m, option, expired: true);

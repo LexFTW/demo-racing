@@ -108,6 +108,8 @@ public sealed partial class LocalGameApi
     /// </summary>
     private void NextSeason(LeagueResponse league, int day)
     {
+        // The window's last midnight: the drivers' last choice.
+        if (league.Status == LeagueStatus.Offseason) ResolveDriverOffers(league);
         var season = BuildSeason(league);
         if (season.Races.Count > 0)
             _s.History.Add(new SeasonSummary
@@ -152,6 +154,7 @@ public sealed partial class LocalGameApi
         league.SeasonStartDay = day;
         league.RaceDays = new();
         UpdateGameDate(league);
+        CloseContractWindow(league);
         Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
         OpenEraVoteIfDue(league);
         foreach (var team in teams.Where(IsAiTeam)) RunAiFactory(team, league.Id);
