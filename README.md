@@ -877,10 +877,13 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
 
 ### Música y sonidos del menú
 
-Todo sintetizado con `tools/make_menu_audio.py` (numpy + scipy, ffmpeg para el `.ogg`): `menu_music.ogg` es un
-bucle sin cortes de 64 s a 120 BPM en la menor (La m – Fa – Do – Sol: pad supersaw, arpegio y bajo que
-«bombean» con el bombo, palmas, charles y una melodía; intro → groove → completo → break → completo) y
-`ui_click/tab/confirm/back/error/notify.wav` los sonidos de interfaz. `MenuAudio` (lo crea `MainMenu`) pone la
+Todo sintetizado (numpy + scipy, ffmpeg para el `.ogg`). `tools/make_menu_music.py` hace `menu_music.ogg`: un
+bucle épico de 120 s a 96 BPM en sol menor, al estilo de la banda sonora de Motorsport Manager (coro y cuerdas,
+ostinato de cuerdas graves, golpes cinematográficos, metales que crecen en los cambios de acorde y un tema de
+trompa; intro → build → drive → tema → break → final → outro). El outro vuelve exactamente a la textura de la
+intro, la progresión acaba en Re (la dominante) y la cola de reverb se suma al principio, así que el corte del
+bucle no se nota. `tools/make_menu_audio.py` hace `ui_click/tab/confirm/back/error/notify.wav`, los sonidos de
+interfaz. `MenuAudio` (lo crea `MainMenu`) pone la
 música con un fundido y engancha solo cada botón que aparece: los chips y pestañas suenan más suaves, las
 acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y los errores zumban. En la cabecera,
 **MÚSICA** y **SONIDO** se apagan y encienden por separado (se guarda en `user://audio.cfg`).
