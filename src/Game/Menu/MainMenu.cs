@@ -191,8 +191,8 @@ public partial class MainMenu : Control
         _header.Visible = _screen?.ShowHeader != false;
         Ui.Clear(_userBox);
         if (User is not { } u) return;
-        _userBox.AddChild(Ui.Badge(Ui.Initials(u.FullName), Ui.Secondary, 52));
-        _userBox.AddChild(Ui.Label(u.FullName, 22, Ui.Text, Ui.Bold));
+        // Just the picture (the Google photo, or the initials): the name doesn't fit on the phone's bar.
+        _userBox.AddChild(new AvatarView(u.FullName, u.Avatar, 52));
         _userBox.AddChild(Ui.Button("SALIR", () =>
         {
             GameServices.Auth.SignOut();
