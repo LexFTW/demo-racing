@@ -80,6 +80,8 @@ public static class GameServices
         _cfg.Load(ConfigPath);
 
         _local = new LocalGameApi(new GodotFileStore(LocalDataPath));
+        _local.SyncRoster();
+        _ = RefreshRoster();
         _localAuth = new LocalAuthService(_local,
             () => (string)_cfg.GetValue("profile", "user_id", ""),
             id => { _cfg.SetValue("profile", "user_id", id ?? ""); _cfg.Save(ConfigPath); });
@@ -93,6 +95,17 @@ public static class GameServices
 
         // Online when the last sign-in was with Google and that session is still here.
         Use((string)_cfg.GetValue("server", "mode", "local") == "online" && _google.Current != null);
+    }
+
+    /// <summary>
+    /// The drivers from the backend: fetched when the cache has expired (every 12 h), then put on the grid;
+    /// new ones join the leagues on this device as free agents (the online server does the same for its own).
+    /// </summary>
+    private static async Task RefreshRoster()
+    {
+        if (!await RosterSource.Refresh(ProjectSettings.GlobalizePath(RaceController.RosterCachePath), Cfg("server", "roster_url", RosterSource.DefaultUrl))) return;
+        RaceController.LoadRoster();
+        if (_local?.SyncRoster() > 0) Changed?.Invoke();
     }
 
     /// <summary>

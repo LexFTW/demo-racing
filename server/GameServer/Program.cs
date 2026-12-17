@@ -20,14 +20,19 @@ string? serviceKey = Env("SUPABASE_SERVICE_ROLE_KEY");
 ILocalStore store = supabaseUrl != null && serviceKey != null
     ? new SupabaseStore(supabaseUrl, serviceKey)
     : new FileStore(Env("STATE_FILE") ?? "league_server.json");
-// The real drivers, as the game loads them (data/drivers.json; ROSTER_FILE to use another): new leagues
-// get them instead of the generated grid.
+// The real drivers: the backend's (ROSTER_URL), cached for 12 h in ROSTER_CACHE, with the bundled
+// data/drivers.json (ROSTER_FILE) when the backend can't be reached. Checked every hour: new drivers join
+// every league as free agents.
 string rosterFile = Env("ROSTER_FILE") ?? Path.Combine(AppContext.BaseDirectory, "data", "drivers.json");
-if (File.Exists(rosterFile) && DemoRacing.Domain.DriverRoster.Parse(File.ReadAllText(rosterFile)) is { Count: > 0 } roster)
-    DemoRacing.Domain.Drivers.UseRoster(roster);
+string rosterCache = Env("ROSTER_CACHE") ?? Path.Combine(Path.GetTempPath(), "roster_cache.json");
+string rosterUrl = Env("ROSTER_URL") ?? RosterSource.DefaultUrl;
+string? bundledRoster = File.Exists(rosterFile) ? File.ReadAllText(rosterFile) : null;
+await RosterSource.Refresh(rosterCache, rosterUrl);
+RosterSource.Apply(RosterSource.Cached(rosterCache), bundledRoster);
 var zone = TimeZoneInfo.FindSystemTimeZoneById(Env("LEAGUE_TIME_ZONE") ?? "Europe/Madrid");
 
 builder.Services.AddSingleton(new GameHost(store, zone));
+builder.Services.AddSingleton(new RosterSettings(rosterCache, rosterUrl, bundledRoster));
 if (supabaseUrl != null && serviceKey != null) builder.Services.AddSingleton(new TemplateSource(supabaseUrl, serviceKey));
 builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
 builder.Services.AddHostedService<LeagueClock>();

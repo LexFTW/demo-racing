@@ -89,12 +89,17 @@ public sealed class GameHost
 /// The league clock online: every minute each league is caught up to today, so auction rounds, phases,
 /// wages and unraced Grands Prix happen on time even when nobody opens the game.
 /// </summary>
+/// <summary>Where the server gets its drivers (<see cref="RosterSource"/>).</summary>
+public sealed record RosterSettings(string CachePath, string Url, string? Bundled);
+
 public sealed class LeagueClock : BackgroundService
 {
     private readonly GameHost _host;
     private readonly ILogger<LeagueClock> _log;
     private readonly TemplateSource? _templates;
-    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null) { _host = host; _log = log; _templates = templates; }
+    private readonly RosterSettings? _roster;
+    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null, RosterSettings? roster = null)
+    { _host = host; _log = log; _templates = templates; _roster = roster; }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -102,11 +107,23 @@ public sealed class LeagueClock : BackgroundService
         int tick = 0;
         do
         {
+            tick++;
             try
             {
                 // The message templates from Supabase, every five minutes.
-                if (_templates != null && tick++ % 5 == 0 && await _templates.Load() is { Count: > 0 } list)
+                if (_templates != null && tick % 5 == 1 && await _templates.Load() is { Count: > 0 } list)
                     await _host.Run(() => { _host.Api.Templates = list; return Task.FromResult(0); });
+                // The drivers: new ones join every league (at start, then whenever the hourly check fetches a new roster).
+                if (_roster != null && tick % 60 == 1)
+                {
+                    bool fetched = tick > 1 && await RosterSource.Refresh(_roster.CachePath, _roster.Url);
+                    int added = await _host.Run(() =>
+                    {
+                        if (fetched) RosterSource.Apply(RosterSource.Cached(_roster.CachePath), _roster.Bundled);
+                        return Task.FromResult(_host.Api.SyncRoster());
+                    });
+                    if (added > 0) _log.LogInformation("Roster: {Added} new drivers joined the leagues", added);
+                }
                 // Reading the leagues catches every one of them up (LocalGameApi.CatchUpAll).
                 await _host.Run(() => _host.Api.GetLeagues(null));
             }

@@ -109,6 +109,27 @@ public static class Drivers
 	private static IReadOnlyList<Driver> _all = WithCodes(Generated());
 	private static Dictionary<string, Driver> _byId = _all.ToDictionary(d => d.Id);
 
+	/// <summary>
+	/// Every driver a league may hold, by key (<see cref="KeyOf"/>): the generated grid and reserves and the
+	/// whole roster, as they are before any training. A lineup finds its drivers here, so leagues keep their
+	/// drivers when the roster changes or grows.
+	/// </summary>
+	private static readonly Dictionary<string, Driver> _known = new();
+	private static IReadOnlyList<Driver> _pool = Array.Empty<Driver>();
+
+	static Drivers() => Remember(_all);
+
+	private static void Remember(IEnumerable<Driver> drivers)
+	{
+		foreach (var d in drivers) _known[KeyOf(d)] = d;
+	}
+
+	/// <summary>The whole roster (beyond the grid and its reserves): every real driver a league can have.</summary>
+	public static IReadOnlyList<Driver> Pool => _pool;
+
+	/// <summary>A driver by key (<see cref="KeyOf"/>), from any grid or roster seen so far.</summary>
+	public static Driver? Find(string key) => _known.TryGetValue(key, out var d) ? d : null;
+
 	public static IReadOnlyList<Driver> All => _all;
 
 	/// <summary>Number of drivers without a seat on the grid (the leagues' free agents).</summary>
@@ -121,7 +142,13 @@ public static class Drivers
 	/// them). Not on the grid until a lineup seats one (<see cref="UseLineup"/>). From the roster when there
 	/// is one (the next best after the 22 on the grid), else generated, rated below the grid.
 	/// </summary>
-	public static IReadOnlyList<Driver> Reserves => _reserves ??= GeneratedReserves(new HashSet<string>());
+	public static IReadOnlyList<Driver> Reserves => _reserves ??= Remembered(GeneratedReserves(new HashSet<string>()));
+
+	private static List<Driver> Remembered(List<Driver> drivers)
+	{
+		Remember(drivers);
+		return drivers;
+	}
 
 	/// <summary>
 	/// How much of the drivers' pace rating counts (the era's <see cref="Era.DriverScale"/>; 1 = the
@@ -138,7 +165,8 @@ public static class Drivers
 	public static void UseGenerated()
 	{
 		Set(Generated());
-		_reserves = GeneratedReserves(new HashSet<string>());
+		_reserves = Remembered(GeneratedReserves(new HashSet<string>()));
+		Remember(_all);
 		FromRoster = false;
 	}
 
@@ -245,6 +273,20 @@ public static class Drivers
 			.ToList();
 		foreach (var d in spareRoster) takenSurnames.Add(d.Name.Split(' ')[^1]);
 		_reserves = spareRoster.Concat(GeneratedReserves(takenSurnames).Take(ReserveCount - spareRoster.Count)).ToList();
+
+		// The rest of the roster: free agents for every league (Pool), and findable for lineups.
+		int extra = 0;
+		_pool = roster
+			.OrderByDescending(r => r.Overall).ThenBy(r => r.LastName, System.StringComparer.Ordinal).ThenBy(r => r.FirstName, System.StringComparer.Ordinal)
+			.Select(r => new Driver(
+				Id: $"pool-{++extra}", TeamId: "", Name: $"{r.FirstName} {r.LastName}",
+				Number: r.DorsalNumber is > 0 ? r.DorsalNumber.Value : 60 + extra,
+				Skill: r.Skill, Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
+				Abilities: r.ToAbilities(), Country: r.CountryCode, Overall: r.Overall) { RosterId = r.Id, Key = r.Id, SeasonBonus = r.SeasonBonus })
+			.ToList();
+		Remember(_pool);
+		Remember(_all);
+		Remember(_reserves);
 	}
 
 	/// <summary>
@@ -283,7 +325,8 @@ public static class Drivers
 	/// </summary>
 	public static void UseLineup(IReadOnlyDictionary<string, List<string>> lineup, IReadOnlyDictionary<string, Dictionary<string, int>>? trained = null)
 	{
-		var byKey = _all.Concat(Reserves).GroupBy(KeyOf).ToDictionary(g => g.Key, g => g.First());
+		var byKey = new Dictionary<string, Driver>(_known);
+		foreach (var d in _all.Concat(Reserves)) byKey.TryAdd(KeyOf(d), d);
 		var used = new HashSet<string>();
 		var seats = new List<(Team Team, int Seat, Driver? Driver)>();
 		foreach (var team in Teams.All)

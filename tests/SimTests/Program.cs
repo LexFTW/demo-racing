@@ -31,6 +31,7 @@ CalendarChecks();
 MessagesChecks();
 NoticeChecks();
 ContractChecks();
+RosterSyncChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -1385,7 +1386,7 @@ void ContractChecks()
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-contracts", "Alexis");
-    var cal = new List<string> { "bahrain-circuit", "monaco-circuit", "spa-circuit", "monza-circuit", "suzuka-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit" };
+    var cal = new List<string> { "bahrain-circuit", "monaco-circuit", "spa-circuit", "barcelona-circuit", "madring-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit", "yasmarina-circuit", "melbourne-circuit", "summit-circuit", "monza-circuit" }; // 8 rounds can bring a raise request
     var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Contratos", MaxPlayers = 4, OwnerId = me.UserId,
         Calendar = cal, RaceWeekdays = new() { 0, 3 }, RaceHour = 20, AuctionDays = 2, StaffDays = 1, PreseasonDays = 3, ContractDays = 3 }).Result.Value!;
     var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
@@ -1467,3 +1468,30 @@ void ContractChecks()
 }
 static long RoundTo(long v, long step = 10_000) => (long)Math.Round(v / (double)step) * step;
 
+
+void RosterSyncChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-roster", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Roster", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    int before = api.GetLeagueDrivers(league.Id).Result.Value!.Count;
+    string Entry(string id, string last, int bonus) => $"{{\"id\":\"{id}\",{(bonus > 0 ? $"\"seasonBonus\":{bonus}," : "")}\"identity\":{{\"firstName\":\"Nuevo\",\"lastName\":\"{last}\",\"country\":{{\"code\":\"ES\"}}}},\"stats\":{{\"pace\":84,\"braking\":83,\"racecraft\":82,\"consistency\":80,\"composure\":80}}}}";
+    string backend = $"{{\"isSuccess\":true,\"value\":[{Entry("new-a", "Uno", 0)},{Entry("new-b", "Dos", 0)}]}}";
+    string bundled = $"[{Entry("new-a", "Uno", 2)}]";
+    Check(RosterSource.Apply(backend, bundled) && Drivers.Pool.Count == 2 && Drivers.Pool.First(d => d.Key == "new-a").SeasonBonus == 2,
+        "the backend's roster goes on the grid, with the bundled season bonus where it has none");
+    int added = api.SyncRoster();
+    var drivers = api.GetLeagueDrivers(league.Id).Result.Value!;
+    Check(added == 2 && drivers.Count == before + 2 && drivers.Any(d => d.DriverId == "new-b") && api.Snapshot.LeagueTeams.All(t => !t.DriverIds.Contains("new-b")),
+        $"new drivers join a running league as free agents ({before} → {drivers.Count})");
+    Check(api.SyncRoster() == 0, "and only once");
+    Check(api.GetMessages(league.Id, team.Id).Result.Value!.Any(m => m.Notice && m.Subject.Contains("pilotos nuevos")), "the managers hear who arrived");
+    var lineup = api.Lineup(league.Id);
+    Drivers.UseLineup(lineup);
+    Check(lineup.Values.SelectMany(x => x).All(k => Drivers.All.Any(d => Drivers.KeyOf(d) == k)), "a league started with the old grid still races with its own drivers");
+    Drivers.UseGenerated();
+}

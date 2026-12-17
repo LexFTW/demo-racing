@@ -67,7 +67,39 @@ public sealed partial class LocalGameApi
     {
         if (_s.Drivers.Any(d => d.LeagueId == league.Id)) return;
         // The grid's drivers and the free agents: more drivers than seats, so the auction leaves some unsold.
-        foreach (var d in Drivers.All.Concat(Drivers.Reserves)) _s.Drivers.Add(ToLeagueDriver(d, league.Id));
+        foreach (var d in Drivers.All.Concat(Drivers.Reserves).Concat(Drivers.Pool).DistinctBy(Drivers.KeyOf)) _s.Drivers.Add(ToLeagueDriver(d, league.Id));
+    }
+
+    /// <summary>
+    /// Drivers the roster has and a league doesn't (added to the backend since it started) join that league
+    /// as free agents; each manager hears who arrived. Returns how many joined, over all leagues.
+    /// </summary>
+    public int SyncRoster()
+    {
+        int added = 0;
+        var roster = Drivers.All.Concat(Drivers.Reserves).Concat(Drivers.Pool)
+            .Where(d => d.RosterId.Length > 0).DistinctBy(Drivers.KeyOf).ToList();
+        foreach (var league in _s.Leagues.Where(l => l.Status != LeagueStatus.Closed))
+        {
+            var have = _s.Drivers.Where(d => d.LeagueId == league.Id).Select(d => d.DriverId).ToHashSet();
+            if (have.Count == 0) continue; // not started: it takes the whole roster when it does
+            var joined = new List<LeagueDriverResponse>();
+            foreach (var d in roster.Where(d => !have.Contains(Drivers.KeyOf(d))))
+            {
+                var ld = ToLeagueDriver(d, league.Id);
+                _s.Drivers.Add(ld);
+                joined.Add(ld);
+            }
+            if (joined.Count == 0) continue;
+            added += joined.Count;
+            string names = string.Join(", ", joined.OrderByDescending(d => d.Overall).Take(5).Select(d => $"{d.Identity.FirstName} {d.Identity.LastName} ({d.Overall})"));
+            foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
+                Notify(team, "hq", "Dirección deportiva", joined.Count == 1 ? "Nuevo piloto en el mercado" : $"{joined.Count} pilotos nuevos en el mercado",
+                    $"Han llegado como agentes libres: {names}{(joined.Count > 5 ? " y más" : "")}.", "contracts");
+            Publish(league.Id, "DriversAdded", new { count = joined.Count });
+        }
+        if (added > 0) Commit();
+        return added;
     }
 
     public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId)

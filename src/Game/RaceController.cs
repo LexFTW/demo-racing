@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DemoRacing.Domain;
 using DemoRacing.Domain.Track;
+using DemoRacing.Online;
 using DemoRacing.Simulation;
 using Godot;
 
@@ -75,21 +76,32 @@ public partial class RaceController : Node3D
     /// <summary>Real seconds the session has been running (not paused): paces the recovery at any sim speed.</summary>
     private double _raceClock;
 
-    /// <summary>Driver roster (real drivers and ratings). Optional: without it the generated grid is used.</summary>
+    /// <summary>Driver roster bundled with the game (real drivers and ratings): used until the backend's is cached.</summary>
     public const string RosterPath = "res://data/drivers.json";
+    /// <summary>The backend's roster, cached (<see cref="RosterSource"/>).</summary>
+    public const string RosterCachePath = "user://roster_cache.json";
 
+    private static string? _rosterLoaded;
+
+    /// <summary>
+    /// Puts the roster on the grid: the backend's cached one, else the bundled file (with the bundled season
+    /// bonuses where the backend has none). Without either, the generated grid. Only reloads when it changed.
+    /// </summary>
     public static void LoadRoster()
     {
-        if (!FileAccess.FileExists(RosterPath)) return;
         try
         {
-            var roster = DriverRoster.Parse(FileAccess.GetFileAsString(RosterPath));
-            if (roster.Count > 0) Drivers.UseRoster(roster);
-            GD.Print($"Roster: {roster.Count} drivers in {RosterPath}, {Drivers.All.Count(d => d.Overall > 0)} on the grid.");
+            string? bundled = FileAccess.FileExists(RosterPath) ? FileAccess.GetFileAsString(RosterPath) : null;
+            string? cached = RosterSource.Cached(ProjectSettings.GlobalizePath(RosterCachePath));
+            string key = (cached ?? bundled ?? "").GetHashCode().ToString();
+            if (_rosterLoaded == key) return;
+            if (RosterSource.Apply(cached, bundled))
+                GD.Print($"Roster: {(cached != null ? "backend (cached)" : RosterPath)}, {Drivers.Pool.Count} drivers, {Drivers.All.Count(d => d.Overall > 0)} on the grid.");
+            _rosterLoaded = key;
         }
         catch (System.Exception e)
         {
-            GD.PushWarning($"Could not read {RosterPath}: {e.Message}. Using the generated drivers.");
+            GD.PushWarning($"Could not read the roster: {e.Message}. Using the generated drivers.");
         }
     }
 

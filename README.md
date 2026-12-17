@@ -803,6 +803,14 @@ Está preparado para ser online:
   - El juego recuerda con cuál entraste la última vez. En Supabase, Authentication → URL Configuration → Redirect URLs tiene que incluir `https://demo-racing-league-server.onrender.com/auth/callback`.
 - Las direcciones del servidor y de Supabase vienen de serie (`GameServices.Default*`). Para usar otras, en `user://server.cfg`: `[server] api_url="…"`, `supabase_url="…"` y `supabase_key="…"`.
 
+### Pilotos desde el backend (`RosterSource`)
+
+Los pilotos reales salen de la API (`https://aaafastify.vercel.app/api/v1/drivers`). Se descargan una vez y se guardan en caché 12 horas: en el juego en `user://roster_cache.json` y en el servidor en `ROSTER_CACHE` (por defecto, la carpeta temporal). Cuando caduca, se vuelve a descargar: el juego al arrancar y el servidor en su comprobación de cada hora. Sin conexión se usa la caché aunque esté caducada, y sin caché el `data/drivers.json` del juego. Del fichero también se toma el `seasonBonus` de los pilotos que no lo traigan de la API.
+
+- **Ligas nuevas:** los 22 mejores van a los coches y el resto, todos, entran como agentes libres.
+- **Ligas en marcha:** cada piloto nuevo de la API entra en todas las ligas ya empezadas como agente libre (`LocalGameApi.SyncRoster`), con un aviso a cada manager. Los pilotos que ya estaban en una liga no cambian: evolucionan dentro de ella.
+- **Variables del servidor:** `ROSTER_URL` (otra API), `ROSTER_CACHE` y `ROSTER_FILE` (el fichero de respaldo). En el juego, `server/roster_url` en la configuración.
+
 ### Contratos de pilotos (ventana al acabar la temporada)
 
 Como en Motorsport Manager. Código: `src/Online/LocalGameApi.Contracts.cs` y `src/Game/Menu/Screens.DriverMarket.cs` (Equipo › Contratos).
