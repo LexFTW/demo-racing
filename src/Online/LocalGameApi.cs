@@ -313,6 +313,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             Type = request.Type == "private" ? "private" : "public",
             JoinCode = JoinCode(id),
             MaxPlayers = request.MaxPlayers,
+            FillWithAi = request.FillWithAi,
             Players = new List<string> { request.OwnerId },
             OwnerId = request.OwnerId,
             CurrentSeasonId = NewId(),
@@ -390,7 +391,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     /// <summary>Why the league can't start yet (null: it can).</summary>
     private string? StartBlocker(LeagueResponse league)
     {
-        if (league.Players.Count < league.MaxPlayers) return "No se puede iniciar la liga hasta que todos los jugadores se hayan unido";
+        if (league.Players.Count < league.MaxPlayers && !league.FillWithAi) return "No se puede iniciar la liga hasta que todos los jugadores se hayan unido";
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
         if (league.Players.Any(p => teams.All(t => t.AssignedPlayerId != p))) return "No se puede iniciar la liga hasta que todos los jugadores hayan elegido equipo";
         return null;
@@ -399,7 +400,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     /// <summary>Once every player has joined and picked a team, the league starts by itself with the driver auction.</summary>
     private void TryAutoStart(LeagueResponse league)
     {
-        if (league.Status == LeagueStatus.Waiting && StartBlocker(league) == null) Begin(league);
+        // Only a full league starts by itself; with empty seats the creator decides when (the AI takes them).
+        if (league.Status == LeagueStatus.Waiting && league.Players.Count >= league.MaxPlayers && StartBlocker(league) == null) Begin(league);
     }
 
     public Task<ApiResult<LeagueResponse>> StartLeague(string leagueId)
@@ -410,6 +412,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         if (league.Status == LeagueStatus.DriverAuction) return Done(ApiResult<LeagueResponse>.Ok(league));
         if (league.Status != LeagueStatus.Waiting) return Done(Conflict<LeagueResponse>("La liga ya ha empezado"));
         if (StartBlocker(league) is { } blocker) return Done(Conflict<LeagueResponse>(blocker));
+        // The seats nobody took go to the AI (each AI manager picks one of the free teams).
+        if (league.FillWithAi) AddBots(league);
         Begin(league);
         Commit();
         return Done(ApiResult<LeagueResponse>.Ok(league));
@@ -432,6 +436,16 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<List<ParticipantResponse>>("Liga"));
         if (league.Status != LeagueStatus.Waiting) return Done(Conflict<List<ParticipantResponse>>("La liga ya ha empezado"));
+        AddBots(league);
+        TryAutoStart(league);
+        Commit();
+        return Done(ApiResult<List<ParticipantResponse>>.Ok(league.Players.Select(User).ToList()));
+    }
+
+    /// <summary>AI managers take the empty seats, each with a free team.</summary>
+    private void AddBots(LeagueResponse league)
+    {
+        string leagueId = league.Id;
         int n = 1;
         while (league.Players.Count < league.MaxPlayers)
         {
@@ -448,9 +462,6 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             }
             n++;
         }
-        TryAutoStart(league);
-        Commit();
-        return Done(ApiResult<List<ParticipantResponse>>.Ok(league.Players.Select(User).ToList()));
     }
 
     private static readonly string[] BotFirst = { "Toto", "Zak", "Fred", "Andrea", "James", "Laurent", "Ayao", "Jonathan", "Mattia", "Oliver", "Graeme", "Lucas" };

@@ -61,6 +61,8 @@ public sealed class LeagueResponse
     public string Type { get; set; } = "public";
     public string? JoinCode { get; set; }
     public int MaxPlayers { get; set; }
+    /// <summary>When the creator starts the league, the seats still empty go to the game's AI.</summary>
+    public bool FillWithAi { get; set; } = true;
     public List<string> Players { get; set; } = new();
     public string OwnerId { get; set; } = "";
     public string CurrentSeasonId { get; set; } = "";
@@ -99,6 +101,8 @@ public sealed class CreateLeagueRequest
     public string Description { get; set; } = "";
     public string Type { get; set; } = "public";
     public int MaxPlayers { get; set; } = 10;
+    /// <summary>Seats nobody took are filled by the AI when the creator starts the league.</summary>
+    public bool FillWithAi { get; set; } = true;
     public string OwnerId { get; set; } = "";
     /// <summary>Circuits to race (track ids). Empty = the full calendar; the server keeps the season order.</summary>
     public List<string> Calendar { get; set; } = new();

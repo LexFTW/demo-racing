@@ -243,6 +243,7 @@ public partial class CreateLeagueScreen : MenuScreen
 {
     private int _maxPlayers = 10;
     private string _visibility = "public";
+    private bool _fillWithAi = true;
     private readonly HashSet<string> _calendar = new(LeagueCalendar.DefaultOrder);
     private readonly HashSet<int> _raceWeekdays = new() { 0 };
     private int _raceHour = LeagueSchedule.DefaultRaceHour;
@@ -286,6 +287,21 @@ public partial class CreateLeagueScreen : MenuScreen
         stepper.AddChild(Ui.Button("+", () => { _maxPlayers = System.Math.Min(10, _maxPlayers + 1); count.Text = _maxPlayers.ToString(); }, Ui.Variant.Secondary, 86, 70));
         stepper.AddChild(Ui.Label("de 2 a 10 managers (las escuderías libres las lleva la IA)", 18, Ui.TextMuted));
 
+        right.AddChild(Ui.Label("Plazas sin cubrir", 20, Ui.TextSecondary));
+        var seats = Ui.HBox(14, right);
+        var ai = Option("Completar con IA", "Puedes iniciar la liga cuando quieras: las plazas que falten las lleva la IA del juego.", "ai");
+        var wait = Option("Esperar a todos", "La liga solo empieza cuando se hayan unido todos los managers.", "wait");
+        seats.AddChild(ai);
+        seats.AddChild(wait);
+        void PaintSeats()
+        {
+            Paint1(ai, _fillWithAi);
+            Paint1(wait, !_fillWithAi);
+        }
+        ai.Pressed += () => { _fillWithAi = true; PaintSeats(); };
+        wait.Pressed += () => { _fillWithAi = false; PaintSeats(); };
+        PaintSeats();
+
         right.AddChild(Ui.Label("Visibilidad", 20, Ui.TextSecondary));
         var options = Ui.HBox(14, right);
         var pub = Option("Pública", "Cualquier jugador puede encontrar y unirse a la liga.", "public");
@@ -317,6 +333,7 @@ public partial class CreateLeagueScreen : MenuScreen
                 Description = description.Text,
                 Type = _visibility,
                 MaxPlayers = _maxPlayers,
+                FillWithAi = _fillWithAi,
                 OwnerId = Menu.User!.UserId,
                 Calendar = LeagueCalendar.DefaultOrder.Where(_calendar.Contains).ToList(),
                 RaceWeekdays = _raceWeekdays.OrderBy(d => d).ToList(),

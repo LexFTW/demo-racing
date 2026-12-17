@@ -93,11 +93,13 @@ public partial class LobbyScreen : MenuScreen
                 await Refresh();
             }, Ui.Variant.Ghost, 0, 64));
         col.AddChild(Ui.Spacer(false));
-        string? reason = !full ? "No se puede iniciar la liga hasta que todos los jugadores se hayan unido"
+        int empty = league.MaxPlayers - _participants.Count;
+        string? reason = !full && !league.FillWithAi ? "No se puede iniciar la liga hasta que todos los jugadores se hayan unido"
             : !allTeams ? "No se puede iniciar la liga hasta que todos los jugadores hayan elegido equipo"
             : !isOwner ? "Esperando a que el creador inicie la liga" : null;
         if (reason != null) col.AddChild(Ui.Paragraph(reason, 18, Ui.TextMuted));
-        var start = Ui.Button("INICIAR LIGA", async () =>
+        else if (empty > 0) col.AddChild(Ui.Paragraph(empty == 1 ? "La plaza que falta la llevará la IA del juego." : $"Las {empty} plazas que faltan las llevará la IA del juego.", 18, Ui.TextMuted));
+        var start = Ui.Button(empty > 0 && league.FillWithAi ? $"INICIAR LIGA  ·  {empty} CON IA" : "INICIAR LIGA", async () =>
         {
             var started = await Menu.Call(Menu.Api.StartLeague(_leagueId));
             if (started != null) Menu.Go(new LeagueScreen(_leagueId));
