@@ -4,6 +4,7 @@
 !src/Domain/**
 !src/Online/**
 !server/GameServer/**
+!data/drivers.json
 server/GameServer/bin
 server/GameServer/obj
 server/GameServer/nuget.config
