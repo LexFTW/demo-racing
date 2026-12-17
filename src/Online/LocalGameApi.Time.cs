@@ -32,6 +32,21 @@ public sealed partial class LocalGameApi
     private void UpdateGameDate(LeagueResponse l) =>
         l.CurrentDate = Iso(LeagueSchedule.GameDate(l.SeasonNumber, l.SeasonStartDay, TodayOf(l)));
 
+    /// <summary>
+    /// When the auction's current round closes: rounds move on at the start of a league day (midnight),
+    /// round r ending on day ceil(r · AuctionDays / 4) of the auction (the same rule as ProcessDay).
+    /// </summary>
+    private DateTime? RoundEndsAt(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null || league.Status != LeagueStatus.DriverAuction) return null;
+        int round = Math.Clamp(Extra(leagueId).AuctionRound, 1, 4);
+        int days = Math.Max(1, league.AuctionDays);
+        int rel = (round * days + 3) / 4;
+        int day = league.SeasonStartDay + rel - league.DayOffset;
+        return StartOf(league).AddDays(day).ToDateTime(TimeOnly.MinValue);
+    }
+
     /// <summary>Catches the league up to today (processing every day in between).</summary>
     private void CatchUp(LeagueResponse league)
     {

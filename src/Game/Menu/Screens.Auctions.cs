@@ -44,6 +44,33 @@ public partial class LeagueScreen
     /// revealed, media or its range, demand, your bid); the chosen one on the right with everything known
     /// about them and the bid right there, no dialog.
     /// </summary>
+    /// <summary>
+    /// "Cierra en …" for the current round, counting down every second from what the server said; when it
+    /// reaches zero the auctions are read again (the next round has opened).
+    /// </summary>
+    private Label RoundCountdown(long seconds)
+    {
+        double endsAt = Time.GetTicksMsec() / 1000.0 + seconds;
+        var label = Ui.Label("", 16, Ui.Warning, Ui.Bold);
+        bool refreshed = false;
+        void Tick()
+        {
+            long left = (long)System.Math.Max(0, endsAt - Time.GetTicksMsec() / 1000.0);
+            label.Text = "CIERRA EN " + CountdownText(left);
+            if (left == 0 && !refreshed) { refreshed = true; _ = Refresh(); }
+        }
+        var timer = new Timer { WaitTime = 1, Autostart = true };
+        timer.Timeout += Tick;
+        label.AddChild(timer);
+        Tick();
+        return label;
+    }
+
+    private static string CountdownText(long s) =>
+        s >= 86400 ? $"{s / 86400} D {s % 86400 / 3600} H"
+        : s >= 3600 ? $"{s / 3600} H {s % 3600 / 60:00} MIN"
+        : $"{s / 60:00}:{s % 60:00}";
+
     private Control BuildAuctionStage()
     {
         var stage = Ui.VBox(12);
@@ -65,6 +92,7 @@ public partial class LeagueScreen
             var cv = Ui.VBox(0, c);
             cv.AddChild(Ui.Label($"RONDA {i}", 14, cur ? Ui.Warning : Ui.TextMuted, Ui.Bold));
             cv.AddChild(Ui.Label(LocalGameApi.PhaseNames[i - 1], 20, cur ? Ui.Text : done ? Ui.TextSecondary : Ui.TextMuted, Ui.Bold));
+            if (cur && open!.PhaseEndsInSeconds is long secs) cv.AddChild(RoundCountdown(secs));
             steps.AddChild(c);
         }
         rounds.AddChild(Ui.Label(open != null ? RoundHints[phase - 1]

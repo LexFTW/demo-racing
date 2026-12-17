@@ -234,8 +234,11 @@ public sealed partial class LocalGameApi
         int age = DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4]);
         var mine = leagueTeamId == null ? null : a.Bids.Where(b => b.LeagueTeamId == leagueTeamId).OrderByDescending(b => b.Amount).FirstOrDefault();
         bool revealed = phase >= 4;
+        DateTime? ends = closed ? null : RoundEndsAt(a.LeagueId);
         return new DriverAuctionResponse
         {
+            PhaseEndsAt = ends?.ToString("yyyy-MM-ddTHH:mm:ss"),
+            PhaseEndsInSeconds = ends is { } e ? Math.Max(0, (long)(e - Clock()).TotalSeconds) : null,
             Id = a.Id,
             LeagueId = a.LeagueId,
             DriverId = revealed ? a.DriverId : "",

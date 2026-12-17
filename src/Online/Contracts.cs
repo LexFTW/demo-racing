@@ -545,7 +545,10 @@ public sealed class DriverAuctionResponse
     public int? CurrentPhase { get; set; }
     public string? PhaseName { get; set; }
     public long? MinBid { get; set; }
+    /// <summary>When the current round closes (league time, yyyy-MM-ddTHH:mm:ss); null once the auction is over.</summary>
     public string? PhaseEndsAt { get; set; }
+    /// <summary>Seconds left in the current round when this was sent (count down from it on the device).</summary>
+    public long? PhaseEndsInSeconds { get; set; }
     public string MaskedCode { get; set; } = "";
     public AuctionPublicInfo PublicInfo { get; set; } = new();
     public bool IdentityRevealed { get; set; }
