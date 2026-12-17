@@ -173,8 +173,9 @@ public partial class LeagueScreen : MenuScreen
         {
             // Everyone starts from the same place: no car, team or money screens until the drivers are shared out.
             _page = Page.Auctions;
-            AddChild(BuildAuctionBanner());
             AddChild(BuildAuctionStage());
+            // How the auction works: step by step, by itself the first time ("?" opens it again).
+            Tutorial.ShowOnce(Menu, Tutorial.AuctionId, "Subasta de pilotos", Tutorial.Auction);
             return;
         }
         if (_page == Page.Auctions) _page = Page.DriverMarket;
@@ -208,16 +209,6 @@ public partial class LeagueScreen : MenuScreen
     }
 
     private Page? _builtPage;
-
-    /// <summary>What the auction stage is about, above it (the only screen while it runs).</summary>
-    private Control BuildAuctionBanner()
-    {
-        var card = Ui.Card(new Color(Ui.Warning, 0.1f), Ui.Warning, 22, 12);
-        var v = Ui.VBox(4, card);
-        v.AddChild(Ui.Label("ETAPA INICIAL · SUBASTA DE PILOTOS", 20, Ui.Warning, Ui.Black));
-        v.AddChild(Ui.Paragraph("Todos los equipos empiezan igual: mismo coche, mismo dinero y ningún piloto. Puja por tus dos pilotos. El resto de la liga se abre al acabar la subasta, que no se repite: después, los pilotos se fichan en el mercado.", 17, Ui.TextSecondary));
-        return card;
-    }
 
     private async void RestoreScroll(int value)
     {

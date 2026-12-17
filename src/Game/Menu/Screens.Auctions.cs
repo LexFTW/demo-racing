@@ -108,6 +108,7 @@ public partial class LeagueScreen
             bv.AddChild(Ui.Label($"libre · {Ui.Money(pledged)} en pujas · pilotos {mine.DriverIds.Count}/2", 16, Ui.TextMuted));
             top.AddChild(budget);
         }
+        top.AddChild(Ui.Button("?", () => Tutorial.Show(Menu, Tutorial.AuctionId, "Subasta de pilotos", Tutorial.Auction), Ui.Variant.Ghost, 74, 74));
         if (open != null && GameServices.Local is { } local)
             top.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA  ›" : "RESOLVER  ›", async () =>
             {
