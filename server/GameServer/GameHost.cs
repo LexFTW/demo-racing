@@ -93,15 +93,20 @@ public sealed class LeagueClock : BackgroundService
 {
     private readonly GameHost _host;
     private readonly ILogger<LeagueClock> _log;
-    public LeagueClock(GameHost host, ILogger<LeagueClock> log) { _host = host; _log = log; }
+    private readonly TemplateSource? _templates;
+    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null) { _host = host; _log = log; _templates = templates; }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        int tick = 0;
         do
         {
             try
             {
+                // The message templates from Supabase, every five minutes.
+                if (_templates != null && tick++ % 5 == 0 && await _templates.Load() is { Count: > 0 } list)
+                    await _host.Run(() => { _host.Api.Templates = list; return Task.FromResult(0); });
                 // Reading the leagues catches every one of them up (LocalGameApi.CatchUpAll).
                 await _host.Run(() => _host.Api.GetLeagues(null));
             }

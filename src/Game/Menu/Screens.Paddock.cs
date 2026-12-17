@@ -23,6 +23,8 @@ public partial class LeagueScreen
         var mine = MyTeam;
         var league = _league;
         if (mine == null || league == null) return list;
+        if (PendingMessages.Count is var n and > 0)
+            list.Add(new("Paddock", $"{n} mensaje{(n > 1 ? "s" : "")} por decidir", Ui.Warning, Page.Messages));
         if (_dev != null)
         {
             var fitted = _dev.Parts.Where(p => p.FittedTo != null).ToList();
@@ -53,7 +55,9 @@ public partial class LeagueScreen
     }
 
     /// <summary>Alerts that call for action (not the informative ones) per section, for the bottom bar.</summary>
-    private int Badge(string section) => Alerts().Count(a => a.Section == section && a.Color != Ui.TextSecondary && section != "Paddock");
+    private int Badge(string section) => section == "Paddock"
+        ? PendingMessages.Count
+        : Alerts().Count(a => a.Section == section && a.Color != Ui.TextSecondary);
 
     private static readonly string[] Months = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
     private static readonly string[] Weekdays = { "domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado" };
@@ -96,7 +100,9 @@ public partial class LeagueScreen
         right.SetAnchorsPreset(LayoutPreset.RightWide);
         right.OffsetLeft = -720; right.OffsetTop = 6; right.OffsetRight = -6; right.OffsetBottom = -6;
         stage.AddChild(right);
-        foreach (var alert in Alerts().Where(a => a.Color != Ui.TextSecondary).Take(3)) right.AddChild(AlertBanner(alert));
+        // Pending messages first (decisions with a deadline), then what else needs attention.
+        if (MessagesCard() is { } messages) right.AddChild(messages);
+        foreach (var alert in Alerts().Where(a => a.Color != Ui.TextSecondary && a.Target != Page.Messages).Take(PendingMessages.Count > 0 ? 1 : 3)) right.AddChild(AlertBanner(alert));
         right.AddChild(Ui.Spacer(false));
         if (LastRace is { } last && mine != null)
         {
@@ -124,7 +130,7 @@ public partial class LeagueScreen
             title = tl.RaceOpen ? "IR AL GRAN PREMIO" : $"GRAN PREMIO HOY · {tl.RaceHour:00}:00";
             sub = next.Name;
             if (tl.RaceOpen && mine != null)
-                action = () => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId, Trained());
+                action = () => GoToRace(() => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), next.TrackId, next.Round, Cars(), league.EraId, Trained()));
         }
         else
         {
@@ -294,6 +300,7 @@ public partial class LeagueScreen
         Page.Factory => "Coche › Fábrica",
         Page.Rules => "Campeonato › Reglamento",
         Page.Auctions => "Subasta de pilotos",
+        Page.Messages => "Paddock › Mensajes",
         Page.DriverMarket => "Equipo › Fichajes",
         Page.Market => "Equipo › Mercado",
         Page.Facilities => "Sede › Instalaciones",

@@ -890,3 +890,104 @@ public sealed class TimelineResponse
     /// <summary>Days can be skipped by hand (local leagues).</summary>
     public bool CanSkip { get; set; }
 }
+
+// ---------- Team messages (MM4-style situations before and after a Grand Prix) ----------
+
+/// <summary>
+/// A kind of message: when it can come, who sends it and the choices. Kept in Supabase
+/// (<c>public.team_event_templates</c>) so new ones can be added or tuned without a release; the game
+/// ships a copy (<see cref="EventTemplates"/>) for offline leagues.
+/// </summary>
+public sealed class EventTemplate
+{
+    public string Id { get; set; } = "";
+    /// <summary>"pre" (days before the GP, answer before the start) or "post" (the day after).</summary>
+    public string Kind { get; set; } = "pre";
+    /// <summary>driver (the driver the trigger picks), teammate, engineer, chief, crew, sponsor or press.</summary>
+    public string Sender { get; set; } = "driver";
+    /// <summary>What makes it possible: see LocalGameApi.Messages (always, behind_teammate, worn_part, …).</summary>
+    public string Trigger { get; set; } = "always";
+    public double Weight { get; set; } = 1;
+    /// <summary>Grands Prix before the same message can come again to that team.</summary>
+    public int Cooldown { get; set; } = 3;
+    /// <summary>Texts can use {driver}, {teammate}, {track}, {part}, {condition}, {sponsor}, {position}.</summary>
+    public string Subject { get; set; } = "";
+    public string Body { get; set; } = "";
+    public List<EventOption> Options { get; set; } = new();
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class EventOption
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    /// <summary>The sender's answer once chosen.</summary>
+    public string Reply { get; set; } = "";
+    /// <summary>What happens if the message runs out unanswered (one per template).</summary>
+    public bool Default { get; set; }
+    public List<EventEffect> Effects { get; set; } = new();
+}
+
+/// <summary>
+/// One consequence. Types: <c>form</c> (Target driver/teammate/both, Stat, Amount: form points, capped ±5),
+/// <c>money</c> (Amount in $), <c>repair</c> (the part the message is about, as new).
+/// </summary>
+public sealed class EventEffect
+{
+    public string Type { get; set; } = "form";
+    public string Target { get; set; } = "driver";
+    public string Stat { get; set; } = "";
+    public double Amount { get; set; }
+}
+
+/// <summary>A message as the team sees it.</summary>
+public sealed class TeamMessageResponse
+{
+    public string Id { get; set; } = "";
+    public string LeagueId { get; set; } = "";
+    public string LeagueTeamId { get; set; } = "";
+    public string TemplateId { get; set; } = "";
+    public string Kind { get; set; } = "pre";
+    /// <summary>The Grand Prix it's about (pre: the next one; post: the one just raced).</summary>
+    public int Round { get; set; }
+    public string TrackId { get; set; } = "";
+    public string Sender { get; set; } = "";
+    public string SenderName { get; set; } = "";
+    /// <summary>Driver key of the driver it's about (photos; null if none).</summary>
+    public string? DriverId { get; set; }
+    public string? TeammateId { get; set; }
+    public string? PartId { get; set; }
+    public string Subject { get; set; } = "";
+    public string Body { get; set; } = "";
+    public List<TeamMessageOption> Options { get; set; } = new();
+    /// <summary>League day it came and the moment it runs out (league time, yyyy-MM-ddTHH:mm:ss).</summary>
+    public int Day { get; set; }
+    public string ExpiresAt { get; set; } = "";
+    /// <summary>Seconds left when this was sent (0 once answered or run out).</summary>
+    public long ExpiresInSeconds { get; set; }
+    public string? AnsweredOptionId { get; set; }
+    /// <summary>True when nobody answered in time and the default option was applied.</summary>
+    public bool Expired { get; set; }
+    public string? Reply { get; set; }
+}
+
+public sealed class TeamMessageOption
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    public bool Default { get; set; }
+    /// <summary>What it does, ready to show ("Sainz Ritmo +2", "−250 k $").</summary>
+    public List<TeamMessageEffect> Effects { get; set; } = new();
+}
+
+public sealed class TeamMessageEffect
+{
+    public string Text { get; set; } = "";
+    /// <summary>good, bad or neutral (green, red, grey).</summary>
+    public string Tone { get; set; } = "neutral";
+}
+
+public sealed class AnswerMessageRequest
+{
+    public string OptionId { get; set; } = "";
+}

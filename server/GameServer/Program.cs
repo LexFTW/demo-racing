@@ -23,6 +23,7 @@ ILocalStore store = supabaseUrl != null && serviceKey != null
 var zone = TimeZoneInfo.FindSystemTimeZoneById(Env("LEAGUE_TIME_ZONE") ?? "Europe/Madrid");
 
 builder.Services.AddSingleton(new GameHost(store, zone));
+if (supabaseUrl != null && serviceKey != null) builder.Services.AddSingleton(new TemplateSource(supabaseUrl, serviceKey));
 builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
 builder.Services.AddHostedService<LeagueClock>();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Env("PORT") ?? "8080"}");
@@ -175,6 +176,13 @@ app.MapPost("/leagues/{id}/teams/{teamId}/transfers/{transferId}/respond", (Http
     AsTeam(ctx, id, teamId, async _ => Reply(await api.RespondTransfer(id, teamId, transferId, await Body<RespondTransferRequest>(ctx)))));
 app.MapDelete("/leagues/{id}/teams/{teamId}/transfers/{transferId}", (HttpContext ctx, string id, string teamId, string transferId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.WithdrawTransfer(id, teamId, transferId))));
+
+// ---------- Team messages ----------
+
+app.MapGet("/league-teams/{id}/{teamId}/messages", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.GetMessages(id, teamId))));
+app.MapPost("/league-teams/{id}/{teamId}/messages/{messageId}/answer", (HttpContext ctx, string id, string teamId, string messageId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.AnswerMessage(id, teamId, messageId, await Body<AnswerMessageRequest>(ctx)))));
 
 const string Dev = "/league-teams/{id}/{teamId}/development";
 app.MapGet(Dev, (HttpContext ctx, string id, string teamId) => AsTeam(ctx, id, teamId, async _ => Reply(await api.GetDevelopment(id, teamId))));

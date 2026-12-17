@@ -60,6 +60,10 @@ public sealed partial class LocalGameApi
         }
         string date = league.CurrentDate;
         UpdateGameDate(league);
+        // Messages that ran out take their default option.
+        int open = _s.Messages.Count(m => m.Message.LeagueId == league.Id && m.Message.AnsweredOptionId == null);
+        if (open > 0) ExpireMessages(league);
+        if (open != _s.Messages.Count(m => m.Message.LeagueId == league.Id && m.Message.AnsweredOptionId == null)) changed = true;
         if (changed || date != league.CurrentDate) Commit();
     }
 
@@ -130,6 +134,7 @@ public sealed partial class LocalGameApi
         if (LeagueSchedule.RealDate(start, day).DayOfWeek == LeagueSchedule.PayrollWeekday)
             foreach (var t in teams) t.Finances.Balance -= t.Finances.StaffPayroll.Committed;
         foreach (var t in teams.Where(IsAiTeam)) RunAiFactory(t, league.Id);
+        MaybePreRaceMessages(league, day);
     }
 
     private void EnterPreseason(LeagueResponse league)
@@ -174,6 +179,8 @@ public sealed partial class LocalGameApi
     /// <summary>Simulates a Grand Prix nobody raced (every car run by the AI) and records it.</summary>
     private void AutoRace(LeagueResponse league)
     {
+        // Whatever the managers didn't decide before the start goes with its default.
+        ExpireMessages(league, preOfNextRace: true);
         int round = RacesOf(league.Id).Count + 1;
         string trackId = league.Calendar[round - 1];
         FillEmptySeats(league);

@@ -80,6 +80,7 @@ public sealed partial class LocalGameApi
         if (league.Status != LeagueStatus.Season) return Done(Conflict<RaceReportResponse>("Solo puntúan las carreras de la temporada"));
         int next = RacesOf(leagueId).Count + 1;
         if (req.Round != next) return Done(Conflict<RaceReportResponse>($"La siguiente carrera es la ronda {next}"));
+        ExpireMessages(league, preOfNextRace: true);
         if (next > league.Calendar.Count) return Done(Conflict<RaceReportResponse>("La temporada ha terminado"));
         if (req.TrackId != league.Calendar[next - 1])
             return Done(Invalid<RaceReportResponse>($"La ronda {next} se corre en {LeagueCalendar.Get(league.Calendar[next - 1]).Name}"));
@@ -130,6 +131,9 @@ public sealed partial class LocalGameApi
         };
         _s.Races.Add(report);
         AwardExperience(league, classification);
+        // Form eases back after every race; then the people in each team have their say about it.
+        EaseForm(leagueId);
+        PostRaceMessages(league, next, classification);
         var built = AdvanceFactories(leagueId, classification);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });

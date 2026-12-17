@@ -15,7 +15,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Summary, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
+    public enum Page { Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
 
     /// <summary>
     /// The five sections of the bottom bar, each with its pages (the first one opens by default). The driver
@@ -23,7 +23,7 @@ public partial class LeagueScreen : MenuScreen
     /// </summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
     {
-        ("Paddock", "home", new[] { Page.Summary }),
+        ("Paddock", "home", new[] { Page.Summary, Page.Messages }),
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid, Page.Livery }),
         ("Equipo", "users", new[] { Page.Drivers, Page.DriverMarket, Page.Personal, Page.Market }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
@@ -47,6 +47,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Finances => "Finanzas",
         Page.Sponsors => "Patrocinios",
         Page.Livery => "Pintura",
+        Page.Messages => "Mensajes",
         _ => "Paddock",
     };
 
@@ -91,6 +92,7 @@ public partial class LeagueScreen : MenuScreen
         await LoadCars();
         _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
         _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
+        await LoadMessages();
         if (AuctionPhase) _page = Page.Auctions;
         else if (_page == Page.Auctions) _page = Page.DriverMarket;
         if (_page == Page.Sponsors) await LoadSponsors();
@@ -134,6 +136,13 @@ public partial class LeagueScreen : MenuScreen
             case "EraChanged":
                 if (message.Payload.TryGetProperty("eraId", out var changed)) Menu.Toast($"Empieza la {Eras.Get(changed.GetString()).Name}", MainMenu.ToastKind.Success);
                 break;
+            case "MessageReceived":
+                if (message.Payload.TryGetProperty("leagueTeamId", out var mt) && mt.GetString() == MyTeam?.Id)
+                {
+                    Menu.Toast("Tienes un mensaje nuevo de tu equipo", MainMenu.ToastKind.Info);
+                    _ = ReloadMessages();
+                }
+                break;
             case "RaceResultRecorded":
                 if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);
                 break;
@@ -158,6 +167,12 @@ public partial class LeagueScreen : MenuScreen
                 }
                 break;
         }
+    }
+
+    private async Task ReloadMessages()
+    {
+        await LoadMessages();
+        if (_page is Page.Summary or Page.Messages) Build();
     }
 
     private void Build()
@@ -192,6 +207,7 @@ public partial class LeagueScreen : MenuScreen
         switch (_page)
         {
             case Page.Factory: BuildFactoryPage(); break;
+            case Page.Messages: BuildMessagesPage(); break;
             case Page.Grid: BuildGridPage(); break;
             case Page.Facilities: break;
             case Page.Rules: BuildRules(); break;

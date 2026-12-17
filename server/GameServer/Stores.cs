@@ -46,6 +46,35 @@ public sealed class SupabaseStore : ILocalStore
     }
 }
 
+/// <summary>
+/// The team-message templates as they are in Supabase (<c>public.team_event_templates</c>, enabled rows),
+/// so new messages or tweaks reach the leagues without a release. Null when they can't be read (the
+/// server then keeps the ones it has).
+/// </summary>
+public sealed class TemplateSource
+{
+    private readonly HttpClient _http;
+
+    public TemplateSource(string supabaseUrl, string serviceKey)
+    {
+        _http = new HttpClient { BaseAddress = new Uri(supabaseUrl.TrimEnd('/') + "/rest/v1/"), Timeout = TimeSpan.FromSeconds(15) };
+        _http.DefaultRequestHeaders.Add("apikey", serviceKey);
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", serviceKey);
+    }
+
+    public async Task<List<EventTemplate>?> Load()
+    {
+        try
+        {
+            var res = await _http.GetAsync("team_event_templates?enabled=eq.true&select=id,kind,sender,trigger,weight,cooldown,subject,body,options,enabled");
+            if (!res.IsSuccessStatusCode) return null;
+            var list = EventTemplates.Parse(await res.Content.ReadAsStringAsync());
+            return list.Where(t => t.Options.Count > 0).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return null; }
+    }
+}
+
 /// <summary>Development store: a file next to the server.</summary>
 public sealed class FileStore : ILocalStore
 {

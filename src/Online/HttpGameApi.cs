@@ -115,6 +115,10 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<EraResponse>> GetEra(string leagueId, string? leagueTeamId) =>
         Send<EraResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/era" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
     public Task<ApiResult<EraResponse>> VoteEra(string leagueId, EraVoteRequest req) => Send<EraResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/era/votes", req);
+    public Task<ApiResult<List<TeamMessageResponse>>> GetMessages(string leagueId, string leagueTeamId) =>
+        Send<List<TeamMessageResponse>>(HttpMethod.Get, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages");
+    public Task<ApiResult<TeamMessageResponse>> AnswerMessage(string leagueId, string leagueTeamId, string messageId, AnswerMessageRequest req) =>
+        Send<TeamMessageResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages/{E(messageId)}/answer", req);
     public Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId) =>
         Send<TimelineResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/timeline" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
     public Task<ApiResult<TimelineResponse>> AdvanceTime(string leagueId, string? leagueTeamId) =>

@@ -28,6 +28,7 @@ OnlineChecks();
 WeatherChecks();
 CarDevelopmentChecks();
 CalendarChecks();
+MessagesChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -1329,4 +1330,48 @@ void CalendarChecks()
     var history = api.GetSeason(league.Id).Result.Value!;
     Check(end.SeasonNumber == 2 && end.Status is LeagueStatus.Preseason or LeagueStatus.Season && history.History.Count == 1,
         $"after the last race and the winter break the next season starts on its own (season {end.SeasonNumber}, {end.Status}, {end.CurrentDate})");
+}
+
+// Team messages: before and after each Grand Prix, with choices that move form, money or a part.
+void MessagesChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    Check(EventTemplates.Default.Count >= 10 && EventTemplates.Default.All(t => t.Options.Count(o => o.Default) == 1), "the built-in messages parse, one default option each");
+    var me = api.RegisterUser("user-msg", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Mensajes", MaxPlayers = 4, OwnerId = me.UserId,
+        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit" }, RaceWeekdays = new() { 0 }, RaceHour = 20,
+        AuctionDays = 2, StaffDays = 1, PreseasonDays = 6 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    // Up to the season: the pre-race messages of round 1 come by race day at the latest.
+    for (int i = 0; i < 20 && api.GetSeason(league.Id).Result.Value!.Races.Count == 0 && api.GetMessages(league.Id, team.Id).Result.Value!.Count == 0; i++) now = now.AddDays(1);
+    var pre = api.GetMessages(league.Id, team.Id).Result.Value!;
+    Check(pre.Count is >= 1 and <= 2 && pre.All(m => m.Kind == "pre" && m.Round == 1 && m.AnsweredOptionId == null && m.ExpiresInSeconds > 0 && m.Options.Any(o => o.Default)),
+        $"two days before the first Grand Prix, up to two messages wait for an answer ({string.Join(", ", pre.Select(m => m.TemplateId))})");
+    Check(pre.All(m => !m.Subject.Contains('{') && !m.Body.Contains('{') && m.Options.All(o => !o.Label.Contains('{'))), "their texts are filled in (no {placeholders} left)");
+    var all = api.Snapshot.LeagueTeams.Where(t => t.LeagueId == league.Id && t.Id != team.Id).ToList();
+    Check(api.Snapshot.Messages.Where(m => m.Message.LeagueTeamId != team.Id).All(m => m.Message.AnsweredOptionId != null), "the AI teams answer theirs at once");
+    // Answer one with a form effect and see it.
+    var withForm = pre.FirstOrDefault(m => m.Options.Any(o => !o.Default && o.Effects.Any(e => e.Text.Contains("+"))));
+    if (withForm != null)
+    {
+        var opt = withForm.Options.First(o => !o.Default && o.Effects.Any(e => e.Text.Contains("+")));
+        var before = api.GetLeagueDrivers(league.Id).Result.Value!.Where(d => d.DriverId == withForm.DriverId || d.DriverId == withForm.TeammateId).Sum(d => d.Form.Values.Sum(Math.Abs));
+        var answered = api.AnswerMessage(league.Id, team.Id, withForm.Id, new AnswerMessageRequest { OptionId = opt.Id }).Result;
+        var after = api.GetLeagueDrivers(league.Id).Result.Value!.Where(d => d.DriverId == withForm.DriverId || d.DriverId == withForm.TeammateId).Sum(d => d.Form.Values.Sum(Math.Abs));
+        Check(answered.IsSuccess && answered.Value!.AnsweredOptionId == opt.Id && answered.Value.Reply != null, $"answering applies the choice and the sender replies ({withForm.TemplateId}/{opt.Id})");
+        Check(after != before || opt.Effects.All(e => !e.Text.Contains("Ritmo") && !e.Text.Contains("Frenada") && !e.Text.Contains("Consistencia") && !e.Text.Contains("Pilotaje") && !e.Text.Contains("Salidas") && !e.Text.Contains("Neumáticos")),
+            $"its form points land on the drivers (sum {before} → {after})");
+        Check(api.AnswerMessage(league.Id, team.Id, withForm.Id, new AnswerMessageRequest { OptionId = opt.Id }).Result.IsFailure, "a message is answered only once");
+    }
+    Check(api.GetLeagueDrivers(league.Id).Result.Value!.All(d => d.Form.Values.All(v => Math.Abs(v) <= LocalGameApi.FormCap)), "form stays within ±5");
+    // The race goes by (nobody races it): what's left takes its default, then the post-race messages.
+    while (api.GetSeason(league.Id).Result.Value!.Races.Count == 0) now = now.AddDays(1);
+    var msgs = api.GetMessages(league.Id, team.Id).Result.Value!;
+    Check(msgs.Where(m => m.Kind == "pre").All(m => m.AnsweredOptionId != null), "unanswered pre-race messages took their default before the race");
+    Check(api.Snapshot.Messages.Any(m => m.Message.Kind == "post" && m.Message.Round == 1), "after the race, post-race messages come");
+    var adj = api.TrainedOf(league.Id);
+    Check(api.GetLeagueDrivers(league.Id).Result.Value!.Where(d => d.Form.Values.Any(v => v != 0)).All(d => adj.ContainsKey(d.DriverId)), "drivers with form race with it (trained + form)");
 }

@@ -76,6 +76,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<SponsorContractResponse> SponsorContracts { get; set; } = new();
         public List<SponsorOfferResponse> SponsorOffers { get; set; } = new();
         public List<DriverTransferResponse> Transfers { get; set; } = new();
+        public List<StoredMessage> Messages { get; set; } = new();
     }
 
     /// <summary>The vote for the next era (one per league and season).</summary>

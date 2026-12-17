@@ -72,6 +72,10 @@ public interface IGameApi
     // League calendar (days)
     Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId);        // GET  /leagues/{id}/timeline?leagueTeamId=
     Task<ApiResult<TimelineResponse>> AdvanceTime(string leagueId, string? leagueTeamId);        // POST /leagues/{id}/time/advance
+
+    // Team messages: situations before and after a Grand Prix, each with choices.
+    Task<ApiResult<List<TeamMessageResponse>>> GetMessages(string leagueId, string leagueTeamId);                              // GET  /league-teams/{id}/{teamId}/messages
+    Task<ApiResult<TeamMessageResponse>> AnswerMessage(string leagueId, string leagueTeamId, string messageId, AnswerMessageRequest req); // POST /league-teams/{id}/{teamId}/messages/{messageId}/answer
 }
 
 /// <summary>Live league events (participants joining, bids, auction rounds). WebSocket <c>/ws/leagues/{id}</c> online.</summary>

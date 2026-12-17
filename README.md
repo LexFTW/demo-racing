@@ -803,6 +803,17 @@ Está preparado para ser online:
   - El juego recuerda con cuál entraste la última vez. En Supabase, Authentication → URL Configuration → Redirect URLs tiene que incluir `https://demo-racing-league-server.onrender.com/auth/callback`.
 - Las direcciones del servidor y de Supabase vienen de serie (`GameServices.Default*`). Para usar otras, en `user://server.cfg`: `[server] api_url="…"`, `supabase_url="…"` y `supabase_key="…"`.
 
+### Mensajes del equipo (antes y después de cada GP)
+
+Como en Motorsport Manager: dos días antes de cada Gran Premio y al día siguiente, alguien del equipo (un piloto, el ingeniero de carrera, un jefe, los mecánicos, un patrocinador) plantea una situación con 2–3 opciones. Llegan como mucho dos por equipo cada vez. Código: `src/Online/LocalGameApi.Messages.cs` y `src/Game/Menu/Screens.Messages.cs`.
+
+- **Efectos:** `form` (puntos de forma de un piloto, su compañero o los dos en una habilidad), `money` y `repair` (la pieza de la que habla, como nueva). Cada opción los muestra en el botón.
+- **Forma:** es el `Form` de cada piloto (puntos encima de cada habilidad). Tope ±5 por habilidad, vuelve 1 punto hacia 0 después de cada carrera, y en carrera cuenta junto a lo entrenado (`LocalGameApi.RaceAdjustments`).
+- **Plazos:** los de antes del GP caducan a la hora de salida; los de después, al día siguiente. Sin respuesta se aplica la opción por defecto (también al entrar al GP con «Salir sin decidir»). Los equipos de la IA contestan en el momento.
+- **Plantillas:** en Supabase, tabla `public.team_event_templates` (RLS: lectura para todos, escritura solo con la clave de servicio). El servidor las vuelve a leer cada 5 minutos, así que un mensaje nuevo o un cambio de texto, cifras o condición no necesita desplegar. El juego lleva una copia para las ligas sin conexión (`src/Online/EventTemplates.Default.cs`), que se genera junto con `tools/events/seed.sql` desde `tools/events/templates.py`.
+- **Condiciones disponibles** (`trigger`): `always`, `behind_teammate`, `worn_part`, `has_sponsor`, `no_points_streak` (antes del GP); `retired`, `podium`, `teammates_close`, `no_points` (después). Una condición o un tipo de efecto nuevos sí necesitan código.
+- **Textos:** pueden usar `{driver}`, `{teammate}`, `{track}`, `{part}`, `{condition}`, `{sponsor}` y `{position}`.
+
 ### Servidor online (`server/GameServer`)
 
 El servidor de las ligas online. Es un ASP.NET Core (.NET 8, sin paquetes NuGet) que compila las mismas reglas que el móvil (`src/Simulation`, `src/Domain` y `src/Online`) y las sirve con las rutas de `HttpGameApi`, así que no hay una segunda copia de la lógica.

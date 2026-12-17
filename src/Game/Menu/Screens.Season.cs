@@ -19,7 +19,7 @@ public partial class LeagueScreen
 
     /// <summary>What each driver has trained, for the race (DriverProgression.Apply).</summary>
     private Dictionary<string, Dictionary<string, int>> Trained() =>
-        _drivers.Where(d => d.Trained.Count > 0).ToDictionary(d => d.DriverId, d => d.Trained);
+        LocalGameApi.RaceAdjustments(_drivers);
 
     private static string Signed(long amount) => (amount >= 0 ? "+" : "−") + Ui.Money(System.Math.Abs(amount));
 

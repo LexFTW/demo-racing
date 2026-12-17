@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using DemoRacing.Online;
+using Godot;
+
+namespace DemoRacing.Game.Menu;
+
+/// <summary>
+/// Mensajes: situations the team brings up before and after each Grand Prix (a driver, the race engineer,
+/// a chief, the mechanics, a sponsor), each with choices whose effects are shown on the button. Pending ones
+/// show on the Paddock and, before going to the Grand Prix, in one dialog.
+/// </summary>
+public partial class LeagueScreen
+{
+    private List<TeamMessageResponse> _messages = new();
+    private string? _msgSel;
+
+    private List<TeamMessageResponse> PendingMessages => _messages.Where(m => m.AnsweredOptionId == null).ToList();
+
+    private async Task LoadMessages()
+    {
+        _messages = MyTeam is { } mine && !AuctionPhase
+            ? await Menu.Call(Menu.Api.GetMessages(_leagueId, mine.Id), false) ?? new()
+            : new();
+    }
+
+    private static Color SenderColor(string sender) => sender switch
+    {
+        "driver" or "teammate" => Ui.Primary,
+        "engineer" => Ui.Secondary,
+        "chief" or "crew" => Ui.Warning,
+        "sponsor" => Ui.Success,
+        _ => Ui.TextSecondary,
+    };
+
+    private static string SenderRole(TeamMessageResponse m) => m.Sender switch
+    {
+        "driver" or "teammate" => "Piloto",
+        "engineer" => "Tu equipo",
+        "chief" => "Fábrica",
+        "crew" => "Box",
+        "sponsor" => "Patrocinador",
+        "press" => "Prensa",
+        _ => "",
+    };
+
+    /// <summary>The sender: the driver's photo when it's a driver, else a coloured circle with initials.</summary>
+    private Control SenderPicture(TeamMessageResponse m, float size)
+    {
+        var color = SenderColor(m.Sender);
+        if (m.Sender is "driver" or "teammate" && m.DriverId != null
+            && _drivers.FirstOrDefault(d => d.DriverId == (m.Sender == "teammate" ? m.TeammateId : m.DriverId)) is { } d
+            && DriverArt.Portrait(d.DriverId, MyTeam?.TeamId ?? "", $"{d.Identity.FirstName} {d.Identity.LastName}") is { } photo)
+        {
+            var frame = Ui.Card(new Color(color, 0.18f), color, 0, 0);
+            frame.CustomMinimumSize = new Vector2(size, size);
+            frame.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            frame.ClipContents = true;
+            frame.AddChild(new TextureRect
+            {
+                Texture = photo, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore,
+            });
+            return frame;
+        }
+        return Ui.Badge(Ui.Initials(m.SenderName), color, size);
+    }
+
+    private static string Left(long seconds) =>
+        seconds >= 86400 ? $"{seconds / 86400} D {seconds % 86400 / 3600} H"
+        : seconds >= 3600 ? $"{seconds / 3600} H {seconds % 3600 / 60:00} MIN"
+        : $"{Math.Max(1, seconds / 60)} MIN";
+
+    private static Color Tone(string tone) => tone switch { "good" => Ui.Success, "bad" => Ui.Danger, _ => Ui.TextSecondary };
+
+    // ---------- On the Paddock ----------
+
+    /// <summary>The pending messages on the Paddock: up to two, and the way into the inbox.</summary>
+    private Control? MessagesCard()
+    {
+        var pending = PendingMessages;
+        if (pending.Count == 0) return null;
+        var card = Ui.Card(new Color(0.07f, 0.08f, 0.11f, 0.95f), Ui.Warning, 18, 12);
+        var v = Ui.VBox(10, card);
+        var head = Ui.HBox(10, v);
+        head.AddChild(Ui.Label("MENSAJES DEL EQUIPO", 16, Ui.Warning, Ui.Black));
+        head.AddChild(Ui.Badge(pending.Count.ToString(), Ui.Primary, 30));
+        head.AddChild(Ui.Spacer());
+        head.AddChild(Ui.Button("VER TODOS  ›", () => Go(Page.Messages), Ui.Variant.Ghost, 0, 48));
+        foreach (var m in pending.Take(2))
+        {
+            var row = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 78) };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+                row.AddThemeStyleboxOverride(st, Ui.Box(st == "normal" ? new Color(1, 1, 1, 0.05f) : new Color(1, 1, 1, 0.1f), 10, 12, 8));
+            var h = Ui.HBox(14);
+            h.MouseFilter = MouseFilterEnum.Ignore;
+            h.SetAnchorsPreset(LayoutPreset.FullRect);
+            h.OffsetLeft = 12; h.OffsetRight = -12;
+            var pic = SenderPicture(m, 54);
+            h.AddChild(pic);
+            var t = Ui.Expand(Ui.VBox(0));
+            t.MouseFilter = MouseFilterEnum.Ignore;
+            t.AddChild(Ui.Label($"{m.SenderName} · {SenderRole(m)}", 15, Ui.TextSecondary));
+            t.AddChild(Ui.Label(m.Subject, 20, Ui.Text, Ui.Bold));
+            h.AddChild(t);
+            h.AddChild(Ui.Label(m.ExpiresInSeconds > 0 ? Left(m.ExpiresInSeconds) : "", 15, Ui.Warning, Ui.Bold, HorizontalAlignment.Right));
+            foreach (var c in h.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
+            row.AddChild(h);
+            string id = m.Id;
+            row.Pressed += () => { _msgSel = id; Go(Page.Messages); };
+            v.AddChild(row);
+        }
+        return card;
+    }
+
+    // ---------- The inbox ----------
+
+    private void BuildMessagesPage()
+    {
+        if (_messages.Count == 0)
+        {
+            _body.AddChild(Ui.Paragraph("No hay mensajes. Dos días antes de cada Gran Premio y al día siguiente, tu equipo te contará lo que pasa y tendrás que decidir.", 22, Ui.TextMuted));
+            return;
+        }
+        if (_msgSel == null || _messages.All(m => m.Id != _msgSel)) _msgSel = (PendingMessages.FirstOrDefault() ?? _messages[0]).Id;
+        var row = Ui.HBox(14, _body);
+        row.SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var list = Ui.VBox(8);
+        list.CustomMinimumSize = new Vector2(440, 0);
+        row.AddChild(list);
+        void Group(string title, IEnumerable<TeamMessageResponse> items)
+        {
+            var some = items.ToList();
+            if (some.Count == 0) return;
+            list.AddChild(Ui.Caption(title, 15));
+            foreach (var m in some) list.AddChild(MessageRow(m));
+        }
+        Group("Por decidir", PendingMessages);
+        Group("Decididos", _messages.Where(m => m.AnsweredOptionId != null));
+
+        var sel = _messages.First(m => m.Id == _msgSel);
+        row.AddChild(MessageDetail(sel));
+    }
+
+    private Control MessageRow(TeamMessageResponse m)
+    {
+        bool on = m.Id == _msgSel, pending = m.AnsweredOptionId == null;
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 76) };
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var box = Ui.Box(on ? new Color(Ui.Primary, 0.16f) : st == "normal" ? Ui.Panel : new Color(1, 1, 1, 0.08f), 10, 0, 0);
+            box.BorderColor = on ? Ui.Primary : Ui.Border;
+            box.SetBorderWidthAll(on ? 2 : 1);
+            b.AddThemeStyleboxOverride(st, box);
+        }
+        var h = Ui.HBox(12);
+        h.SetAnchorsPreset(LayoutPreset.FullRect);
+        h.OffsetLeft = 12; h.OffsetRight = -14;
+        h.AddChild(SenderPicture(m, 50));
+        var t = Ui.Expand(Ui.VBox(0));
+        t.AddChild(Ui.Label(m.Kind == "pre" ? $"{m.SenderName} · antes del GP" : $"{m.SenderName} · tras el GP", 14, Ui.TextSecondary));
+        t.AddChild(Ui.Label(m.Subject, 18, pending ? Ui.Text : Ui.TextSecondary, Ui.Bold));
+        h.AddChild(t);
+        if (pending) h.AddChild(new ColorRect { Color = Ui.Primary, CustomMinimumSize = new Vector2(12, 12), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        foreach (var c in h.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
+        h.MouseFilter = MouseFilterEnum.Ignore;
+        b.AddChild(h);
+        if (!pending) b.Modulate = new Color(1, 1, 1, 0.75f);
+        string id = m.Id;
+        b.Pressed += () => { _msgSel = id; Build(); };
+        return b;
+    }
+
+    private Control MessageDetail(TeamMessageResponse m)
+    {
+        var card = Ui.Card(Ui.Panel, Ui.Border, 26, 20);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var v = Ui.VBox(14, card);
+        var head = Ui.HBox(18, v);
+        head.AddChild(SenderPicture(m, 88));
+        var who = Ui.Expand(Ui.VBox(2));
+        head.AddChild(who);
+        who.AddChild(Ui.Caption($"{m.SenderName} · {SenderRole(m)}", 15));
+        var subject = Ui.Title(m.Subject, 30);
+        subject.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        who.AddChild(subject);
+        if (m.AnsweredOptionId == null && m.ExpiresInSeconds > 0)
+        {
+            var due = Ui.Card(new Color(Ui.Warning, 0.16f), Ui.Warning, 14, 8);
+            due.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            var dv = Ui.VBox(0, due);
+            dv.AddChild(Ui.Label(m.Kind == "pre" ? "DECIDE ANTES DEL GP" : "DECIDE EN", 13, Ui.Warning, Ui.Bold, HorizontalAlignment.Center));
+            dv.AddChild(Ui.Label(Left(m.ExpiresInSeconds), 20, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            head.AddChild(due);
+        }
+        v.AddChild(Ui.Paragraph(m.Body, 21, Ui.TextSecondary));
+
+        if (m.AnsweredOptionId == null)
+        {
+            v.AddChild(Ui.Caption("¿Qué haces?", 15));
+            foreach (var o in m.Options) v.AddChild(OptionButton(m, o));
+            v.AddChild(Ui.Label("Si no contestas a tiempo, se aplica la opción marcada «por defecto».", 15, Ui.TextMuted));
+        }
+        else
+        {
+            var chosen = m.Options.FirstOrDefault(o => o.Id == m.AnsweredOptionId);
+            var done = Ui.Card(new Color(m.Expired ? Ui.TextSecondary : Ui.Success, 0.12f), m.Expired ? Ui.Border : Ui.Success, 18, 12);
+            var dv = Ui.VBox(8, done);
+            dv.AddChild(Ui.Label(m.Expired ? "SE ACABÓ EL TIEMPO · SE APLICÓ LA OPCIÓN POR DEFECTO" : "DECIDIDO", 14, m.Expired ? Ui.TextSecondary : Ui.Success, Ui.Black));
+            if (chosen != null)
+            {
+                dv.AddChild(Ui.Label(chosen.Label, 22, Ui.Text, Ui.Bold));
+                dv.AddChild(EffectChips(chosen));
+            }
+            if (!string.IsNullOrEmpty(m.Reply)) dv.AddChild(Ui.Paragraph(m.Reply!, 20, Ui.TextSecondary));
+            v.AddChild(done);
+        }
+        return card;
+    }
+
+    private Control EffectChips(TeamMessageOption o)
+    {
+        var flow = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore };
+        flow.AddThemeConstantOverride("h_separation", 8);
+        flow.AddThemeConstantOverride("v_separation", 6);
+        if (o.Effects.Count == 0) flow.AddChild(Ui.Label("Sin efectos", 16, Ui.TextMuted, Ui.Bold));
+        foreach (var e in o.Effects)
+        {
+            var chip = Ui.Card(new Color(Tone(e.Tone), 0.16f), null, 10, 3);
+            chip.MouseFilter = MouseFilterEnum.Ignore;
+            var l = Ui.Label(e.Text, 16, Tone(e.Tone), Ui.Bold);
+            l.MouseFilter = MouseFilterEnum.Ignore;
+            chip.AddChild(l);
+            flow.AddChild(chip);
+        }
+        if (o.Default) flow.AddChild(Ui.Label("· por defecto", 16, Ui.TextMuted, Ui.Bold));
+        return flow;
+    }
+
+    private Control OptionButton(TeamMessageResponse m, TeamMessageOption o, Action? after = null)
+    {
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 88), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var box = Ui.Box(st == "normal" ? new Color(1, 1, 1, 0.05f) : new Color(1, 1, 1, 0.11f), 10, 0, 0);
+            box.BorderColor = Ui.Border;
+            box.SetBorderWidthAll(1);
+            b.AddThemeStyleboxOverride(st, box);
+        }
+        var v = Ui.VBox(4);
+        v.SetAnchorsPreset(LayoutPreset.FullRect);
+        v.OffsetLeft = 16; v.OffsetRight = -16;
+        v.Alignment = BoxContainer.AlignmentMode.Center;
+        v.MouseFilter = MouseFilterEnum.Ignore;
+        v.AddChild(Ui.Label(o.Label, 20, Ui.Text, Ui.Bold));
+        v.AddChild(EffectChips(o));
+        foreach (var c in v.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
+        b.AddChild(v);
+        b.Pressed += async () =>
+        {
+            if (MyTeam is not { } mine) return;
+            var r = await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = o.Id }));
+            if (r == null) return;
+            int i = _messages.FindIndex(x => x.Id == r.Id);
+            if (i >= 0) _messages[i] = r;
+            if (after != null) { after(); return; }
+            if (!string.IsNullOrEmpty(r.Reply)) Menu.Toast($"{r.SenderName}: {r.Reply}", MainMenu.ToastKind.Success);
+            // The form changed: read the drivers again for the next race.
+            _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? _drivers;
+            Build();
+        };
+        return b;
+    }
+
+    // ---------- Before the Grand Prix ----------
+
+    /// <summary>
+    /// Going to the Grand Prix: if pre-race messages are still open, decide them first (or go with their
+    /// defaults), so the race starts with the form they give.
+    /// </summary>
+    private void GoToRace(Action launch)
+    {
+        var open = PendingMessages.Where(m => m.Kind == "pre").ToList();
+        if (open.Count == 0) { launch(); return; }
+        var v = Ui.VBox(16);
+        void Paint()
+        {
+            Ui.Clear(v);
+            var left = PendingMessages.Where(m => m.Kind == "pre").ToList();
+            v.AddChild(Ui.Paragraph(left.Count == 0 ? "Todo decidido." : $"Te queda{(left.Count > 1 ? "n" : "")} {left.Count} decisi{(left.Count > 1 ? "ones" : "ón")}. Si sales sin decidir, se aplica la opción por defecto.", 19, Ui.TextSecondary));
+            var grid = new GridContainer { Columns = Math.Min(2, Math.Max(1, open.Count)) };
+            grid.AddThemeConstantOverride("h_separation", 14);
+            grid.AddThemeConstantOverride("v_separation", 14);
+            v.AddChild(grid);
+            foreach (var m0 in open)
+            {
+                var m = _messages.First(x => x.Id == m0.Id);
+                var c = Ui.Card(Ui.Panel, Ui.Border, 16, 12);
+                c.CustomMinimumSize = new Vector2(open.Count > 1 ? 560 : 900, 0);
+                var cv = Ui.VBox(10, c);
+                var h = Ui.HBox(12, cv);
+                h.AddChild(SenderPicture(m, 52));
+                var t = Ui.Expand(Ui.VBox(0));
+                t.AddChild(Ui.Label(m.SenderName, 15, Ui.TextSecondary));
+                var s = Ui.Label(m.Subject, 19, Ui.Text, Ui.Bold);
+                s.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                t.AddChild(s);
+                h.AddChild(t);
+                if (m.AnsweredOptionId == null)
+                    foreach (var o in m.Options) cv.AddChild(OptionButton(m, o, Paint));
+                else if (m.Options.FirstOrDefault(o => o.Id == m.AnsweredOptionId) is { } chosen)
+                {
+                    cv.AddChild(Ui.Label("✓ " + chosen.Label, 19, Ui.Success, Ui.Bold));
+                    cv.AddChild(EffectChips(chosen));
+                }
+                grid.AddChild(c);
+            }
+            var nav = Ui.HBox(14, v);
+            nav.AddChild(Ui.Spacer());
+            async void Go(bool defaults)
+            {
+                if (defaults && MyTeam is { } mine)
+                    foreach (var m in PendingMessages.Where(x => x.Kind == "pre").ToList())
+                        if (m.Options.FirstOrDefault(o => o.Default) is { } d)
+                            await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = d.Id }), false);
+                // The race reads the drivers' form as it stands now.
+                _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? _drivers;
+                Menu.CloseDialog();
+                launch();
+            }
+            if (left.Count > 0) nav.AddChild(Ui.Button("SALIR SIN DECIDIR", () => Go(true), Ui.Variant.Ghost, 300, 70));
+            var go = Ui.Button(left.Count > 0 ? "DECIDE PRIMERO" : "IR AL GRAN PREMIO  ›", () => Go(false), Ui.Variant.Primary, 320, 70);
+            go.Disabled = left.Count > 0;
+            nav.AddChild(go);
+        }
+        Paint();
+        Menu.OpenDialog(v, 1240, "Antes de la salida");
+    }
+}

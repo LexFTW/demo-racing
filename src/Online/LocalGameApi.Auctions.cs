@@ -91,7 +91,7 @@ public sealed partial class LocalGameApi
 
     /// <summary>Points trained by each driver of a league that has trained any (driver key → stat → points).</summary>
     public Dictionary<string, Dictionary<string, int>> TrainedOf(string leagueId) =>
-        _s.Drivers.Where(d => d.LeagueId == leagueId && d.Trained.Count > 0).ToDictionary(d => d.DriverId, d => d.Trained);
+        RaceAdjustments(_s.Drivers.Where(d => d.LeagueId == leagueId));
 
     /// <summary>Spends one of the driver's improvement points on a stat (+1, up to its potential).</summary>
     private static string? Train(LeagueDriverResponse d, string stat)
