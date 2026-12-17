@@ -8,9 +8,11 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// Equipo › Pilotos, after Motorsport Manager's driver screen but made for a phone: on the left the two
-/// drivers as a switch over a big photo with the name, overall and value; on the right one topic at a time
-/// (Habilidades, Temporada, Contrato, Coche) in large type, chosen with tabs.
+/// Equipo › Pilotos, made for a phone in landscape: on the left the driver's card (photo, name, overall and
+/// potential, form and value, and the switch to the other driver at its foot); on the right one topic at a
+/// time (Habilidades, Temporada, Contrato, Coche) chosen with small pills, with the experience beside them.
+/// Habilidades lists the seven stats as rows: bar (current filled, potential outlined), form, the value he
+/// races with and + to spend a point.
 /// </summary>
 public partial class LeagueScreen
 {
@@ -35,43 +37,33 @@ public partial class LeagueScreen
         var d = drivers[_driverSeat - 1];
         var color = new Color(team.Color);
 
-        var row = Ui.HBox(16);
+        var row = Ui.HBox(12);
         row.SetAnchorsPreset(LayoutPreset.FullRect);
         stage.AddChild(row);
 
-        // Left: the switch between the two drivers over the photo card.
-        var left = Ui.VBox(10, row);
-        left.CustomMinimumSize = new Vector2(640, 0);
-        var sw = Ui.HBox(10, left);
-        for (int i = 0; i < drivers.Count; i++)
-        {
-            int seat = i + 1;
-            var x = drivers[i];
-            var chip = Ui.Chip($"{x.Identity.LastName.ToUpperInvariant()}  {x.Overall}", seat == _driverSeat, () => { _driverSeat = seat; Build(); });
-            chip.CustomMinimumSize = new Vector2(0, 66);
-            chip.AddThemeFontSizeOverride("font_size", 22);
-            chip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            sw.AddChild(chip);
-        }
-        left.AddChild(PhotoCard(d, team, mine, color));
+        // Left: the driver's card, with the switch to the other one at its foot.
+        row.AddChild(DriverCard(d, team, drivers, color));
 
-        // Right: one topic at a time.
-        var right = Ui.Expand(Ui.VBox(10));
-        row.AddChild(right);
-        var tabs = Ui.HBox(10, right);
+        // Right: pills for the topic and, on Habilidades, the experience beside them.
+        var panel = Ui.Card(Ui.Panel, Ui.Border, 16, 12);
+        panel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(panel);
+        var right = Ui.VBox(8, panel);
+        var top = Ui.HBox(6, right);
         for (int i = 0; i < DriverTabs.Length; i++)
         {
             int tab = i;
-            var chip = Ui.Chip(DriverTabs[i], i == _driverTab, () => { _driverTab = tab; Build(); });
-            chip.CustomMinimumSize = new Vector2(0, 66);
-            chip.AddThemeFontSizeOverride("font_size", 21);
-            chip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            tabs.AddChild(chip);
+            bool on = i == _driverTab;
+            var pill = Ui.Button(DriverTabs[i], () => { _driverTab = tab; Build(); }, on ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 48);
+            pill.AddThemeFontSizeOverride("font_size", 18);
+            pill.CustomMinimumSize = new Vector2(170, 56);
+            top.AddChild(pill);
         }
-        var panel = Ui.Card(Ui.Panel, Ui.Border, 28, 20);
-        panel.SizeFlagsVertical = SizeFlags.ExpandFill;
-        right.AddChild(panel);
-        var body = Ui.VBox(14, panel);
+        top.AddChild(Ui.Spacer());
+        if (_driverTab == 0) top.AddChild(XpStrip(d));
+        var body = Ui.VBox(6);
+        body.SizeFlagsVertical = SizeFlags.ExpandFill;
+        right.AddChild(body);
         switch (_driverTab)
         {
             case 0: SkillsTab(body, d); break;
@@ -82,16 +74,16 @@ public partial class LeagueScreen
         return stage;
     }
 
-    /// <summary>The photo in the team's suit over the team colour, then name, country, age, overall, stars and value.</summary>
-    private Control PhotoCard(LeagueDriverResponse d, Team team, LeagueTeamResponse mine, Color color)
+    /// <summary>Photo over the team colour, then name, overall and potential, details, form and value, and the switch.</summary>
+    private Control DriverCard(LeagueDriverResponse d, Team team, List<LeagueDriverResponse> drivers, Color color)
     {
-        var portrait = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        var pbox = Ui.Box(new Color(0.09f, 0.1f, 0.13f, 0.97f), 10, 0, 0, new Color(color, 0.8f), 2);
-        pbox.BorderWidthTop = 8;
-        portrait.AddThemeStyleboxOverride("panel", pbox);
-        var pv = Ui.VBox(0, portrait);
-        var photoBox = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 200), ClipContents = true };
-        pv.AddChild(photoBox);
+        var card = new PanelContainer { CustomMinimumSize = new Vector2(470, 0) };
+        var cbox = Ui.Box(new Color(0.09f, 0.1f, 0.13f, 0.97f), 12, 0, 0, new Color(color, 0.8f), 2);
+        card.AddThemeStyleboxOverride("panel", cbox);
+        var v = Ui.VBox(0, card);
+
+        var photoBox = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 150), ClipContents = true };
+        v.AddChild(photoBox);
         var glow = new TextureRect
         {
             Texture = new GradientTexture2D
@@ -106,94 +98,134 @@ public partial class LeagueScreen
         var domainDriver = Drivers.All.FirstOrDefault(x => x.Key == d.DriverId || x.RosterId == d.DriverId);
         if (DriverArt.Portrait(domainDriver?.RosterId ?? d.DriverId, team.Id, $"{d.Identity.FirstName} {d.Identity.LastName}") is { } photo)
         {
-            var img = new TextureRect { Texture = photo, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+            // Head and shoulders: the top of the photo, covering the box.
+            var img = new TextureRect { Texture = photo, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
             img.SetAnchorsPreset(LayoutPreset.FullRect);
-            img.OffsetTop = 10;
+            img.OffsetTop = 6;
             photoBox.AddChild(img);
         }
         else
         {
-            var initials = Ui.Label(Ui.Initials($"{d.Identity.FirstName} {d.Identity.LastName}"), 120, new Color(1, 1, 1, 0.5f), Ui.Black, HorizontalAlignment.Center);
+            var initials = Ui.Label(Ui.Initials($"{d.Identity.FirstName} {d.Identity.LastName}"), 90, new Color(1, 1, 1, 0.5f), Ui.Black, HorizontalAlignment.Center);
             initials.SetAnchorsPreset(LayoutPreset.FullRect);
             initials.VerticalAlignment = VerticalAlignment.Center;
             photoBox.AddChild(initials);
         }
-        var name = Ui.Card(new Color(0, 0, 0, 0.35f), new Color(0, 0, 0, 0), 24, 12);
-        pv.AddChild(name);
-        var nv = Ui.VBox(4, name);
-        var nameRow = Ui.HBox(10, nv);
+
+        var info = Ui.Card(new Color(0, 0, 0, 0.3f), new Color(0, 0, 0, 0), 16, 10);
+        v.AddChild(info);
+        var iv = Ui.VBox(6, info);
+        var nameRow = Ui.HBox(10, iv);
         var nameCol = Ui.Expand(Ui.VBox(0));
         nameRow.AddChild(nameCol);
-        nameCol.AddChild(Ui.Label(d.Identity.FirstName, 22, Ui.TextSecondary));
-        nameCol.AddChild(Ui.Label(d.Identity.LastName.ToUpperInvariant(), 40, Ui.Text, Ui.Black));
-        nameCol.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años · {Team(mine.TeamId)?.Name}", 20, Ui.TextSecondary));
+        nameCol.AddChild(Ui.Label(d.Identity.FirstName, 20, Ui.TextSecondary));
+        var last = Ui.Label(d.Identity.LastName.ToUpperInvariant(), 36, Ui.Text, Ui.Black);
+        last.ClipText = true;
+        nameCol.AddChild(last);
         var ovr = Ui.VBox(0, nameRow);
-        ovr.AddChild(Ui.Label(d.Overall.ToString(), 60, Ui.Text, Ui.Black, HorizontalAlignment.Right));
-        ovr.AddChild(Ui.Stars(d.Overall, 22));
-        return portrait;
+        ovr.AddChild(Ui.Label(d.Overall.ToString(), 52, Ui.Tone((d.Overall - 60) * 3), Ui.Black, HorizontalAlignment.Right));
+        ovr.AddChild(Ui.Label($"POT. {Math.Max(d.Overall, d.Potential)}", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        iv.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años", 19, Ui.TextSecondary));
+        var chips = Ui.HBox(6, iv);
+        int form = d.Form.Values.Sum();
+        chips.AddChild(Tag(form > 0 ? $"FORMA ▲ +{form}" : form < 0 ? $"FORMA ▼ −{-form}" : "FORMA —", form > 0 ? Ui.Success : form < 0 ? Ui.Danger : Ui.TextSecondary));
+        chips.AddChild(Tag($"VALOR {Ui.Money(d.MarketValue)}", Ui.TextSecondary));
+
+        // The switch between the two drivers.
+        var sw = new GridContainer { Columns = Math.Max(1, drivers.Count) };
+        sw.AddThemeConstantOverride("h_separation", 6);
+        var swBox = Ui.Card(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 8, 8);
+        swBox.AddChild(sw);
+        v.AddChild(swBox);
+        for (int i = 0; i < drivers.Count; i++)
+        {
+            int seat = i + 1;
+            var x = drivers[i];
+            var b = Ui.Button($"{x.Identity.LastName.ToUpperInvariant()} {x.Overall}", () => { _driverSeat = seat; Build(); }, seat == _driverSeat ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 50);
+            b.AddThemeFontSizeOverride("font_size", 20);
+            b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            b.ClipText = true;
+            sw.AddChild(b);
+        }
+        return card;
+    }
+
+    private static Control Tag(string text, Color color)
+    {
+        var c = Ui.Card(new Color(color, 0.14f), null, 8, 2);
+        c.AddChild(Ui.Label(text, 17, color, Ui.Bold));
+        return c;
+    }
+
+    /// <summary>Experience in one line: the bar to the next point, the XP and the points to spend.</summary>
+    private Control XpStrip(LeagueDriverResponse d)
+    {
+        var c = Ui.Card(Ui.Surface, Ui.Border, 14, 4);
+        c.CustomMinimumSize = new Vector2(0, 56);
+        var h = Ui.HBox(10, c);
+        h.AddChild(Ui.Label("XP", 16, Ui.TextMuted, Ui.Bold));
+        var meter = Ui.Meter(d.Xp / (double)DriverProgression.XpPerPoint, Ui.Secondary, 140, 10);
+        meter.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(meter);
+        h.AddChild(Ui.Label($"{d.Xp}/{DriverProgression.XpPerPoint}", 18, Ui.Text, Ui.Bold));
+        h.AddChild(Ui.Label($"{d.ImprovementPoints} PUNTO{(d.ImprovementPoints == 1 ? "" : "S")}", 18, d.ImprovementPoints > 0 ? Ui.Success : Ui.Warning, Ui.Black));
+        foreach (var l in h.GetChildren().OfType<Label>()) l.VerticalAlignment = VerticalAlignment.Center;
+        return c;
     }
 
     /// <summary>
-    /// Habilidades: the experience bar and the improvement points (Motorsport Manager style), then each stat
-    /// against its potential with a big + to spend a point on it.
+    /// Habilidades: the seven stats as rows: the bar (current filled, potential outlined), the form on top
+    /// of it (from the team messages), the value he races with, and + to spend an improvement point.
     /// </summary>
     private void SkillsTab(VBoxContainer v, LeagueDriverResponse d)
     {
         var mine = MyTeam;
         bool own = mine != null && mine.DriverIds.Contains(d.DriverId);
-        int simLevel = mine?.Facilities.GetValueOrDefault(Facility.Simulator.ToString(), Eras.StartLevel) ?? Eras.StartLevel;
-        double sim = Eras.SimulatorXp(simLevel, CurrentEra);
-
-        // Experience strip: XP towards the next point, the driver's learning rate, the simulator, the points.
-        var xp = Ui.Card(Ui.Surface, Ui.Border, 18, 12);
-        v.AddChild(xp);
-        var xr = Ui.HBox(16, xp);
-        var xv = Ui.Expand(Ui.VBox(4));
-        xr.AddChild(xv);
-        var xh = Ui.HBox(10, xv);
-        xh.AddChild(Ui.Expand(Ui.Label("EXPERIENCIA", 18, Ui.TextSecondary, Ui.Black)));
-        xh.AddChild(Ui.Label($"{d.Xp} / {DriverProgression.XpPerPoint} XP", 20, Ui.Text, Ui.Bold));
-        xv.AddChild(Ui.Meter(d.Xp / (double)DriverProgression.XpPerPoint, Ui.Secondary, 0, 14));
-        var rate = d.XpRate > 0 ? d.XpRate : 100;
-        xv.AddChild(Ui.Label($"Obtención {rate} %  ·  Simulador nv {simLevel} +{(sim - 1) * 100:0} %{(d.LastXp > 0 ? $"  ·  última carrera +{d.LastXp} XP" : "")}", 17,
-            rate >= 110 ? Ui.Success : rate < 80 ? Ui.Warning : Ui.TextSecondary));
-        var pts = Ui.Card(d.ImprovementPoints > 0 ? new Color(Ui.Success, 0.18f) : new Color(1, 1, 1, 0.04f), d.ImprovementPoints > 0 ? Ui.Success : Ui.Border, 18, 8);
-        pts.CustomMinimumSize = new Vector2(170, 0);
-        xr.AddChild(pts);
-        var pv = Ui.VBox(0, pts);
-        pv.AddChild(Ui.Label(d.ImprovementPoints.ToString(), 40, d.ImprovementPoints > 0 ? Ui.Success : Ui.TextMuted, Ui.Black, HorizontalAlignment.Center));
-        pv.AddChild(Ui.Label("PUNTOS DE MEJORA", 13, Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center));
-
         var head = Ui.HBox(12, v);
-        head.AddChild(Ui.Expand(Ui.Label($"Media {d.Overall} · potencial {Math.Max(d.Overall, d.Potential)}", 22, Ui.Text, Ui.Bold)));
-        head.AddChild(Ui.Label("▮ actual   ▯ potencial", 17, Ui.TextMuted));
+        head.AddChild(ColumnHead("HABILIDAD", 170));
+        head.AddChild(Ui.Expand(Ui.Label($"BASE · POTENCIAL  ·  media {d.Overall}, potencial {Math.Max(d.Overall, d.Potential)}", 15, Ui.TextMuted, Ui.Bold)));
+        head.AddChild(ColumnHead("FORMA", 76, HorizontalAlignment.Center));
+        head.AddChild(ColumnHead("VALOR", 56, HorizontalAlignment.Right));
+        if (own) head.AddChild(ColumnHead("", 58));
         foreach (var key in LocalGameApi.DriverStatKeys)
         {
             int now = d.Stats.GetValueOrDefault(key);
             int potential = Math.Max(now, d.PotentialStats.GetValueOrDefault(key, now));
-            int trained = d.Trained.GetValueOrDefault(key);
-            var h = Ui.HBox(14, v);
-            h.SizeFlagsVertical = SizeFlags.ExpandFill;
-            var l = Ui.Label(StatLabels[key], 22, Ui.TextSecondary);
-            l.CustomMinimumSize = new Vector2(200, 0);
+            int form = d.Form.GetValueOrDefault(key);
+            var rowCard = Ui.Card(new Color(1, 1, 1, 0.05f), null, 14, 0);
+            rowCard.SizeFlagsVertical = SizeFlags.ExpandFill;
+            rowCard.CustomMinimumSize = new Vector2(0, 42);
+            v.AddChild(rowCard);
+            var h = Ui.HBox(12, rowCard);
+            var l = Ui.Label(StatLabels[key], 22, Ui.Text, Ui.Bold);
+            l.CustomMinimumSize = new Vector2(170, 0);
             l.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(l);
-            h.AddChild(new SegmentBar { Value = SkillScale(now), Potential = SkillScale(potential), FillColor = Ui.Tone((now - 60) * 3), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 26), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-            var n = Ui.Label(trained > 0 ? $"{now}" : now.ToString(), 28, trained > 0 ? Ui.Success : Ui.Text, Ui.Black, HorizontalAlignment.Right);
+            h.AddChild(new StatBar { Value = now, Potential = potential, FillColor = Ui.Tone((now - 60) * 3), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            var f = Ui.Label(form > 0 ? $"▲ +{form}" : form < 0 ? $"▼ −{-form}" : "—", 20, form > 0 ? Ui.Success : form < 0 ? Ui.Danger : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center);
+            f.CustomMinimumSize = new Vector2(76, 0);
+            f.VerticalAlignment = VerticalAlignment.Center;
+            h.AddChild(f);
+            var n = Ui.Label(Math.Clamp(now + form, 0, 100).ToString(), 28, Ui.Text, Ui.Black, HorizontalAlignment.Right);
             n.CustomMinimumSize = new Vector2(56, 0);
             n.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(n);
             if (!own) continue;
             bool can = d.ImprovementPoints > 0 && now < potential;
             string stat = key;
-            var plus = Ui.Button(now >= potential ? "MAX" : "+", () => TrainStat(d, stat), can ? Ui.Variant.Primary : Ui.Variant.Ghost, 84, 56);
+            var plus = Ui.Button(now >= potential ? "MAX" : "+", () => TrainStat(d, stat), can ? Ui.Variant.Primary : Ui.Variant.Ghost, 58, 38);
             plus.Disabled = !can;
-            plus.AddThemeFontSizeOverride("font_size", now >= potential ? 16 : 30);
+            plus.AddThemeFontSizeOverride("font_size", now >= potential ? 13 : 22);
             plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             h.AddChild(plus);
         }
-        if (own && d.ImprovementPoints == 0)
-            v.AddChild(Ui.Paragraph("Cada Gran Premio da experiencia (más cuanto mejor acabe); cada 100 XP es un punto para subir una estadística hasta su potencial.", 16, Ui.TextMuted));
+    }
+
+    private static Label ColumnHead(string text, float width, HorizontalAlignment align = HorizontalAlignment.Left)
+    {
+        var l = Ui.Label(text, 15, Ui.TextMuted, Ui.Bold, align);
+        l.CustomMinimumSize = new Vector2(width, 0);
+        return l;
     }
 
     private async void TrainStat(LeagueDriverResponse d, string stat)
@@ -333,6 +365,32 @@ public partial class LeagueScreen
 }
 
 /// <summary>A skill as 20 segments (Motorsport Manager): filled up to the value, outlined up to the potential.</summary>
+/// <summary>A stat (50..100 across): the current value filled, the potential as an outline behind it.</summary>
+public partial class StatBar : Control
+{
+    public int Value;
+    public int Potential;
+    public Color FillColor = new("#30D158");
+
+    public override void _Draw()
+    {
+        var size = Size;
+        float r = size.Y / 2;
+        var track = new StyleBoxFlat { BgColor = new Color(0.08f, 0.08f, 0.11f) };
+        track.SetCornerRadiusAll((int)r);
+        DrawStyleBox(track, new Rect2(Vector2.Zero, size));
+        // 50..100 across the bar, as the other stat bars (every grid driver is above 50).
+        float pw = size.X * Mathf.Clamp((Potential - 50) / 50f, 0, 1), vw = size.X * Mathf.Clamp((Value - 50) / 50f, 0, 1);
+        var pot = new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0), BorderColor = FillColor };
+        pot.SetBorderWidthAll(1);
+        pot.SetCornerRadiusAll((int)r);
+        DrawStyleBox(pot, new Rect2(Vector2.Zero, new Vector2(Mathf.Max(pw, size.Y), size.Y)));
+        var fill = new StyleBoxFlat { BgColor = FillColor };
+        fill.SetCornerRadiusAll((int)r);
+        DrawStyleBox(fill, new Rect2(Vector2.Zero, new Vector2(Mathf.Max(vw, size.Y), size.Y)));
+    }
+}
+
 public partial class SegmentBar : Control
 {
     public float Value, Potential;
