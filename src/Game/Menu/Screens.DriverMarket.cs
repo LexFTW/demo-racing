@@ -89,7 +89,6 @@ public partial class LeagueScreen
         var ov = Ui.VBox(0);
         ov.CustomMinimumSize = new Vector2(76, 0);
         ov.AddChild(Ui.Label(d.Overall.ToString(), 36, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-        ov.AddChild(Ui.Label($"pot. {d.Potential}", 14, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
         h.AddChild(ov);
         var info = Ui.Expand(Ui.VBox(2));
         h.AddChild(info);

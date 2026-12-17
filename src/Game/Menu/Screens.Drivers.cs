@@ -11,8 +11,8 @@ namespace DemoRacing.Game.Menu;
 /// Equipo › Pilotos, made for a phone in landscape: on the left the driver's card (photo, name, overall and
 /// potential, form and value, and the switch to the other driver at its foot); on the right one topic at a
 /// time (Habilidades, Temporada, Contrato, Coche) chosen with small pills, with the experience beside them.
-/// Habilidades lists the seven stats as rows: bar (current filled, potential outlined), form, the value he
-/// races with and + to spend a point.
+/// Habilidades lists the seven stats as rows: bar, form, the value he races with and + to spend a point.
+/// The potential is never shown (no spoilers).
 /// </summary>
 public partial class LeagueScreen
 {
@@ -74,7 +74,7 @@ public partial class LeagueScreen
         return stage;
     }
 
-    /// <summary>Photo over the team colour, then name, overall and potential, details, form and value, and the switch.</summary>
+    /// <summary>Photo over the team colour, then name, overall, details, form and value, and the switch.</summary>
     private Control DriverCard(LeagueDriverResponse d, Team team, List<LeagueDriverResponse> drivers, Color color)
     {
         var card = new PanelContainer { CustomMinimumSize = new Vector2(470, 0) };
@@ -124,7 +124,7 @@ public partial class LeagueScreen
         nameCol.AddChild(last);
         var ovr = Ui.VBox(0, nameRow);
         ovr.AddChild(Ui.Label(d.Overall.ToString(), 52, Ui.Tone((d.Overall - 60) * 3), Ui.Black, HorizontalAlignment.Right));
-        ovr.AddChild(Ui.Label($"POT. {Math.Max(d.Overall, d.Potential)}", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        ovr.AddChild(Ui.Label("MEDIA", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
         iv.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años", 19, Ui.TextSecondary));
         var chips = Ui.HBox(6, iv);
         int form = d.Form.Values.Sum();
@@ -174,7 +174,7 @@ public partial class LeagueScreen
     }
 
     /// <summary>
-    /// Habilidades: the seven stats as rows: the bar (current filled, potential outlined), the form on top
+    /// Habilidades: the seven stats as rows: the bar (where he is), the form on top
     /// of it (from the team messages), the value he races with, and + to spend an improvement point.
     /// </summary>
     private void SkillsTab(VBoxContainer v, LeagueDriverResponse d)
@@ -183,7 +183,7 @@ public partial class LeagueScreen
         bool own = mine != null && mine.DriverIds.Contains(d.DriverId);
         var head = Ui.HBox(12, v);
         head.AddChild(ColumnHead("HABILIDAD", 170));
-        head.AddChild(Ui.Expand(Ui.Label($"BASE · POTENCIAL  ·  media {d.Overall}, potencial {Math.Max(d.Overall, d.Potential)}", 15, Ui.TextMuted, Ui.Bold)));
+        head.AddChild(Ui.Expand(Ui.Label($"NIVEL  ·  media {d.Overall}", 15, Ui.TextMuted, Ui.Bold)));
         head.AddChild(ColumnHead("FORMA", 76, HorizontalAlignment.Center));
         head.AddChild(ColumnHead("VALOR", 56, HorizontalAlignment.Right));
         if (own) head.AddChild(ColumnHead("", 58));
@@ -201,7 +201,8 @@ public partial class LeagueScreen
             l.CustomMinimumSize = new Vector2(170, 0);
             l.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(l);
-            h.AddChild(new StatBar { Value = now, Potential = potential, FillColor = Ui.Tone((now - 60) * 3), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            // The potential stays hidden (no spoilers): the bar shows only where he is.
+            h.AddChild(new StatBar { Value = now, Potential = now, FillColor = Ui.Tone((now - 60) * 3), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter });
             var f = Ui.Label(form > 0 ? $"▲ +{form}" : form < 0 ? $"▼ −{-form}" : "—", 20, form > 0 ? Ui.Success : form < 0 ? Ui.Danger : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center);
             f.CustomMinimumSize = new Vector2(76, 0);
             f.VerticalAlignment = VerticalAlignment.Center;
@@ -213,9 +214,10 @@ public partial class LeagueScreen
             if (!own) continue;
             bool can = d.ImprovementPoints > 0 && now < potential;
             string stat = key;
-            var plus = Ui.Button(now >= potential ? "MAX" : "+", () => TrainStat(d, stat), can ? Ui.Variant.Primary : Ui.Variant.Ghost, 58, 38);
+            // At his ceiling the + just stays off, without saying where the ceiling is.
+            var plus = Ui.Button("+", () => TrainStat(d, stat), can ? Ui.Variant.Primary : Ui.Variant.Ghost, 58, 38);
             plus.Disabled = !can;
-            plus.AddThemeFontSizeOverride("font_size", now >= potential ? 13 : 22);
+            plus.AddThemeFontSizeOverride("font_size", 22);
             plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             h.AddChild(plus);
         }
