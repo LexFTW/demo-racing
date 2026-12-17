@@ -106,6 +106,7 @@ public partial class LeagueScreen
         if (_season == null) { _body.AddChild(Ui.Paragraph("No se ha podido cargar la clasificación.")); return; }
         var head = Ui.HBox(12, _body);
         head.AddChild(Ui.Expand(Ui.Title(_constructors ? "Mundial de constructores" : "Mundial de pilotos", 32)));
+        if (SeasonOver) head.AddChild(Ui.Button("PREMIOS DE LA TEMPORADA", () => ShowSeasonEnd(true), Ui.Variant.Secondary, 0, 60));
         head.AddChild(Ui.Chip("PILOTOS", !_constructors, () => { _constructors = false; Build(); }, 180));
         head.AddChild(Ui.Chip("CONSTRUCTORES", _constructors, () => { _constructors = true; Build(); }, 240));
         var rows = _constructors ? _season.Teams : _season.Drivers;

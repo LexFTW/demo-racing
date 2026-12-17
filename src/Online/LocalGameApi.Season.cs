@@ -142,8 +142,11 @@ public sealed partial class LocalGameApi
         if (next == league.Calendar.Count - 2) NotifyExpiringSoon(league);
         if (next == league.Calendar.Count)
         {
-            // The season is over: next season's bonuses are known now, then the contract window opens.
-            AwardSeasonBonuses(league, BuildSeason(league));
+            // The season is over: the constructors' prizes are paid and next season's bonuses known (the
+            // game celebrates both), then the contract window opens.
+            var final = BuildSeason(league);
+            PayConstructorsPrizes(league, final);
+            AwardSeasonBonuses(league, final);
             league.Status = LeagueStatus.Offseason;
             OpenContractWindow(league);
         }

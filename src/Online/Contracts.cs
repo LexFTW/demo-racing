@@ -57,6 +57,8 @@ public sealed class LeagueResponse
     public string Name { get; set; } = "";
     public string? Description { get; set; }
     public string Status { get; set; } = LeagueStatus.Waiting;
+    /// <summary>The last season whose constructors' prize money has been paid (right after its last Grand Prix).</summary>
+    public int PrizesPaidSeason { get; set; }
     /// <summary>"public" or "private".</summary>
     public string Type { get; set; } = "public";
     public string? JoinCode { get; set; }

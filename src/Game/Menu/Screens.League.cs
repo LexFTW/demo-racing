@@ -222,6 +222,8 @@ public partial class LeagueScreen : MenuScreen
             case Page.Summary: break;
             default: break;
         }
+        // The season is over: the champions are celebrated the first time (Campeonato › Clasificación opens it again).
+        ShowSeasonEnd();
     }
 
     private Page? _builtPage;

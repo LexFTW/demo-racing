@@ -803,6 +803,10 @@ Está preparado para ser online:
   - El juego recuerda con cuál entraste la última vez. En Supabase, Authentication → URL Configuration → Redirect URLs tiene que incluir `https://demo-racing-league-server.onrender.com/auth/callback`.
 - Las direcciones del servidor y de Supabase vienen de serie (`GameServices.Default*`). Para usar otras, en `user://server.cfg`: `[server] api_url="…"`, `supabase_url="…"` y `supabase_key="…"`.
 
+### Fin de temporada (celebración y premios)
+
+Tras el último GP, la primera vez que el manager entra en la liga se abren tres pantallas a pantalla completa (`src/Game/Menu/Screens.SeasonEnd.cs`): el campeón de pilotos (con confeti, sus números, su bonus y el resto del podio), el de constructores (con su premio y el podio de equipos) y los premios de la temporada (los bonus de pilotos para la siguiente y el premio de cada equipo). Acaba en la ventana de contratos. Se recuerda por liga y temporada en `user://tutorials.cfg`, y Campeonato › Clasificación tiene el botón «PREMIOS DE LA TEMPORADA» para volver a verla. El premio de constructores se cobra justo tras el último GP (`PrizesPaidSeason`), así que ya cuenta en la ventana de contratos.
+
 ### Pilotos desde el backend (`RosterSource`)
 
 Los pilotos reales salen de la API (`https://aaafastify.vercel.app/api/v1/drivers`). Se descargan una vez y se guardan en caché 12 horas: en el juego en `user://roster_cache.json` y en el servidor en `ROSTER_CACHE` (por defecto, la carpeta temporal). Cuando caduca, se vuelve a descargar: el juego al arrancar y el servidor en su comprobación de cada hora. Sin conexión se usa la caché aunque esté caducada, y sin caché el `data/drivers.json` del juego. Del fichero también se toma el `seasonBonus` de los pilotos que no lo traigan de la API.

@@ -1098,6 +1098,7 @@ void OnlineChecks()
         && season.Drivers.Zip(season.Drivers.Skip(1)).All(p => p.First.Points >= p.Second.Points),
         $"standings add up and are sorted (champion {season.Drivers[0].Id} {season.Drivers[0].Points} pts)");
     Check(api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = cal.Count + 1, TrackId = cal[0], Entries = Result(0) }).Result.IsFailure, "no results after the season ends");
+    Check(api.GetLeague(league.Id).Result.Value!.PrizesPaidSeason == 1, "the constructors' prizes are paid after the last Grand Prix");
     Check(new LocalGameApi(store).GetSeason(league.Id).Result.Value!.Races.Count == cal.Count, "the season survives a restart");
 
     // Seasons and eras.
@@ -1109,8 +1110,9 @@ void OnlineChecks()
     var season2 = api.GetSeason(league.Id).Result.Value!;
     Check(s2.SeasonNumber == 2 && s2.Status == LeagueStatus.Preseason && season2.Races.Count == 0 && season2.History.Count == 1
         && season2.History[0].DriverChampionId == champions.Drivers[0].Id, "the off-season leads to season 2 (champions kept in the history)");
-    Check(Fer().Finances.Balance - cashS1 == Eras.ConstructorsPrize(ferPos) && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
-        $"constructors' prize money ({ferPos}º: {Eras.ConstructorsPrize(ferPos):N0}) and the era's development money for the new season");
+    // The prize was paid right after the last Grand Prix (the game celebrates it then), not again now.
+    Check(champions.Season == 1 && Fer().Finances.Balance == cashS1 && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
+        $"constructors' prize money paid once ({ferPos}º: {Eras.ConstructorsPrize(ferPos):N0}), and the era's development money for the new season");
     Check(api.GetDevelopment(league.Id, ferrari.Id).Result.Value!.Parts.Where(p => p.FittedTo != null).All(p => p.Condition == 1), "the winter rebuild: fitted parts start the season as new");
     var eraView = api.GetEra(league.Id, ferrari.Id).Result.Value!;
     Check(eraView.Vote is { Open: true } v0 && v0.Candidates.Count == 3 && !v0.Candidates.Contains(Eras.StartId),

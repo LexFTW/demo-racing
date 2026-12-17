@@ -102,10 +102,21 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>
-    /// Off-season → next season: the season's champions go to the history, constructors' prize money is paid,
+    /// Off-season → next season: the season's champions go to the history (the constructors' prize money was
+    /// paid after the last Grand Prix),
     /// a new era (if one was voted) resets every car to its prepared Mk1 parts, every team gets the era's
     /// development money, and the spending count restarts.
     /// </summary>
+    /// <summary>The constructors' championship prize money (P1 30 M … P11 10 M), once a season.</summary>
+    private void PayConstructorsPrizes(LeagueResponse league, SeasonResponse season)
+    {
+        if (league.PrizesPaidSeason >= league.SeasonNumber || season.Races.Count == 0) return;
+        var position = season.Teams.ToDictionary(t => t.Id, t => t.Position);
+        foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
+            if (position.TryGetValue(team.TeamId, out int pos)) team.Finances.Balance += Eras.ConstructorsPrize(pos);
+        league.PrizesPaidSeason = league.SeasonNumber;
+    }
+
     private void NextSeason(LeagueResponse league, int day)
     {
         // The window's last midnight: the drivers' last choice.
@@ -119,10 +130,9 @@ public sealed partial class LocalGameApi
                 DriverPoints = season.Drivers.FirstOrDefault()?.Points ?? 0,
                 TeamChampionId = season.Teams.FirstOrDefault()?.Id ?? "", TeamPoints = season.Teams.FirstOrDefault()?.Points ?? 0,
             });
-        var position = season.Teams.ToDictionary(t => t.Id, t => t.Position);
+        // Leagues saved before the prize moved to the last Grand Prix still get it here.
+        if (league.PrizesPaidSeason < league.SeasonNumber) PayConstructorsPrizes(league, season);
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
-        foreach (var team in teams)
-            if (position.TryGetValue(team.TeamId, out int pos)) team.Finances.Balance += Eras.ConstructorsPrize(pos);
 
         if (league.NextEraId is { } nextId)
         {

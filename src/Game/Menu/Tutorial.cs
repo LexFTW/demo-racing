@@ -22,7 +22,7 @@ public static class Tutorial
         return (bool)cfg.GetValue("seen", id, false);
     }
 
-    private static void MarkSeen(string id)
+    public static void MarkSeen(string id)
     {
         var cfg = new ConfigFile();
         cfg.Load(SeenPath);
