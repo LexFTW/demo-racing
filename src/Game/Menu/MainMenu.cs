@@ -167,22 +167,9 @@ public partial class MainMenu : Control
         _serverLabel = Ui.Caption(GameServices.ServerLabel, 16);
         bar.AddChild(_serverLabel);
         bar.AddChild(Ui.Spacer());
-        // Music and interface sounds on/off.
-        var audio = Ui.HBox(8, bar);
-        Button? music = null, sounds = null;
-        void Refresh()
-        {
-            music!.Text = MenuAudio.MusicOn ? "MÚSICA: SÍ" : "MÚSICA: NO";
-            sounds!.Text = MenuAudio.SoundsOn ? "SONIDO: SÍ" : "SONIDO: NO";
-            music.Modulate = new Color(1, 1, 1, MenuAudio.MusicOn ? 1 : 0.5f);
-            sounds.Modulate = new Color(1, 1, 1, MenuAudio.SoundsOn ? 1 : 0.5f);
-        }
-        music = Ui.Button("", () => { MenuAudio.ToggleMusic(); Refresh(); }, Ui.Variant.Ghost, 0, 52);
-        sounds = Ui.Button("", () => { MenuAudio.ToggleSounds(); Refresh(); }, Ui.Variant.Ghost, 0, 52);
-        audio.AddChild(music);
-        audio.AddChild(sounds);
-        Refresh();
         _userBox = Ui.HBox(14, bar);
+        // Settings and signing out live in one menu.
+        bar.AddChild(Ui.Button("MENÚ", OpenSettings, Ui.Variant.Ghost, 130, 52));
         return bar;
     }
 
@@ -193,11 +180,51 @@ public partial class MainMenu : Control
         if (User is not { } u) return;
         // Just the picture (the Google photo, or the initials): the name doesn't fit on the phone's bar.
         _userBox.AddChild(new AvatarView(u.FullName, u.Avatar, 52));
-        _userBox.AddChild(Ui.Button("SALIR", () =>
+    }
+
+    /// <summary>The menu: who's signed in, music and sounds, and signing out.</summary>
+    private void OpenSettings()
+    {
+        var v = Ui.VBox(18);
+        if (User is { } u)
         {
-            GameServices.Auth.SignOut();
-            Go(new LoginScreen());
-        }, Ui.Variant.Ghost, 0, 52));
+            var who = Ui.Card(Ui.Surface, null, 20, 14);
+            var h = Ui.HBox(18, who);
+            h.AddChild(new AvatarView(u.FullName, u.Avatar, 72));
+            var t = Ui.Expand(Ui.VBox(2));
+            h.AddChild(t);
+            t.AddChild(Ui.Label(u.FullName, 26, Ui.Text, Ui.Bold));
+            if (!string.IsNullOrEmpty(u.Email)) t.AddChild(Ui.Label(u.Email, 18, Ui.TextMuted));
+            t.AddChild(Ui.Caption(GameServices.IsOnline ? "Online · cuenta de Google" : "Sin conexión · en este dispositivo", 15));
+            v.AddChild(who);
+        }
+
+        v.AddChild(Ui.Caption("Ajustes", 16));
+        Control Toggle(string label, Func<bool> on, Action toggle)
+        {
+            var row = Ui.HBox(14);
+            row.AddChild(Ui.Expand(Ui.Label(label, 24, Ui.Text, Ui.Bold)));
+            Button b = null!;
+            void Paint() { b.Text = on() ? "SÍ" : "NO"; b.Modulate = new Color(1, 1, 1, on() ? 1 : 0.55f); }
+            b = Ui.Button("", () => { toggle(); Paint(); }, Ui.Variant.Secondary, 150, 64);
+            Paint();
+            row.AddChild(b);
+            return row;
+        }
+        v.AddChild(Toggle("Música", () => MenuAudio.MusicOn, MenuAudio.ToggleMusic));
+        v.AddChild(Toggle("Sonidos", () => MenuAudio.SoundsOn, MenuAudio.ToggleSounds));
+
+        if (User != null)
+        {
+            v.AddChild(Ui.Spacer(false));
+            v.AddChild(Ui.Button("CERRAR SESIÓN", () =>
+            {
+                CloseDialog();
+                GameServices.Auth.SignOut();
+                Go(new LoginScreen());
+            }, Ui.Variant.Danger, 0, 68));
+        }
+        OpenDialog(v, 640, "Menú");
     }
 
     /// <summary>Shows a page (replacing the current one) and loads it.</summary>
