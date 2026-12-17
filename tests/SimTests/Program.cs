@@ -29,6 +29,7 @@ WeatherChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
+NoticeChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -1374,4 +1375,35 @@ void MessagesChecks()
     Check(api.Snapshot.Messages.Any(m => m.Message.Kind == "post" && m.Message.Round == 1), "after the race, post-race messages come");
     var adj = api.TrainedOf(league.Id);
     Check(api.GetLeagueDrivers(league.Id).Result.Value!.Where(d => d.Form.Values.Any(v => v != 0)).All(d => adj.ContainsKey(d.DriverId)), "drivers with form race with it (trained + form)");
+}
+
+void NoticeChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-notice", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Avisos", MaxPlayers = 4, OwnerId = me.UserId,
+        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit", "monza-circuit", "suzuka-circuit", "silverstone-circuit" }, RaceWeekdays = new() { 0, 3 }, RaceHour = 20,
+        AuctionDays = 2, StaffDays = 1, PreseasonDays = 6 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    for (int i = 0; i < 30 && api.GetLeague(league.Id).Result.Value!.Status is LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations; i++) now = now.AddDays(1);
+    var design = api.StartDesign(league.Id, team.Id, new DesignRequest { Type = "FrontWing", Units = 2 }).Result;
+    var works = api.UpgradeFacility(league.Id, team.Id, "WindTunnel").Result;
+    var offers = api.GetSponsors(league.Id, team.Id).Result.Value!.Offers;
+    var offer = offers.OrderBy(o => o.Races).FirstOrDefault();
+    var signed = offer == null ? null : api.SignSponsor(league.Id, team.Id, new SignSponsorRequest { OfferId = offer.Id }).Result;
+    Check(design.IsSuccess && works.IsSuccess && signed?.IsSuccess == true, $"a design, works and a sponsor start ({design.Error ?? works.Error ?? signed?.Error})");
+    for (int i = 0; i < 80 && api.GetLeague(league.Id).Result.Value!.Status != LeagueStatus.Offseason; i++) now = now.AddDays(1);
+    var all = api.GetMessages(league.Id, team.Id).Result.Value!;
+    var notices = all.Where(m => m.Notice).ToList();
+    Check(notices.Any(m => m.Link == "cars" && m.Subject.StartsWith("Pieza lista")), "a part out of the factory sends a notice");
+    Check(notices.Any(m => m.Link == "facilities" && m.Subject.StartsWith("Obras terminadas")), "finished works send a notice");
+    Check(offer == null || offer.Races > 6 || notices.Any(m => m.Link == "sponsors" && m.Subject.Contains(offer.Name)), $"a sponsor's contract ending sends a notice ({offer?.Races} races)");
+    Check(notices.All(m => !m.Read && m.AnsweredOptionId == "" && m.Options.Count == 0), "notices start unread, with nothing to decide");
+    Check(api.Snapshot.Messages.Where(m => m.Message.Notice).All(m => m.Message.LeagueTeamId == team.Id), "computer-run teams get no notices");
+    var n = notices[0];
+    var read = api.AnswerMessage(league.Id, team.Id, n.Id, new AnswerMessageRequest { OptionId = "read" }).Result;
+    Check(read.IsSuccess && read.Value!.Read && api.GetMessages(league.Id, team.Id).Result.Value!.First(m => m.Id == n.Id).Read, "opening a notice marks it read");
 }

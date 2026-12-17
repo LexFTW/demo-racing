@@ -25,6 +25,8 @@ public partial class LeagueScreen
         if (mine == null || league == null) return list;
         if (PendingMessages.Count is var n and > 0)
             list.Add(new("Paddock", $"{n} mensaje{(n > 1 ? "s" : "")} por decidir", Ui.Warning, Page.Messages));
+        if (UnreadNotices.Count is var news and > 0)
+            list.Add(new("Paddock", $"{news} aviso{(news > 1 ? "s" : "")} nuevo{(news > 1 ? "s" : "")}", Ui.Secondary, Page.Messages));
         if (_dev != null)
         {
             var fitted = _dev.Parts.Where(p => p.FittedTo != null).ToList();
@@ -56,7 +58,7 @@ public partial class LeagueScreen
 
     /// <summary>Alerts that call for action (not the informative ones) per section, for the bottom bar.</summary>
     private int Badge(string section) => section == "Paddock"
-        ? PendingMessages.Count
+        ? PendingMessages.Count + UnreadNotices.Count
         : Alerts().Count(a => a.Section == section && a.Color != Ui.TextSecondary);
 
     private static readonly string[] Months = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
@@ -102,7 +104,7 @@ public partial class LeagueScreen
         stage.AddChild(right);
         // Pending messages first (decisions with a deadline), then what else needs attention.
         if (MessagesCard() is { } messages) right.AddChild(messages);
-        foreach (var alert in Alerts().Where(a => a.Color != Ui.TextSecondary && a.Target != Page.Messages).Take(PendingMessages.Count > 0 ? 1 : 3)) right.AddChild(AlertBanner(alert));
+        foreach (var alert in Alerts().Where(a => a.Color != Ui.TextSecondary && a.Target != Page.Messages).Take(PendingMessages.Count + UnreadNotices.Count > 0 ? 1 : 3)) right.AddChild(AlertBanner(alert));
         right.AddChild(Ui.Spacer(false));
         if (LastRace is { } last && mine != null)
         {

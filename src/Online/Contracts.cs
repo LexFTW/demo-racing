@@ -969,6 +969,14 @@ public sealed class TeamMessageResponse
     /// <summary>True when nobody answered in time and the default option was applied.</summary>
     public bool Expired { get; set; }
     public string? Reply { get; set; }
+    /// <summary>
+    /// A notice: news with nothing to decide (a part out of the factory, works finished at the base, a
+    /// sponsor's contract over). It has no options; it only goes from unread to read.
+    /// </summary>
+    public bool Notice { get; set; }
+    public bool Read { get; set; }
+    /// <summary>Where the notice takes you: cars, facilities or sponsors (null for none).</summary>
+    public string? Link { get; set; }
 }
 
 public sealed class TeamMessageOption

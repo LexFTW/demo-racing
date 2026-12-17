@@ -150,7 +150,7 @@ public sealed partial class LocalGameApi
                 c.Paid += c.Bonus;
                 c.BonusesWon++;
             }
-            c.RacesLeft--;
+            if (--c.RacesLeft == 0) NotifySponsorEnded(team, c);
         }
         return lines;
     }

@@ -32,6 +32,7 @@ public sealed partial class LocalGameApi
     public const int FormCap = 5;
     private const int PreDays = 2;          // days before the race the pre-race messages come
     private const int MaxPerTeam = 2;       // messages per team each time
+    private const int MaxNotices = 40;      // notices kept per team (the oldest go)
 
     /// <summary>The templates in use: the built-in ones, or those the server loads from Supabase.</summary>
     public List<EventTemplate> Templates { get; set; } = EventTemplates.Default;
@@ -66,7 +67,8 @@ public sealed partial class LocalGameApi
         Sync(leagueId);
         var now = Clock();
         var list = _s.Messages.Where(m => m.Message.LeagueTeamId == leagueTeamId)
-            .OrderBy(m => m.Message.AnsweredOptionId == null ? 0 : 1).ThenByDescending(m => m.Message.Day)
+            .OrderBy(m => m.Message.AnsweredOptionId == null ? 0 : m.Message.Notice && !m.Message.Read ? 1 : 2)
+            .ThenByDescending(m => m.Message.Day)
             .Take(30).Select(m => View(m, now)).ToList();
         return Done(ApiResult<List<TeamMessageResponse>>.Ok(list));
     }
@@ -76,6 +78,12 @@ public sealed partial class LocalGameApi
         Sync(leagueId);
         var stored = _s.Messages.FirstOrDefault(m => m.Message.Id == messageId && m.Message.LeagueTeamId == leagueTeamId && m.Message.LeagueId == leagueId);
         if (stored == null) return Done(NotFound<TeamMessageResponse>("Mensaje"));
+        if (stored.Message.Notice)
+        {
+            // A notice has nothing to decide: answering it marks it read.
+            if (!stored.Message.Read) { stored.Message.Read = true; Commit(); }
+            return Done(ApiResult<TeamMessageResponse>.Ok(View(stored, Clock())));
+        }
         if (stored.Message.AnsweredOptionId != null) return Done(Conflict<TeamMessageResponse>("Ya está decidido"));
         var option = TemplateOption(stored.Message, req.OptionId);
         if (option == null) return Done(Invalid<TeamMessageResponse>("Esa opción no existe"));
@@ -86,6 +94,48 @@ public sealed partial class LocalGameApi
         Commit();
         Publish(leagueId, "MessageAnswered", new { leagueTeamId, messageId });
         return Done(ApiResult<TeamMessageResponse>.Ok(View(stored, Clock())));
+    }
+
+    // ---------- Notices ----------
+
+    /// <summary>
+    /// News for a manager's inbox, with nothing to decide (computer-run teams get none). Only the last
+    /// <see cref="MaxNotices"/> of a team are kept.
+    /// </summary>
+    private void Notify(LeagueTeamResponse team, string sender, string senderName, string subject, string body, string? link, string? partId = null)
+    {
+        if (IsAiTeam(team) || _s.Leagues.FirstOrDefault(l => l.Id == team.LeagueId) is not { } league) return;
+        _s.Messages.Add(new StoredMessage
+        {
+            Expires = Clock(),
+            Message = new TeamMessageResponse
+            {
+                Id = NewId(), LeagueId = league.Id, LeagueTeamId = team.Id, Kind = "notice", Notice = true,
+                Round = RacesOf(league.Id).Count, Sender = sender, SenderName = senderName, Subject = subject, Body = body,
+                Link = link, PartId = partId, Day = league.ProcessedDay, AnsweredOptionId = "",
+            },
+        });
+        var notices = _s.Messages.Where(m => m.Message.LeagueTeamId == team.Id && m.Message.Notice).ToList();
+        foreach (var old in notices.Take(Math.Max(0, notices.Count - MaxNotices))) _s.Messages.Remove(old);
+    }
+
+    private void NotifyPartBuilt(LeagueTeamResponse team, string name, int units, int gain) =>
+        Notify(team, "chief", "Departamento de diseño", $"Pieza lista: {name}",
+            $"Ha salido de fábrica {(units == 1 ? "una unidad" : $"{units} unidades")} de {name}, con +{gain} de rendimiento sobre la mejor que tenías. Ya puedes montarla en el coche.",
+            "cars");
+
+    private void NotifyWorksDone(LeagueTeamResponse team, Facility facility, int level) =>
+        Notify(team, "hq", "Obras de la sede", $"Obras terminadas: {Eras.Name(facility)}",
+            $"{Eras.Name(facility)} ya está en el nivel {level} y sus ventajas cuentan desde hoy. La sede queda libre para empezar otra mejora.",
+            "facilities");
+
+    private void NotifySponsorEnded(LeagueTeamResponse team, SponsorContractResponse c)
+    {
+        string slot = Enum.TryParse<SponsorSlot>(c.Slot, out var s) ? Sponsors.SlotName(s).ToLowerInvariant() : c.Slot;
+        string bonuses = c.BonusesWon == 0 ? "sin ningún bonus" : c.BonusesWon == 1 ? "con un bonus conseguido" : $"con {c.BonusesWon} bonus conseguidos";
+        Notify(team, "sponsor", c.Name, $"Fin del contrato con {c.Name}",
+            $"Tras {c.Races} carrera{(c.Races == 1 ? "" : "s")}, termina el patrocinio de {c.Name} en el hueco {slot}. Te ha dejado {Ui(c.Paid)} en total, {bonuses}. El hueco queda libre: busca un nuevo patrocinador.",
+            "sponsors");
     }
 
     // ---------- Coming ----------

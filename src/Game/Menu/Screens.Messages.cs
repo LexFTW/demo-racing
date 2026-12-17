@@ -10,7 +10,8 @@ namespace DemoRacing.Game.Menu;
 /// <summary>
 /// Mensajes: situations the team brings up before and after each Grand Prix (a driver, the race engineer,
 /// a chief, the mechanics, a sponsor), each with choices whose effects are shown on the button. Pending ones
-/// show on the Paddock and, before going to the Grand Prix, in one dialog.
+/// show on the Paddock and, before going to the Grand Prix, in one dialog. Notices (a part out of the
+/// factory, works finished, a sponsor's contract over) come in the same inbox with nothing to decide.
 /// </summary>
 public partial class LeagueScreen
 {
@@ -18,6 +19,25 @@ public partial class LeagueScreen
     private string? _msgSel;
 
     private List<TeamMessageResponse> PendingMessages => _messages.Where(m => m.AnsweredOptionId == null).ToList();
+    private List<TeamMessageResponse> UnreadNotices => _messages.Where(m => m.Notice && !m.Read).ToList();
+
+    /// <summary>Opening a notice marks it read (here at once, on the server in the background).</summary>
+    private async void MarkRead(TeamMessageResponse m)
+    {
+        if (!m.Notice || m.Read || MyTeam is not { } mine) return;
+        m.Read = true;
+        await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = "read" }), false);
+    }
+
+    private static (string Label, Page Page)? LinkOf(TeamMessageResponse m) => m.Link switch
+    {
+        "cars" => ("IR A COCHES", Page.Cars),
+        "facilities" => ("IR A LA SEDE", Page.Facilities),
+        "sponsors" => ("IR A PATROCINADORES", Page.Sponsors),
+        _ => null,
+    };
+
+    private static string When(TeamMessageResponse m) => m.Notice ? "aviso" : m.Kind == "pre" ? "antes del GP" : "tras el GP";
 
     private async Task LoadMessages()
     {
@@ -32,6 +52,7 @@ public partial class LeagueScreen
         "engineer" => Ui.Secondary,
         "chief" or "crew" => Ui.Warning,
         "sponsor" => Ui.Success,
+        "hq" => Ui.Secondary,
         _ => Ui.TextSecondary,
     };
 
@@ -43,6 +64,7 @@ public partial class LeagueScreen
         "crew" => "Box",
         "sponsor" => "Patrocinador",
         "press" => "Prensa",
+        "hq" => "Sede",
         _ => "",
     };
 
@@ -77,10 +99,10 @@ public partial class LeagueScreen
 
     // ---------- On the Paddock ----------
 
-    /// <summary>The pending messages on the Paddock: up to two, and the way into the inbox.</summary>
+    /// <summary>The pending messages and new notices on the Paddock: up to two, and the way into the inbox.</summary>
     private Control? MessagesCard()
     {
-        var pending = PendingMessages;
+        var pending = PendingMessages.Concat(UnreadNotices).ToList();
         if (pending.Count == 0) return null;
         var card = Ui.Card(new Color(0.07f, 0.08f, 0.11f, 0.95f), Ui.Warning, 18, 12);
         var v = Ui.VBox(10, card);
@@ -105,7 +127,9 @@ public partial class LeagueScreen
             t.AddChild(Ui.Label($"{m.SenderName} · {SenderRole(m)}", 15, Ui.TextSecondary));
             t.AddChild(Ui.Label(m.Subject, 20, Ui.Text, Ui.Bold));
             h.AddChild(t);
-            h.AddChild(Ui.Label(m.ExpiresInSeconds > 0 ? Left(m.ExpiresInSeconds) : "", 15, Ui.Warning, Ui.Bold, HorizontalAlignment.Right));
+            h.AddChild(m.Notice
+                ? Ui.Label("NUEVO", 15, Ui.Secondary, Ui.Bold, HorizontalAlignment.Right)
+                : Ui.Label(m.ExpiresInSeconds > 0 ? Left(m.ExpiresInSeconds) : "", 15, Ui.Warning, Ui.Bold, HorizontalAlignment.Right));
             foreach (var c in h.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
             row.AddChild(h);
             string id = m.Id;
@@ -121,10 +145,10 @@ public partial class LeagueScreen
     {
         if (_messages.Count == 0)
         {
-            _body.AddChild(Ui.Paragraph("No hay mensajes. Dos días antes de cada Gran Premio y al día siguiente, tu equipo te contará lo que pasa y tendrás que decidir.", 22, Ui.TextMuted));
+            _body.AddChild(Ui.Paragraph("No hay mensajes. Dos días antes de cada Gran Premio y al día siguiente, tu equipo te contará lo que pasa y tendrás que decidir. Aquí también te avisaremos cuando salga una pieza de fábrica, acaben unas obras de la sede o termine un patrocinio.", 22, Ui.TextMuted));
             return;
         }
-        if (_msgSel == null || _messages.All(m => m.Id != _msgSel)) _msgSel = (PendingMessages.FirstOrDefault() ?? _messages[0]).Id;
+        if (_msgSel == null || _messages.All(m => m.Id != _msgSel)) _msgSel = (PendingMessages.FirstOrDefault() ?? UnreadNotices.FirstOrDefault() ?? _messages[0]).Id;
         var row = Ui.HBox(14, _body);
         row.SizeFlagsVertical = SizeFlags.ExpandFill;
 
@@ -138,16 +162,20 @@ public partial class LeagueScreen
             list.AddChild(Ui.Caption(title, 15));
             foreach (var m in some) list.AddChild(MessageRow(m));
         }
+        // The list as it stood on arrival: a notice opened now still shows among the new ones until next time.
+        var unread = UnreadNotices;
         Group("Por decidir", PendingMessages);
-        Group("Decididos", _messages.Where(m => m.AnsweredOptionId != null));
+        Group("Avisos nuevos", unread);
+        Group("Anteriores", _messages.Where(m => m.AnsweredOptionId != null && !unread.Contains(m)));
 
         var sel = _messages.First(m => m.Id == _msgSel);
+        MarkRead(sel);
         row.AddChild(MessageDetail(sel));
     }
 
     private Control MessageRow(TeamMessageResponse m)
     {
-        bool on = m.Id == _msgSel, pending = m.AnsweredOptionId == null;
+        bool on = m.Id == _msgSel, pending = m.AnsweredOptionId == null, fresh = pending || m.Notice && !m.Read;
         var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 76) };
         foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
@@ -161,14 +189,14 @@ public partial class LeagueScreen
         h.OffsetLeft = 12; h.OffsetRight = -14;
         h.AddChild(SenderPicture(m, 50));
         var t = Ui.Expand(Ui.VBox(0));
-        t.AddChild(Ui.Label(m.Kind == "pre" ? $"{m.SenderName} · antes del GP" : $"{m.SenderName} · tras el GP", 14, Ui.TextSecondary));
-        t.AddChild(Ui.Label(m.Subject, 18, pending ? Ui.Text : Ui.TextSecondary, Ui.Bold));
+        t.AddChild(Ui.Label($"{m.SenderName} · {When(m)}", 14, Ui.TextSecondary));
+        t.AddChild(Ui.Label(m.Subject, 18, fresh ? Ui.Text : Ui.TextSecondary, Ui.Bold));
         h.AddChild(t);
-        if (pending) h.AddChild(new ColorRect { Color = Ui.Primary, CustomMinimumSize = new Vector2(12, 12), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        if (fresh) h.AddChild(new ColorRect { Color = pending ? Ui.Primary : Ui.Secondary, CustomMinimumSize = new Vector2(12, 12), SizeFlagsVertical = SizeFlags.ShrinkCenter });
         foreach (var c in h.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
         h.MouseFilter = MouseFilterEnum.Ignore;
         b.AddChild(h);
-        if (!pending) b.Modulate = new Color(1, 1, 1, 0.75f);
+        if (!fresh) b.Modulate = new Color(1, 1, 1, 0.75f);
         string id = m.Id;
         b.Pressed += () => { _msgSel = id; Build(); };
         return b;
@@ -198,7 +226,15 @@ public partial class LeagueScreen
         }
         v.AddChild(Ui.Paragraph(m.Body, 21, Ui.TextSecondary));
 
-        if (m.AnsweredOptionId == null)
+        if (m.Notice)
+        {
+            if (LinkOf(m) is { } link)
+            {
+                var go = Ui.HBox(0, v);
+                go.AddChild(Ui.Button(link.Label + "  ›", () => Go(link.Page), Ui.Variant.Primary, 320, 64));
+            }
+        }
+        else if (m.AnsweredOptionId == null)
         {
             v.AddChild(Ui.Caption("¿Qué haces?", 15));
             foreach (var o in m.Options) v.AddChild(OptionButton(m, o));

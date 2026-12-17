@@ -158,20 +158,23 @@ public sealed partial class LocalGameApi
                 var same = PartsOf(team.Id).Where(p => p.Type == project.Public.Type).ToList();
                 int best = same.Select(p => p.Performance).DefaultIfEmpty(0).Max();
                 int generation = same.Select(p => p.Generation).DefaultIfEmpty(1).Max() + 1;
+                string partName = $"{CarDevelopment.Name(type)} Mk{generation}";
                 for (int u = 0; u < project.Public.Units; u++)
                     _s.Parts.Add(new CarPartResponse
                     {
-                        Id = NewId(), LeagueTeamId = team.Id, Type = project.Public.Type, Name = $"{CarDevelopment.Name(type)} Mk{generation}",
+                        Id = NewId(), LeagueTeamId = team.Id, Type = project.Public.Type, Name = partName,
                         Generation = generation, Performance = best + project.Gain, Condition = 1,
                         Reliability = Math.Min(0.98, project.Reliability + Eras.TestTrackReliability(Level(team, Facility.TestTrack), Eras.Get(league.EraId))),
                     });
-                Publish(league.Id, "PartsBuilt", new { leagueTeamId = team.Id, parts = new[] { $"{CarDevelopment.Name(type)} Mk{generation} (+{project.Gain})" } });
+                Publish(league.Id, "PartsBuilt", new { leagueTeamId = team.Id, parts = new[] { $"{partName} (+{project.Gain})" } });
+                NotifyPartBuilt(team, partName, project.Public.Units, project.Gain);
             }
             if (team.Works is { } works && --works.DaysLeft <= 0)
             {
                 team.Facilities[works.Facility] = works.TargetLevel;
                 team.Works = null;
                 Publish(league.Id, "FacilityUpgraded", new { leagueTeamId = team.Id, facility = works.Facility, level = works.TargetLevel });
+                if (Enum.TryParse<Facility>(works.Facility, out var built)) NotifyWorksDone(team, built, works.TargetLevel);
             }
         }
     }

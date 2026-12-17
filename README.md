@@ -813,6 +813,7 @@ Como en Motorsport Manager: dos días antes de cada Gran Premio y al día siguie
 - **Plantillas:** en Supabase, tabla `public.team_event_templates` (RLS: lectura para todos, escritura solo con la clave de servicio). El servidor las vuelve a leer cada 5 minutos, así que un mensaje nuevo o un cambio de texto, cifras o condición no necesita desplegar. El juego lleva una copia para las ligas sin conexión (`src/Online/EventTemplates.Default.cs`), que se genera junto con `tools/events/seed.sql` desde `tools/events/templates.py`.
 - **Condiciones disponibles** (`trigger`): `always`, `behind_teammate`, `worn_part`, `has_sponsor`, `no_points_streak` (antes del GP); `retired`, `podium`, `teammates_close`, `no_points` (después). Una condición o un tipo de efecto nuevos sí necesitan código.
 - **Textos:** pueden usar `{driver}`, `{teammate}`, `{track}`, `{part}`, `{condition}`, `{sponsor}` y `{position}`.
+- **Avisos:** en la misma bandeja, sin nada que decidir (`Notice`): cuando sale una pieza de fábrica, acaban unas obras de la sede o termina un contrato de patrocinio. Llevan un botón a la pantalla que toca (`Link`: `cars`, `facilities`, `sponsors`), cuentan en el badge del Paddock hasta que se abren y se marcan leídos con la misma ruta de contestar. Se guardan los 40 últimos por equipo; la IA no recibe.
 
 ### Servidor online (`server/GameServer`)
 
