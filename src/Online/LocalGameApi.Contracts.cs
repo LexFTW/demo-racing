@@ -518,6 +518,37 @@ public sealed partial class LocalGameApi
         m.AnsweredOptionId = "refused";
     }
 
+    // ---------- The season bonus ----------
+
+    /// <summary>
+    /// After the last Grand Prix of a season: this season's bonuses go, and the new ones are earned by the final drivers'
+    /// table: the champion +2 on every stat for the next season, second and third +1, and the best-placed
+    /// young driver (23 or under) outside them +1. Each manager hears about his.
+    /// </summary>
+    private void AwardSeasonBonuses(LeagueResponse league, SeasonResponse season)
+    {
+        foreach (var d in _s.Drivers.Where(d => d.LeagueId == league.Id))
+        {
+            d.SeasonBonus = 0;
+            d.SeasonBonusReason = null;
+        }
+        if (season.Races.Count == 0) return;
+        void Give(string driverId, int points, string reason)
+        {
+            if (_s.Drivers.FirstOrDefault(d => d.LeagueId == league.Id && d.DriverId == driverId) is not { } d || d.SeasonBonus >= points) return;
+            d.SeasonBonus = points;
+            d.SeasonBonusReason = reason;
+            if (TeamOfDriver(league.Id, d.DriverId) is { } team)
+                Notify(team, "hq", "Dirección deportiva", $"{DriverName(d)}: +{points} la próxima temporada",
+                    $"{reason}: correrá toda la T{league.SeasonNumber + 1} con +{points} en todas sus estadísticas, aparte de la forma.", null);
+        }
+        var table = season.Drivers.OrderBy(r => r.Position).Where(r => r.Points > 0).ToList();
+        if (table.Count > 0) Give(table[0].Id, 2, $"Campeón de la T{league.SeasonNumber}");
+        foreach (var r in table.Skip(1).Take(2)) Give(r.Id, 1, $"{r.Position}.º en el Mundial de la T{league.SeasonNumber}");
+        var young = table.Skip(3).FirstOrDefault(r => _s.Drivers.FirstOrDefault(d => d.LeagueId == league.Id && d.DriverId == r.Id) is { } d && AgeOf(d) <= 23);
+        if (young != null) Give(young.Id, 1, $"Mejor joven de la T{league.SeasonNumber}");
+    }
+
     /// <summary>Gives seated drivers of leagues saved before contracts a contract and a role.</summary>
     private void EnsureContracts()
     {

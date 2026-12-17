@@ -11,7 +11,8 @@ public sealed record RosterStats(
 	int Experience, int Overtaking, int Consistency, int Adaptability, int TyreManagement);
 
 /// <summary>One driver from the roster file.</summary>
-public sealed record RosterEntry(string Id, string FirstName, string LastName, string CountryCode, int Overall, int Potential, RosterStats Stats, int? DorsalNumber = null)
+/// <param name="SeasonBonus">Points on every stat for the first season of a league (how he comes out of the last real one).</param>
+public sealed record RosterEntry(string Id, string FirstName, string LastName, string CountryCode, int Overall, int Potential, RosterStats Stats, int? DorsalNumber = null, int SeasonBonus = 0)
 {
 	/// <summary>
 	/// Overall rating when the roster doesn't give one: a weighted average of the stats, pace first.
@@ -70,6 +71,7 @@ public static class DriverRoster
 		public RosterStats? BaseStats { get; set; }
 		public RosterStats? PotentialStats { get; set; }
 		public RosterStats? PotentialBaseStats { get; set; }
+		public int SeasonBonus { get; set; }
 	}
 	private sealed class IdentityDto
 	{
@@ -112,7 +114,8 @@ public static class DriverRoster
 				d.Overall > 0 ? d.Overall : RosterEntry.OverallFrom(stats),
 				d.Potential > 0 ? d.Potential : potential != null ? RosterEntry.OverallFrom(potential) : 0,
 				stats,
-				d.Identity.DorsalNumber));
+				d.Identity.DorsalNumber,
+				Math.Clamp(d.SeasonBonus, 0, 3)));
 		}
 		return result;
 	}

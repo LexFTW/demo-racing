@@ -2,6 +2,7 @@
   {
     "id": "836c8ed9-f587-57e6-b832-51e254a3e3c5",
     "identity": { "firstName": "Max", "lastName": "Verstappen", "dateOfBirth": "1997-09-30T00:00:00.000Z", "country": { "name": "Netherlands", "code": "NL" } },
+    "seasonBonus": 1,
     "overall": 93,
     "potentialBaseStats": { "pace": 97, "starts": 92, "braking": 97, "feedback": 91, "composure": 96, "defending": 95, "racecraft": 96, "experience": 95, "overtaking": 96, "consistency": 96, "adaptability": 95, "tyreManagement": 95 },
     "baseStats": { "pace": 94, "starts": 91, "braking": 95, "feedback": 88, "composure": 95, "defending": 91, "racecraft": 96, "experience": 91, "overtaking": 93, "consistency": 94, "adaptability": 95, "tyreManagement": 92 }
@@ -15,6 +16,7 @@
   {
     "id": "b970e4f1-f4f0-5995-a0a4-9e2938f1347e",
     "identity": { "firstName": "George", "lastName": "Russell", "dateOfBirth": "1998-02-15T00:00:00.000Z", "dorsalNumber": 63, "country": { "name": "United Kingdom", "code": "GB" } },
+    "seasonBonus": 1,
     "potentialBaseStats": { "pace": 93, "starts": 92, "braking": 94, "feedback": 89, "composure": 90, "defending": 93, "racecraft": 90, "experience": 92, "overtaking": 90, "consistency": 94, "adaptability": 93, "tyreManagement": 89 },
     "baseStats": { "pace": 89, "overtaking": 86, "defending": 87, "braking": 85, "consistency": 88, "experience": 82, "feedback": 86, "adaptability": 86, "racecraft": 87, "composure": 88, "starts": 85, "tyreManagement": 86 }
   },
@@ -111,6 +113,7 @@
   {
     "id": "0c411322-84df-52f6-bc69-b59667e8a8c1",
     "identity": { "firstName": "Kimi", "lastName": "Antonelli", "dateOfBirth": "2006-08-25T00:00:00.000Z", "dorsalNumber": 12, "country": { "name": "Italy", "code": "IT" } },
+    "seasonBonus": 2,
     "potentialBaseStats": { "pace": 96, "starts": 92, "braking": 93, "feedback": 91, "composure": 94, "defending": 95, "racecraft": 93, "experience": 95, "overtaking": 92, "consistency": 94, "adaptability": 93, "tyreManagement": 94 },
     "baseStats": { "pace": 88, "overtaking": 85, "defending": 79, "braking": 82, "consistency": 79, "experience": 59, "feedback": 76, "adaptability": 83, "racecraft": 83, "composure": 82, "starts": 82, "tyreManagement": 77 }
   }

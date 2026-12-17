@@ -1381,6 +1381,7 @@ void NoticeChecks()
 
 void ContractChecks()
 {
+    Check(DriverRoster.Parse("[{\"id\":\"x\",\"seasonBonus\":2,\"identity\":{\"firstName\":\"A\",\"lastName\":\"B\"},\"stats\":{\"pace\":90}}]")[0].SeasonBonus == 2, "the roster carries a season bonus");
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-contracts", "Alexis");
@@ -1429,6 +1430,12 @@ void ContractChecks()
     c = api.GetContracts(league.Id, team.Id).Result.Value!;
     Check(c.Window && c.ClosesInSeconds > 0 && c.Market.Any(x => x.Expiring) && c.Market.Any(x => x.Clause > 0), $"after the last GP the window opens ({c.Market.Count(x => x.Expiring)} out of contract)");
     Check(api.GetMessages(league.Id, team.Id).Result.Value!.Any(m => m.Notice && m.Subject.Contains("ventana de contratos")), "managers hear the window has opened");
+    var table1 = api.GetSeason(league.Id).Result.Value!.Drivers.OrderBy(r => r.Position).ToList();
+    var champ = s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == table1[0].Id);
+    var second = s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == table1[1].Id);
+    Check(champ.SeasonBonus == 2 && second.SeasonBonus == 1 && champ.SeasonBonusReason!.Contains("Campeón")
+        && s.Drivers.Count(d => d.LeagueId == league.Id && d.SeasonBonus > 0) is >= 3 and <= 4, $"the champion gets +2 for next season, the podium and the best young driver +1 ({champ.SeasonBonusReason})");
+    Check(LocalGameApi.RaceAdjustments(new[] { champ }).TryGetValue(champ.DriverId, out var adjc) && adjc["pace"] >= 2, "the season bonus counts on race day");
     // An offer at what an out-of-contract driver asks: he signs at midnight (unless a better one comes).
     var target = c.Market.Where(x => x.Expiring && x.LeagueTeamId != null).OrderByDescending(x => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == x.DriverId).Overall).First();
     var committedMine = s.LeagueTeams.First(t => t.Id == team.Id).DriverIds.Select(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id)).Where(d => d.ContractUntil > L().SeasonNumber && !d.Leaving).ToList();
@@ -1459,3 +1466,4 @@ void ContractChecks()
     Check(teams.All(t => t.Finances.DriverPayroll.Committed == t.DriverIds.Sum(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id).Salary)), "payrolls match the salaries");
 }
 static long RoundTo(long v, long step = 10_000) => (long)Math.Round(v / (double)step) * step;
+

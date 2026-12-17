@@ -36,6 +36,8 @@ public sealed record Driver(string Id, string TeamId, string Name, int Number, d
 	public string RosterId { get; init; } = "";
 	/// <summary>Stable identity across grids and leagues (roster id, or "gen-…" for a generated driver).</summary>
 	public string Key { get; init; } = "";
+	/// <summary>Points on every stat for a league's first season (from the roster: the last real season).</summary>
+	public int SeasonBonus { get; init; }
 }
 
 /// <summary>
@@ -206,7 +208,7 @@ public static class Drivers
 					Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
 					Abilities: r.ToAbilities(),
 					Country: r.CountryCode,
-					Overall: r.Overall) { RosterId = r.Id, Key = r.Id });
+					Overall: r.Overall) { RosterId = r.Id, Key = r.Id, SeasonBonus = r.SeasonBonus });
 			}
 			else
 			{

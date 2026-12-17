@@ -130,6 +130,7 @@ public partial class LeagueScreen
         int form = d.Form.Values.Sum();
         chips.AddChild(Tag(form > 0 ? $"FORMA ▲ +{form}" : form < 0 ? $"FORMA ▼ −{-form}" : "FORMA —", form > 0 ? Ui.Success : form < 0 ? Ui.Danger : Ui.TextSecondary));
         chips.AddChild(Tag($"VALOR {Ui.Money(d.MarketValue)}", Ui.TextSecondary));
+        if (d.SeasonBonus > 0) chips.AddChild(Tag($"BONUS +{d.SeasonBonus}", Ui.Warning));
 
         // The switch between the two drivers.
         var sw = new GridContainer { Columns = Math.Max(1, drivers.Count) };
@@ -183,7 +184,7 @@ public partial class LeagueScreen
         bool own = mine != null && mine.DriverIds.Contains(d.DriverId);
         var head = Ui.HBox(12, v);
         head.AddChild(ColumnHead("HABILIDAD", 170));
-        head.AddChild(Ui.Expand(Ui.Label($"NIVEL  ·  media {d.Overall}", 15, Ui.TextMuted, Ui.Bold)));
+        head.AddChild(Ui.Expand(Ui.Label(d.SeasonBonus > 0 ? $"NIVEL  ·  media {d.Overall}  ·  +{d.SeasonBonus} toda la temporada ({d.SeasonBonusReason})" : $"NIVEL  ·  media {d.Overall}", 15, d.SeasonBonus > 0 ? Ui.Warning : Ui.TextMuted, Ui.Bold)));
         head.AddChild(ColumnHead("FORMA", 76, HorizontalAlignment.Center));
         head.AddChild(ColumnHead("VALOR", 56, HorizontalAlignment.Right));
         if (own) head.AddChild(ColumnHead("", 58));
@@ -207,7 +208,8 @@ public partial class LeagueScreen
             f.CustomMinimumSize = new Vector2(76, 0);
             f.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(f);
-            var n = Ui.Label(Math.Clamp(now + form, 0, 100).ToString(), 28, Ui.Text, Ui.Black, HorizontalAlignment.Right);
+            // What he races with: the stat, his form and the season bonus.
+            var n = Ui.Label(Math.Clamp(now + form + d.SeasonBonus, 0, 100).ToString(), 28, d.SeasonBonus > 0 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Right);
             n.CustomMinimumSize = new Vector2(56, 0);
             n.VerticalAlignment = VerticalAlignment.Center;
             h.AddChild(n);

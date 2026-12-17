@@ -51,6 +51,8 @@ public sealed partial class LocalGameApi
             XpRate = DriverProgression.XpRate(age, Roll(key + "xp")),
             Form = stats.Keys.ToDictionary(k => k, _ => 0),
             MarketValue = MarketValue(overall),
+            SeasonBonus = d.SeasonBonus,
+            SeasonBonusReason = d.SeasonBonus > 0 ? "Por su última temporada" : null,
         };
     }
 

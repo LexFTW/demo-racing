@@ -140,7 +140,13 @@ public sealed partial class LocalGameApi
         CloseEraVoteIfDue(league, next);
         RaiseRequests(league, next);
         if (next == league.Calendar.Count - 2) NotifyExpiringSoon(league);
-        if (next == league.Calendar.Count) { league.Status = LeagueStatus.Offseason; OpenContractWindow(league); }
+        if (next == league.Calendar.Count)
+        {
+            // The season is over: next season's bonuses are known now, then the contract window opens.
+            AwardSeasonBonuses(league, BuildSeason(league));
+            league.Status = LeagueStatus.Offseason;
+            OpenContractWindow(league);
+        }
         Commit();
         Publish(leagueId, "RaceResultRecorded", new { round = next, trackId = req.TrackId });
         if (league.Status == LeagueStatus.Offseason) Publish(leagueId, "LeagueStageChanged", new { status = league.Status });

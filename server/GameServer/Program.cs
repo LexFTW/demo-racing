@@ -20,6 +20,11 @@ string? serviceKey = Env("SUPABASE_SERVICE_ROLE_KEY");
 ILocalStore store = supabaseUrl != null && serviceKey != null
     ? new SupabaseStore(supabaseUrl, serviceKey)
     : new FileStore(Env("STATE_FILE") ?? "league_server.json");
+// The real drivers, as the game loads them (data/drivers.json; ROSTER_FILE to use another): new leagues
+// get them instead of the generated grid.
+string rosterFile = Env("ROSTER_FILE") ?? Path.Combine(AppContext.BaseDirectory, "data", "drivers.json");
+if (File.Exists(rosterFile) && DemoRacing.Domain.DriverRoster.Parse(File.ReadAllText(rosterFile)) is { Count: > 0 } roster)
+    DemoRacing.Domain.Drivers.UseRoster(roster);
 var zone = TimeZoneInfo.FindSystemTimeZoneById(Env("LEAGUE_TIME_ZONE") ?? "Europe/Madrid");
 
 builder.Services.AddSingleton(new GameHost(store, zone));

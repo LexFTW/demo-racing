@@ -378,6 +378,13 @@ public sealed class LeagueDriverResponse
     public bool Leaving { get; set; }
     /// <summary>The season he last asked for a raise (once a season).</summary>
     public int RaiseSeason { get; set; }
+    /// <summary>
+    /// Points on every stat for this whole season, earned by the last one (champion +2, the rest of the
+    /// podium and the best young driver +1); unlike form it doesn't ease after races.
+    /// </summary>
+    public int SeasonBonus { get; set; }
+    /// <summary>Why he has it ("Campeón de la T1"), null without one.</summary>
+    public string? SeasonBonusReason { get; set; }
 }
 
 public static class DriverOfferStatus
