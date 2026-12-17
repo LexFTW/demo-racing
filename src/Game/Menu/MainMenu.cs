@@ -42,6 +42,7 @@ public partial class MainMenu : Control
     private HBoxContainer _userBox = null!;
     private MarginContainer _content = null!;
     private Control _overlay = null!;
+    private BusyIndicator _busy = null!;
     private VBoxContainer _toasts = null!;
     private MenuScreen? _screen;
     private readonly List<(Control Item, double Born)> _toastItems = new();
@@ -82,6 +83,9 @@ public partial class MainMenu : Control
         _overlay.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_overlay);
         TouchScroll.RegisterModal(_overlay);
+
+        _busy = new BusyIndicator();
+        AddChild(_busy);
 
         _toasts = Ui.VBox(10);
         _toasts.MouseFilter = MouseFilterEnum.Ignore;
@@ -247,12 +251,17 @@ public partial class MainMenu : Control
         screen.Modulate = new Color(1, 1, 1, 0);
         var tween = CreateTween();
         tween.TweenProperty(screen, "modulate:a", 1f, 0.25f);
-        await screen.Refresh();
+        _busy.Begin();
+        try { await screen.Refresh(); }
+        finally { _busy.End(); }
     }
 
     public async Task RefreshScreen()
     {
-        if (_screen != null) await _screen.Refresh();
+        if (_screen == null) return;
+        _busy.Begin();
+        try { await _screen.Refresh(); }
+        finally { _busy.End(); }
     }
 
     private void OnRealtime(RealtimeMessage message) => _screen?.OnRealtime(message);
@@ -298,11 +307,18 @@ public partial class MainMenu : Control
     /// <summary>Awaits an API call; on failure shows the error and returns null.</summary>
     public async Task<T?> Call<T>(Task<ApiResult<T>> call, bool toastOnError = true) where T : class
     {
-        var result = await call;
+        _busy.Begin();
+        ApiResult<T> result;
+        try { result = await call; }
+        finally { _busy.End(); }
         if (result.IsSuccess) return result.Value;
         if (toastOnError) Toast(result.Error?.Message ?? "Ha ocurrido un error inesperado", ToastKind.Error);
         return null;
     }
+
+    /// <summary>Shows the loading ring while some other work runs (pair with <see cref="EndBusy"/>).</summary>
+    public void BeginBusy() => _busy.Begin();
+    public void EndBusy() => _busy.End();
 
     // ---------- Dialogs ----------
 
