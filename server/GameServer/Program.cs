@@ -103,6 +103,7 @@ app.MapPost("/leagues", Task<IResult> (HttpContext ctx) => Signed(ctx, async c =
     return Reply(await api.CreateLeague(req));
 }));
 app.MapGet("/leagues", Task<IResult> (HttpContext ctx) => Signed(ctx, async c => Reply(await api.GetLeagues(Q(ctx, "playerId")))));
+app.MapGet("/leagues/cards", Task<IResult> (HttpContext ctx) => Signed(ctx, async c => Reply(await api.GetLeagueCards(Q(ctx, "playerId") ?? ""))));
 app.MapGet("/leagues/{id}", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetLeague(id))));
 app.MapGet("/leagues/{id}/participants", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetParticipants(id))));
 app.MapPost("/leagues/{id}/participants", (HttpContext ctx, string id) => Signed(ctx, async c =>

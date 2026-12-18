@@ -352,6 +352,64 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             .OrderByDescending(l => l.CreatedAt, StringComparer.Ordinal).ToList()));
     }
 
+    public Task<ApiResult<List<LeagueCardResponse>>> GetLeagueCards(string playerId)
+    {
+        CatchUpAll();
+        var cards = new List<LeagueCardResponse>();
+        foreach (var league in _s.Leagues.Where(l => l.Players.Contains(playerId)).OrderByDescending(l => l.CreatedAt, StringComparer.Ordinal))
+        {
+            var team = _s.LeagueTeams.FirstOrDefault(t => t.LeagueId == league.Id && t.AssignedPlayerId == playerId);
+            var card = new LeagueCardResponse { League = league, LeagueTeamId = team?.Id, TeamId = team?.TeamId };
+            if (team != null)
+            {
+                card.Messages = _s.Messages.Count(m => m.Message.LeagueTeamId == team.Id && (m.Message.AnsweredOptionId == null || m.Message.Notice && !m.Message.Read));
+                if (RacesOf(league.Id).Count > 0)
+                    card.Position = BuildSeason(league).Teams.FirstOrDefault(t => t.Id == team.TeamId)?.Position ?? 0;
+            }
+            (card.Next, card.Urgent) = NextFor(league, team);
+            cards.Add(card);
+        }
+        return Done(ApiResult<List<LeagueCardResponse>>.Ok(cards));
+    }
+
+    private static string When(int inDays) => inDays <= 0 ? "hoy" : inDays == 1 ? "mañana" : $"en {inDays} días";
+
+    private static string Hours(DateTime until, DateTime now)
+    {
+        var left = until - now;
+        return left.TotalHours >= 24 ? $"{(int)left.TotalDays} d {left.Hours} h" : left.TotalMinutes >= 60 ? $"{(int)left.TotalHours} h" : $"{Math.Max(1, (int)left.TotalMinutes)} min";
+    }
+
+    /// <summary>The line under a league in "Mis ligas".</summary>
+    private (string Text, bool Urgent) NextFor(LeagueResponse league, LeagueTeamResponse? team)
+    {
+        var now = Clock();
+        switch (league.Status)
+        {
+            case LeagueStatus.Waiting:
+                return team == null ? ("Sala de espera · elige escudería", true) : ($"Sala de espera · {league.Players.Count} / {league.MaxPlayers} managers", false);
+            case LeagueStatus.DriverAuction:
+                return (RoundEndsAt(league.Id) is { } ends ? $"Subasta de pilotos · la ronda cierra en {Hours(ends, now)}" : "Subasta de pilotos", true);
+            case LeagueStatus.Offseason when league.RaceDays.Count > 0:
+                return ($"Ventana de contratos · cierra en {Hours(WindowClosesAt(league), now)}", true);
+            case LeagueStatus.Closed:
+                return ("Liga finalizada", false);
+        }
+        var timeline = Timeline(league, team?.Id);
+        if (timeline.RaceToday) return ($"GP de hoy · a las {league.RaceHour}:00", true);
+        var next = timeline.Entries.FirstOrDefault(e => e.InDays >= 0 && e.Kind == TimelineKind.GrandPrix) ?? timeline.Entries.FirstOrDefault(e => e.InDays >= 0);
+        if (next == null) return (HomeStatus(league.Status), false);
+        return ($"{next.Title} · {When(next.InDays)}{(next.Kind == TimelineKind.GrandPrix ? $" {league.RaceHour}:00" : "")}", next.InDays == 0);
+    }
+
+    private static string HomeStatus(string status) => status switch
+    {
+        LeagueStatus.StaffNegotiations => "Mercado de personal",
+        LeagueStatus.Preseason => "Pretemporada",
+        LeagueStatus.Season => "Temporada",
+        _ => status,
+    };
+
     public Task<ApiResult<LeagueResponse>> GetLeague(string leagueId)
     {
         if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is not { } l) return Done(NotFound<LeagueResponse>("Liga"));

@@ -55,6 +55,8 @@ public sealed class HttpGameApi : IGameApi
     }
 
     public Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request) => Send<LeagueResponse>(HttpMethod.Post, "/leagues", request);
+    public Task<ApiResult<List<LeagueCardResponse>>> GetLeagueCards(string playerId) =>
+        Send<List<LeagueCardResponse>>(HttpMethod.Get, $"/leagues/cards?playerId={E(playerId)}");
     public Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId) =>
         Send<List<LeagueResponse>>(HttpMethod.Get, playerId == null ? "/leagues" : $"/leagues?playerId={E(playerId)}");
     public Task<ApiResult<LeagueResponse>> GetLeague(string leagueId) => Send<LeagueResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}");

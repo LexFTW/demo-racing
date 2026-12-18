@@ -8,148 +8,236 @@ using Godot;
 
 namespace DemoRacing.Game.Menu;
 
-/// <summary>Inicio: sign in with Google (online leagues) or with a name (offline, on this device).</summary>
+/// <summary>
+/// Inicio: the photo full screen, the logo, one line and "Entrar con Google"; playing offline (a name, on
+/// this device) is a quiet link that swaps in the name field. A manager who signed in before skips it.
+/// </summary>
 public partial class LoginScreen : MenuScreen
 {
     public override bool ShowHeader => false;
+    public override string? Photo => "res://assets/ui/home/search-leagues.jpg";
+
+    private bool _offline;
 
     public override Task Refresh()
     {
         Ui.Clear(this);
-        var row = Ui.HBox(40, this);
-        row.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var margin = new MarginContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        margin.AddThemeConstantOverride("margin_left", 110);
+        AddChild(margin);
+        var col = Ui.VBox(34);
+        col.Alignment = BoxContainer.AlignmentMode.Center;
+        col.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        col.CustomMinimumSize = new Vector2(680, 0);
+        margin.AddChild(col);
 
-        // Card and photo share the width (more for the card), so narrower 16:9 phones keep both readable.
-        var card = Ui.Card(Ui.Panel, null, 46, 40);
-        card.CustomMinimumSize = new Vector2(760, 0);
-        card.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        card.SizeFlagsStretchRatio = 1.2f;
-        row.AddChild(card);
-        var col = Ui.VBox(22, card);
-
-        var logo = new TextureRect
+        col.AddChild(new TextureRect
         {
-            Texture = GD.Load<Texture2D>("res://assets/ui/logo.png"),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspect,
-            CustomMinimumSize = new Vector2(380, 166),
-        };
-        col.AddChild(logo);
-        var appTitle = Ui.Title("Motorsport Manager Simulator 2026", 36);
-        appTitle.AutowrapMode = TextServer.AutowrapMode.Word;
-        appTitle.CustomMinimumSize = new Vector2(300, 0);
-        col.AddChild(appTitle);
-        col.AddChild(Ui.Paragraph("Entra con tu cuenta de Google para jugar ligas online con otros managers, o elige un nombre para jugar sin conexión en este dispositivo."));
+            Texture = GD.Load<Texture2D>("res://assets/ui/logo.png"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspect, CustomMinimumSize = new Vector2(500, 218), SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+        });
+        col.AddChild(Ui.Paragraph("Dirige tu escudería y compite contra tus amigos.", 34, new Color("C9CCD6")));
 
-        Button google = null!;
-        async void Google()
+        if (!_offline)
         {
-            google.Disabled = true;
-            google.Text = Engine.HasSingleton("GoogleSignIn") ? "ENTRANDO CON GOOGLE…" : "ESPERANDO A GOOGLE…  (VUELVE AQUÍ AL TERMINAR)";
-            var r = await GameServices.SignInWithGoogle();
-            if (!IsInstanceValid(google)) return;
-            google.Disabled = false;
-            google.Text = "ENTRAR CON GOOGLE";
-            if (r.IsFailure) { Menu.Toast(r.Error!.Message, MainMenu.ToastKind.Error); return; }
-            Menu.Go(new HomeScreen());
+            Button google = null!;
+            async void Google()
+            {
+                google.Disabled = true;
+                google.Text = Engine.HasSingleton("GoogleSignIn") ? "ENTRANDO…" : "ESPERANDO A GOOGLE…";
+                var r = await GameServices.SignInWithGoogle();
+                if (!IsInstanceValid(google)) return;
+                google.Disabled = false;
+                google.Text = "ENTRAR CON GOOGLE";
+                if (r.IsFailure) { Menu.Toast(r.Error!.Message, MainMenu.ToastKind.Error); return; }
+                Menu.Go(new HomeScreen());
+            }
+            google = Ui.Button("ENTRAR CON GOOGLE", Google, Ui.Variant.Primary, 660, 100);
+            google.AddThemeFontSizeOverride("font_size", 28);
+            // White, as Google's own buttons are.
+            google.AddThemeStyleboxOverride("normal", Ui.Box(Colors.White, 10, 0, 0, null, 0));
+            google.AddThemeStyleboxOverride("hover", Ui.Box(new Color("E8EAED"), 10, 0, 0, null, 0));
+            google.AddThemeStyleboxOverride("pressed", Ui.Box(new Color("D2D5DA"), 10, 0, 0, null, 0));
+            google.AddThemeStyleboxOverride("disabled", Ui.Box(new Color("C9CCD6"), 10, 0, 0, null, 0));
+            foreach (var k in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_disabled_color" }) google.AddThemeColorOverride(k, Ui.Background);
+            google.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            col.AddChild(google);
+            col.AddChild(Link("Jugar sin conexión  ›", () => { _offline = true; _ = Refresh(); }));
         }
-        google = Ui.Button("ENTRAR CON GOOGLE", Google, Ui.Variant.Primary, 0, 76);
-        col.AddChild(google);
-        col.AddChild(Ui.Caption("O JUEGA SIN CONEXIÓN", 16));
-
-        var name = new LineEdit { PlaceholderText = "Nombre de manager", CustomMinimumSize = new Vector2(0, 72), MaxLength = 32 };
-        if (GameServices.Local?.Snapshot.Users.FirstOrDefault(u => !u.IsBot) is { } known) name.Text = known.FullName;
-        col.AddChild(name);
-        async void SignIn()
+        else
         {
-            GameServices.UseLocal();
-            var r = await GameServices.Auth.SignIn(name.Text);
-            if (r.IsFailure) { Menu.Toast(r.Error!.Message, MainMenu.ToastKind.Error); return; }
-            Menu.Go(new HomeScreen());
+            var f = Ui.VBox(10, col);
+            f.AddChild(Ui.Label("NOMBRE DE MANAGER", 22, new Color("C9CCD6"), Ui.Bold));
+            var name = new LineEdit { PlaceholderText = "Tu nombre", CustomMinimumSize = new Vector2(660, 92), MaxLength = 32, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+            name.AddThemeFontSizeOverride("font_size", 32);
+            if (GameServices.Local?.Snapshot.Users.FirstOrDefault(u => !u.IsBot) is { } known) name.Text = known.FullName;
+            f.AddChild(name);
+            async void SignIn()
+            {
+                GameServices.UseLocal();
+                var r = await GameServices.Auth.SignIn(name.Text);
+                if (r.IsFailure) { Menu.Toast(r.Error!.Message, MainMenu.ToastKind.Error); return; }
+                Menu.Go(new HomeScreen());
+            }
+            name.TextSubmitted += _ => SignIn();
+            var go = Ui.Button("EMPEZAR  ›", SignIn, Ui.Variant.Primary, 660, 100);
+            go.AddThemeFontSizeOverride("font_size", 28);
+            go.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            col.AddChild(go);
+            var note = Ui.Paragraph("Las ligas se guardan en este dispositivo. Para jugar online con otros managers, entra con Google.", 22, Ui.TextMuted);
+            note.CustomMinimumSize = new Vector2(660, 0);
+            note.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            col.AddChild(note);
+            col.AddChild(Link("‹  Volver", () => { _offline = false; _ = Refresh(); }));
         }
-        name.TextSubmitted += _ => SignIn();
-        col.AddChild(Ui.Button("JUGAR SIN CONEXIÓN", SignIn, Ui.Variant.Ghost, 0, 68));
-
-        var features = Ui.HBox(26, col);
-        features.AddChild(Feature("LIGAS", "Crea tu campeonato e invita a tus amigos con un código."));
-        features.AddChild(Feature("MERCADO", "Puja por pilotos y negocia con ingenieros y mecánicos."));
-        features.AddChild(Feature("CARRERAS", "Dirige a tus pilotos en directo, vuelta a vuelta."));
-
-        var (hero, heroContent) = Ui.ImageCard("res://assets/ui/home/search-leagues.jpg", Ui.Background, Ui.Border, 40);
-        hero.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        row.AddChild(hero);
-        var hv = Ui.VBox(10, heroContent);
-        hv.Alignment = BoxContainer.AlignmentMode.End;
-        var heroTitle = Ui.Title("Build your legacy", 46);
-        heroTitle.AutowrapMode = TextServer.AutowrapMode.Word;
-        heroTitle.CustomMinimumSize = new Vector2(200, 0);
-        hv.AddChild(heroTitle);
-        hv.AddChild(Ui.Paragraph("Dirige tu escudería, ficha a tus pilotos y compite contra tus amigos.", 22, Ui.Text));
         return Task.CompletedTask;
     }
 
-    private static Control Feature(string title, string text)
+    /// <summary>A quiet text link (a flat button, so it still has a big touch area).</summary>
+    public static Button Link(string text, Action onPressed)
     {
-        var v = Ui.VBox(4);
-        v.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var t = Ui.Label(title, 20, Ui.Primary, Ui.Black);
-        v.AddChild(t);
-        v.AddChild(Ui.Paragraph(text, 18, Ui.TextMuted));
-        return v;
+        var b = new Button { Text = text, Flat = true, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 64), SizeFlagsHorizontal = SizeFlags.ShrinkBegin, Alignment = HorizontalAlignment.Left };
+        b.AddThemeFontSizeOverride("font_size", 26);
+        b.AddThemeColorOverride("font_color", new Color("C9CCD6"));
+        b.AddThemeColorOverride("font_hover_color", Ui.Text);
+        b.Pressed += onPressed;
+        return b;
     }
 }
 
-/// <summary>Mis ligas, plus joining by code, creating a league and a quick race.</summary>
+/// <summary>
+/// Mis ligas: one big card per league in the colour of the manager's team, with what comes next and how he
+/// is doing (the whole card opens it), then "Crear liga", "Unirse con código" and the quick race. Without
+/// leagues, a welcome over the photo.
+/// </summary>
 public partial class HomeScreen : MenuScreen
 {
+    private List<LeagueCardResponse>? _cards;
+    private List<TeamResponse> _teams = new();
+
+    public override string? Photo => _cards is { Count: 0 } ? "res://assets/ui/home/search-leagues.jpg" : null;
+    public override bool PhotoFromLeft => false;
+
     public override async Task Refresh()
     {
-        var leagues = await Menu.Call(Menu.Api.GetLeagues(Menu.User?.UserId)) ?? new();
+        string me = Menu.User?.UserId ?? "";
+        _cards = await Menu.Call(Menu.Api.GetLeagueCards(me)) ?? new();
+        _teams = await Menu.Call(Menu.Api.GetTeams()) ?? new();
         Ui.Clear(this);
+        Menu.UpdatePhoto();
+        if (_cards.Count == 0) { Welcome(); return; }
 
+        AddChild(Ui.Title("Mis ligas", 46));
         var row = Ui.HBox(22, this);
-        row.SizeFlagsVertical = SizeFlags.ExpandFill;
+        row.CustomMinimumSize = new Vector2(0, 740);
+        var strip = Ui.HBox(22);
+        strip.SizeFlagsVertical = SizeFlags.ExpandFill;
+        // Up to three fill the width; more scroll sideways.
+        if (_cards.Count <= 3)
+        {
+            strip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(strip);
+        }
+        else
+        {
+            var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            scroll.AddChild(strip);
+            row.AddChild(scroll);
+        }
+        foreach (var c in _cards) strip.AddChild(LeagueCard(c, _cards.Count <= 3));
 
-        // Left: my leagues.
-        var table = Ui.Card();
-        table.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        table.SizeFlagsStretchRatio = 1.5f;
-        row.AddChild(table);
-        var col = Ui.VBox(12, table);
-        var head = Ui.HBox(12, col);
-        head.AddChild(Ui.Expand(Ui.Title("Mis ligas", 34)));
-        head.AddChild(Ui.Caption($"{leagues.Count} {(leagues.Count == 1 ? "liga" : "ligas")}"));
-        var list = Ui.VBox(10);
-        col.AddChild(Ui.Scroll(list));
-        if (leagues.Count == 0)
-            list.AddChild(Ui.Paragraph("Todavía no participas en ninguna liga. Crea una o únete con un código de invitación."));
-        foreach (var league in leagues) list.AddChild(LeagueRow(league));
-
-        // Right: actions.
-        var actions = Ui.VBox(18, row);
-        actions.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        actions.AddChild(ActionCard("Crear una liga", "Crea tu propia competición, invita a tus amigos y dirige tu propio campeonato.",
-            "CREAR LIGA", Ui.Primary, () => Menu.Go(new CreateLeagueScreen()), "res://assets/ui/home/create-league.jpg"));
-        actions.AddChild(ActionCard("Unirse a una liga", "¿Te han pasado un código? Entra en su liga y elige escudería.",
-            "INTRODUCIR CÓDIGO", Ui.Secondary, OpenJoin, "res://assets/ui/home/search-leagues.jpg"));
-        actions.AddChild(ActionCard("Carrera rápida", "Un Gran Premio suelto: libres, clasificación y carrera.",
-            "CORRER", Ui.Warning, () => Menu.LaunchRace(null, null, null)));
+        var side = Ui.VBox(18, row);
+        side.CustomMinimumSize = new Vector2(380, 0);
+        var create = Ui.Button("+   CREAR LIGA", () => Menu.Go(new CreateLeagueScreen()), Ui.Variant.Ghost, 380, 0);
+        create.SizeFlagsVertical = SizeFlags.ExpandFill;
+        create.AddThemeFontSizeOverride("font_size", 30);
+        side.AddChild(create);
+        side.AddChild(Ui.Button("UNIRSE CON CÓDIGO", OpenJoin, Ui.Variant.Secondary, 380, 96));
+        side.AddChild(Ui.Button("CARRERA RÁPIDA", () => Menu.LaunchRace(null, null, null), Ui.Variant.Secondary, 380, 96));
     }
 
-    private Control LeagueRow(LeagueResponse league)
+    private void Welcome()
     {
-        var card = Ui.Card(Ui.Surface, null, 18, 12);
-        var h = Ui.HBox(18, card);
-        h.AddChild(Ui.Badge(Initials(league.Name), Ui.Primary, 64, true));
-        var info = Ui.VBox(2, h);
-        info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        info.AddChild(Ui.Label(league.Name, 26, Ui.Text, Ui.Bold));
-        info.AddChild(Ui.Label(league.Description ?? "Temporada actual", 18, Ui.TextMuted));
-        h.AddChild(Ui.Label($"{league.Players.Count} / {league.MaxPlayers}", 22, Ui.TextSecondary, Ui.Bold));
-        h.AddChild(StatusPill(league.Status));
-        h.AddChild(Ui.Button("ACCEDER  ›", () => Open(league), Ui.Variant.Secondary, 190, 60));
-        return card;
+        var center = new CenterContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        AddChild(center);
+        var v = Ui.VBox(26, center);
+        v.AddChild(Ui.Label("Tu primera temporada te espera", 68, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        v.AddChild(Ui.Label("Crea una liga e invita a tus amigos, o entra en la de alguien con su código.", 30, new Color("C9CCD6"), null, HorizontalAlignment.Center));
+        var b = Ui.HBox(24, v);
+        b.Alignment = BoxContainer.AlignmentMode.Center;
+        b.AddChild(Ui.Button("+  CREAR LIGA", () => Menu.Go(new CreateLeagueScreen()), Ui.Variant.Primary, 450, 104));
+        b.AddChild(Ui.Button("UNIRSE CON CÓDIGO", OpenJoin, Ui.Variant.Secondary, 450, 104));
+        var link = LoginScreen.Link("o prueba una carrera rápida  ›", () => Menu.LaunchRace(null, null, null));
+        link.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        v.AddChild(link);
+    }
+
+    /// <summary>A league: the team's colour and initials on top, then the league, what's next and the standing.</summary>
+    private Control LeagueCard(LeagueCardResponse c, bool fill)
+    {
+        var team = c.TeamId != null ? _teams.FirstOrDefault(t => t.Id == c.TeamId) : null;
+        var color = team != null ? new Color(team.Branding.PrimaryColor) : Ui.SurfaceLight;
+        var ink = color.Luminance > 0.55f ? Ui.Background : Ui.Text;
+        var button = new Button { FocusMode = FocusModeEnum.None, ClipContents = true, SizeFlagsVertical = SizeFlags.ExpandFill };
+        button.CustomMinimumSize = new Vector2(fill ? 300 : 440, 0);
+        if (fill) button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        button.AddThemeStyleboxOverride("normal", Ui.Box(Ui.Panel, 16, 0, 0, Ui.Border));
+        button.AddThemeStyleboxOverride("hover", Ui.Box(Ui.Surface, 16, 0, 0, color));
+        button.AddThemeStyleboxOverride("pressed", Ui.Box(Ui.Surface, 16, 0, 0, color));
+        button.Pressed += () => Open(c.League);
+        var v = Ui.VBox(0, button);
+        v.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        v.MouseFilter = MouseFilterEnum.Ignore;
+
+        var band = new PanelContainer { CustomMinimumSize = new Vector2(0, 210), MouseFilter = MouseFilterEnum.Ignore };
+        var bandBox = Ui.Box(color, 16, 0, 0, null, 0);
+        bandBox.CornerRadiusBottomLeft = bandBox.CornerRadiusBottomRight = 0;
+        band.AddThemeStyleboxOverride("panel", bandBox);
+        v.AddChild(band);
+        var bm = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+        foreach (var (side, px) in new[] { ("left", 30), ("right", 30), ("bottom", 18), ("top", 18) }) bm.AddThemeConstantOverride("margin_" + side, px);
+        band.AddChild(bm);
+        var bh = Ui.HBox(12, bm);
+        var abbr = Ui.Label(team?.Branding.Abbreviation ?? "?", 92, ink, Ui.Black);
+        abbr.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+        bh.AddChild(abbr);
+        var tn = Ui.Label(team?.Name ?? "Sin escudería", 24, ink, Ui.Bold, HorizontalAlignment.Right);
+        tn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        tn.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+        bh.AddChild(tn);
+
+        var body = new MarginContainer { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+        foreach (var (side, px) in new[] { ("left", 30), ("right", 30), ("bottom", 26), ("top", 24) }) body.AddThemeConstantOverride("margin_" + side, px);
+        v.AddChild(body);
+        var bv = Ui.VBox(10, body);
+        var name = Ui.Label(c.League.Name, 38, Ui.Text, Ui.Black);
+        name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        name.CustomMinimumSize = new Vector2(200, 0);
+        bv.AddChild(name);
+        bv.AddChild(Ui.Label($"T{c.League.SeasonNumber} · {c.League.Players.Count} / {c.League.MaxPlayers} managers", 23, Ui.TextSecondary));
+        var next = Ui.Label(c.Next, 26, c.Urgent ? Ui.Warning : Ui.Text, Ui.Bold);
+        next.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        next.CustomMinimumSize = new Vector2(200, 0);
+        bv.AddChild(next);
+        bv.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+        var foot = Ui.HBox(12, bv);
+        var pos = Ui.VBox(0, foot);
+        pos.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        if (c.Position > 0)
+        {
+            pos.AddChild(Ui.Label($"{c.Position}.º", 66, Ui.Text, Ui.Black));
+            pos.AddChild(Ui.Label("MUNDIAL DE CONSTRUCTORES", 18, Ui.TextSecondary, Ui.Bold));
+        }
+        else pos.AddChild(Ui.Label(c.League.Status == LeagueStatus.Waiting ? "ESPERANDO" : "SIN EMPEZAR", 20, Ui.TextMuted, Ui.Bold));
+        if (c.Messages > 0)
+        {
+            var badge = Ui.Card(Ui.Primary, null, 16, 4);
+            badge.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+            badge.AddChild(Ui.Label($"{c.Messages} mensaje{(c.Messages > 1 ? "s" : "")}", 22, Ui.Text, Ui.Bold));
+            foot.AddChild(badge);
+        }
+        foreach (var n in button.FindChildren("*", "", true, false).OfType<Control>()) n.MouseFilter = MouseFilterEnum.Ignore;
+        return button;
     }
 
     public static string StatusLabel(string status) => status switch

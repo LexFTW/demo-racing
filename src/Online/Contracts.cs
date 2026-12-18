@@ -1014,6 +1014,23 @@ public sealed class TimelineEntry
     public string Detail { get; set; } = "";
 }
 
+/// <summary>A league as "Mis ligas" shows it to one manager: his team, what comes next, how he's doing.</summary>
+public sealed class LeagueCardResponse
+{
+    public LeagueResponse League { get; set; } = new();
+    /// <summary>His team in the league (null while he has none).</summary>
+    public string? LeagueTeamId { get; set; }
+    public string? TeamId { get; set; }
+    /// <summary>What comes next: "GP de Mónaco · mañana", "Subasta · ronda 2 cierra en 14 h"…</summary>
+    public string Next { get; set; } = "";
+    /// <summary>True when the next thing asks for him (a round closing, a race today, a team to pick).</summary>
+    public bool Urgent { get; set; }
+    /// <summary>His place in the constructors' table (0 before any race).</summary>
+    public int Position { get; set; }
+    /// <summary>Messages to decide plus unread notices.</summary>
+    public int Messages { get; set; }
+}
+
 public sealed class TimelineResponse
 {
     public string LeagueId { get; set; } = "";

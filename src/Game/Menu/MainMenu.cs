@@ -28,6 +28,11 @@ public abstract partial class MenuScreen : VBoxContainer
     public virtual void OnRealtime(RealtimeMessage message) { }
 
     public virtual bool ShowHeader => true;
+
+    /// <summary>A photo behind the whole screen (Inicio, Mis ligas while empty), or none.</summary>
+    public virtual string? Photo => null;
+    /// <summary>The photo darkened from the left (true, text on the left) or all over.</summary>
+    public virtual bool PhotoFromLeft => true;
 }
 
 /// <summary>
@@ -45,6 +50,7 @@ public partial class MainMenu : Control
     private BusyIndicator _busy = null!;
     private VBoxContainer _toasts = null!;
     private MenuScreen? _screen;
+    private Control _photo = null!;
     private readonly List<(Control Item, double Born)> _toastItems = new();
     private double _time;
     private string? _realtimeLeague;
@@ -69,6 +75,9 @@ public partial class MainMenu : Control
         Theme = Ui.BuildTheme();
         AddChild(new MenuAudio());
         AddChild(new Backdrop { AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore });
+        _photo = new Control { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        _photo.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(_photo);
 
         _root = new MarginContainer();
         _root.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -177,6 +186,30 @@ public partial class MainMenu : Control
         return bar;
     }
 
+    /// <summary>The screen's full-bleed photo, darkened so its text reads.</summary>
+    public void UpdatePhoto()
+    {
+        Ui.Clear(_photo);
+        _photo.Visible = _screen?.Photo is { } path && ResourceLoader.Exists(path);
+        if (!_photo.Visible) return;
+        var tex = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>(_screen!.Photo), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        tex.SetAnchorsPreset(LayoutPreset.FullRect);
+        _photo.AddChild(tex);
+        Control shade = _screen.PhotoFromLeft
+            ? new GradientShade { Tint = Ui.Background, MouseFilter = MouseFilterEnum.Ignore }
+            : new ColorRect { Color = new Color(Ui.Background, 0.86f), MouseFilter = MouseFilterEnum.Ignore };
+        shade.SetAnchorsPreset(LayoutPreset.FullRect);
+        _photo.AddChild(shade);
+        var stripe = new ColorRect { Color = Ui.Primary, MouseFilter = MouseFilterEnum.Ignore };
+        stripe.SetAnchorsPreset(LayoutPreset.BottomWide);
+        stripe.OffsetTop = -8;
+        _photo.AddChild(stripe);
+    }
+
     private void UpdateHeader()
     {
         _header.Visible = _screen?.ShowHeader != false;
@@ -240,6 +273,7 @@ public partial class MainMenu : Control
         screen.Attach(this);
         _content.AddChild(screen);
         UpdateHeader();
+        UpdatePhoto();
         string? league = screen.LeagueId;
         if (league != _realtimeLeague)
         {
