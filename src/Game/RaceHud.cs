@@ -902,6 +902,13 @@ public partial class RaceHud : CanvasLayer
             right += (int)((window.X - safe.End.X) * sx);
             bottom += (int)((window.Y - safe.End.Y) * sy);
         }
+        if (OS.HasFeature("mobile") && window.Y > 0)
+        {
+            // Rounded screen corners aren't in the safe area: keep the sides clear of them.
+            int corner = Menu.MainMenu.RoundedCornerMargin(window, sx);
+            left = Math.Max(left, corner);
+            right = Math.Max(right, corner);
+        }
         _root.AddThemeConstantOverride("margin_left", left);
         _root.AddThemeConstantOverride("margin_top", top);
         _root.AddThemeConstantOverride("margin_right", right);

@@ -141,6 +141,13 @@ public partial class MainMenu : Control
         return Mathf.Clamp(usable / (stretch * MenuDesignWidth), 0.82f, GraphicsSettings.UiScale);
     }
 
+    /// <summary>
+    /// Side margin (canvas pixels) that keeps the menus out of a phone's rounded corners: about 6 % of the
+    /// screen's short side (the corners' radius on most phones), whatever the safe area says.
+    /// </summary>
+    public static int RoundedCornerMargin(Vector2I screen, float canvasPerPixel) =>
+        (int)(Math.Min(screen.X, screen.Y) * 0.06f * canvasPerPixel);
+
     private void ApplySafeArea()
     {
         var safe = DisplayServer.GetDisplaySafeArea();
@@ -154,6 +161,13 @@ public partial class MainMenu : Control
             top = Math.Max(top, (int)(safe.Position.Y * sy) + 4);
             right = Math.Max(right, (int)((screen.X - safe.End.X) * sx) + 8);
             bottom = Math.Max(bottom, (int)((screen.Y - safe.End.Y) * sy) + 4);
+        }
+        if (OS.HasFeature("mobile") && screen.Y > 0)
+        {
+            // Rounded screen corners aren't in the safe area: keep the sides clear of them.
+            int corner = RoundedCornerMargin(screen, sx);
+            left = Math.Max(left, corner);
+            right = Math.Max(right, corner);
         }
         _root.AddThemeConstantOverride("margin_left", left);
         _root.AddThemeConstantOverride("margin_top", top);
