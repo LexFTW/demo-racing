@@ -12,16 +12,36 @@ namespace DemoRacing.Game.Menu;
 /// <summary>
 /// Updating the game from inside it: at start the app asks the server (GET /version) for the latest
 /// published build. A newer one is offered (MÁS TARDE / ACTUALIZAR); when the online game has changed
-/// (another protocol) it is required to play online, and offline play stays open. ACTUALIZAR downloads the
-/// APK into the app's files and hands it to Android's installer (the AppUpdater plugin): it goes in over
-/// this one, keeping the session and the leagues. Off Android it opens the download in the browser.
+/// (another protocol) it is required to play online, and offline play stays open.
+///
+/// ACTUALIZAR hands the download to Android (the AppUpdater plugin and its DownloadManager): it carries on
+/// with the game in the background or the phone locked, with its progress in the notifications. When it is
+/// done the installer opens, at once if the game is in front or as soon as the player comes back to it, and
+/// puts the new version over this one, keeping the session and the leagues. A download already started is
+/// remembered (user://update.cfg) if the game is closed. Apps built before the background download (or
+/// without the plugin) download inside the game; off Android the browser does it.
 /// </summary>
 public static class AppUpdate
 {
     private const string ApkPath = "user://update.apk";
+    private const string StatePath = "user://update.cfg";
     private static bool _checked;
     private static bool _downloading;
     private static VersionResponse? _info;
+
+    /// <summary>The background download under way (or finished, waiting to be installed).</summary>
+    internal sealed record Pending(long Id, int Build, string File);
+    internal static Pending? Current;
+    /// <summary>The dialog's progress line and bar, while it is open.</summary>
+    internal static Label? StatusLabel;
+    internal static ProgressBar? Bar;
+    internal static Button? GoButton;
+
+    internal static GodotObject? Plugin =>
+        OS.GetName() == "Android" && Engine.HasSingleton("AppUpdater") ? Engine.GetSingleton("AppUpdater") : null;
+
+    /// <summary>The plugin can download in the background (apps from this version on).</summary>
+    private static bool Background => Plugin is { } p && p.HasMethod("startDownload");
 
     private static async Task<VersionResponse?> Fetch()
     {
@@ -36,11 +56,12 @@ public static class AppUpdate
         _checked = true;
         // An update left over from last time (installed or not) is no use now.
         if (FileAccess.FileExists(ApkPath)) DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(ApkPath));
+        LoadPending(menu.GetTree());
         _info = await Fetch();
         if (_info == null || !GodotObject.IsInstanceValid(menu)) return;
         if (_info.Protocol != GameVersion.Protocol && GameServices.IsOnline) Show(menu, true);
-        // Development builds (0, from the editor) don't nag.
-        else if (GameServices.Build > 0 && _info.LatestBuild > GameServices.Build && _info.ApkUrl != null) Show(menu, false);
+        // Development builds (0, from the editor) don't nag; neither does one already downloading.
+        else if (GameServices.Build > 0 && _info.LatestBuild > GameServices.Build && _info.ApkUrl != null && Current?.Build != _info.LatestBuild) Show(menu, false);
     }
 
     /// <summary>The server turned this app away: it has to update to play online.</summary>
@@ -49,6 +70,39 @@ public static class AppUpdate
         if (_info?.ApkUrl == null) _info = await Fetch() ?? _info;
         if (GodotObject.IsInstanceValid(menu)) Show(menu, true);
     }
+
+    // ---------- The download in the background, remembered ----------
+
+    private static void LoadPending(SceneTree tree)
+    {
+        var cfg = new ConfigFile();
+        if (cfg.Load(StatePath) != Error.Ok) return;
+        long id = (long)cfg.GetValue("update", "id", -1L);
+        int build = (int)cfg.GetValue("update", "build", 0);
+        string file = (string)cfg.GetValue("update", "file", "");
+        if (id < 0 || Plugin == null) { ClearPending(); return; }
+        // Already on that version (or a newer one): the download is done with.
+        if (build <= GameServices.Build) { Plugin.Call("cancelDownload", id); ClearPending(); return; }
+        Current = new Pending(id, build, file);
+        UpdateWatcher.Ensure(tree);
+    }
+
+    private static void SavePending(Pending p)
+    {
+        var cfg = new ConfigFile();
+        cfg.SetValue("update", "id", p.Id);
+        cfg.SetValue("update", "build", p.Build);
+        cfg.SetValue("update", "file", p.File);
+        cfg.Save(StatePath);
+    }
+
+    internal static void ClearPending()
+    {
+        Current = null;
+        if (FileAccess.FileExists(StatePath)) DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(StatePath));
+    }
+
+    // ---------- The dialog ----------
 
     private static void Show(MainMenu menu, bool required)
     {
@@ -77,6 +131,9 @@ public static class AppUpdate
         Button go = null!;
         go = Ui.Button("ACTUALIZAR", () => Download(menu, status, bar, go), Ui.Variant.Primary, 320, 80);
         buttons.AddChild(go);
+        StatusLabel = status;
+        Bar = bar;
+        GoButton = go;
         if (_info?.ApkUrl == null)
         {
             go.Disabled = true;
@@ -84,26 +141,50 @@ public static class AppUpdate
             status.Text = "Todavía no hay una versión publicada para descargar. Vuelve a intentarlo en un rato.";
         }
         menu.OpenDialog(v, 1100, required ? "ACTUALIZACIÓN NECESARIA" : "VERSIÓN NUEVA");
+        // A download already under way for this version: show how it goes.
+        if (Current != null && Current.Build == _info?.LatestBuild) UpdateWatcher.Ensure(menu.GetTree())?.PollNow();
     }
 
-    private static async void Download(MainMenu menu, Label status, ProgressBar bar, Button go)
+    private static void Download(MainMenu menu, Label status, ProgressBar bar, Button go)
     {
         if (_downloading || _info?.ApkUrl is not { } url) return;
         status.Visible = true;
+        var plugin = Plugin;
         // Off Android (or an app built without the plugin): the browser downloads it.
-        if (OS.GetName() != "Android" || !Engine.HasSingleton("AppUpdater"))
+        if (plugin == null)
         {
             OS.ShellOpen(url);
             status.Text = "Se ha abierto la descarga en el navegador.";
             return;
         }
-        var plugin = Engine.GetSingleton("AppUpdater");
         if (!plugin.Call("canInstall").AsBool())
         {
             status.Text = "Android pide permiso para que Demo Racing instale su actualización: actívalo en la pantalla que se abre y vuelve a pulsar ACTUALIZAR.";
             plugin.Call("openInstallSettings");
             return;
         }
+        if (!Background) { DownloadHere(plugin, url, status, bar, go); return; }
+        // The same version downloading or downloaded already: pick it up.
+        if (Current != null && Current.Build == _info.LatestBuild)
+        {
+            UpdateWatcher.Ensure(menu.GetTree())?.PollNow(reopen: true);
+            return;
+        }
+        if (Current != null) plugin.Call("cancelDownload", Current.Id);
+        string file = $"demo-racing-{_info.LatestBuild}.apk";
+        long id = plugin.Call("startDownload", url, file, $"Demo Racing · {(_info.LatestName ?? "versión nueva")}").AsInt64();
+        if (id < 0) { status.Text = "Android no ha podido empezar la descarga."; return; }
+        Current = new Pending(id, _info.LatestBuild, file);
+        SavePending(Current);
+        go.Disabled = true;
+        bar.Visible = true;
+        status.Text = "Descargando… Puedes salir del juego o bloquear el móvil: la descarga sigue y la instalación se abre al volver.";
+        UpdateWatcher.Ensure(menu.GetTree());
+    }
+
+    /// <summary>Apps from before the background download: the game downloads it itself (in front).</summary>
+    private static async void DownloadHere(GodotObject plugin, string url, Label status, ProgressBar bar, Button go)
+    {
         _downloading = true;
         go.Disabled = true;
         bar.Visible = true;
@@ -127,7 +208,7 @@ public static class AppUpdate
                     if (GodotObject.IsInstanceValid(status))
                     {
                         bar.Value = total > 0 ? (double)done / total : 0;
-                        status.Text = total > 0 ? $"Descargando… {done / 1048576.0:0.0} de {total / 1048576.0:0.0} MB" : $"Descargando… {done / 1048576.0:0.0} MB";
+                        status.Text = Progress(done, total);
                     }
                 }
             }
@@ -143,6 +224,86 @@ public static class AppUpdate
         {
             _downloading = false;
             if (GodotObject.IsInstanceValid(go)) go.Disabled = false;
+        }
+    }
+
+    internal static string Progress(long done, long total) =>
+        total > 0 ? $"Descargando… {done / 1048576.0:0.0} de {total / 1048576.0:0.0} MB" : $"Descargando… {done / 1048576.0:0.0} MB";
+}
+
+/// <summary>
+/// Follows the background download (once a second, in any scene, and as soon as the game comes back to the
+/// front): updates the dialog if it is open, and opens the installer when the download is done.
+/// </summary>
+public partial class UpdateWatcher : Node
+{
+    private double _wait;
+    private long _installedFor = -1;
+
+    /// <summary>The watcher (one, kept across scenes), while there is a download to follow.</summary>
+    public static UpdateWatcher? Ensure(SceneTree tree)
+    {
+        if (AppUpdate.Current == null) return null;
+        var existing = tree.Root.GetNodeOrNull<UpdateWatcher>("UpdateWatcher");
+        if (existing != null) return existing;
+        var w = new UpdateWatcher { Name = "UpdateWatcher", ProcessMode = ProcessModeEnum.Always };
+        tree.Root.CallDeferred(Node.MethodName.AddChild, w);
+        return w;
+    }
+
+    public override void _Process(double delta)
+    {
+        if ((_wait -= delta) > 0) return;
+        _wait = 1;
+        PollNow();
+    }
+
+    public override void _Notification(int what)
+    {
+        // Back in the game (the download may have finished meanwhile): look now.
+        if (what == NotificationApplicationResumed || what == NotificationApplicationFocusIn) _wait = 0;
+    }
+
+    /// <param name="reopen">Open the installer again even if it was opened for this download already (the player asked).</param>
+    public void PollNow(bool reopen = false)
+    {
+        var p = AppUpdate.Current;
+        var plugin = AppUpdate.Plugin;
+        if (p == null || plugin == null) { QueueFree(); return; }
+        var d = plugin.Call("downloadStatus", p.Id).AsGodotDictionary();
+        string status = d["status"].AsString();
+        long done = d["done"].AsInt64(), total = d["total"].AsInt64();
+        var label = AppUpdate.StatusLabel;
+        var bar = AppUpdate.Bar;
+        bool shown = label != null && IsInstanceValid(label) && label.IsInsideTree();
+        if (shown)
+        {
+            label!.Visible = true;
+            bar!.Visible = status is "running" or "pending" or "paused" or "done";
+            bar.Value = total > 0 ? (double)done / total : status == "done" ? 1 : 0;
+        }
+        switch (status)
+        {
+            case "done":
+                if (shown) label!.Text = "Descargado. Confirma la instalación en la pantalla de Android.";
+                if (_installedFor != p.Id || reopen)
+                {
+                    _installedFor = p.Id;
+                    if (!plugin.Call("installDownload", p.Id, p.File).AsBool() && shown) label!.Text = "No se ha podido abrir el instalador de Android.";
+                }
+                if (AppUpdate.GoButton is { } go && IsInstanceValid(go)) { go.Disabled = false; go.Text = "INSTALAR"; }
+                break;
+            case "failed":
+            case "unknown":
+                if (shown) label!.Text = "La descarga ha fallado. Pulsa ACTUALIZAR para intentarlo de nuevo.";
+                if (AppUpdate.GoButton is { } again && IsInstanceValid(again)) again.Disabled = false;
+                AppUpdate.ClearPending();
+                QueueFree();
+                break;
+            default:
+                if (shown) label!.Text = AppUpdate.Progress(done, total) + (status == "paused" ? " (en pausa: esperando conexión)" : "") +
+                    "\nPuedes salir del juego o bloquear el móvil: la descarga sigue y la instalación se abre al volver.";
+                break;
         }
     }
 }
