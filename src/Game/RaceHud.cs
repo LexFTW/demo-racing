@@ -906,8 +906,8 @@ public partial class RaceHud : CanvasLayer
         {
             // Rounded screen corners aren't in the safe area: keep the sides clear of them.
             int corner = Menu.MainMenu.RoundedCornerMargin(window, sx);
-            left = Math.Max(left, corner);
-            right = Math.Max(right, corner);
+            // The same on both sides (the notch's side sets it), so the content sits centred.
+            left = right = Math.Max(corner, Math.Max(left, right));
         }
         _root.AddThemeConstantOverride("margin_left", left);
         _root.AddThemeConstantOverride("margin_top", top);
