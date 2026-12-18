@@ -77,29 +77,83 @@ public partial class LeagueScreen : MenuScreen
     private TeamResponse? Team(string? teamId) => _teams.FirstOrDefault(t => t.Id == teamId);
     private TeamResponse? TeamOfLeagueTeam(string? leagueTeamId) => Team(_leagueTeams.FirstOrDefault(t => t.Id == leagueTeamId)?.TeamId);
 
+    /// <summary>When the league's data was last loaded, and whether something changed since (a realtime event).</summary>
+    private DateTime _loadedAt = DateTime.MinValue;
+    private bool _stale = true;
+    /// <summary>Changing tabs reuses the data loaded this long ago; older, it reloads in the background.</summary>
+    private const double CacheSeconds = 45;
+    /// <summary>The real teams (branding, names) never change: loaded once per run.</summary>
+    private static List<TeamResponse>? _teamCatalog;
+    private int _refreshId;
+
+    private bool Fresh => _league != null && !_stale && (DateTime.UtcNow - _loadedAt).TotalSeconds < CacheSeconds;
+
+    /// <summary>
+    /// Loads everything the league pages show, in two waves of parallel requests (the second needs your team):
+    /// three round trips instead of one per request.
+    /// </summary>
     public override async Task Refresh()
     {
-        _league = await Menu.Call(Menu.Api.GetLeague(_leagueId));
+        int id = ++_refreshId;
+        _stale = false;
+        string? myId = MyTeam?.Id;
+        var leagueT = Menu.Call(Menu.Api.GetLeague(_leagueId));
+        var teamsT = Menu.Call(Menu.Api.GetLeagueTeams(_leagueId));
+        var catalogT = _teamCatalog != null ? Task.FromResult<List<TeamResponse>?>(_teamCatalog) : Menu.Call(Menu.Api.GetTeams());
+        var participantsT = Menu.Call(Menu.Api.GetParticipants(_leagueId));
+        var staffT = Menu.Call(Menu.Api.GetStaffMarket(_leagueId));
+        var driversT = Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false);
+        var seasonT = Menu.Call(Menu.Api.GetSeason(_leagueId), false);
+        var carsT = Menu.Call(Menu.Api.GetLeagueCars(_leagueId), false);
+        await Task.WhenAll(leagueT, teamsT, catalogT, participantsT, staffT, driversT, seasonT, carsT);
+        if (id != _refreshId) return; // a newer load is under way
+        _league = leagueT.Result;
         if (_league == null) { Menu.Go(new HomeScreen()); return; }
         if (_league.Status == LeagueStatus.Waiting) { Menu.Go(new LobbyScreen(_leagueId)); return; }
-        _leagueTeams = await Menu.Call(Menu.Api.GetLeagueTeams(_leagueId)) ?? new();
-        _teams = await Menu.Call(Menu.Api.GetTeams()) ?? new();
-        _participants = await Menu.Call(Menu.Api.GetParticipants(_leagueId)) ?? new();
-        _staff = await Menu.Call(Menu.Api.GetStaffMarket(_leagueId)) ?? new();
+        _leagueTeams = teamsT.Result ?? new();
+        _teams = catalogT.Result ?? new();
+        if (_teams.Count > 0) _teamCatalog = _teams;
+        _participants = participantsT.Result ?? new();
+        _staff = staffT.Result ?? new();
         if (_staff.Count == 0) _staff = await Menu.Call(Menu.Api.GenerateStaff(_leagueId), false) ?? new();
-        _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? new();
-        _season = await Menu.Call(Menu.Api.GetSeason(_leagueId), false);
-        await LoadCars();
-        _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
-        _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
-        ArmRaceClock();
-        await LoadMessages();
+        _drivers = driversT.Result ?? new();
+        _season = seasonT.Result;
+        _cars = carsT.Result ?? new();
+        CarDecals.UseLeague(_cars);
+
         if (AuctionPhase) _page = Page.Auctions;
         else if (_page == Page.Auctions) _page = Page.DriverMarket;
+        var mine = MyTeam;
+        var devT = mine != null ? Menu.Call(Menu.Api.GetDevelopment(_leagueId, mine.Id), false) : Task.FromResult<DevelopmentResponse?>(null);
+        var eraT = Menu.Call(Menu.Api.GetEra(_leagueId, mine?.Id), false);
+        var timelineT = Menu.Call(Menu.Api.GetTimeline(_leagueId, mine?.Id), false);
+        await Task.WhenAll(devT, eraT, timelineT, LoadMessages(), LoadPageData());
+        if (id != _refreshId) return;
+        _dev = devT.Result;
+        _era = eraT.Result;
+        _timeline = timelineT.Result;
+        _loadedAt = DateTime.UtcNow;
+        ArmRaceClock();
+        Build();
+    }
+
+    /// <summary>What only some pages need (sponsors, the transfer market, the auction).</summary>
+    private async Task LoadPageData()
+    {
         if (_page == Page.Sponsors) await LoadSponsors();
         if (_page == Page.DriverMarket) await LoadMarket();
         if (AuctionPhase) await LoadAuctions();
+    }
+
+    /// <summary>A tab: shown at once from what is loaded (only its own extra data is fetched); if the data is old
+    /// or something changed, it reloads behind it.</summary>
+    private async Task Show()
+    {
+        if (_league == null) { await Refresh(); return; }
+        bool fresh = Fresh;
+        if (_page is Page.Sponsors or Page.DriverMarket) await LoadPageData();
         Build();
+        if (!fresh) await Refresh();
     }
 
     /// <summary>The league's first stage: until the driver auction ends, it is all there is.</summary>
@@ -117,6 +171,8 @@ public partial class LeagueScreen : MenuScreen
 
     public override void OnRealtime(RealtimeMessage message)
     {
+        // Something changed in the league: the next tab reloads behind the page.
+        _stale = true;
         switch (message.Type)
         {
             case "DriverBidPlaced":
@@ -339,7 +395,7 @@ public partial class LeagueScreen : MenuScreen
     private void Go(Page page)
     {
         _page = page;
-        _ = Refresh();
+        _ = Show();
     }
 
     private string DriverName(string driverId) =>

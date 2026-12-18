@@ -29,13 +29,6 @@ public partial class LeagueScreen
     private Dictionary<string, double> GridPace(Dictionary<CarStat, double> weights) =>
         CarDevelopment.GridPace(_cars.Select(c => (c.CarId, (IReadOnlyDictionary<CarStat, double>)StatsOf(c), c.SimulatorLevel)).ToList(), weights, CurrentEra);
 
-    private async System.Threading.Tasks.Task LoadCars()
-    {
-        _cars = await Menu.Call(Menu.Api.GetLeagueCars(_leagueId), false) ?? new();
-        CarDecals.UseLeague(_cars);
-        if (MyTeam is { } mine) _dev = await Menu.Call(Menu.Api.GetDevelopment(_leagueId, mine.Id), false);
-    }
-
     private static Dictionary<CarStat, double> StatsOf(LeagueCarResponse car) =>
         CarDevelopment.Stats.ToDictionary(s => s, s => car.Stats.TryGetValue(s.ToString(), out var v) ? v : 0);
 

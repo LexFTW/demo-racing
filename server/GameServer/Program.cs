@@ -42,6 +42,13 @@ builder.Services.AddHostedService<LiveRaceLoop>();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Env("PORT") ?? "8080"}");
 
 var app = builder.Build();
+// The state goes to Supabase behind the requests (see SupabaseStore); what is pending is written on shutdown.
+if (store is SupabaseStore supabaseStore)
+{
+    var stopWriter = new CancellationTokenSource();
+    var writer = Task.Run(() => supabaseStore.RunWriter(stopWriter.Token, e => app.Logger.LogError(e, "Saving the state failed")));
+    app.Lifetime.ApplicationStopping.Register(() => { stopWriter.Cancel(); writer.Wait(TimeSpan.FromSeconds(15)); });
+}
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
 // An app on another protocol can't play online: it is told to update (GET /version says where).
