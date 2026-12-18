@@ -18,8 +18,8 @@ public sealed class RaceEngine : IRaceSession
 
 	/// <summary>Real-world interval (seconds) at which the host should call <see cref="Tick"/> (30 Hz).</summary>
 	public const double TickIntervalSeconds = 1.0 / 30;
-	/// <summary>Race time runs this many times faster than real time at 1x.</summary>
-	public const double TimeScale = 3;
+	/// <summary>Race time against real time at 1x: real seconds, as on TV (speed it up with <see cref="Speeds"/>).</summary>
+	public const double TimeScale = 1;
 	/// <summary>Simulated race-seconds advanced per tick at 1x speed.</summary>
 	private const double BaseDtSeconds = TickIntervalSeconds * TimeScale;
 	private const double YellowDurationSeconds = 6;
@@ -27,7 +27,11 @@ public sealed class RaceEngine : IRaceSession
 	/// <summary>Grid slot spacing in track units (two columns, so ~5 m between cars in the same column); a circuit can use less (<see cref="TrackLibrary.GridSlotUnits"/>).</summary>
 	public const double GridSlotTrackUnits = 26;
 
-	public static readonly int[] Speeds = { 1, 2, 4, 8 };
+	public static readonly int[] Speeds = { 1, 2, 4, 8, 16 };
+	/// <summary>Simulated seconds per tick when a session is simulated straight to its end (as quick as ever).</summary>
+	private const double SimulateDtSeconds = 0.8;
+	private double? _dtOverride;
+	private double Dt => _dtOverride ?? BaseDtSeconds * Speed;
 
 	private readonly RaceSimulationConfig _config;
 	private readonly RaceStatusMachine _status = new();
@@ -233,6 +237,7 @@ public sealed class RaceEngine : IRaceSession
 		_session?.AutoRunPlayerCars();
 		int saved = Speed;
 		Speed = Speeds[^1];
+		_dtOverride = SimulateDtSeconds;
 		IsRunning = true;
 		for (int i = 0; i < maxTicks && !IsFinished; i++)
 		{
@@ -240,6 +245,7 @@ public sealed class RaceEngine : IRaceSession
 			Tick();
 			IsRunning = !IsFinished;
 		}
+		_dtOverride = null;
 		Speed = saved;
 		IsRunning = false;
 		Publish();
@@ -397,7 +403,7 @@ public sealed class RaceEngine : IRaceSession
 		}
 
 		bool scActive = _status.Status == RaceStatus.SafetyCar;
-		double dt = BaseDtSeconds * Speed;
+		double dt = Dt;
 
 		_elapsed += dt;
 		int lapNow = Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap));
@@ -450,7 +456,7 @@ public sealed class RaceEngine : IRaceSession
 	/// <summary>Practice / qualifying tick: no flags, no safety car, the director runs the clock.</summary>
 	private void TickTimed()
 	{
-		double dt = BaseDtSeconds * Speed;
+		double dt = Dt;
 		_elapsed += dt;
 		StepWeather(dt);
 		_session!.Wetness = _weather.Wetness;

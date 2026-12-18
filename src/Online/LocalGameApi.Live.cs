@@ -20,8 +20,8 @@ public sealed partial class LocalGameApi
     /// <summary>Server ticks a second (as <see cref="RaceEngine.TickIntervalSeconds"/>).</summary>
     public const int LiveTicksPerSecond = 30;
 
-    /// <summary>Simulation speed of each session online (fixed: nobody can pause or speed up the others).</summary>
-    public static int LiveSpeed(SessionType s) => s == SessionType.Race ? 1 : 2;
+    /// <summary>Simulation speed of each session online: real time, fixed (nobody can pause or speed up the others).</summary>
+    public static int LiveSpeed(SessionType s) => 1;
 
     /// <summary>A frame every 3 ticks (10 a second); every 4 s a full one.</summary>
     private const int FrameEvery = 3;

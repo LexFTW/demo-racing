@@ -16,6 +16,22 @@ void Check(bool ok, string what)
     if (!ok) failures++;
 }
 
+if (args.Contains("fb"))
+{
+    var track = TrackLibrary.Get("melbourne-circuit");
+    var engine = new RaceEngine(new RaceSimulationConfig(42, track.Id, 30, "ferrari", SessionType.Practice), track);
+    RaceSnapshot? last = null;
+    engine.SnapshotPublished += x => last = x;
+    engine.Start();
+    foreach (var c in engine.PlayerCars()) Console.WriteLine($"send {c.CarId}: {engine.SendOut(c.CarId, TyreCompound.Medium)}");
+    for (int i = 0; i < 6000; i++) engine.Tick();
+    foreach (var c in last!.Cars.Where(c => c.TeamId == "ferrari")) Console.WriteLine($"{c.CarId} lap {c.Lap} garage {c.InGarage} fb {(c.Feedback == null ? "null" : $"{c.Feedback.Satisfaction:0} areas {c.Feedback.Areas.Count}")}");
+    var json = System.Text.Json.JsonSerializer.Serialize(last.Cars.Where(c => c.TeamId == "ferrari").ToList(), LiveJson.Options);
+    var back = System.Text.Json.JsonSerializer.Deserialize<List<RaceCarState>>(json, LiveJson.Options)!;
+    foreach (var c in back) Console.WriteLine($"roundtrip {c.CarId} fb {(c.Feedback == null ? "null" : $"{c.Feedback.Satisfaction:0} areas {c.Feedback.Areas.Count} low {c.Feedback.Areas[0].WindowLow:0.00}")}");
+    return 0;
+}
+
 if (args.Contains("bench"))
 {
     // How much CPU a live weekend takes on the server: ms per tick (30 ticks per real second at 1x).
@@ -453,7 +469,7 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     // Qualifying
     var q = Session(SessionType.Qualifying, null, setup);
     int intermissions = 0; ticks = 0;
-    q.SetSpeed(8); q.Start(); q.AutoRunPlayerCars();
+    q.SetSpeed(RaceEngine.Speeds[^1]); q.Start(); q.AutoRunPlayerCars();
     while (!q.IsFinished && ticks++ < 200_000)
     {
         if (q.InIntermission) { intermissions++; q.ContinueSession(); }
@@ -472,7 +488,9 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
 
     var q2 = Session(SessionType.Qualifying, null, setup);
     q2.SimulateToEnd();
-    Check(q2.Classification().SequenceEqual(grid), $"{id}: simulated qualifying is deterministic");
+    var q3 = Session(SessionType.Qualifying, null, setup);
+    q3.SimulateToEnd();
+    Check(q2.Classification().SequenceEqual(q3.Classification()), $"{id}: simulated qualifying is deterministic");
 
     // Race from that grid
     var race = Session(SessionType.Race, grid, setup);
@@ -487,17 +505,17 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
 // Player in practice: send a car out on hards, call it back in.
 {
     var e = new RaceEngine(new RaceSimulationConfig(3, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), TrackLibrary.Get("barcelona-circuit"));
-    e.SetSpeed(8); e.Start();
+    e.SetSpeed(RaceEngine.Speeds[^1]); e.Start();
     var id = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
     bool sent = e.SendOut(id, TyreCompound.Hard);
-    for (int i = 0; i < 400; i++) e.Tick();
+    for (int i = 0; i < 600; i++) e.Tick();
     var me = e.LastSnapshot!.Cars.First(c => c.CarId == id);
     Check(sent && !me.InGarage && me.TyreCompound == TyreCompound.Hard && me.BestLap > 0, $"player sends a car out on hards and it sets a time ({SessionDirector.FormatLap(me.BestLap)})");
     e.CallIn(id);
     int t = 0;
-    while (!e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage && t++ < 400) e.Tick();
+    while (!e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage && t++ < 600) e.Tick();
     var back = e.LastSnapshot!.Cars.First(c => c.CarId == id);
-    for (int i = 0; i < 300; i++) e.Tick();
+    for (int i = 0; i < 450; i++) e.Tick();
     Check(back.InGarage && e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage, "called-in car returns to the garage and stays there");
 }
 
@@ -524,11 +542,11 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     double Best(Func<CarSetup, CarSetup> pick)
     {
         var e = new RaceEngine(new RaceSimulationConfig(4, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), track);
-        e.SetSpeed(8); e.Start();
+        e.SetSpeed(RaceEngine.Speeds[^1]); e.Start();
         var id = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
         e.SetSetup(id, pick(e.IdealSetup(id)));
         e.SendOut(id, TyreCompound.Medium);
-        for (int i = 0; i < 500; i++) e.Tick();
+        for (int i = 0; i < 750; i++) e.Tick();
         return e.LastSnapshot!.Cars.First(c => c.CarId == id).BestLap;
     }
     double good = Best(i => i), bad = Best(i => new CarSetup(1 - i.FrontWing, 1 - i.RearWing, 1 - i.Suspension, 1 - i.Camber, 1 - i.Gearbox));
