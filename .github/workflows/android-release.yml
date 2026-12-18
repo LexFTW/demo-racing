@@ -4,8 +4,8 @@
 #
 # Repository secrets (Settings → Secrets and variables → Actions), the same keystore as the installed app:
 #   ANDROID_KEYSTORE_BASE64    the release keystore, base64 (tools/set_release_secrets.ps1 does it)
-#   ANDROID_KEYSTORE_ALIAS     its key alias
-#   ANDROID_KEYSTORE_PASSWORD  its password
+#   ANDROID_KEYSTORE_ALIAS     its key alias (default: androiddebugkey, Godot's debug keystore)
+#   ANDROID_KEYSTORE_PASSWORD  its password (default: android, Godot's debug keystore)
 name: Android release
 
 on:
@@ -51,8 +51,8 @@ jobs:
           ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KS" ] || [ -z "$ALIAS" ] || [ -z "$PASS" ]; then
-            echo "::error::Faltan los secretos ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_ALIAS y ANDROID_KEYSTORE_PASSWORD (ver tools/set_release_secrets.ps1)"
+          if [ -z "$KS" ]; then
+            echo "::error::Falta el secreto ANDROID_KEYSTORE_BASE64 (ver tools/set_release_secrets.ps1)"
             exit 1
           fi
 
@@ -122,8 +122,8 @@ jobs:
       - name: Export the APK
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS || 'androiddebugkey' }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
         run: |
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
           export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/release.keystore"
