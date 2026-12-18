@@ -260,18 +260,18 @@ public partial class LeagueScreen
         var t = Ui.VBox(0, h);
         t.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         t.AddChild(Ui.Label("LIGA DE PRUEBAS", 18, Ui.Warning, Ui.Bold));
-        t.AddChild(Ui.Label("Adelanta el próximo GP: la sala previa se abre al minuto", 17, Ui.TextSecondary));
+        t.AddChild(Ui.Label("Adelanta el próximo GP: la sala previa se abre ya", 17, Ui.TextSecondary));
         Button soon = null!;
-        soon = Ui.Button($"GP EN {LocalGameApi.LobbyMinutes + 1} MIN", async () =>
+        soon = Ui.Button($"GP EN {LocalGameApi.TestRaceMinutes} MIN", async () =>
         {
             soon.Disabled = true;
-            var r = await Menu.Call(Menu.Api.BringRaceForward(_leagueId, MyTeam?.Id, LocalGameApi.LobbyMinutes + 1));
+            var r = await Menu.Call(Menu.Api.BringRaceForward(_leagueId, MyTeam?.Id, LocalGameApi.TestRaceMinutes));
             if (!IsInstanceValid(soon)) return;
             soon.Disabled = false;
             if (r != null)
             {
                 LobbiesShown.Remove($"{_leagueId}:{r.NextGpRound}");
-                Menu.Toast($"Gran Premio a las {r.RaceStartsAt}: la sala previa se abre en un minuto", MainMenu.ToastKind.Success);
+                Menu.Toast($"Gran Premio a las {r.RaceStartsAt}: la sala previa ya está abierta", MainMenu.ToastKind.Success);
                 await Refresh();
             }
         }, Ui.Variant.Secondary, 240, 66);

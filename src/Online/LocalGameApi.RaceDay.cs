@@ -16,6 +16,9 @@ public sealed partial class LocalGameApi
     /// <summary>Minutes before the start that the lobby opens.</summary>
     public const int LobbyMinutes = 10;
 
+    /// <summary>Test leagues: how soon "bring the GP forward" starts it (the lobby opens at once).</summary>
+    public const int TestRaceMinutes = 2;
+
     /// <summary>A manager counts as in the lobby while he pinged it this recently.</summary>
     private static readonly TimeSpan LobbyPresence = TimeSpan.FromSeconds(40);
 
