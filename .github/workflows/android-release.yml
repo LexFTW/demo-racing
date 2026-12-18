@@ -16,7 +16,6 @@ on:
       - "tests/**"
       - "tools/**"
       - "**.md"
-      - ".github/**"
   workflow_dispatch:
 
 concurrency:
