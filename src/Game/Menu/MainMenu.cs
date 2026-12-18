@@ -111,7 +111,7 @@ public partial class MainMenu : Control
         if (User == null) Go(new LoginScreen());
         else if (GameSession.LeagueId is { } leagueId) { GameSession.Clear(); Go(new LeagueScreen(leagueId)); }
         else { GameSession.Clear(); Go(new HomeScreen()); }
-        AppUpdate.CheckOnce(this);
+        AppUpdate.CheckOnce(GetTree());
     }
 
     public override void _ExitTree()
@@ -195,6 +195,8 @@ public partial class MainMenu : Control
         _serverLabel = Ui.Caption(GameServices.ServerLabel, 16);
         bar.AddChild(_serverLabel);
         bar.AddChild(Ui.Spacer());
+        // The update downloading (or ready to install), when there is one.
+        bar.AddChild(new UpdateBadge());
         _userBox = Ui.HBox(14, bar);
         // Settings and signing out live in one menu.
         bar.AddChild(Ui.Button("MENÚ", OpenSettings, Ui.Variant.Ghost, 130, 52));
@@ -362,7 +364,12 @@ public partial class MainMenu : Control
         finally { _busy.End(); }
         if (result.IsSuccess) return result.Value;
         // The server plays another version of the online game: this app has to update first.
-        if (result.Error?.Name == GameVersion.UpgradeRequired) { AppUpdate.ShowRequired(this); return null; }
+        if (result.Error?.Name == GameVersion.UpgradeRequired)
+        {
+            if (AppUpdate.State == AppUpdate.Phase.None) Toast("Hay una versión nueva del juego: se está descargando para que puedas jugar online", ToastKind.Info);
+            AppUpdate.OnUpgradeRequired(GetTree());
+            return null;
+        }
         if (toastOnError) Toast(result.Error?.Message ?? "Ha ocurrido un error inesperado", ToastKind.Error);
         return null;
     }
