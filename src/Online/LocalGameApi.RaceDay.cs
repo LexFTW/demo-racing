@@ -67,6 +67,15 @@ public sealed partial class LocalGameApi
         return Done(ApiResult<RaceLobbyResponse>.Ok(lobby));
     }
 
+    /// <summary>Closes the auction's current round now (local leagues, and test leagues online).</summary>
+    public Task<ApiResult<List<DriverAuctionResponse>>> CloseAuctionRound(string leagueId)
+    {
+        if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is not { } league) return Done(NotFound<List<DriverAuctionResponse>>("Liga"));
+        if (Online && !league.TestMode) return Done(Conflict<List<DriverAuctionResponse>>("Solo en las ligas de pruebas"));
+        CatchUp(league);
+        return AdvanceAuctionRound(leagueId);
+    }
+
     /// <summary>Test leagues: skips to the next race day and starts its Grand Prix in a few minutes.</summary>
     public Task<ApiResult<TimelineResponse>> BringRaceForward(string leagueId, string? leagueTeamId, int minutes)
     {

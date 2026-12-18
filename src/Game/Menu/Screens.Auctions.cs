@@ -105,10 +105,11 @@ public partial class LeagueScreen
             top.AddChild(budget);
         }
         top.AddChild(Ui.Button("?", () => Tutorial.Show(Menu, Tutorial.AuctionId, "Subasta de pilotos", Tutorial.Auction), Ui.Variant.Ghost, 74, 74));
-        if (open != null && GameServices.Local is { } local)
+        // Local leagues, and the creator of a test league online, can close the round by hand.
+        if (open != null && (Menu.Api.IsLocal || _league is { TestMode: true } l && l.OwnerId == Menu.User?.UserId))
             top.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA  ›" : "RESOLVER  ›", async () =>
             {
-                var r = await Menu.Call(local.AdvanceAuctionRound(_leagueId));
+                var r = await Menu.Call(Menu.Api.CloseAuctionRound(_leagueId));
                 if (r != null) await Refresh();
             }, Ui.Variant.Ghost, 260, 74));
 

@@ -1489,6 +1489,9 @@ void RaceLobbyChecks()
     api.StartLeague(league.Id).Wait();
     var tl = api.GetTimeline(league.Id, teams[0].Id).Result.Value!;
     Check(tl.LiveRace && tl.CanSkip, "online test leagues have live races and can skip days");
+    var round0 = api.Snapshot.Extras.First(x => x.LeagueId == league.Id).AuctionRound;
+    Check(api.CloseAuctionRound(league.Id).Result.IsSuccess && api.Snapshot.Extras.First(x => x.LeagueId == league.Id).AuctionRound == round0 + 1,
+        "test leagues close the auction round by hand");
     var soon = api.BringRaceForward(league.Id, teams[0].Id, 11).Result;
     Check(soon.IsSuccess && soon.Value!.RaceToday && !soon.Value.LobbyOpen && !soon.Value.RaceOpen && soon.Value.RaceStartsIn is >= 650 and <= 660,
         $"bringing the GP forward: race day, starts in 11 min ({soon.Error?.Message ?? soon.Value!.RaceStartsIn?.ToString()})");
@@ -1506,6 +1509,7 @@ void RaceLobbyChecks()
     tl = api.GetTimeline(league.Id, teams[0].Id).Result.Value!;
     Check(tl.RaceOpen && tl.RaceStartsIn <= 0, "at its time the Grand Prix starts");
     var realTl = api.GetTimeline(real.Id, null).Result.Value!;
+    Check(!api.CloseAuctionRound(real.Id).Result.IsSuccess, "a real online league can't close auction rounds");
     Check(!realTl.CanSkip && realTl.LiveRace && !api.BringRaceForward(real.Id, null, 11).Result.IsSuccess, "a real online league can't skip days or bring the GP forward");
 }
 

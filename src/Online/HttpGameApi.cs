@@ -58,6 +58,8 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<RaceLobbyResponse>> GetRaceLobby(string leagueId) => Send<RaceLobbyResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/race-lobby");
     public Task<ApiResult<RaceLobbyResponse>> EnterRaceLobby(string leagueId, RaceLobbyRequest req) =>
         Send<RaceLobbyResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(req.LeagueTeamId)}/race-lobby", req);
+    public Task<ApiResult<List<DriverAuctionResponse>>> CloseAuctionRound(string leagueId) =>
+        Send<List<DriverAuctionResponse>>(HttpMethod.Post, $"/leagues/{E(leagueId)}/test/auction-round");
     public Task<ApiResult<TimelineResponse>> BringRaceForward(string leagueId, string? leagueTeamId, int minutes) =>
         Send<TimelineResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/test/race-soon?minutes={minutes}{(leagueTeamId == null ? "" : $"&leagueTeamId={E(leagueTeamId)}")}");
     public Task<ApiResult<List<LeagueCardResponse>>> GetLeagueCards(string playerId) =>

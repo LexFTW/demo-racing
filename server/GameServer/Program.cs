@@ -255,6 +255,8 @@ app.MapGet("/leagues/{id}/timeline", (HttpContext ctx, string id) => Signed(ctx,
 // Online the server keeps the time: no skipping days (but in test leagues, by their creator).
 app.MapPost("/leagues/{id}/time/advance", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
     Reply(await api.AdvanceTime(id, Q(ctx, "leagueTeamId")))));
+app.MapPost("/leagues/{id}/test/auction-round", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
+    Reply(await api.CloseAuctionRound(id))));
 app.MapPost("/leagues/{id}/test/race-soon", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
     Reply(await api.BringRaceForward(id, Q(ctx, "leagueTeamId"), int.TryParse(Q(ctx, "minutes"), out var m) ? m : LocalGameApi.LobbyMinutes + 1))));
 
