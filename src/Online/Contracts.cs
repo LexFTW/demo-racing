@@ -1067,6 +1067,8 @@ public sealed class TimelineResponse
     public string? RaceStartsAt { get; set; }
     /// <summary>The lobby before the Grand Prix is open (its last minutes, and while it runs).</summary>
     public bool LobbyOpen { get; set; }
+    /// <summary>The weekend is being run live right now (online): join it.</summary>
+    public bool LiveNow { get; set; }
 }
 
 /// <summary>The lobby before a live Grand Prix: who is in, who is ready, and when it starts.</summary>

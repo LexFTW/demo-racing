@@ -16,6 +16,30 @@ void Check(bool ok, string what)
     if (!ok) failures++;
 }
 
+if (args.Contains("bench"))
+{
+    // How much CPU a live weekend takes on the server: ms per tick (30 ticks per real second at 1x).
+    var track = TrackLibrary.Get("albert-park-circuit");
+    foreach (var session in new[] { SessionType.Practice, SessionType.Qualifying, SessionType.Race })
+    {
+        var engine = new RaceEngine(new RaceSimulationConfig(42, track.Id, 30, "ferrari", session), track);
+        engine.AutoRunPlayerCars();
+        engine.Start();
+        int ticks = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!engine.IsFinished && ticks < 400000)
+        {
+            if (engine.InIntermission) { engine.ContinueSession(); engine.AutoRunPlayerCars(); }
+            if (!engine.IsRunning) engine.Resume();
+            engine.Tick();
+            ticks++;
+        }
+        sw.Stop();
+        Console.WriteLine($"{session}: {ticks} ticks ({ticks / 30.0 / 60:F1} min at 1x), {sw.Elapsed.TotalMilliseconds / ticks:F3} ms/tick, {sw.Elapsed.TotalMilliseconds / ticks * 30 / 10:F1} % of a core at 1x");
+    }
+    return 0;
+}
+
 if (args.Contains("gridfit"))
 {
     foreach (var t in TrackLibrary.All.Values)
@@ -33,6 +57,7 @@ NoticeChecks();
 ContractChecks();
 RosterSyncChecks();
 RaceLobbyChecks();
+LiveWeekendChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -1511,6 +1536,101 @@ void RaceLobbyChecks()
     var realTl = api.GetTimeline(real.Id, null).Result.Value!;
     Check(!api.CloseAuctionRound(real.Id).Result.IsSuccess, "a real online league can't close auction rounds");
     Check(!realTl.CanSkip && realTl.LiveRace && !api.BringRaceForward(real.Id, null, 11).Result.IsSuccess, "a real online league can't skip days or bring the GP forward");
+}
+
+void LiveWeekendChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now, Online = true };
+    var me = api.RegisterUser("user-live", "Alexis");
+    var mate = api.RegisterUser("user-live-2", "Andrea");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Directo", MaxPlayers = 4, OwnerId = me.UserId, TestMode = true }).Result.Value!;
+    var teams = api.GetLeagueTeams(league.Id).Result.Value!;
+    api.AssignPlayer(league.Id, teams[0].Id, me.UserId).Wait();
+    api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = mate.UserId }).Wait();
+    api.AssignPlayer(league.Id, teams[1].Id, mate.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    api.BringRaceForward(league.Id, null, 5).Wait();
+    now = now.AddMinutes(1);
+    api.EnterRaceLobby(league.Id, new RaceLobbyRequest { LeagueTeamId = teams[0].Id, Ready = true }).Wait();
+    var frames = new List<(int Bytes, LiveFrame Frame)>();
+    var types = new HashSet<string>();
+    // A manager's phone watching it: the frames played back a tick at a time.
+    var remote = new RemoteRace(api, league.Id, teams[0].Id, teams[0].TeamId, LeagueRaceSetup.TotalLaps);
+    var shown = new List<RaceSnapshot>();
+    var stagesSeen = new List<string>();
+    remote.SnapshotPublished += shown.Add;
+    remote.StageChanged += stagesSeen.Add;
+    api.Published += (id, m) =>
+    {
+        types.Add(m.Type);
+        if (m.Type != "LiveFrame") return;
+        var f = System.Text.Json.JsonSerializer.Deserialize<LiveFrame>(m.Payload, LiveJson.Options)!;
+        frames.Add((m.Payload.GetRawText().Length, f));
+        remote.Receive(f);
+    };
+    api.TickLive(30);
+    Check(frames.Count == 0, "before the start nothing runs");
+    now = now.AddMinutes(5);
+    api.EnterRaceLobby(league.Id, new RaceLobbyRequest { LeagueTeamId = teams[0].Id, Ready = true }).Wait();
+    api.TickLive(30);
+    Check(types.Contains("LiveStarted") && api.GetTimeline(league.Id, teams[0].Id).Result.Value!.LiveNow, "at its hour the live weekend starts");
+    var first = frames.First(f => f.Frame.Full).Frame;
+    Check(first.Stage == LiveStage.Practice && first.HumanTeams.SequenceEqual(new[] { teams[0].TeamId }) && first.States!.Count == 22,
+        "practice first; the manager in the lobby drives his cars, the absent one's go to the AI");
+    string mine = first.States!.First(c => c.TeamId == teams[0].TeamId).CarId;
+    string theirs = first.States!.First(c => c.TeamId == teams[1].TeamId).CarId;
+    Check(api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, CarId = mine, Kind = "send-out", Compound = TyreCompound.Medium }).Result.IsSuccess,
+        "a manager sends his car out");
+    Check(!api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, CarId = theirs, Kind = "call-in" }).Result.IsSuccess, "but not someone else's");
+    Check(!api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, CarId = theirs, Kind = "call-in" }).Result.IsSuccess
+          && api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, Kind = "ping" }).Result.IsSuccess,
+        "a manager who came late watches this session (and drives from the next one)");
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    double worstStep = 0;
+    bool ordered = false;
+    for (int i = 0; i < 200000 && api.GetLive(league.Id).Result.Value is { Done: false }; i++)
+    {
+        for (int k = 0; k < 10; k++)
+        {
+            api.TickLive(3);
+            for (int j = 0; j < 3; j++)
+            {
+                var before = shown.LastOrDefault()?.Cars.FirstOrDefault(c => c.CarId == mine);
+                remote.Tick();
+                var after = shown.LastOrDefault()?.Cars.FirstOrDefault(c => c.CarId == mine);
+                if (remote.Stage == LiveStage.Race && before != null && after != null && !after.PitLane && !before.PitLane && after.Status == CarStatus.Racing)
+                {
+                    double dp = Math.Abs(after.Progress - before.Progress);
+                    worstStep = Math.Max(worstStep, Math.Min(dp, 1 - dp));
+                }
+            }
+        }
+        if (!ordered && remote.Stage == LiveStage.Race && remote.Driving && shown.LastOrDefault()?.Status == RaceStatus.Racing)
+        {
+            remote.SetDriverMode(mine, DriverMode.Push);
+            ordered = remote.PlayerOrders(mine)?.Mode == DriverMode.Push;
+        }
+        if (i % 20 == 0)
+        {
+            api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, Kind = "ping" }).Wait();
+            api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, Kind = "ping" }).Wait();
+        }
+    }
+    sw.Stop();
+    var stages = frames.Select(f => f.Frame.Stage).Distinct().ToList();
+    Check(stages.SequenceEqual(new[] { LiveStage.Practice, LiveStage.Qualifying, LiveStage.Race }), $"practice, qualifying and race ({string.Join(",", stages)})");
+    Check(frames.Any(f => f.Frame.Break?.Contains("clasificación") == true) && frames.Any(f => f.Frame.Break?.Contains("carrera") == true), "breaks between sessions and a strategy window");
+    Check(frames.Last(f => f.Frame.Stage == LiveStage.Race && f.Frame.Full).Frame.HumanTeams.Count == 2, "the manager who came late drives in the race");
+    Check(stagesSeen.SequenceEqual(new[] { LiveStage.Practice, LiveStage.Qualifying, LiveStage.Race }) && shown.Count > 10000,
+        $"the phone plays the weekend back, session by session ({shown.Count} snapshots)");
+    Check(worstStep < 0.01, $"smoothly: the car never jumps (largest step {worstStep:F4} laps a tick)");
+    Check(ordered, "an order shows on the phone at once");
+    var season = api.GetSeason(league.Id).Result.Value!;
+    Check(season.Races.Count == 1 && frames.Last().Frame.Done, "the flag saves one result for the league");
+    var pos = frames.Where(f => !f.Frame.Full).Select(f => f.Bytes).DefaultIfEmpty().Average();
+    var full = frames.Where(f => f.Frame.Full).Select(f => f.Bytes).DefaultIfEmpty().Average();
+    Console.WriteLine($"     live: {frames.Count} frames, {pos:F0} B per frame, {full:F0} B per full frame, ~{(pos * 10 + full / 2) / 1024:F1} KB/s per manager; {sw.ElapsedMilliseconds} ms for the weekend");
 }
 
 void RosterSyncChecks()

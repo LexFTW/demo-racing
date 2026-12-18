@@ -446,7 +446,8 @@ public partial class RaceHud : CanvasLayer
         var h = new HFlowContainer { CustomMinimumSize = new Vector2(860, 0), Alignment = FlowContainer.AlignmentMode.Center };
         h.AddThemeConstantOverride("h_separation", 8);
         h.AddThemeConstantOverride("v_separation", 8);
-        h.AddChild(Pill("CIRCUITO  ›", () => { _menu.Visible = false; TrackCycled?.Invoke(); }, 200));
+        _trackPill = Pill("CIRCUITO  ›", () => { _menu.Visible = false; TrackCycled?.Invoke(); }, 200);
+        h.AddChild(_trackPill);
         _dofButton = Pill("DESENFOQUE: NO", () => DepthOfFieldToggled?.Invoke(), 230);
         h.AddChild(_dofButton);
         _soundButton = Pill("SONIDO: SÍ", () => SoundToggled?.Invoke(), 190);
@@ -455,8 +456,10 @@ public partial class RaceHud : CanvasLayer
         h.AddChild(_qualityButton);
         _fpsButton = Pill("FPS: 60", () => FpsCycled?.Invoke(), 140);
         h.AddChild(_fpsButton);
-        h.AddChild(Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230));
-        h.AddChild(Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170));
+        _simulatePill = Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230);
+        h.AddChild(_simulatePill);
+        _newGpPill = Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170);
+        h.AddChild(_newGpPill);
         h.AddChild(Pill("MENÚ PRINCIPAL", () => { _menu.Visible = false; MainMenuRequested?.Invoke(); }, 230));
         _climateButton = Pill("CLIMA: SEGÚN CIRCUITO", () => { _menu.Visible = false; ClimateCycled?.Invoke(); }, 300);
         h.AddChild(_climateButton);
@@ -918,6 +921,28 @@ public partial class RaceHud : CanvasLayer
 
     public void SetSound(bool on) => _soundButton.Text = on ? "SONIDO: SÍ" : "SONIDO: NO";
     public void SetDepthOfField(bool on) => _dofButton.Text = on ? "DESENFOQUE: SÍ" : "DESENFOQUE: NO";
+
+    private Button _trackPill = null!, _simulatePill = null!, _newGpPill = null!;
+    private bool _live;
+
+    /// <summary>
+    /// A live online weekend: the server runs it for every manager, so there is no pause, speed, circuit,
+    /// weather, simulate or new GP here; the button after a session says when the next one starts.
+    /// </summary>
+    public void SetLive(bool live)
+    {
+        _live = live;
+        _pauseButton.Visible = !live;
+        _speedButton.Visible = !live;
+        _trackPill.Visible = _simulatePill.Visible = _newGpPill.Visible = _climateButton.Visible = !live;
+    }
+
+    /// <summary>Live weekends: what the results button says (null = its usual text, enabled).</summary>
+    public void SetResultsWait(string? text)
+    {
+        _resultsButton.Disabled = text != null;
+        if (text != null) _resultsButton.Text = text;
+    }
 
     public void SetRunning(bool running, bool finished)
     {

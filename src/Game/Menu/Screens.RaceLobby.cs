@@ -244,7 +244,9 @@ public partial class LeagueScreen
     {
         if (SecondsToStart > 0 || NextRound is not { } round || MyTeam is not { } mine || _league == null) return;
         CloseLobby(false);
-        GoToRace(() => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), round.TrackId, round.Round, Cars(), _league.EraId, Trained()));
+        // Online: the server runs the weekend, the race scene joins it.
+        string? live = _timeline?.LiveRace == true ? mine.Id : null;
+        GoToRace(() => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), round.TrackId, round.Round, Cars(), _league.EraId, Trained(), live));
     }
 
     // ---------- Test leagues ----------

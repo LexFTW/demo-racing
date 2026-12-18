@@ -14,7 +14,6 @@ namespace DemoRacing.Server;
 public sealed class GameHost
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, WebSocket>> _sockets = new();
 
     public LocalGameApi Api { get; }
 
@@ -48,11 +47,29 @@ public sealed class GameHost
 
     // ---------- Realtime: /ws/leagues/{id} ----------
 
+    /// <summary>A connected phone: its socket and what is waiting to be sent to it, in order (one send at a time).</summary>
+    private sealed class Client
+    {
+        public required WebSocket Socket;
+        public readonly System.Threading.Channels.Channel<byte[]> Out =
+            System.Threading.Channels.Channel.CreateBounded<byte[]>(new System.Threading.Channels.BoundedChannelOptions(48)
+            {
+                // A phone that can't keep up loses the oldest frames, not the server's memory.
+                FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+            });
+    }
+
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, Client>> _clients = new();
+
     public async Task Serve(string leagueId, WebSocket socket, CancellationToken ct)
     {
         var id = Guid.NewGuid();
-        var room = _sockets.GetOrAdd(leagueId, _ => new());
-        room[id] = socket;
+        var client = new Client { Socket = socket };
+        var room = _clients.GetOrAdd(leagueId, _ => new());
+        room[id] = client;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var sender = Send(client, stop.Token);
         var buffer = new byte[1024];
         try
         {
@@ -67,24 +84,32 @@ public sealed class GameHost
         finally
         {
             room.TryRemove(id, out _);
+            stop.Cancel();
+            try { await sender; } catch (OperationCanceledException) { }
             if (socket.State == WebSocketState.Open)
                 try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); } catch (WebSocketException) { }
         }
     }
 
-    private async Task Broadcast(string leagueId, RealtimeMessage msg)
+    private static async Task Send(Client client, CancellationToken ct)
     {
-        if (!_sockets.TryGetValue(leagueId, out var room) || room.IsEmpty) return;
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg, Json.Options));
-        foreach (var (id, s) in room)
+        try
         {
-            try
+            await foreach (var bytes in client.Out.Reader.ReadAllAsync(ct))
             {
-                if (s.State == WebSocketState.Open) await s.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
-                else room.TryRemove(id, out _);
+                if (client.Socket.State != WebSocketState.Open) return;
+                await client.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
             }
-            catch (WebSocketException) { room.TryRemove(id, out _); }
         }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or InvalidOperationException) { }
+    }
+
+    private Task Broadcast(string leagueId, RealtimeMessage msg)
+    {
+        if (!_clients.TryGetValue(leagueId, out var room) || room.IsEmpty) return Task.CompletedTask;
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg, Json.Options));
+        foreach (var (_, c) in room) c.Out.Writer.TryWrite(bytes);
+        return Task.CompletedTask;
     }
 }
 
@@ -132,5 +157,33 @@ public sealed class LeagueClock : BackgroundService
             }
             catch (Exception e) { _log.LogError(e, "League clock tick failed"); }
         } while (await timer.WaitForNextTickAsync(ct));
+    }
+}
+
+/// <summary>
+/// The live Grands Prix online (<see cref="LocalGameApi.TickLive"/>): 30 ticks a second of real time for the
+/// weekends running, and once a second a look for the ones due to start.
+/// </summary>
+public sealed class LiveRaceLoop : BackgroundService
+{
+    private readonly GameHost _host;
+    private readonly ILogger<LiveRaceLoop> _log;
+    public LiveRaceLoop(GameHost host, ILogger<LiveRaceLoop> log) { _host = host; _log = log; }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long done = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(10, ct); } catch (OperationCanceledException) { break; }
+            long due = (long)(clock.Elapsed.TotalSeconds * LocalGameApi.LiveTicksPerSecond);
+            int ticks = (int)Math.Min(due - done, 10);
+            if (ticks <= 0) continue;
+            // Fell far behind (the machine was busy): don't try to catch it all up at once.
+            done = due;
+            try { await _host.Run(() => { _host.Api.TickLive(ticks); return Task.FromResult(0); }); }
+            catch (Exception e) { _log.LogError(e, "Live race tick failed"); }
+        }
     }
 }

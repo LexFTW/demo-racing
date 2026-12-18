@@ -18,6 +18,7 @@ public partial class RaceHud
     public event Action<Dictionary<string, StrategyOption>>? StrategyConfirmed;
 
     private Control? _picker;
+    private Label? _pickerNote;
     private readonly Dictionary<string, StrategyOption> _picked = new();
 
     public bool StrategyPickerOpen => _picker != null;
@@ -48,6 +49,10 @@ public partial class RaceHud
         var subtitle = Text($"{totalLaps} vueltas · elige neumático de salida y paradas para cada piloto", _bold, 16, Muted);
         subtitle.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(subtitle);
+        _pickerNote = Text("", _bold, 18, Amber);
+        _pickerNote.HorizontalAlignment = HorizontalAlignment.Center;
+        _pickerNote.Visible = false;
+        inner.AddChild(_pickerNote);
 
         var columns = Box(new HBoxContainer(), 22);
         double best = options.Min(o => o.Seconds);
@@ -105,6 +110,15 @@ public partial class RaceHud
     {
         _picker?.QueueFree();
         _picker = null;
+        _pickerNote = null;
+    }
+
+    /// <summary>A line under the title (a live race: how long is left to choose).</summary>
+    public void SetStrategyNote(string text)
+    {
+        if (_pickerNote == null) return;
+        _pickerNote.Text = text;
+        _pickerNote.Visible = text.Length > 0;
     }
 
     private Button OptionButton(StrategyOption option, double delta, bool recommended, ButtonGroup group)

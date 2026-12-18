@@ -22,7 +22,10 @@ public partial class RaceController : Node3D
 
     private static readonly string[] TrackOrder = LeagueCalendar.DefaultOrder.ToArray();
 
-    private RaceEngine _engine = null!;
+    private IRaceSession _engine = null!;
+    /// <summary>A live online weekend: the server runs it, this scene shows it and sends the orders.</summary>
+    private RemoteRace? _remote;
+    private bool Live => _remote != null;
     private TrackLayout? _layout;
     private Node3D _world = null!;
     private Node3D _carsRoot = null!;
@@ -202,7 +205,7 @@ public partial class RaceController : Node3D
         _hud.RestartRequested += () =>
         {
             // A scored league round ends the weekend: back to the league, which shows the report.
-            if (_leagueReported) { GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene); return; }
+            if (_leagueReported || Live) { GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene); return; }
             Seed++;
             StartRace();
         };
@@ -216,19 +219,109 @@ public partial class RaceController : Node3D
         // The set-up screen pauses the session while it is open (and resumes it if it was running).
         _hud.SetupPanelToggled += open =>
         {
+            if (Live) return;
             if (open && _engine.IsRunning) { _pausedForSetup = true; _engine.Pause(); _hud.SetRunning(false, false); }
             else if (!open && _pausedForSetup) { _pausedForSetup = false; _engine.Resume(); _hud.SetRunning(_engine.IsRunning, _engine.IsFinished); }
         };
         _hud.SimulateRequested += SimulateCurrentSession;
         _hud.ClimateCycled += () =>
         {
+            if (Live) return;
             Climate = (ClimateMode)(((int)Climate + 1) % 3);
             StartRace();
         };
         _hud.MainMenuRequested += () => GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene);
         _hud.SetCameraMode(_camera.Mode);
 
-        StartRace();
+        if (Menu.GameSession.Live && Menu.GameSession.LeagueId is { } liveLeague && Menu.GameSession.LeagueTeamId is { } liveTeam)
+            StartLive(liveLeague, liveTeam);
+        else StartRace();
+    }
+
+    // ---------- A live online weekend ----------
+
+    /// <summary>Joins the weekend the server is running for the league: the same cars every manager sees.</summary>
+    private void StartLive(string leagueId, string leagueTeamId)
+    {
+        TotalLaps = LeagueRaceSetup.TotalLaps;
+        _remote = new RemoteRace(Menu.GameServices.Api, leagueId, leagueTeamId, PlayerTeamId, TotalLaps);
+        _engine = _remote;
+        _hud.SetLive(true);
+        _remote.SnapshotPublished += OnSnapshot;
+        _remote.EventRaised += OnEvent;
+        _remote.StageChanged += stage => StartSession(LiveStage.Session(stage));
+        _remote.OrderFailed += message => _hud.PushEvent(new RaceEvent($"live-{Time.GetTicksMsec()}", 0, _curr?.CurrentLap ?? 1, RaceEventType.StatusChanged, message, null));
+        Menu.GameServices.RealtimeMessage += OnRealtime;
+        Menu.GameServices.Realtime.Connect(leagueId);
+        // The circuit while the first frame arrives.
+        var track = TrackLibrary.Get(TrackId);
+        if (_layout == null || _layout.Def.Id != track.Id) BuildWorld(track);
+        _hud.SetTrackName(track.Name + " · CONECTANDO…");
+        _hud.SetResultsWait("CONECTANDO…");
+        SetCameraMode(CameraMode.Overview);
+        JoinLive(leagueId);
+    }
+
+    /// <summary>The weekend's latest full frame, to start from (then the WebSocket brings the rest). Retried until it comes.</summary>
+    private async void JoinLive(string leagueId)
+    {
+        for (int attempt = 0; attempt < 40 && IsInsideTree() && _remote is { HasFrames: false }; attempt++)
+        {
+            var r = await Menu.GameServices.Api.GetLive(leagueId);
+            if (!IsInsideTree() || _remote == null) return;
+            if (r.IsSuccess && r.Value != null) { _remote.Receive(r.Value); return; }
+            if (attempt == 0) _hud.PushEvent(new RaceEvent("live-join", 0, 1, RaceEventType.StatusChanged, "Esperando al Gran Premio en directo…", null));
+            await ToSignal(GetTree().CreateTimer(3), SceneTreeTimer.SignalName.Timeout);
+        }
+    }
+
+    private void OnRealtime(RealtimeMessage m)
+    {
+        if (_remote == null || !IsInsideTree()) return;
+        switch (m.Type)
+        {
+            case "LiveFrame":
+                try
+                {
+                    if (System.Text.Json.JsonSerializer.Deserialize<LiveFrame>(m.Payload, LiveJson.Options) is { } f) _remote.Receive(f);
+                }
+                catch (System.Text.Json.JsonException e) { GD.PushWarning("Live frame: " + e.Message); }
+                break;
+            case "LiveFailed":
+                _hud.SetPodiumNote("No se ha podido guardar el resultado en la liga");
+                break;
+        }
+    }
+
+    /// <summary>Live weekends: the breaks between sessions and the strategy window count down here.</summary>
+    private void UpdateLive(double delta)
+    {
+        if (_remote == null) return;
+        _remote.Update(delta);
+        Menu.GameServices.Realtime.Poll();
+        if (!_remote.HasFrames) return;
+        string? wait = _remote.Break != null ? $"{_remote.Break.ToUpperInvariant()} {_remote.BreakEndsIn} S" : _remote.Done ? null : "ESPERANDO A LA SIGUIENTE SESIÓN";
+        _hud.SetResultsWait(wait);
+        if (_hud.StrategyPickerOpen)
+        {
+            _hud.SetStrategyNote(_remote.Break != null ? $"La salida es en {_remote.BreakEndsIn} s: si no eliges, sales con la primera" : "");
+            if (_remote.Break == null || _remote.BreakEndsIn <= 2) _hud.ConfirmStrategyPicker();
+        }
+        if (_stage == SessionType.Race && _remote.Done && !_leagueReported)
+        {
+            _leagueReported = true;
+            _hud.SetPodiumNote($"Ronda {_remote.Round} · resultado guardado en la liga, el mismo para todos los managers");
+            _hud.SetPodiumButton("VOLVER A LA LIGA");
+        }
+    }
+
+    private void OnEvent(RaceEvent e)
+    {
+        _hud.PushEvent(e);
+        if (e.Type == RaceEventType.TeamRadio) _audio.RadioBeep();
+        // The nearest grandstands roar for an overtake and for the start.
+        if (e.Type is RaceEventType.Overtake or RaceEventType.RaceStarted && e.CarIds is { Count: > 0 } ids && _views.TryGetValue(ids[0], out var v))
+            GameAudio.Cheer(v.Root.GlobalPosition);
     }
 
     /// <summary>A new Grand Prix weekend on the current circuit: starts with free practice.</summary>
@@ -243,6 +336,8 @@ public partial class RaceController : Node3D
     /// <summary>Next step of the weekend: Q2/Q3 after a break, practice -> qualifying -> race -> new weekend.</summary>
     private void NextSession()
     {
+        // Live: the server moves the weekend on, for everyone.
+        if (Live) return;
         if (_engine.InIntermission)
         {
             _engine.ContinueSession();
@@ -298,20 +393,18 @@ public partial class RaceController : Node3D
             ClimateMode.Wet => track.Weather with { RainChance = 1, HeavyShare = System.Math.Max(0.45, track.Weather.HeavyShare) },
             _ => null,
         };
-        _engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
-            session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null), track);
+        if (_remote != null) _engine = _remote;
+        else
+        {
+            var engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
+                session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null), track);
+            engine.SnapshotPublished += OnSnapshot;
+            engine.EventRaised += OnEvent;
+            _engine = engine;
+        }
         _hud.SetTimeOfDay(track.TimeOfDay == TimeOfDay.Twilight ? TimeOfDay.Evening : track.TimeOfDay);
         _nightShown = false;
         _hud.SetClimate(Climate, track.Weather);
-        _engine.SnapshotPublished += OnSnapshot;
-        _engine.EventRaised += e =>
-        {
-            _hud.PushEvent(e);
-            if (e.Type == RaceEventType.TeamRadio) _audio.RadioBeep();
-            // The nearest grandstands roar for an overtake and for the start.
-            if (e.Type is RaceEventType.Overtake or RaceEventType.RaceStarted && e.CarIds is { Count: > 0 } ids && _views.TryGetValue(ids[0], out var v))
-                GameAudio.Cheer(v.Root.GlobalPosition);
-        };
 
         foreach (var driver in Drivers.All)
         {
@@ -341,7 +434,8 @@ public partial class RaceController : Node3D
             _engine.PublishPreview();
             var mine = _engine.PlayerCars()
                 .Select(c => (c.CarId, Drivers.Get(c.DriverId), Teams.Get(c.TeamId))).ToList();
-            _hud.ShowStrategyPicker(mine, _engine.StrategyOptions(), TotalLaps);
+            // Live: only a manager who drives this race picks (the AI runs the others' cars).
+            if (_remote is not { Driving: false }) _hud.ShowStrategyPicker(mine, _engine.StrategyOptions(), TotalLaps);
             _hud.SetRunning(false, false);
         }
         else
@@ -350,6 +444,7 @@ public partial class RaceController : Node3D
             _hud.SetRunning(true, false);
         }
 
+        if (_curr == null) _engine.PublishPreview();
         // Follow the player's best-placed car by default.
         Follow(_curr!.Cars.Where(c => c.TeamId == PlayerTeamId).OrderBy(c => c.Position).First().CarId);
         _camera.TrackCenter = layout.MidPoint;
@@ -523,11 +618,16 @@ public partial class RaceController : Node3D
         }
     }
 
-    public override void _ExitTree() => GraphicsSettings.Detach();
+    public override void _ExitTree()
+    {
+        GraphicsSettings.Detach();
+        if (_remote != null) Menu.GameServices.RealtimeMessage -= OnRealtime;
+    }
 
     public override void _Process(double delta)
     {
         GraphicsSettings.Update(delta);
+        UpdateLive(delta);
         if (_engine.IsRunning)
         {
             _raceClock += delta;
@@ -640,7 +740,7 @@ public partial class RaceController : Node3D
         _lightsShown = snapshot.StartLights;
         UpdateIncidents(snapshot);
         UpdateFlags(snapshot);
-        if (_stage == SessionType.Race && snapshot.Status == RaceStatus.Finished && !_leagueReported && !_leagueReporting) ReportLeagueRace(snapshot);
+        if (!Live && _stage == SessionType.Race && snapshot.Status == RaceStatus.Finished && !_leagueReported && !_leagueReporting) ReportLeagueRace(snapshot);
         _hud.SetRunning(_engine.IsRunning, _engine.IsFinished);
         _hud.SetOrders(_followedCarId != null ? _engine.PlayerOrders(_followedCarId) : null);
     }
@@ -714,7 +814,7 @@ public partial class RaceController : Node3D
 
     public void SimulateCurrentSession()
     {
-        if (_engine.IsFinished) return;
+        if (Live || _engine.IsFinished) return;
         _hud.ConfirmStrategyPicker();
         _engine.SimulateToEnd();
         _hud.SetRunning(false, true);
@@ -728,19 +828,21 @@ public partial class RaceController : Node3D
 
     public void SetSimulationSpeed(int speed)
     {
+        if (Live) return;
         _engine.SetSpeed(speed);
         _hud.SetSpeed(_engine.Speed);
     }
 
     public void SelectTrack(string trackId)
     {
+        if (Live) return;
         TrackId = trackId;
         StartRace();
     }
 
     private void TogglePause()
     {
-        if (_engine.IsFinished || _engine.InIntermission) return;
+        if (Live || _engine.IsFinished || _engine.InIntermission) return;
         if (_hud.StrategyPickerOpen) { _hud.ConfirmStrategyPicker(); return; }
         if (_engine.IsRunning) _engine.Pause();
         else _engine.Resume();
@@ -749,6 +851,7 @@ public partial class RaceController : Node3D
 
     private void CycleTrack()
     {
+        if (Live) return;
         int index = System.Array.IndexOf(TrackOrder, TrackId);
         TrackId = TrackOrder[(index + 1) % TrackOrder.Length];
         StartRace();
@@ -757,7 +860,7 @@ public partial class RaceController : Node3D
     public override void _Notification(int what)
     {
         // Auto-pause when the app goes to the background on Android/iOS.
-        if (what == NotificationApplicationPaused && _engine is { IsRunning: true })
+        if (what == NotificationApplicationPaused && _engine is { IsRunning: true, IsLive: false })
         {
             _engine.Pause();
             _hud.SetRunning(false, false);

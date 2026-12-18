@@ -91,7 +91,12 @@ public partial class LeagueScreen
                 v.AddChild(Ui.Label($"Tu equipo: +{money.Points} pts · {Signed(money.Net)}", 16, money.Net >= 0 ? Ui.Success : Ui.Danger));
         }
         else if (next && mine != null && _league!.Status == LeagueStatus.Season && _timeline is { RaceOpen: true })
-            v.AddChild(Ui.Button("CORRER  ›", () => GoToRace(() => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), round.TrackId, round.Round, Cars(), null, Trained())), Ui.Variant.Primary, 0, 58));
+            v.AddChild(Ui.Button("CORRER  ›", () =>
+            {
+                // Online the weekend is live for everyone: through its lobby.
+                if (_timeline.LiveRace) ShowRaceLobby(true);
+                else GoToRace(() => Menu.LaunchRace(_leagueId, mine.TeamId, Lineup(), round.TrackId, round.Round, Cars(), null, Trained()));
+            }, Ui.Variant.Primary, 0, 58));
         else if (next)
             v.AddChild(Ui.Label(_timeline?.NextGpInDays is { } days && days > 0 ? $"SIGUIENTE · EN {days} DÍA{(days > 1 ? "S" : "")}" : "SIGUIENTE", 17, Ui.Primary, Ui.Bold, HorizontalAlignment.Center));
         else

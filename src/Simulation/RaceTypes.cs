@@ -196,7 +196,12 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSets = null,
     WeatherProfile? Climate = null,
     IReadOnlyList<Shower>? Showers = null,
-    IReadOnlyDictionary<string, MechanicalFailure>? Failures = null);
+    IReadOnlyDictionary<string, MechanicalFailure>? Failures = null,
+    IReadOnlyCollection<string>? HumanTeamIds = null)
+{
+    /// <summary>Teams run by a manager: the player's, plus the other managers of a live online weekend.</summary>
+    public bool IsHuman(string teamId) => teamId == PlayerTeamId || HumanTeamIds != null && System.Linq.Enumerable.Contains(HumanTeamIds, teamId);
+}
 
 /// <summary>League races: a car's part breaks at <paramref name="AtDistance"/> (laps of race distance); it limps back to its garage and retires.</summary>
 public sealed record MechanicalFailure(double AtDistance, string Part, string PartName);

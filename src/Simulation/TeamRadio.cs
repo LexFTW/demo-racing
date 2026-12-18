@@ -317,8 +317,10 @@ public sealed class TeamRadio
     // ---------- Practice / qualifying ----------
 
     /// <summary>A driver's comment from the session (tyres after a qualifying lap, set-up after a run).</summary>
-    public void Comment(RaceCarState car, string topic, string text, double now) =>
-        Say(car, now, RadioSpeaker.Driver, topic, text, urgent: true);
+    public void Comment(RaceCarState car, string topic, string text, double now)
+    {
+        if (Mine(car)) Say(car, now, RadioSpeaker.Driver, topic, text, urgent: true);
+    }
 
     /// <summary>Watches the player's cars in practice and qualifying.</summary>
     public void Timed(IReadOnlyList<RaceCarState> cars, SessionType type, double now)

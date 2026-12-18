@@ -194,9 +194,14 @@ public static class GameSession
     public static List<DemoRacing.Online.LeagueCarResponse>? Cars;
     /// <summary>League races: the era in force (car/driver weight, stat emphasis). Null = the starting era.</summary>
     public static string? EraId;
+    /// <summary>A live online weekend (the server runs it): the manager's team in the league.</summary>
+    public static bool Live;
+    public static string? LeagueTeamId;
 
     public static void Clear()
     {
+        Live = false;
+        LeagueTeamId = null;
         PlayerTeamId = null;
         Lineup = null;
         Trained = null;

@@ -208,13 +208,13 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         return e;
     }
 
-    private void Publish(string leagueId, string type, object payload)
+    private void Publish(string leagueId, string type, object payload, JsonSerializerOptions? options = null)
     {
         var msg = new RealtimeMessage
         {
             Type = type,
             EventId = NewId(),
-            Payload = JsonSerializer.SerializeToElement(payload, Json.Options),
+            Payload = JsonSerializer.SerializeToElement(payload, options ?? Json.Options),
         };
         Published?.Invoke(leagueId, msg);
     }
@@ -397,6 +397,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 return ("Liga finalizada", false);
         }
         var timeline = Timeline(league, team?.Id);
+        if (timeline.LiveNow) return ("Gran Premio en directo · ¡entra ya!", true);
         if (timeline.RaceToday)
             return (timeline.LobbyOpen ? $"Sala previa abierta · sale a las {timeline.RaceStartsAt}" : $"GP de hoy · a las {timeline.RaceStartsAt ?? $"{league.RaceHour}:00"}", true);
         var next = timeline.Entries.FirstOrDefault(e => e.InDays >= 0 && e.Kind == TimelineKind.GrandPrix) ?? timeline.Entries.FirstOrDefault(e => e.InDays >= 0);

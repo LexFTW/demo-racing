@@ -36,6 +36,7 @@ builder.Services.AddSingleton(new RosterSettings(rosterCache, rosterUrl, bundled
 if (supabaseUrl != null && serviceKey != null) builder.Services.AddSingleton(new TemplateSource(supabaseUrl, serviceKey));
 builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
 builder.Services.AddHostedService<LeagueClock>();
+builder.Services.AddHostedService<LiveRaceLoop>();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Env("PORT") ?? "8080"}");
 
 var app = builder.Build();
@@ -262,6 +263,18 @@ app.MapPost("/leagues/{id}/test/race-soon", (HttpContext ctx, string id) => AsTe
 
 // ---------- Race day ----------
 
+app.MapGet("/leagues/{id}/live", (HttpContext ctx, string id) => Signed(ctx, async _ =>
+{
+    var r = await api.GetLive(id);
+    return Results.Json(r, LiveJson.Options, statusCode: r.IsSuccess ? 200 : 404);
+}));
+app.MapPost("/league-teams/{id}/{teamId}/live", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ =>
+    {
+        var cmd = await Body<LiveCommand>(ctx);
+        cmd.LeagueTeamId = teamId;
+        return Reply(await api.SendLiveCommand(id, cmd));
+    }));
 app.MapGet("/leagues/{id}/race-lobby", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetRaceLobby(id))));
 app.MapPost("/league-teams/{id}/{teamId}/race-lobby", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ =>

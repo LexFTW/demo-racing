@@ -100,7 +100,9 @@ public sealed partial class LocalGameApi
         bool first = league.SeasonNumber == 1;
 
         // A Grand Prix whose day has passed without being raced is simulated (the AI runs every team).
-        while (league.Status == LeagueStatus.Season && RacesOf(league.Id).Count is var done && done < league.RaceDays.Count && league.RaceDays[done] < day)
+        // (Not one being raced live right now: its result comes at the flag.)
+        while (league.Status == LeagueStatus.Season && RacesOf(league.Id).Count is var done && done < league.RaceDays.Count && league.RaceDays[done] < day
+               && !LiveRunning(league.Id, done + 1))
             AutoRace(league);
 
         switch (league.Status)
@@ -298,7 +300,8 @@ public sealed partial class LocalGameApi
                 var at = RaceStart(league, done + 1);
                 r.RaceStartsIn = (int)Math.Floor((at - Clock()).TotalSeconds);
                 r.RaceStartsAt = at.ToString("HH:mm", CultureInfo.InvariantCulture);
-                r.RaceOpen = !Online || r.RaceStartsIn <= 0;
+                r.LiveNow = LiveRunning(league.Id, done + 1);
+                r.RaceOpen = !Online || r.RaceStartsIn <= 0 || r.LiveNow;
                 r.LobbyOpen = Online && r.RaceStartsIn <= LobbyMinutes * 60;
             }
         }

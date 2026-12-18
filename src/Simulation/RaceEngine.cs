@@ -12,8 +12,10 @@ namespace DemoRacing.Simulation;
 /// It has no timer and no Godot dependency: the host calls <see cref="Tick"/> at a fixed rate,
 /// so the same engine can run in a test, on a phone or on a server.
 /// </summary>
-public sealed class RaceEngine
+public sealed class RaceEngine : IRaceSession
 {
+	public bool IsLive => false;
+
 	/// <summary>Real-world interval (seconds) at which the host should call <see cref="Tick"/> (30 Hz).</summary>
 	public const double TickIntervalSeconds = 1.0 / 30;
 	/// <summary>Race time runs this many times faster than real time at 1x.</summary>
@@ -39,7 +41,8 @@ public sealed class RaceEngine
 	private readonly HashSet<string> _retiredCarIds = new();
 	private readonly Dictionary<string, IDriverController> _controllers = new();
 	private readonly Dictionary<string, PlayerDriverController> _playerControllers = new();
-	private readonly TeamRadio _radio;
+	/// <summary>Team radio of each manager's team (the player's first).</summary>
+	private readonly List<TeamRadio> _radios = new();
 	private readonly Dictionary<string, int> _previousStops = new();
 	/// <summary>Overtake Mode is enabled from this lap on (and after each restart, once racing resumes).</summary>
 	public const int DrsFromLap = 3;
@@ -64,7 +67,9 @@ public sealed class RaceEngine
 	{
 		_config = config;
 		Track = track;
-		_radio = new TeamRadio(config.PlayerTeamId, config.Seed, config.TotalLaps);
+		_radios.Add(new TeamRadio(config.PlayerTeamId, config.Seed, config.TotalLaps));
+		foreach (var team in config.HumanTeamIds ?? Array.Empty<string>())
+			if (team != config.PlayerTeamId) _radios.Add(new TeamRadio(team, config.Seed ^ (uint)StableHash(team), config.TotalLaps));
 		// Lights-out delay: 0.6-3 s after the fifth light, deterministic per race (doesn't touch the RNG stream).
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
@@ -85,7 +90,7 @@ public sealed class RaceEngine
 			foreach (var car in _cars)
 			{
 				double setup = config.Setup != null && config.Setup.TryGetValue(car.CarId, out var s) ? s
-					: car.TeamId == config.PlayerTeamId ? SessionDirector.DefaultPlayerSetup : SessionDirector.DefaultAiSetup;
+					: config.IsHuman(car.TeamId) ? SessionDirector.DefaultPlayerSetup : SessionDirector.DefaultAiSetup;
 				car.SetupProgress = setup;
 				car.SetupFactor = SetupModel.PaceFactor(setup);
 			}
@@ -102,7 +107,7 @@ public sealed class RaceEngine
 		};
 		foreach (var car in _cars)
 		{
-			if (car.TeamId == config.PlayerTeamId)
+			if (config.IsHuman(car.TeamId))
 			{
 				var player = new PlayerDriverController();
 				_playerControllers[car.CarId] = player;
@@ -408,7 +413,7 @@ public sealed class RaceEngine
 		DetectPitStops();
 		UpdateFailures();
 		UpdateCautionState(dt);
-		_radio.Race(_cars, _status.Status, _weather.Wetness, _elapsed, dt);
+		foreach (var r in _radios) r.Race(_cars, _status.Status, _weather.Wetness, _elapsed, dt);
 		EmitRadio();
 
 		int leaderLap = Math.Min(_config.TotalLaps, _cars.Max(c => c.Lap));
@@ -459,9 +464,9 @@ public sealed class RaceEngine
 			else Emit(RaceEventType.StatusChanged, message);
 		}
 		foreach (var (carId, topic, text) in _session.Radio)
-			if (_cars.FirstOrDefault(c => c.CarId == carId) is { } talking) _radio.Comment(talking, topic, text, _elapsed);
+			if (_cars.FirstOrDefault(c => c.CarId == carId) is { } talking) foreach (var r in _radios) r.Comment(talking, topic, text, _elapsed);
 		_session.Radio.Clear();
-		_radio.Timed(_cars, _config.Session, _elapsed);
+		foreach (var r in _radios) r.Timed(_cars, _config.Session, _elapsed);
 		EmitRadio();
 		if (_session.Intermission) IsRunning = false;
 		if (_session.Finished && _status.Status != RaceStatus.Finished)
@@ -701,7 +706,18 @@ public sealed class RaceEngine
 			Emit(RaceEventType.Overtake,
 				$"{ShortName(winner)} adelanta a {ShortName(loser)} por la P{winner.Position}",
 				winner.CarId, loser.CarId);
-			_radio.Overtake(winner, loser, _elapsed);
+			foreach (var r in _radios) r.Overtake(winner, loser, _elapsed);
+		}
+	}
+
+	/// <summary>A hash that is the same on every machine (string.GetHashCode isn't).</summary>
+	private static int StableHash(string s)
+	{
+		unchecked
+		{
+			int h = 23;
+			foreach (char ch in s) h = h * 31 + ch;
+			return h;
 		}
 	}
 
@@ -710,7 +726,7 @@ public sealed class RaceEngine
 	/// <summary>Publishes the team radio messages queued this tick.</summary>
 	private void EmitRadio()
 	{
-		foreach (var m in _radio.Drain())
+		foreach (var m in _radios.SelectMany(r => r.Drain()).ToList())
 		{
 			var car = _cars.First(c => c.CarId == m.CarId);
 			int lap = _cars.Max(c => Math.Min(c.Lap, _config.TotalLaps));

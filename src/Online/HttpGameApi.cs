@@ -29,7 +29,7 @@ public sealed class HttpGameApi : IGameApi
 
     private static string E(string s) => Uri.EscapeDataString(s);
 
-    private async Task<ApiResult<T>> Send<T>(HttpMethod method, string path, object? body = null)
+    private async Task<ApiResult<T>> Send<T>(HttpMethod method, string path, object? body = null, JsonSerializerOptions? options = null)
     {
         try
         {
@@ -42,7 +42,7 @@ public sealed class HttpGameApi : IGameApi
             string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(text))
                 return ApiResult<T>.Fail("EmptyResponse", $"HTTP {(int)response.StatusCode}", (int)response.StatusCode);
-            var result = JsonSerializer.Deserialize<ApiResult<T>>(text, Json.Options);
+            var result = JsonSerializer.Deserialize<ApiResult<T>>(text, options ?? Json.Options);
             if (result == null) return ApiResult<T>.Fail("InvalidResponse", "Respuesta vacía", (int)response.StatusCode);
             return result.IsSuccess || result.Error != null
                 ? result
@@ -55,6 +55,9 @@ public sealed class HttpGameApi : IGameApi
     }
 
     public Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request) => Send<LeagueResponse>(HttpMethod.Post, "/leagues", request);
+    public Task<ApiResult<LiveFrame>> GetLive(string leagueId) => Send<LiveFrame>(HttpMethod.Get, $"/leagues/{E(leagueId)}/live", null, LiveJson.Options);
+    public Task<ApiResult<bool>> SendLiveCommand(string leagueId, LiveCommand cmd) =>
+        Send<bool>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(cmd.LeagueTeamId)}/live", cmd);
     public Task<ApiResult<RaceLobbyResponse>> GetRaceLobby(string leagueId) => Send<RaceLobbyResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/race-lobby");
     public Task<ApiResult<RaceLobbyResponse>> EnterRaceLobby(string leagueId, RaceLobbyRequest req) =>
         Send<RaceLobbyResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(req.LeagueTeamId)}/race-lobby", req);
