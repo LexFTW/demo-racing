@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the release notes list the commits since the last build
 
       - name: Build number
         run: |
@@ -137,6 +139,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git log -1 --pretty=%B | head -c 1500 > notes.txt
+          # What's new: the commits since the last release (their titles).
+          git fetch --tags -q || true
+          PREV=$(git tag -l 'build-*' --sort=-v:refname | head -1)
+          if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="-1"; fi
+          git log $RANGE --pretty='- %s' | head -20 > notes.txt
+          [ -s notes.txt ] || git log -1 --pretty='- %s' > notes.txt
           gh release create "build-${BUILD}" build/demo-racing.apk \
             --title "Build ${BUILD}" --notes-file notes.txt --target "$GITHUB_SHA" --latest

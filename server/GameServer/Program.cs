@@ -36,7 +36,7 @@ builder.Services.AddSingleton(new GameHost(store, zone));
 builder.Services.AddSingleton(new RosterSettings(rosterCache, rosterUrl, bundledRoster));
 if (supabaseUrl != null && serviceKey != null) builder.Services.AddSingleton(new TemplateSource(supabaseUrl, serviceKey));
 builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
-builder.Services.AddSingleton(new Releases(Env("RELEASES_REPO") ?? "LexFTW/demo-racing"));
+builder.Services.AddSingleton(sp => new Releases(Env("RELEASES_REPO") ?? "LexFTW/demo-racing", sp.GetRequiredService<ILoggerFactory>().CreateLogger("Releases")));
 builder.Services.AddHostedService<LeagueClock>();
 builder.Services.AddHostedService<LiveRaceLoop>();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Env("PORT") ?? "8080"}");
