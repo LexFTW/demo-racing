@@ -70,10 +70,29 @@ public static class GameServices
     private static string Cfg(string section, string key, string fallback) =>
         (string)_cfg.GetValue(section, key, fallback) is { Length: > 0 } v ? v : fallback;
 
+    /// <summary>This app's build number (the release workflow writes it into data/build.json; 0 = a development build).</summary>
+    public static int Build { get; private set; }
+
+    /// <summary>The online server's address (also asked for updates when playing offline).</summary>
+    public static string ApiUrl => Cfg("server", "api_url", DefaultApiUrl);
+
+    private static int ReadBuild()
+    {
+        try
+        {
+            using var f = FileAccess.Open("res://data/build.json", FileAccess.ModeFlags.Read);
+            if (f == null) return 0;
+            using var doc = System.Text.Json.JsonDocument.Parse(f.GetAsText());
+            return doc.RootElement.TryGetProperty("build", out var b) ? b.GetInt32() : 0;
+        }
+        catch (System.Exception) { return 0; }
+    }
+
     public static void Init()
     {
         if (_ready) return;
         _ready = true;
+        Build = ReadBuild();
         RaceController.LoadRoster(); // league drivers come from the race grid
 
         _cfg = new ConfigFile();

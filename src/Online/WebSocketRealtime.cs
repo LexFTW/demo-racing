@@ -55,6 +55,7 @@ public sealed class WebSocketRealtime : ILeagueRealtime
             try
             {
                 using var socket = new ClientWebSocket();
+                socket.Options.SetRequestHeader(GameVersion.Header, GameVersion.Protocol.ToString());
                 string token = await Task.Run(_accessToken, ct).ConfigureAwait(false) ?? "";
                 var uri = new Uri($"{_baseUrl}/ws/leagues/{Uri.EscapeDataString(leagueId)}?access_token={Uri.EscapeDataString(token)}");
                 await socket.ConnectAsync(uri, ct).ConfigureAwait(false);

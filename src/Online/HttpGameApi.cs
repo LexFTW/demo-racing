@@ -34,6 +34,7 @@ public sealed class HttpGameApi : IGameApi
         try
         {
             using var request = new HttpRequestMessage(method, path.TrimStart('/'));
+            request.Headers.Add(GameVersion.Header, GameVersion.Protocol.ToString());
             if (AccessToken?.Invoke() is { Length: > 0 } token)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (body != null || method == HttpMethod.Post)
@@ -55,6 +56,7 @@ public sealed class HttpGameApi : IGameApi
     }
 
     public Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request) => Send<LeagueResponse>(HttpMethod.Post, "/leagues", request);
+    public Task<ApiResult<VersionResponse>> GetVersion() => Send<VersionResponse>(HttpMethod.Get, "/version");
     public Task<ApiResult<LiveFrame>> GetLive(string leagueId) => Send<LiveFrame>(HttpMethod.Get, $"/leagues/{E(leagueId)}/live", null, LiveJson.Options);
     public Task<ApiResult<bool>> SendLiveCommand(string leagueId, LiveCommand cmd) =>
         Send<bool>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(cmd.LeagueTeamId)}/live", cmd);

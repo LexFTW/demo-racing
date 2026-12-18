@@ -1059,3 +1059,12 @@ Un GT coupé de dos puertas modelado con un script (`tools/blender/make_safety_c
 - Lee el `.unitypackage` de la caché de descargas de Unity (en Windows, `%AppData%/Unity/Asset Store-5.x/Mena/3D ModelsVehiclesLand/`). Lo pinta de plateado con las franjas del capó en rojo, le pone la barra de luces y "SAFETY CAR" en las puertas.
 - Escribe `assets/props/local/safety_car_arcade.glb`. Si existe, el juego usa ese en lugar del coupé.
 - La licencia de la Asset Store permite usarlo dentro del juego, pero no compartir los archivos, y el repo es público. Por eso `assets/props/local/` está en `.gitignore`: cada uno lo genera en su máquina con su propia descarga.
+
+## Actualizaciones de la app
+
+El juego se actualiza desde dentro, sin desinstalar:
+
+- **Publicación:** cada push a `main` que toca el juego lanza `.github/workflows/android-release.yml`. Compila los plugins de Android, exporta la APK firmada con el keystore de release (secretos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_ALIAS` y `ANDROID_KEYSTORE_PASSWORD`; `tools/set_release_secrets.ps1` los pone) y la publica como Release `build-N` (N = 100 + número de ejecución, que también es el `versionCode` y va en `data/build.json`).
+- **Aviso:** al arrancar, el juego pregunta al servidor `GET /version` (el servidor lee la última Release de GitHub cada 5 minutos). Si hay una build más nueva, ofrece actualizar (MÁS TARDE / ACTUALIZAR). Las builds del editor (0) no avisan.
+- **Obligatoria si cambia el online:** `GameVersion.Protocol` sube cuando el juego online cambia de forma que una app antigua no puede seguirlo. Cada petición y el WebSocket llevan `X-Game-Protocol`; el servidor rechaza otro protocolo con 426 `UpgradeRequired` (salvo `/health`, `/version` y `/auth/*`) y la app muestra «Actualización necesaria» (o deja jugar sin conexión).
+- **Instalación:** ACTUALIZAR descarga la APK en `user://update.apk` y el plugin `AppUpdater` (en `addons/google_sign_in/android`, con su `FileProvider` y el permiso `REQUEST_INSTALL_PACKAGES`) abre el instalador de Android, que la pone encima conservando los datos. La primera vez Android pide permiso para instalar desde el juego. Fuera de Android abre la descarga en el navegador.

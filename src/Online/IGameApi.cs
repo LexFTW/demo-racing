@@ -19,6 +19,7 @@ public interface IGameApi
     Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request);                    // POST /leagues
     Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId);                          // GET  /leagues?playerId=
     Task<ApiResult<List<LeagueCardResponse>>> GetLeagueCards(string playerId);                   // GET  /leagues/cards?playerId=
+    Task<ApiResult<VersionResponse>> GetVersion();                                               // GET  /version
     Task<ApiResult<LiveFrame>> GetLive(string leagueId);                                         // GET  /leagues/{id}/live
     Task<ApiResult<bool>> SendLiveCommand(string leagueId, LiveCommand cmd);                     // POST /league-teams/{id}/{teamId}/live
     Task<ApiResult<RaceLobbyResponse>> GetRaceLobby(string leagueId);                            // GET  /leagues/{id}/race-lobby

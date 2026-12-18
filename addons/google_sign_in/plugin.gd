@@ -1,8 +1,8 @@
 @tool
 extends EditorPlugin
 
-## Adds the Google Sign-In Android plugin (bin/*.aar, built from android/) and its libraries to Android
-## exports. The export must use the Gradle build (Project → Install Android Build Template, and
+## Adds the Android plugins (bin/*.aar, built from android/): Google Sign-In and the app updater
+## (installs newer versions of the game), and their libraries, to Android exports. The export must use the Gradle build (Project → Install Android Build Template, and
 ## "Use Gradle Build" in the Android preset).
 
 var _export_plugin: AndroidExportPlugin
@@ -39,4 +39,5 @@ class AndroidExportPlugin extends EditorExportPlugin:
 			"androidx.credentials:credentials-play-services-auth:1.3.0",
 			"com.google.android.libraries.identity.googleid:googleid:1.1.1",
 			"org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1",
+			"androidx.core:core:1.13.1",
 		])

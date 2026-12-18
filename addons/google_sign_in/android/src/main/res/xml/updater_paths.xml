@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The game's own files (Godot's user://), where it downloads the new APK. -->
+<paths>
+    <files-path name="updates" path="." />
+</paths>

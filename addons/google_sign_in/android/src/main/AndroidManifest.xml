@@ -1,9 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The updater installs newer versions of the game (the player confirms each one). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
-        <!-- Godot finds the plugin by this name (Engine.GetSingleton("GoogleSignIn")). -->
+        <!-- Godot finds the plugins by these names (Engine.GetSingleton("GoogleSignIn") / ("AppUpdater")). -->
         <meta-data
             android:name="org.godotengine.plugin.v2.GoogleSignIn"
             android:value="com.sailex.googlesignin.GoogleSignInPlugin" />
+        <meta-data
+            android:name="org.godotengine.plugin.v2.AppUpdater"
+            android:value="com.sailex.appupdater.AppUpdaterPlugin" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updater.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/updater_paths" />
+        </provider>
     </application>
 </manifest>

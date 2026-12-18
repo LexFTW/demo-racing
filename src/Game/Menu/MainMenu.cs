@@ -111,6 +111,7 @@ public partial class MainMenu : Control
         if (User == null) Go(new LoginScreen());
         else if (GameSession.LeagueId is { } leagueId) { GameSession.Clear(); Go(new LeagueScreen(leagueId)); }
         else { GameSession.Clear(); Go(new HomeScreen()); }
+        AppUpdate.CheckOnce(this);
     }
 
     public override void _ExitTree()
@@ -346,6 +347,8 @@ public partial class MainMenu : Control
         try { result = await call; }
         finally { _busy.End(); }
         if (result.IsSuccess) return result.Value;
+        // The server plays another version of the online game: this app has to update first.
+        if (result.Error?.Name == GameVersion.UpgradeRequired) { AppUpdate.ShowRequired(this); return null; }
         if (toastOnError) Toast(result.Error?.Message ?? "Ha ocurrido un error inesperado", ToastKind.Error);
         return null;
     }

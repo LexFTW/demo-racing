@@ -321,6 +321,9 @@ public sealed partial class LocalGameApi
         return f;
     }
 
+    /// <summary>On the device there's nothing to update against: the same protocol, no published build.</summary>
+    public Task<ApiResult<VersionResponse>> GetVersion() => Done(ApiResult<VersionResponse>.Ok(new VersionResponse { Protocol = GameVersion.Protocol }));
+
     /// <summary>The live weekend's latest full frame (to join it halfway), or null if none is running.</summary>
     public Task<ApiResult<LiveFrame>> GetLive(string leagueId)
     {
