@@ -120,7 +120,7 @@ public partial class RaceHud
         holder.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
         holder.GrowHorizontal = Control.GrowDirection.Both;
         holder.AddThemeConstantOverride("separation", 0);
-        string[] names = { "CARRERA", "TIEMPOS", "AGUA" };
+        string[] names = { "CARRERA", "TIEMPOS", "CLIMA" };
         for (int i = 0; i < names.Length; i++)
         {
             int index = i;

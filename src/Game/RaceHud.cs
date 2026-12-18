@@ -357,7 +357,7 @@ public partial class RaceHud : CanvasLayer
         col.AddThemeConstantOverride("separation", 8);
 
         // Race start: the five red lights.
-        // Room for the view tabs (CARRERA · TIEMPOS · AGUA) at the top centre.
+        // Room for the view tabs (CARRERA · TIEMPOS · CLIMA) at the top centre.
         col.AddChild(new Control { CustomMinimumSize = new Vector2(0, ViewTabsHeight), MouseFilter = Control.MouseFilterEnum.Ignore });
         _startLights = new StartLightsView { Visible = false, CustomMinimumSize = new Vector2(430, 112), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
         col.AddChild(_startLights);
