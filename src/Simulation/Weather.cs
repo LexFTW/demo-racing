@@ -15,7 +15,11 @@ public sealed record ForecastSlot(double InSeconds, double RainChance, double In
 /// <param name="Rain">Rain falling now (0 = dry, 1 = downpour).</param>
 /// <param name="Wetness">Water on the track (0 = dry, ~0.2 = intermediates, ~0.7 = full wets).</param>
 /// <param name="RainChance">The circuit's chance of rain in a session (its climate).</param>
-public sealed record WeatherInfo(double Rain, double Wetness, double AirTemp, double TrackTemp, double RainChance, IReadOnlyList<ForecastSlot> Forecast)
+/// <param name="Radar">The weather radar: showers still to come or falling within the hour, timed from now (s).
+/// How much of it a team sees depends on its data centre (the HUD filters it).</param>
+/// <param name="WetnessAhead">Expected water on the track every two minutes for the next hour.</param>
+public sealed record WeatherInfo(double Rain, double Wetness, double AirTemp, double TrackTemp, double RainChance, IReadOnlyList<ForecastSlot> Forecast,
+    IReadOnlyList<Shower>? Radar = null, IReadOnlyList<double>? WetnessAhead = null)
 {
     public static readonly WeatherInfo Dry = new(0, 0, 25, 38, 0, Array.Empty<ForecastSlot>());
     /// <summary>The compound the conditions ask for now (dry tyres: null, the team picks).</summary>
@@ -169,7 +173,31 @@ public sealed class SessionWeather
         double air = _profile.AirTemp - 4 * Rain;
         double sun = timeOfDay == TimeOfDay.Night ? 4 : timeOfDay == TimeOfDay.Evening ? 9 : 16;
         double track = air + sun * (1 - Math.Min(1, Wetness * 1.5)) * (1 - Rain);
-        return new WeatherInfo(Rain, Wetness, Math.Round(air, 1), Math.Round(track, 1), _profile.RainChance, Forecast());
+        var radar = _showers.Where(s => s.End > _time && s.Start < _time + RadarSeconds)
+            .Select(s => new Shower(Math.Round(s.Start - _time), Math.Round(s.End - _time), Math.Round(s.Intensity, 2))).ToList();
+        return new WeatherInfo(Rain, Wetness, Math.Round(air, 1), Math.Round(track, 1), _profile.RainChance, Forecast(), radar, WetnessAhead());
+    }
+
+    /// <summary>How far ahead the radar can see (the best data centre).</summary>
+    public const double RadarSeconds = 3600;
+
+    /// <summary>Expected wetness every two minutes for the next hour, in one pass.</summary>
+    public IReadOnlyList<double> WetnessAhead()
+    {
+        var list = new List<double>(30);
+        double w = Wetness;
+        const double step = 10;
+        double t = 0;
+        for (int slot = 1; slot <= 30; slot++)
+        {
+            for (; t < slot * 120; t += step)
+            {
+                double target = TargetWetness(RainAt(_time + t));
+                w += (target - w) * (1 - Math.Exp(-step / (target > w ? WettingSeconds : DryingSeconds / 1.6)));
+            }
+            list.Add(Math.Round(w, 2));
+        }
+        return list;
     }
 
     /// <summary>Elapsed session time the weather has run (s).</summary>

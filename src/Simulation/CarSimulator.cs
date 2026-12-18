@@ -301,6 +301,41 @@ public sealed class CarSimulator
 			var (refAdvance, refKmh) = reference[car.CarId];
 			car.Speed = refAdvance > 1e-12 ? refKmh * System.Math.Max(0, got) / refAdvance : 0;
 
+			// Sector times: the moment the car crosses a third of the lap (interpolated inside the tick).
+			if (car.InGarage) { car.SectorStartAt = -1; car.LapStartAt = -1; }
+			else if (got > 1e-12)
+			{
+				double before = car.Progress - got;
+				for (int k = 1; k <= Sectors; k++)
+				{
+					double b = (double)k / Sectors;
+					if (before >= b || car.Progress < b) continue;
+					double at = _elapsed - dt + Clamp((b - before) / got, 0, 1) * dt;
+					if (car.SectorStartAt >= 0)
+					{
+						double t = at - car.SectorStartAt;
+						switch (k)
+						{
+							case 1: car.Sector1 = t; if (car.BestSector1 <= 0 || t < car.BestSector1) car.BestSector1 = t; break;
+							case 2: car.Sector2 = t; if (car.BestSector2 <= 0 || t < car.BestSector2) car.BestSector2 = t; break;
+							default: car.Sector3 = t; if (car.BestSector3 <= 0 || t < car.BestSector3) car.BestSector3 = t; break;
+						}
+					}
+					car.SectorStartAt = at;
+					if (k == Sectors)
+					{
+						// A whole lap (the race's laps; timed sessions keep their own valid-lap rules).
+						if (car.LapStartAt >= 0 && !TimedSession)
+						{
+							double lap = at - car.LapStartAt;
+							car.LastLap = lap;
+							if (car.BestLap <= 0 || lap < car.BestLap) car.BestLap = lap;
+						}
+						car.LapStartAt = at;
+					}
+				}
+			}
+
 			bool crossedLine = false;
 			if (car.Progress >= 1)
 			{

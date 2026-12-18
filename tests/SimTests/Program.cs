@@ -606,6 +606,22 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     Check(gt < bt, $"over a race the crew counts: average place {gp:0.0} with the best staff, {bp:0.0} with the worst ({(bt - gt) / 8:0.0} s per car)");
 }
 
+// Timing: every lap and sector is timed in the race (the timing screen), and the radar sees the showers.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var e = new RaceEngine(new RaceSimulationConfig(5, track.Id, 8, "astonmartin", Showers: new[] { new Shower(2000, 2600, 0.7) }), track);
+    WeatherInfo? early = null;
+    e.SnapshotPublished += sn => early ??= sn.Weather;
+    e.SimulateToEnd();
+    var cars = e.LastSnapshot!.Cars.Where(c => !c.Retired).ToList();
+    bool timed = cars.All(c => c.BestLap > 60 && c.LastLap > 60 && c.Sector1 > 10 && c.Sector2 > 10 && c.Sector3 > 10);
+    bool sums = cars.All(c => c.BestSector1 + c.BestSector2 + c.BestSector3 <= c.BestLap + 0.05 && c.BestSector1 + c.BestSector2 + c.BestSector3 > c.BestLap - 6);
+    var best = cars.OrderBy(c => c.BestLap).First();
+    Check(timed && sums, $"race laps and sectors are timed (best {SessionDirector.FormatLap(best.BestLap)} = {best.BestSector1:0.0} + {best.BestSector2:0.0} + {best.BestSector3:0.0} at best)");
+    Check(early?.Radar is { Count: 1 } r && Math.Abs(r[0].Start - 2000) < 2 && early.WetnessAhead is { Count: 30 } && early.WetnessAhead[29] > early.WetnessAhead[0],
+        "the weather radar carries the shower to come and the track's wetness hour by hour");
+}
+
 // Race start: five red lights on the grid, then lights out.
 {
     var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));

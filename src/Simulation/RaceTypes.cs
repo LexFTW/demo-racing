@@ -94,8 +94,22 @@ public sealed class RaceCarState
     public RunPhase Run { get; set; } = RunPhase.Garage;
     /// <summary>Best valid lap of the session (current qualifying segment in Q2/Q3); 0 = no time.</summary>
     public double BestLap { get; set; }
-    /// <summary>Last completed timed lap; 0 = none.</summary>
+    /// <summary>Last completed timed lap; 0 = none. In the race, every lap from the first crossing of the line.</summary>
     public double LastLap { get; set; }
+    /// <summary>Last time through each sector (thirds of the lap, s); 0 = not yet.</summary>
+    public double Sector1 { get; set; }
+    public double Sector2 { get; set; }
+    public double Sector3 { get; set; }
+    /// <summary>The car's best time through each sector this session (0 = none).</summary>
+    public double BestSector1 { get; set; }
+    public double BestSector2 { get; set; }
+    public double BestSector3 { get; set; }
+    /// <summary>Session time the car entered the sector it is in, and the lap it is on (-1 = not timed yet).</summary>
+    public double SectorStartAt { get; set; } = -1;
+    public double LapStartAt { get; set; } = -1;
+
+    public double SectorTime(int i) => i switch { 0 => Sector1, 1 => Sector2, _ => Sector3 };
+    public double BestSectorTime(int i) => i switch { 0 => BestSector1, 1 => BestSector2, _ => BestSector3 };
     /// <summary>Knocked out of qualifying.</summary>
     public bool Eliminated { get; set; }
     /// <summary>How happy the driver really is with the set-up (0-100%); decides <see cref="SetupFactor"/>.</summary>

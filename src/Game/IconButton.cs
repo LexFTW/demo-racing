@@ -3,7 +3,7 @@ using Godot;
 
 namespace DemoRacing.Game;
 
-public enum IconKind { Menu, Camera, Pause, Play, Fast, Panels, PanelsShow }
+public enum IconKind { Menu, Camera, Pause, Play, Fast, Panels, PanelsShow, Timing, Radar }
 
 /// <summary>
 /// Square icon button drawn with vector shapes (no icon font needed), optionally with a row of dots
@@ -81,6 +81,22 @@ public partial class IconButton : Button
                     float x = c.X - 14 + i * 14;
                     DrawColoredPolygon(new[] { new Vector2(x, c.Y - 11), new Vector2(x + 13, c.Y), new Vector2(x, c.Y + 11) }, white);
                 }
+                break;
+            case IconKind.Timing:
+                // A timing sheet: rows with a position block and a time bar.
+                for (int i = 0; i < 4; i++)
+                {
+                    float y = c.Y - 12 + i * 7;
+                    DrawRect(new Rect2(c.X - 17, y, 6, 4), i == 0 ? new Color("#b36bff") : white);
+                    DrawRect(new Rect2(c.X - 8, y, 25 - i * 3, 4), white);
+                }
+                break;
+            case IconKind.Radar:
+                // Radar: rings, a sweep and a rain cell.
+                DrawArc(c, 15, 0, Mathf.Tau, 32, white, 2.2f, true);
+                DrawArc(c, 8, 0, Mathf.Tau, 24, new Color(1, 1, 1, 0.6f), 1.6f, true);
+                DrawLine(c, c + new Vector2(11, -11), white, 2.4f, true);
+                DrawCircle(c + new Vector2(-6, 5), 3.6f, new Color("#6fb1ff"));
                 break;
         }
         if (Dots > 0)

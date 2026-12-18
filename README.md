@@ -681,6 +681,18 @@ Rehecho desde cero con el trazado real (`tools/silverstone/make_silverstone.py`)
 
 `TrackDefinition.OvertakingDifficulty` (0 = fácil, 1 = casi imposible, en `TrackLibrary`): Mónaco 0.95, Barcelona 0.70, Madring 0.55, Silverstone 0.40, Austria 0.35, Interlagos y Spa 0.30, Bahréin 0.25. En `TrafficModel.PassOpportunity`, un coche atascado detrás de otro solo se abre a adelantar en las zonas de Overtake Mode o en una parte de los 40 tramos de la vuelta que baja con la dificultad (en Mónaco, prácticamente solo en la recta). Al doblar siempre se puede. Además, un adelantamiento solo cuenta si la nueva posición se mantiene 2,5 s (las peleas rueda a rueda y los cambios por paradas en boxes ya no cuentan).
 
+## Tiempos y nivel de agua (estilo Motorsport Manager)
+
+Dos ventanas en la barra de control (iconos de la hoja de tiempos y del radar). Ocupan toda la pantalla por encima de la barra, son semitransparentes para seguir viendo la carrera y apartan la clasificación y las tarjetas de los pilotos mientras están abiertas (`RaceHud.Timing.cs`, `RaceHud.Weather.cs`).
+
+- **Tiempos**: todos los coches con intervalo, diferencia al líder (o vueltas perdidas), última y mejor vuelta, el último paso por cada sector, paradas y neumático con su edad. Morado = mejor de la sesión, verde = mejor personal, amarillo = más lento. La simulación cronometra cada sector (tercios de la vuelta, interpolado dentro del tick) y en carrera también cada vuelta (`RaceCarState.Sector1-3`, `BestSector1-3`). Las tarjetas de tus pilotos muestran sus tres sectores y su última vuelta con los mismos colores.
+- **Nivel de agua en pista**: la gráfica de la próxima hora con el agua que habrá en la pista frente a las franjas de seco, intermedios y lluvia extrema, y debajo la lluvia. Lo que ves depende del **Centro de datos** de la Sede:
+  - Nivel 1: sin previsión, solo el agua que hay ahora (no sabes que llueve hasta que cae).
+  - Nivel 2 y 3: 10 y 20 minutos, solo la franja (seco / intermedios / lluvia extrema) y con algo de error en cuándo.
+  - Nivel 4: 40 minutos, la curva y la lluvia, casi sin error.
+  - Nivel 5: la hora entera, exacta: cuándo empieza a llover (y si flojo o fuerte), cuándo para y cuándo se seca la pista para los neumáticos de seco, en vueltas.
+  - El servidor manda los chubascos y el agua esperada cada dos minutos (`WeatherInfo.Radar`, `WetnessAhead`); cada móvil filtra según su Centro de datos (las carreras rápidas usan el nivel 3).
+
 ## Clima por circuito
 
 Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefinition.Weather`, en `TrackLibrary.Climate`). Se define con cuatro valores: la probabilidad de lluvia en cada sesión, qué parte de los chubascos son fuertes, lo cambiante que es el tiempo y la temperatura del aire.

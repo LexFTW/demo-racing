@@ -138,7 +138,7 @@ public static class Eras
         Facility.YouthAcademy => "forma a tus pilotos: más ritmo en carrera",
         Facility.Scouting => "descubre antes los datos de los pilotos en subasta",
         Facility.Medical => "forma física y concentración: vueltas más regulares",
-        Facility.DataCentre => "telemetría de neumáticos: menos desgaste en carrera",
+        Facility.DataCentre => "telemetría de neumáticos y previsión del agua en pista: menos desgaste y ves venir la lluvia",
         Facility.TestTrack => "las piezas nuevas salen más fiables y se gastan menos",
         _ => "actos de patrocinador más lucrativos cada semana",
     };
@@ -152,7 +152,7 @@ public static class Eras
         Facility.YouthAcademy => $"+{(AcademyPace(level, era) - 1) * 100:0.00} % de ritmo",
         Facility.Scouting => ScoutingReveal(level) == 0 ? "sin ventaja en las subastas" : $"ve {ScoutingReveal(level)} ronda{(ScoutingReveal(level) > 1 ? "s" : "")} por delante en las subastas",
         Facility.Medical => $"−{(1 - MedicalNoise(level, era)) * 100:0} % de irregularidad",
-        Facility.DataCentre => $"−{(1 - TyreWearFactor(level, era)) * 100:0} % de desgaste de neumáticos",
+        Facility.DataCentre => $"−{(1 - TyreWearFactor(level, era)) * 100:0} % de desgaste de neumáticos, {(RadarMinutes(level) == 0 ? "sin previsión del agua en pista" : $"previsión del agua en pista a {RadarMinutes(level)} min")}{(level >= 4 ? " con la lluvia" : "")}{(level >= 5 ? ", exacta" : "")}",
         Facility.TestTrack => $"+{TestTrackReliability(level, era) * 100:0} pts de fiabilidad, −{(1 - TestTrackWear(level, era)) * 100:0} % de desgaste",
         Facility.Hospitality => $"actos de patrocinador +{(EventFactor(level, era) - 1) * 100:0} %",
         _ => $"+{(DesignBonus(level, era, f) - 1) * 100:0} % en los diseños",
@@ -199,6 +199,10 @@ public static class Eras
     /// <summary>Medical and performance centre: lap-to-lap noise −6 % per level above 1.</summary>
     public static double MedicalNoise(int level, Era era) => Math.Max(0.5, 1 - 0.06 * Steps(level, era, Facility.Medical));
     /// <summary>Data centre: tyre wear −2 % per level above 1.</summary>
+    /// <summary>How far ahead the team sees the water on the track (minutes) with a data centre of this level
+    /// (level 1: only what is on the track now).</summary>
+    public static int RadarMinutes(int level) => level switch { <= 1 => 0, 2 => 10, 3 => 20, 4 => 40, _ => 60 };
+
     public static double TyreWearFactor(int level, Era era) => Math.Max(0.8, 1 - 0.02 * Steps(level, era, Facility.DataCentre));
     /// <summary>Test track: new parts +1.5 reliability points per level above 1…</summary>
     public static double TestTrackReliability(int level, Era era) => 0.015 * Steps(level, era, Facility.TestTrack);

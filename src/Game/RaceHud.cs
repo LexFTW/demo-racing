@@ -210,6 +210,9 @@ public partial class RaceHud : CanvasLayer
         public required Label Info;
         public EnergyMode? ShownEnergy;
         public string CarId = "";
+        /// <summary>The last time through each sector and the last lap (see RaceHud.Timing).</summary>
+        public Label[]? Sectors;
+        public Label? LastLapTime;
         public string PortraitKey = "";
         public bool Followed;
         /// <summary>Main action (send out / call in / box) shown alone when the card is collapsed.</summary>
@@ -242,12 +245,15 @@ public partial class RaceHud : CanvasLayer
         var columns = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         columns.AddThemeConstantOverride("separation", 18);
         _root.AddChild(columns);
-        columns.AddChild(BuildTower());
+        _towerColumn = BuildTower();
+        columns.AddChild(_towerColumn);
         columns.AddChild(BuildCenter());
         columns.AddChild(BuildCards());
 
         BuildPodium();
         BuildResults();
+        BuildTiming();
+        AddChild(BuildForecastPanel());
         BuildSetupPanel();
         ApplySafeArea();
     }
@@ -270,7 +276,10 @@ public partial class RaceHud : CanvasLayer
         }
 
         double rcAge = _time - _raceControlBorn;
-        _raceControl.Visible = rcAge < RaceControlLifetime;
+        // (A full-screen window over the race hides the banner and the toasts.)
+        bool overlay = _timing.Visible || _forecastPanel.Visible;
+        _raceControl.Visible = rcAge < RaceControlLifetime && !overlay;
+        _toasts.Visible = !overlay;
         _raceControl.Modulate = new Color(1, 1, 1, (float)Math.Clamp(Math.Min(rcAge * 5, (RaceControlLifetime - rcAge) / 0.6), 0, 1));
 
         if (_last != null) UpdateFlag(_last.Status);
@@ -311,7 +320,6 @@ public partial class RaceHud : CanvasLayer
         headerRow.AddChild(header);
         headerRow.AddChild(BuildWeatherBadge());
         tower.AddChild(headerRow);
-        tower.AddChild(BuildForecastPanel());
 
         _flagBanner = new PanelContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _flagLabel = Text("", _black, 20, Colors.Black);
@@ -403,6 +411,10 @@ public partial class RaceHud : CanvasLayer
         // Show / hide the timing tower and the pit-wall cards to see more of the track.
         _panelsButton = new IconButton(IconKind.Panels, TogglePanels, 0, F1Red);
         h.AddChild(_panelsButton);
+        // The timing screen and the weather radar.
+        _timingButton = new IconButton(IconKind.Timing, () => ToggleTiming(), 0, F1Red);
+        h.AddChild(_timingButton);
+        h.AddChild(new IconButton(IconKind.Radar, () => ToggleRadar(), 0, F1Red));
 
         var lap = Box(new VBoxContainer { CustomMinimumSize = new Vector2(210, 0) }, 2);
         lap.Alignment = BoxContainer.AlignmentMode.Center;
@@ -556,6 +568,8 @@ public partial class RaceHud : CanvasLayer
         var title = Text("ESTRATEGIA", _black, 18, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         b.AddChild(title);
+        var (sectorRow, sectorLabels, lastLapLabel) = BuildSectorStrip();
+        b.AddChild(sectorRow);
 
         Label lastCaption = null!;
         (Label Value, HBoxContainer Row) StatRow(string caption)
@@ -673,6 +687,8 @@ public partial class RaceHud : CanvasLayer
             EnergyRow = energyRow, Battery = battery, BatteryText = batteryText, EnergyButton = energyButton,
             QualiRow = qualiRow, SetButton = setButton, PrepButton = prepButton, TempRow = tempRow, TempBar = tempBar, TempText = tempText, Info = qualiInfo,
         };
+        card.Sectors = sectorLabels;
+        card.LastLapTime = lastLapLabel;
         // Collapsed card (two cards taller than the screen): only the header and the main action.
         var compact = new Button { ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 50), Visible = false };
         compact.AddThemeFontSizeOverride("font_size", 18);
@@ -1036,6 +1052,7 @@ public partial class RaceHud : CanvasLayer
 
         EnsureRows(ordered.Count);
         for (int i = 0; i < ordered.Count; i++) FillRow(_rows[i], ordered[i], s, i);
+        if (_timing.Visible) FillTiming(s, ordered);
         UpdateCards(s, ordered);
         UpdateFlag(s.Status);
 
@@ -1322,6 +1339,7 @@ public partial class RaceHud : CanvasLayer
         card.TeamBar.Color = teamColor;
         card.Name.Text = Surname(driver);
         card.Lap.Text = car.Retired ? "ABANDONO" : car.PitLane ? "EN BOXES" : $"VUELTA {Math.Max(1, Math.Min(car.Lap, _last?.TotalLaps ?? car.Lap))}";
+        FillSectorStrip(card, car, ordered);
         bool followed = car.CarId == FollowedCarId;
         // Only touch the style when it changes: re-applying it 30 times a second disturbs the buttons inside.
         if (card.Followed != followed || card.Panel.GetThemeStylebox("panel") == null)
