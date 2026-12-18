@@ -469,7 +469,7 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     // Qualifying
     var q = Session(SessionType.Qualifying, null, setup);
     int intermissions = 0; ticks = 0;
-    q.SetSpeed(RaceEngine.Speeds[^1]); q.Start(); q.AutoRunPlayerCars();
+    q.SetSpeed(8); q.Start(); q.AutoRunPlayerCars();
     while (!q.IsFinished && ticks++ < 200_000)
     {
         if (q.InIntermission) { intermissions++; q.ContinueSession(); }
@@ -505,17 +505,17 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
 // Player in practice: send a car out on hards, call it back in.
 {
     var e = new RaceEngine(new RaceSimulationConfig(3, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), TrackLibrary.Get("barcelona-circuit"));
-    e.SetSpeed(RaceEngine.Speeds[^1]); e.Start();
+    e.SetSpeed(8); e.Start();
     var id = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
     bool sent = e.SendOut(id, TyreCompound.Hard);
-    for (int i = 0; i < 600; i++) e.Tick();
+    for (int i = 0; i < 400; i++) e.Tick();
     var me = e.LastSnapshot!.Cars.First(c => c.CarId == id);
     Check(sent && !me.InGarage && me.TyreCompound == TyreCompound.Hard && me.BestLap > 0, $"player sends a car out on hards and it sets a time ({SessionDirector.FormatLap(me.BestLap)})");
     e.CallIn(id);
     int t = 0;
-    while (!e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage && t++ < 600) e.Tick();
+    while (!e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage && t++ < 400) e.Tick();
     var back = e.LastSnapshot!.Cars.First(c => c.CarId == id);
-    for (int i = 0; i < 450; i++) e.Tick();
+    for (int i = 0; i < 300; i++) e.Tick();
     Check(back.InGarage && e.LastSnapshot!.Cars.First(c => c.CarId == id).InGarage, "called-in car returns to the garage and stays there");
 }
 
@@ -542,11 +542,11 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     double Best(Func<CarSetup, CarSetup> pick)
     {
         var e = new RaceEngine(new RaceSimulationConfig(4, "barcelona-circuit", 20, "astonmartin", SessionType.Practice), track);
-        e.SetSpeed(RaceEngine.Speeds[^1]); e.Start();
+        e.SetSpeed(8); e.Start();
         var id = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
         e.SetSetup(id, pick(e.IdealSetup(id)));
         e.SendOut(id, TyreCompound.Medium);
-        for (int i = 0; i < 750; i++) e.Tick();
+        for (int i = 0; i < 500; i++) e.Tick();
         return e.LastSnapshot!.Cars.First(c => c.CarId == id).BestLap;
     }
     double good = Best(i => i), bad = Best(i => new CarSetup(1 - i.FrontWing, 1 - i.RearWing, 1 - i.Suspension, 1 - i.Camber, 1 - i.Gearbox));

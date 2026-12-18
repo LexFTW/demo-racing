@@ -18,8 +18,12 @@ public sealed class RaceEngine : IRaceSession
 
 	/// <summary>Real-world interval (seconds) at which the host should call <see cref="Tick"/> (30 Hz).</summary>
 	public const double TickIntervalSeconds = 1.0 / 30;
-	/// <summary>Race time against real time at 1x: real seconds, as on TV (speed it up with <see cref="Speeds"/>).</summary>
-	public const double TimeScale = 1;
+	/// <summary>
+	/// Race time against real time at 1x. The 3D circuits are drawn smaller than real against the cars, so
+	/// the cars run at three times their real lap pace to look right; session clocks are shown in real
+	/// seconds (race time / TimeScale), lap times and gaps in race time.
+	/// </summary>
+	public const double TimeScale = 3;
 	/// <summary>Simulated race-seconds advanced per tick at 1x speed.</summary>
 	private const double BaseDtSeconds = TickIntervalSeconds * TimeScale;
 	private const double YellowDurationSeconds = 6;

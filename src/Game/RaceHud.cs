@@ -1042,9 +1042,10 @@ public partial class RaceHud : CanvasLayer
         else _resultsKey = "";
     }
 
+    /// <summary>A session clock in real seconds (the session runs <see cref="RaceEngine.TimeScale"/> times faster than real time).</summary>
     private static string Clock(double seconds)
     {
-        int total = (int)Math.Ceiling(Math.Max(0, seconds));
+        int total = (int)Math.Ceiling(Math.Max(0, seconds / RaceEngine.TimeScale));
         return $"{total / 60:00}:{total % 60:00}";
     }
 
