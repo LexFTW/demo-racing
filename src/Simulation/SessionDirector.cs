@@ -296,7 +296,8 @@ public sealed class SessionDirector
         }
         if (!run.ManualSetup)
         {
-            double skill = Drivers.Get(car.DriverId).Abilities.Consistency / 100.0;
+            // The AI's engineer gets there sooner with a driver who explains the car well.
+            double skill = Drivers.Get(car.DriverId).Abilities.Feedback / 100.0;
             ApplySetup(car, SetupModel.AiAdjust(car.Setup, run.Ideal, skill, car.CarId + run.RunsDone));
         }
     }
@@ -417,7 +418,7 @@ public sealed class SessionDirector
                     // Practice: the driver radios in how the set-up feels after every lap.
                     if (_type == SessionType.Practice)
                     {
-                        car.Feedback = SetupModel.Feedback(car.Setup, run.Ideal, run.RunLaps, run.Laps, car.CarId + _seed);
+                        car.Feedback = SetupModel.Feedback(car.Setup, run.Ideal, run.RunLaps, run.Laps, car.CarId + _seed, Drivers.Get(car.DriverId).Abilities.Feedback);
                         if (car.BestFeedback == null || car.Feedback.Satisfaction > car.BestFeedback.Satisfaction)
                             car.BestFeedback = car.Feedback;
                     }

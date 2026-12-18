@@ -81,6 +81,9 @@ public static class SetupModel
     /// <summary>Half-width of the driver's "ideal zone" before he knows the car, and how it shrinks per lap.</summary>
     public const double WindowStart = 0.30, WindowShrinkPerLap = 0.85, WindowMin = 0.02;
 
+    /// <summary>How wide the driver's zone is against an average one's (1.3 for the worst, 0.7 for the best).</summary>
+    public static double FeedbackWidth(int feedback) => 1.3 - 0.6 * Math.Clamp(feedback, 0, 100) / 100.0;
+
     private static double Window(int knowledgeLaps) => Math.Max(WindowMin, WindowStart * Math.Pow(WindowShrinkPerLap, knowledgeLaps));
 
     /// <summary>Where a set-up puts an area on its bar (0..1).</summary>
@@ -183,10 +186,11 @@ public static class SetupModel
     /// What the driver says after each lap: a rating and a comment per area. With few laps he can only
     /// tell which way to go; once he knows the car (<paramref name="knowledgeLaps"/>) he also says how much.
     /// </summary>
-    public static SetupFeedback Feedback(CarSetup tested, CarSetup ideal, int runLaps, int knowledgeLaps, string key = "")
+    /// <param name="feedback">The driver's feedback (0-100, 50 = average): a good one narrows the zone sooner (down to 0.7x as wide), a poor one later (up to 1.3x).</param>
+    public static SetupFeedback Feedback(CarSetup tested, CarSetup ideal, int runLaps, int knowledgeLaps, string key = "", int feedback = 50)
     {
         var areas = new List<AreaFeedback>();
-        double half = Window(knowledgeLaps);
+        double half = Window(knowledgeLaps) * FeedbackWidth(feedback);
         foreach (var area in Areas)
         {
             double q = AreaQuality(tested, ideal, area);

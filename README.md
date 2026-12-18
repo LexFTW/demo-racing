@@ -277,7 +277,7 @@ Cada Gran Premio tiene ahora tres sesiones encadenadas:
   - **Regularidad:** media de consistency y composure.
   - **Agresividad:** sale de overtaking, defending y composure.
   - **Salidas:** starts da ventaja o la quita en los primeros 8 s de carrera.
-  - Feedback, experience y adaptability todavía no tienen efecto en carrera.
+  - Feedback: en los libres la zona verde del reglaje es más estrecha (0,7x el ancho con el mejor, 1,3x con el peor) y el ingeniero de la IA acierta antes. Experiencia: menos errores y salidas de pista (0,8x–1,2x; el doble de diferencia en las tres primeras vueltas). Adaptabilidad: con la pista mojada, menos errores (0,7x–1,3x) y hasta ±1 % de ritmo.
 - **Códigos de TV** únicos: si dos pilotos coinciden (Perez y Pereira), el mejor valorado se queda el código normal.
 - **Salida de pista** de la vuelta 2: el coche se elige al azar, ponderado por el riesgo de cada piloto (que viene de su composure).
 - **Clasificación final (corrección):** el líder termina al acabar la última vuelta y los demás en su siguiente paso por meta, sin vueltas extra para los doblados. El orden de llegada es el de paso por meta. Antes, a 8x, se ordenaba por cuánto se había pasado cada coche de la línea en el último paso.

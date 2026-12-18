@@ -44,6 +44,16 @@ public static class BattleModel
     };
 
     /// <summary>Pace multiplier for a car in the middle of a mistake.</summary>
+    /// <summary>
+    /// Mistakes against an average driver's: from 1.2x (a rookie) to 0.8x (a veteran), and twice that gap
+    /// over the first three laps (the start, a full field, cold tyres).
+    /// </summary>
+    public static double ExperienceFactor(int experience, int lap)
+    {
+        double gap = 0.4 * (0.5 - experience / 100.0);
+        return 1 + (lap <= 3 ? 2 : 1) * gap;
+    }
+
     public static double PaceFactor(RaceCarState car)
     {
         if (car.Mistake == MistakeKind.None) return 1;
@@ -104,7 +114,8 @@ public static class BattleModel
             double chance = 0;
             bool attacking = false;
             // Rain: anyone can slide off on their own, more so on the wrong tyre and with less consistency.
-            if (rain) chance += WetBase * (WeatherModel.MistakeFactor(car.TyreCompound, wetness) - 1) * (1.5 - me.Consistency / 100.0);
+            // Adaptability: from 1.3x (struggles in the wet) to 0.7x (a rain master).
+            if (rain) chance += WetBase * (WeatherModel.MistakeFactor(car.TyreCompound, wetness) - 1) * (1.5 - me.Consistency / 100.0) * (1.3 - 0.6 * me.Adaptability / 100.0);
             // Defending: under pressure from the car behind (more so while it is alongside).
             if (!calm && car.Pressure > 0.05)
             {
@@ -123,6 +134,8 @@ public static class BattleModel
                 attacking = attackChance > chance;
                 chance += attackChance;
             }
+            // Experience: a veteran makes fewer mistakes (0.8x-1.2x), a rookie most of all on the first laps.
+            chance *= ExperienceFactor(me.Experience, car.Lap);
             if (chance <= 0 || Roll(car.CarId, car.Lap, car.CornerEntry, 0) >= chance) continue;
 
             // Attackers mostly lock up on the brakes; defenders mostly run wide.

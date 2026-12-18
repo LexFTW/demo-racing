@@ -553,6 +553,20 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     Check(good < bad - 0.5, $"a good set-up is faster ({SessionDirector.FormatLap(good)} vs {SessionDirector.FormatLap(bad)})");
 }
 
+// Feedback, experience and adaptability count on track.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var ideal = SetupModel.Ideal(track, "x");
+    var off = ideal.With(SetupParam.RearWing, ideal.RearWing - 0.3);
+    double Width(int fb) { var a = SetupModel.Feedback(off, ideal, 3, 3, "k", fb).Areas[0]; return a.WindowHigh - a.WindowLow; }
+    Check(Width(90) < Width(50) && Width(50) < Width(10), $"a driver with good feedback narrows the set-up zone sooner ({Width(90):0.00} / {Width(50):0.00} / {Width(10):0.00})");
+    Check(BattleModel.ExperienceFactor(90, 10) < 1 && BattleModel.ExperienceFactor(10, 10) > 1 && BattleModel.ExperienceFactor(10, 1) > BattleModel.ExperienceFactor(10, 10),
+        "experience: fewer mistakes, and a rookie makes most of them in the first laps");
+    var entry = new RosterEntry("t", "A", "B", "ES", 85, 90, new RosterStats(85, 85, 85, 95, 85, 85, 85, 75, 85, 85, 92, 85));
+    var ab = entry.ToAbilities();
+    Check(ab.Feedback == 75 && ab.Experience == 25 && ab.Adaptability == 68, $"the roster's feedback, experience and adaptability reach the race ({ab.Feedback}/{ab.Experience}/{ab.Adaptability})");
+}
+
 // Race start: five red lights on the grid, then lights out.
 {
     var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));

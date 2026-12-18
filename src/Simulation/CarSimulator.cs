@@ -323,6 +323,8 @@ public sealed class CarSimulator
 	private double PerformanceFactor(RaceCarState car, DriverAbilities ability, List<RaceCarState> byPosition, double refKmh, RaceConditions conditions, bool caution, double dt)
 	{
 		double f = TyreModel.Grip(car, TrackWetness);
+		// Adaptability: on a wet track a rain master finds up to 1 % more, one who struggles loses it.
+		if (TrackWetness > 0.05) f *= 1 + 0.01 * Math.Min(1, TrackWetness) * (ability.Adaptability - 50) / 50.0;
 		f *= car.Mode switch { DriverMode.Push => 1.007, DriverMode.Conserve => 0.991, _ => 1.0 };
 		f *= car.SetupFactor * TrackGrip;
 
@@ -524,7 +526,8 @@ public sealed class CarSimulator
 
 			// An off: usually rejoins, sometimes into the barrier.
 			if (car.Mistakes > seen && car.Mistake == MistakeKind.OffTrack
-				&& rng.Next() < IncidentModel.CrashChance(runOff, kmh, TrackWetness, _abilities[car.CarId].Consistency))
+				&& rng.Next() < IncidentModel.CrashChance(runOff, kmh, TrackWetness, _abilities[car.CarId].Consistency)
+					* BattleModel.ExperienceFactor(_abilities[car.CarId].Experience, car.Lap))
 			{
 				Crash(car, runOff, kmh, contact: false);
 				continue;

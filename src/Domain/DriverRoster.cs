@@ -37,7 +37,7 @@ public sealed record RosterEntry(string Id, string FirstName, string LastName, s
 	/// <summary>
 	/// The simulation's abilities from the roster stats: racecraft blends racecraft and overtaking,
 	/// consistency blends consistency and composure, aggression leans on overtaking and defending and
-	/// is tempered by composure. Feedback, experience and adaptability have no race-day effect yet.
+	/// is tempered by composure. Feedback, experience and adaptability go as they are.
 	/// </summary>
 	public DriverAbilities ToAbilities() => new(
 		Pace: Scale(Stats.Pace),
@@ -47,7 +47,10 @@ public sealed record RosterEntry(string Id, string FirstName, string LastName, s
 		Consistency: Scale((Stats.Consistency + Stats.Composure) / 2.0),
 		TyreManagement: Scale(Stats.TyreManagement),
 		Aggression: Scale(Stats.Overtaking * 0.45 + Stats.Defending * 0.35 + (2 * GridAverage - Stats.Composure) * 0.2),
-		Starts: Scale(Stats.Starts));
+		Starts: Scale(Stats.Starts),
+		Feedback: Scale(Stats.Feedback),
+		Experience: Scale(Stats.Experience),
+		Adaptability: Scale(Stats.Adaptability));
 }
 
 /// <summary>

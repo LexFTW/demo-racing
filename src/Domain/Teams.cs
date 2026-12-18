@@ -19,7 +19,11 @@ public sealed record Team(string Id, string Name, string ShortName, string Color
 /// <param name="TyreManagement">How gently the driver uses the tyres.</param>
 /// <param name="Aggression">Appetite for pushing and blocking.</param>
 /// <param name="Starts">Getting off the line: time gained or lost in the first seconds of the race.</param>
-public sealed record DriverAbilities(int Pace, int Braking, int Racecraft, int Defending, int Consistency, int TyreManagement, int Aggression, int Starts = 50)
+/// <param name="Feedback">How well he reads the car: in practice the set-up zone narrows sooner.</param>
+/// <param name="Experience">Years in the job: fewer mistakes and offs, above all in the first laps.</param>
+/// <param name="Adaptability">How he copes with the rain: fewer mistakes and less time lost on a wet track.</param>
+public sealed record DriverAbilities(int Pace, int Braking, int Racecraft, int Defending, int Consistency, int TyreManagement, int Aggression, int Starts = 50,
+	int Feedback = 50, int Experience = 50, int Adaptability = 50)
 {
 	public static readonly DriverAbilities Average = new(50, 50, 50, 50, 50, 50, 50);
 }
