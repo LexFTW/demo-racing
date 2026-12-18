@@ -11,7 +11,7 @@
             android:name="org.godotengine.plugin.v2.AppUpdater"
             android:value="com.sailex.appupdater.AppUpdaterPlugin" />
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.sailex.appupdater.UpdaterFileProvider"
             android:authorities="${applicationId}.updater.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
