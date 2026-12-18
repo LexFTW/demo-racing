@@ -187,10 +187,11 @@ public static class SetupModel
     /// tell which way to go; once he knows the car (<paramref name="knowledgeLaps"/>) he also says how much.
     /// </summary>
     /// <param name="feedback">The driver's feedback (0-100, 50 = average): a good one narrows the zone sooner (down to 0.7x as wide), a poor one later (up to 1.3x).</param>
-    public static SetupFeedback Feedback(CarSetup tested, CarSetup ideal, int runLaps, int knowledgeLaps, string key = "", int feedback = 50)
+    /// <param name="engineer">The race engineer's share of the width (<see cref="CarCrew.SetupWidth"/>).</param>
+    public static SetupFeedback Feedback(CarSetup tested, CarSetup ideal, int runLaps, int knowledgeLaps, string key = "", int feedback = 50, double engineer = 1)
     {
         var areas = new List<AreaFeedback>();
-        double half = Window(knowledgeLaps) * FeedbackWidth(feedback);
+        double half = Window(knowledgeLaps) * FeedbackWidth(feedback) * engineer;
         foreach (var area in Areas)
         {
             double q = AreaQuality(tested, ideal, area);

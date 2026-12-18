@@ -127,7 +127,7 @@ public sealed class RaceEngine : IRaceSession
 			car.NextCompound = TyreModel.ChooseFor(config.TotalLaps / 2, config.TotalLaps, _weather.Wetness);
 			_previousStops[car.CarId] = 0;
 		}
-		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones)
+		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones, config.CrewOf)
 		{
 			Street = track.Id == "monaco-circuit",
 			TrackWetness = _weather.Wetness,
@@ -142,6 +142,7 @@ public sealed class RaceEngine : IRaceSession
 				id => _playerControllers.ContainsKey(id), config.Setup, track)
 			{
 				Wetness = _weather.Wetness,
+				CrewOf = config.CrewOf,
 			};
 			_session.Begin();
 		}
@@ -608,6 +609,7 @@ public sealed class RaceEngine : IRaceSession
 				Wetness = _weather.Wetness,
 				WetnessSoon = _weather.WetnessIn(1.5 * RaceOrderCalculator.BaseLapSeconds),
 				WetRace = _weather.EverWet,
+				Crew = _config.CrewOf(car.CarId),
 			};
 			var decision = _controllers[car.CarId].Decide(context);
 			car.Mode = decision.Mode;
@@ -673,7 +675,8 @@ public sealed class RaceEngine : IRaceSession
 			if (car.PitStopCount == _previousStops[car.CarId]) continue;
 			_previousStops[car.CarId] = car.PitStopCount;
 			if (_playerControllers.TryGetValue(car.CarId, out var p)) p.PitDone();
-			Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes: neumático {CompoundName(car.TyreCompound)}", car.CarId);
+			string time = _carSimulator.LastStationary.TryGetValue(car.CarId, out var s) ? $" ({s:0.0} s{(s > 6 ? ", ¡problemas en la parada!" : s > 4 ? ", parada lenta" : "")})" : "";
+			Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes: neumático {CompoundName(car.TyreCompound)}{time}", car.CarId);
 		}
 	}
 

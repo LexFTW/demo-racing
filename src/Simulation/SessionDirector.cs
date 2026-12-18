@@ -62,6 +62,9 @@ public sealed class SessionDirector
     private readonly Domain.Track.TrackDefinition _track;
     private readonly Dictionary<string, List<TyreSet>> _sets = new();
 
+    /// <summary>Each car's race engineer (narrows the set-up zone, gets the AI's set-up right sooner).</summary>
+    public Func<string, CarCrew> CrewOf { get; init; } = _ => CarCrew.Average;
+
     public SessionDirector(SessionType type, List<RaceCarState> cars, CarSimulator sim, uint seed, Func<string, bool> isPlayer,
         IReadOnlyDictionary<string, double>? setup, Domain.Track.TrackDefinition track)
     {
@@ -297,7 +300,8 @@ public sealed class SessionDirector
         if (!run.ManualSetup)
         {
             // The AI's engineer gets there sooner with a driver who explains the car well.
-            double skill = Drivers.Get(car.DriverId).Abilities.Feedback / 100.0;
+            // ...and with a good race engineer.
+            double skill = (Drivers.Get(car.DriverId).Abilities.Feedback + CrewOf(car.CarId).Setup) / 200.0;
             ApplySetup(car, SetupModel.AiAdjust(car.Setup, run.Ideal, skill, car.CarId + run.RunsDone));
         }
     }
@@ -418,7 +422,7 @@ public sealed class SessionDirector
                     // Practice: the driver radios in how the set-up feels after every lap.
                     if (_type == SessionType.Practice)
                     {
-                        car.Feedback = SetupModel.Feedback(car.Setup, run.Ideal, run.RunLaps, run.Laps, car.CarId + _seed, Drivers.Get(car.DriverId).Abilities.Feedback);
+                        car.Feedback = SetupModel.Feedback(car.Setup, run.Ideal, run.RunLaps, run.Laps, car.CarId + _seed, Drivers.Get(car.DriverId).Abilities.Feedback, CrewOf(car.CarId).SetupWidth);
                         if (car.BestFeedback == null || car.Feedback.Satisfaction > car.BestFeedback.Satisfaction)
                             car.BestFeedback = car.Feedback;
                     }

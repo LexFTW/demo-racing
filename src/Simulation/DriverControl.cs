@@ -19,6 +19,8 @@ public sealed record DriverContext(
 {
 	/// <summary>Water on the track now, and expected in about a lap and a half (forecast).</summary>
 	public double Wetness { get; init; }
+	/// <summary>The car's race engineer and pit crew.</summary>
+	public CarCrew Crew { get; init; } = CarCrew.Average;
 	public double WetnessSoon { get; init; }
 	/// <summary>Rain has fallen this race: the two dry compounds rule no longer applies.</summary>
 	public bool WetRace { get; init; }
@@ -130,7 +132,7 @@ public sealed class AiDriverController : IDriverController
 	/// the end (dry races only); never in the last two laps for tyres alone.</summary>
 	public static bool WantsPit(DriverContext c)
 	{
-		if (WeatherStopDue(c, Boldness(c))) return true;
+		if (WeatherStopDue(c, Boldness(c) * c.Crew.WeatherBoldness)) return true;
 		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
 		if (dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= MandatoryStopBy && c.LapsRemaining > 1) return true;
 		if (c.LapsRemaining <= 2) return false;
@@ -168,7 +170,7 @@ public sealed class PlayerDriverController : IDriverController
 		bool rescue = c.Car.TyreWear >= 0.93 && c.LapsRemaining > 2;
 		// The engineer calls the car in himself only when it is clearly on the wrong tyre for the conditions
 		// (twice the bar the AI uses); closer calls are the player's.
-		bool weather = AiDriverController.WeatherStopDue(c, 2.0);
+		bool weather = AiDriverController.WeatherStopDue(c, 2.0 * c.Crew.WeatherBoldness);
 		bool pit = Plan != null
 			? PitRequested || planDue || rescue || weather || (mandatory && planned == null)
 			: PitRequested || mandatory || weather || AiDriverController.WantsPit(c);

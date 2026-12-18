@@ -77,7 +77,7 @@ public sealed partial class LocalGameApi
 
     public Task<ApiResult<List<LeagueStaffMarketItemResponse>>> GetStaffMarket(string leagueId) =>
         Done(_s.Leagues.Any(l => l.Id == leagueId)
-            ? ApiResult<List<LeagueStaffMarketItemResponse>>.Ok(_s.Staff.Where(x => x.LeagueId == leagueId).ToList())
+            ? ApiResult<List<LeagueStaffMarketItemResponse>>.Ok(_s.Staff.Where(x => x.LeagueId == leagueId).Select(x => { TraitsOf(x); return x; }).ToList())
             : NotFound<List<LeagueStaffMarketItemResponse>>("Liga"));
 
     public Task<ApiResult<List<LeagueStaffMarketItemResponse>>> GenerateStaff(string leagueId)

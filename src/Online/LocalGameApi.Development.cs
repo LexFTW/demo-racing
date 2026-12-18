@@ -108,7 +108,7 @@ public sealed partial class LocalGameApi
             Works = team.Works,
             SeasonSpent = team.SeasonSpent,
             BudgetCap = era.BudgetCap,
-            MaxProjects = Eras.MaxProjects(Level(team, Facility.Factory)),
+            MaxProjects = MaxProjectsOf(team),
             Prep = new Dictionary<string, long>(team.Prep),
             EraId = era.Id,
             NextEraId = league.NextEraId,
@@ -153,6 +153,7 @@ public sealed partial class LocalGameApi
                     Stats = CarDevelopment.CarStats(parts.Select(Fitted)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                     Sponsors = ContractsOf(team.Id).ToDictionary(c => c.Slot, c => c.SponsorId),
                     Livery = team.Livery,
+                    Crew = CrewOf(team, slot),
                 });
             }
         }
@@ -198,10 +199,10 @@ public sealed partial class LocalGameApi
     {
         EnsureParts(team);
         var mine = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList();
-        int maxProjects = Eras.MaxProjects(Level(team, Facility.Factory));
+        int maxProjects = MaxProjectsOf(team);
         if (mine.Count >= maxProjects) return $"La fábrica ya tiene {maxProjects} diseños en marcha";
         if (mine.Any(p => p.Public.Type == type.ToString())) return $"Ya hay un diseño de {CarDevelopment.Name(type).ToLowerInvariant()} en marcha";
-        long cost = DesignCost(team, approach, units);
+        long cost = (long)Math.Round(DesignCost(team, approach, units) * DesignCostFactor(team, type));
         if (CanSpend(team, cost) is { } why) return why;
         var era = EraOf(team.LeagueId);
         var designers = Designers(team);
@@ -273,7 +274,8 @@ public sealed partial class LocalGameApi
             EnsureParts(team);
             foreach (var part in PartsOf(team.Id).Where(p => p.FittedTo != null))
             {
-                part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability, EraOf(leagueId)) * Eras.TestTrackWear(Level(team, Facility.TestTrack), EraOf(leagueId)));
+                part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability, EraOf(leagueId)) * Eras.TestTrackWear(Level(team, Facility.TestTrack), EraOf(leagueId))
+                    * ChiefWear(team, CarDevelopment.Department(Enum.Parse<CarPartType>(part.Type))));
                 var entry = classification.FirstOrDefault(e => e.TeamId == team.TeamId && e.CarId.EndsWith("-" + part.FittedTo));
                 if (entry?.FailedPart == part.Type) part.Condition = Math.Min(part.Condition, 0.2);
             }
@@ -300,7 +302,7 @@ public sealed partial class LocalGameApi
         // Each AI team has its own character: how bold its designs are and how hard it pushes the factory.
         double risk = Roll(team.Id + "risk"), ambition = Roll(team.Id + "ambition");
         int wanted = ambition > 0.55 ? 2 : 1;
-        if (busy.Count >= Math.Min(wanted, Eras.MaxProjects(Level(team, Facility.Factory)))) return;
+        if (busy.Count >= Math.Min(wanted, MaxProjectsOf(team))) return;
         int done = _s.Races.Count(r => r.LeagueId == leagueId);
         long budget = Math.Min(Funds(team), CapLeft(team));
         if (CarDevelopment.AiPick(best, busy, budget, Roll(team.Id + "ai" + done + busy.Count), a => DesignCost(team, a, 2), risk) is { } pick)

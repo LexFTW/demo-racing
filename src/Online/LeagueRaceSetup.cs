@@ -40,6 +40,10 @@ public static class LeagueRaceSetup
         cars is not { Count: > 0 } ? null
             : cars.ToDictionary(c => c.CarId, c => new CarTraits(Eras.MedicalNoise(Level(c, Facility.Medical), era), Eras.TyreWearFactor(Level(c, Facility.DataCentre), era)));
 
+    /// <summary>Each car's race engineer and pit crew (null = the average crew for all).</summary>
+    public static Dictionary<string, CarCrew>? Crew(IReadOnlyList<LeagueCarResponse>? cars) =>
+        cars is not { Count: > 0 } ? null : cars.Where(c => c.Crew != null).ToDictionary(c => c.CarId, c => c.Crew!);
+
     /// <summary>
     /// Which cars break down, where, and what breaks: each car's failure chance comes from its parts'
     /// reliability and wear; the roll is fixed by the weekend's seed.

@@ -115,8 +115,17 @@ public sealed class CarSimulator
 
 	private readonly TrafficModel _traffic;
 
-	public CarSimulator(IReadOnlyList<RaceCarState> cars, SeededRandom rng, double[] cornerFactor, double[] speedKmh, PitLaneDefinition? pitZone, IReadOnlyList<EscapeZoneDefinition> escapeZones, TrafficModel traffic, IReadOnlyList<DrsZone>? drsZones = null)
+	/// <summary>Each car's race engineer and pit crew.</summary>
+	private readonly Func<string, CarCrew> _crew;
+	/// <summary>Team → its pit box is busy until this race time (a car being serviced).</summary>
+	private readonly Dictionary<string, double> _boxBusyUntil = new();
+	private double _clock;
+	/// <summary>Car → seconds stationary at its last race stop (the pit wall reads it out).</summary>
+	public Dictionary<string, double> LastStationary { get; } = new();
+
+	public CarSimulator(IReadOnlyList<RaceCarState> cars, SeededRandom rng, double[] cornerFactor, double[] speedKmh, PitLaneDefinition? pitZone, IReadOnlyList<EscapeZoneDefinition> escapeZones, TrafficModel traffic, IReadOnlyList<DrsZone>? drsZones = null, Func<string, CarCrew>? crew = null)
 	{
+		_crew = crew ?? (_ => CarCrew.Average);
 		_drsZones = drsZones ?? System.Array.Empty<DrsZone>();
 		_maxKmh = speedKmh.Length > 0 ? speedKmh.Max() : 300;
 		(_straightSeconds, _cornerSeconds) = EnergyModel.PhaseSeconds(speedKmh, RaceOrderCalculator.BaseLapSeconds);
@@ -147,8 +156,24 @@ public sealed class CarSimulator
 	/// <summary>Lap fraction covered by the pit-lane speed limiter relative to racing pace.</summary>
 	public double PitLanePace => _pitLanePace;
 
+	/// <summary>A number in [0, 1) for a stop (its own, so the race's random stream stays as it was).</summary>
+	private static double PitRoll(RaceCarState car, int k)
+	{
+		unchecked
+		{
+			uint h = 2166136261;
+			foreach (char ch in car.CarId) h = (h ^ ch) * 16777619;
+			h = (h ^ (uint)car.PitStopCount) * 16777619;
+			h = (h ^ (uint)k) * 16777619;
+			h = (h ^ (uint)car.Lap) * 16777619;
+			h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+			return (h & 0xFFFFFF) / 16777216.0;
+		}
+	}
+
 	public void Update(IReadOnlyList<RaceCarState> cars, double dt, int totalLaps, SafetyCarControl? safetyCar, RaceConditions conditions = default)
 	{
+		_clock += dt;
 		bool caution = conditions.Caution || safetyCar != null;
 		// Largest lap fraction a car can cover this tick: detection windows must be at least this wide
 		// so a fast-forwarded tick (x8) can't jump over them.
@@ -325,6 +350,8 @@ public sealed class CarSimulator
 		double f = TyreModel.Grip(car, TrackWetness);
 		// Adaptability: on a wet track a rain master finds up to 1 % more, one who struggles loses it.
 		if (TrackWetness > 0.05) f *= 1 + 0.01 * Math.Min(1, TrackWetness) * (ability.Adaptability - 50) / 50.0;
+		// The race engineer's chemistry with the driver.
+		f *= _crew(car.CarId).ChemistryPace;
 		f *= car.Mode switch { DriverMode.Push => 1.007, DriverMode.Conserve => 0.991, _ => 1.0 };
 		f *= car.SetupFactor * TrackGrip;
 
@@ -462,6 +489,15 @@ public sealed class CarSimulator
 					state.Phase = PitPhase.Dwelling;
 					state.DwellRemaining = PitDwellSeconds;
 					state.FromGarage = false;
+					if (!car.ReturnToGarage && !TimedSession)
+					{
+						// A race stop: the pit crew's time, the wait if the teammate is still in the box, and the odd slip.
+						bool queue = _boxBusyUntil.TryGetValue(car.TeamId, out var busy) && busy > _clock;
+						bool pressure = car.GapToCarAhead < 1.5 || car.Defending;
+						state.DwellRemaining = _crew(car.CarId).StationarySeconds(PitRoll(car, 1), PitRoll(car, 2), PitRoll(car, 3), pressure, queue);
+						_boxBusyUntil[car.TeamId] = _clock + state.DwellRemaining;
+						LastStationary[car.CarId] = state.DwellRemaining;
+					}
 					if (car.ReturnToGarage)
 					{
 						// Practice / qualifying: back into the garage until sent out again.

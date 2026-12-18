@@ -205,6 +205,35 @@ public sealed class LeagueTeamResponse
     public Dictionary<string, long> Prep { get; set; } = new();
     /// <summary>The team's custom livery, or null for its real one.</summary>
     public LiveryResponse? Livery { get; set; }
+    /// <summary>This weekend's pit crew plan: <see cref="WeekendPlan"/> NORMAL, TRAIN or REST.</summary>
+    public string PitPlan { get; set; } = WeekendPlan.Normal;
+    /// <summary>The pit crew's tiredness, 0 (fresh) to 1 (exhausted).</summary>
+    public double PitFatigue { get; set; }
+    /// <summary>What the department chiefs work on: <see cref="WeekendPlan"/> CURRENT or NEXT_ERA.</summary>
+    public string ChiefFocus { get; set; } = WeekendPlan.Current;
+    /// <summary>Days into the next-era focus (the current designs move every other day).</summary>
+    public int FocusDays { get; set; }
+}
+
+/// <summary>The weekend decisions of a team's staff.</summary>
+public static class WeekendPlan
+{
+    public const string Normal = "NORMAL";
+    /// <summary>The crew rehearses stops all weekend: quicker on Sunday, more tired afterwards.</summary>
+    public const string Train = "TRAIN";
+    /// <summary>The crew rests: a little slower on Sunday, recovers.</summary>
+    public const string Rest = "REST";
+    /// <summary>The chiefs push the current car (designs at full speed).</summary>
+    public const string Current = "CURRENT";
+    /// <summary>The chiefs work on next era's car: free transition work, the current designs at half speed.</summary>
+    public const string NextEra = "NEXT_ERA";
+}
+
+/// <summary>Body of PUT /leagues/{id}/teams/{teamId}/weekend-plan (null = leave as is).</summary>
+public sealed class WeekendPlanRequest
+{
+    public string? PitPlan { get; set; }
+    public string? ChiefFocus { get; set; }
 }
 
 /// <summary>A custom livery: a <c>LiveryTemplate</c> name and three colours (#RRGGBB).</summary>
@@ -288,6 +317,11 @@ public sealed class LeagueStaffMarketItemResponse
     public StaffContract? Contract { get; set; }
     public StaffAssignment? Assignment { get; set; }
     public string? LeagueTeamId { get; set; }
+    /// <summary>The member's traits (<see cref="StaffTraits"/> codes; fixed for each person).</summary>
+    public List<string> Traits { get; set; } = new();
+    /// <summary>Race engineer: the driver he has been working with and their races together (chemistry).</summary>
+    public string? ChemistryDriver { get; set; }
+    public int ChemistryRaces { get; set; }
 }
 
 public sealed class HireStaffRequest
@@ -904,6 +938,8 @@ public sealed class LeagueCarResponse
     public Dictionary<string, string> Sponsors { get; set; } = new();
     /// <summary>The team's custom livery, or null for its real one.</summary>
     public LiveryResponse? Livery { get; set; }
+    /// <summary>The car's race engineer and the team's pit crew on race day (null = the average crew).</summary>
+    public Simulation.CarCrew? Crew { get; set; }
 }
 
 public sealed class DevelopmentResponse

@@ -135,6 +135,7 @@ public sealed partial class LocalGameApi
         EaseForm(leagueId);
         PostRaceMessages(league, next, classification);
         var built = AdvanceFactories(leagueId, classification);
+        StaffAfterRace(league, next);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });
         CloseEraVoteIfDue(league, next);

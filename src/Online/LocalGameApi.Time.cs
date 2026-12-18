@@ -154,6 +154,7 @@ public sealed partial class LocalGameApi
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList())
         {
             EnsureParts(team);
+            if (!DesignsMoveToday(team, league)) continue;
             foreach (var project in _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList())
             {
                 if (--project.Public.DaysLeft > 0) continue;
@@ -213,7 +214,8 @@ public sealed partial class LocalGameApi
             Teams.Traits = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", T: new CarTraits(Eras.MedicalNoise(Level(t, Facility.Medical), era), Eras.TyreWearFactor(Level(t, Facility.DataCentre), era)))))
                 .ToDictionary(x => x.Id, x => x.T);
             Drivers.SkillScale = era.DriverScale;
-            var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, 30, teams[0].TeamId), track);
+            var crew = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", C: CrewOf(t, slot)))).ToDictionary(x => x.Id, x => x.C);
+            var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, 30, teams[0].TeamId, Crew: crew), track);
             engine.SimulateToEnd();
             entries = engine.LastSnapshot!.Cars.OrderBy(c => c.Position).Select((c, i) =>
             {

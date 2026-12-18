@@ -33,15 +33,17 @@ public partial class LeagueScreen
 
     private static readonly (string Title, string Short, string Description, string Role)[] Departments =
     {
-        ("Ingeniería de pista", "Ingeniería", "Se emparejan con tus pilotos para maximizar su rendimiento en carrera.", StaffRole.RaceEngineer),
-        ("Departamentos técnicos", "Técnico", "Diseñan las piezas del coche. Su fiabilidad determina la de las piezas fabricadas.", StaffRole.DepartmentChief),
-        ("Pit crew", "Boxes", "Trabajan en boxes. Sus bonificaciones pueden ser vitales en la estrategia de carrera.", StaffRole.PitCrew),
+        ("Ingeniería de pista", "Ingeniería", "Uno por piloto: la puesta a punto acota antes el reglaje en libres, la estrategia acierta con la lluvia y la química con su piloto da ritmo.", StaffRole.RaceEngineer),
+        ("Departamentos técnicos", "Técnico", "Diseñan las piezas. Su fiabilidad hace que se desgasten menos y un gran líder deja llevar un diseño más a la vez.", StaffRole.DepartmentChief),
+        ("Pit crew", "Boxes", "El tiempo parado en boxes (velocidad), las paradas lentas (consistencia), las desastrosas (compostura) y la doble parada (equipo).", StaffRole.PitCrew),
     };
 
     private StaffMemberResponse? Catalog(LeagueStaffMarketItemResponse s) => LocalGameApi.StaffCatalog().FirstOrDefault(c => c.Id == s.StaffId);
     private string StaffName(LeagueStaffMarketItemResponse s) => Catalog(s) is { } c ? $"{c.FirstName} {c.LastName}" : "Miembro";
     private int StaffAge(LeagueStaffMarketItemResponse s) => Catalog(s) is { } c && c.DateOfBirth.Length >= 4 ? DateTime.UtcNow.Year - int.Parse(c.DateOfBirth[..4]) : 0;
     private static int Overall(LeagueStaffMarketItemResponse s) => LocalGameApi.StaffOverall(s.Role, s.Stats);
+
+    private static string AssignmentLabel(LeagueStaffMarketItemResponse m) => m.Role == StaffRole.PitCrew && m.Assignment != null ? "Todo el equipo" : AssignmentLabel(m.Assignment);
 
     private static string AssignmentLabel(StaffAssignment? a) => a == null ? "—"
         : a.Kind == "driver" ? $"Piloto {a.DriverSlot}" : DepartmentLabels.GetValueOrDefault(a.Department ?? "", a.Department ?? "");
@@ -93,6 +95,117 @@ public partial class LeagueScreen
             for (int i = 0; i < max; i++)
                 v.AddChild(i < members.Count ? StaffSeat(members[i]) : EmptySeat(dep.Role));
         }
+        BuildWeekendPlan(mine);
+    }
+
+    /// <summary>The weekend decisions: what the pit crew does (train, normal, rest; its tiredness) and what the
+    /// chiefs work on (the current car or, once it is known, the next era's).</summary>
+    private void BuildWeekendPlan(LeagueTeamResponse mine)
+    {
+        var row = Ui.HBox(16, _body);
+        var pitCard = Ui.Card(Ui.Panel, Ui.Border, 20, 14);
+        pitCard.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(pitCard);
+        var pv = Ui.VBox(10, pitCard);
+        var ph = Ui.HBox(10, pv);
+        ph.AddChild(Ui.Expand(Ui.Label("Pit crew este fin de semana", 23, Ui.Text, Ui.Bold)));
+        double fatigue = mine.PitFatigue;
+        ph.AddChild(Ui.Label($"Cansancio {fatigue:P0}", 18, fatigue > 0.6 ? Ui.Danger : fatigue > 0.3 ? Ui.Warning : Ui.Success, Ui.Bold));
+        pv.AddChild(Ui.Meter(fatigue, fatigue > 0.6 ? Ui.Danger : fatigue > 0.3 ? Ui.Warning : Ui.Success, 0, 10));
+        var pc = Ui.HBox(10, pv);
+        foreach (var (plan, label) in new[] { (WeekendPlan.Train, "ENTRENAR"), (WeekendPlan.Normal, "NORMAL"), (WeekendPlan.Rest, "DESCANSAR") })
+        {
+            string p = plan;
+            pc.AddChild(Ui.Chip(label, mine.PitPlan == plan, () => SetPlan(new WeekendPlanRequest { PitPlan = p }), 170));
+        }
+        pv.AddChild(Ui.Paragraph(mine.PitPlan switch
+        {
+            WeekendPlan.Train => "Ensayan paradas todo el fin de semana: más rápidos el domingo, pero acaban más cansados (y cansados fallan más).",
+            WeekendPlan.Rest => "Descansan: pierden algo de ritmo en las paradas, pero recuperan mucho cansancio.",
+            _ => "Rutina habitual: recuperan un poco de cansancio.",
+        }, 15, Ui.TextMuted));
+
+        var chiefCard = Ui.Card(Ui.Panel, Ui.Border, 20, 14);
+        chiefCard.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(chiefCard);
+        var cv = Ui.VBox(10, chiefCard);
+        cv.AddChild(Ui.Label("Los jefes trabajan en", 23, Ui.Text, Ui.Bold));
+        bool nextKnown = _league?.NextEraId != null;
+        var cc = Ui.HBox(10, cv);
+        cc.AddChild(Ui.Chip("COCHE ACTUAL", mine.ChiefFocus != WeekendPlan.NextEra, () => SetPlan(new WeekendPlanRequest { ChiefFocus = WeekendPlan.Current }), 220));
+        if (nextKnown)
+            cc.AddChild(Ui.Chip("PRÓXIMA ERA", mine.ChiefFocus == WeekendPlan.NextEra, () => SetPlan(new WeekendPlanRequest { ChiefFocus = WeekendPlan.NextEra }), 220));
+        cv.AddChild(Ui.Paragraph(!nextKnown
+            ? "Cuando se vote la próxima era podrás poner a los jefes a preparar su coche."
+            : mine.ChiefFocus == WeekendPlan.NextEra
+                ? "Tras cada carrera cada jefe suma trabajo de transición gratis a su departamento (más con buen liderazgo), pero los diseños actuales van a mitad de velocidad."
+                : "Los diseños del coche actual avanzan a toda velocidad.", 15, Ui.TextMuted));
+    }
+
+    private async void SetPlan(WeekendPlanRequest req)
+    {
+        if (MyTeam is not { } mine) return;
+        if (await Menu.Call(Menu.Api.SetWeekendPlan(_leagueId, mine.Id, req)) != null) await Refresh();
+    }
+
+    /// <summary>Races an engineer has done with the driver he works with now (0 after a change of driver).</summary>
+    private int ChemistryRaces(LeagueStaffMarketItemResponse m)
+    {
+        if (m.Role != StaffRole.RaceEngineer || m.Assignment?.DriverSlot is not { } slot) return 0;
+        var team = _leagueTeams.FirstOrDefault(t => t.Id == m.LeagueTeamId);
+        return team != null && team.DriverIds.Count >= slot && team.DriverIds[slot - 1] == m.ChemistryDriver ? m.ChemistryRaces : 0;
+    }
+
+    /// <summary>A member's traits as small coloured tags (red for the bad ones).</summary>
+    private static Control? TraitTags(LeagueStaffMarketItemResponse m, int size = 16)
+    {
+        var traits = m.Traits.Select(StaffTraits.Get).Where(t => t != null).ToList();
+        if (traits.Count == 0) return null;
+        var flow = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore };
+        flow.AddThemeConstantOverride("h_separation", 6);
+        flow.AddThemeConstantOverride("v_separation", 4);
+        foreach (var t in traits)
+        {
+            var color = t!.Negative ? Ui.Danger : Ui.Secondary;
+            var c = Ui.Card(new Color(color, 0.12f), new Color(color, 0.5f), 10, 3);
+            c.AddChild(Ui.Label(t.Name, size, color, Ui.Bold));
+            flow.AddChild(c);
+        }
+        return flow;
+    }
+
+    /// <summary>A member in detail: stats, traits with what they do, and an engineer's chemistry with his driver.</summary>
+    private void OpenStaffDetail(LeagueStaffMarketItemResponse m)
+    {
+        var v = Ui.VBox(12);
+        v.AddChild(Ui.Label($"{RoleLabels[m.Role]} · {AssignmentLabel(m)}", 18, Ui.TextMuted));
+        foreach (var k in LocalGameApi.StatOrder[m.Role])
+            v.AddChild(StatRow(StatLabels[k], m.Stats.GetValueOrDefault(k), m.Stats.GetValueOrDefault(k)));
+        if (m.Role == StaffRole.RaceEngineer)
+        {
+            int races = ChemistryRaces(m);
+            double chem = LocalGameApi.Chemistry(races, m.Traits);
+            v.AddChild(StatRow("Química", (int)Math.Round(chem * 100), chem * 100));
+            v.AddChild(Ui.Paragraph(races > 0
+                ? $"{races} carreras con su piloto. Si le cambias de piloto, la química empieza de cero."
+                : "Todavía no ha corrido con su piloto: la química crece carrera a carrera.", 15, Ui.TextMuted));
+        }
+        if (m.Role == StaffRole.PitCrew)
+        {
+            var crew = new Simulation.CarCrew { PitSpeed = m.Stats.GetValueOrDefault("speed"), Traits = StaffTraits.Crew(m.Traits) };
+            v.AddChild(Ui.Paragraph($"Parada limpia: unos {crew.StationarySeconds(0.99, 0.5, 0, false, false):0.0} s parado (descansado y sin entrenar).", 15, Ui.TextMuted));
+        }
+        var traits = m.Traits.Select(StaffTraits.Get).Where(t => t != null).ToList();
+        if (traits.Count == 0) v.AddChild(Ui.Paragraph("Sin rasgos especiales.", 16, Ui.TextMuted));
+        foreach (var t in traits)
+        {
+            var h = Ui.HBox(10, v);
+            var tag = Ui.Label(t!.Name, 18, t.Negative ? Ui.Danger : Ui.Secondary, Ui.Bold);
+            tag.CustomMinimumSize = new Vector2(220, 0);
+            h.AddChild(tag);
+            h.AddChild(Ui.Expand(Ui.Paragraph(t.Description, 16, Ui.TextSecondary)));
+        }
+        Menu.OpenDialog(v, 820, StaffName(m));
     }
 
     /// <summary>A filled seat: initials in the member's tone, name, where they work, rating, fire.</summary>
@@ -105,11 +218,14 @@ public partial class LeagueScreen
         var info = Ui.Expand(Ui.VBox(0));
         h.AddChild(info);
         info.AddChild(Ui.Label(StaffName(m), 20, Ui.Text, Ui.Bold));
-        info.AddChild(Ui.Label($"{AssignmentLabel(m.Assignment)} · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 15, Ui.TextMuted));
+        string chem = ChemistryRaces(m) > 0 ? $" · química {LocalGameApi.Chemistry(ChemistryRaces(m), m.Traits):P0}" : "";
+        info.AddChild(Ui.Label($"{AssignmentLabel(m)} · {Ui.Money(m.Contract?.Salary ?? 0)}/sem{chem}", 15, Ui.TextMuted));
+        if (TraitTags(m) is { } tags) info.AddChild(tags);
         var rv = Ui.VBox(0, h);
         rv.AddChild(Ui.Label(ovr.ToString(), 28, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
         rv.AddChild(Ui.Stars(ovr, 14));
         var member = m;
+        h.AddChild(Ui.Button("i", () => OpenStaffDetail(member), Ui.Variant.Ghost, 52, 52));
         h.AddChild(Ui.Button("×", () => ConfirmFire(member), Ui.Variant.Ghost, 52, 52));
         return r;
     }
@@ -210,6 +326,7 @@ public partial class LeagueScreen
         rv.AddChild(Ui.Stars(ovr, 15));
         var keys = LocalGameApi.StatOrder[s.Role].OrderByDescending(k => s.Stats.GetValueOrDefault(k)).Take(2);
         v.AddChild(Ui.Label("Destaca en " + string.Join(" y ", keys.Select(k => $"{StatLabels[k].ToLowerInvariant()} ({s.Stats.GetValueOrDefault(k)})")), 15, Ui.TextSecondary));
+        if (TraitTags(s) is { } tags) v.AddChild(tags);
         var foot = Ui.HBox(10, v);
         var owner = TeamOfLeagueTeam(s.LeagueTeamId);
         if (free)
@@ -220,8 +337,10 @@ public partial class LeagueScreen
             sv.AddChild(Ui.Label($"{Ui.Money(LocalGameApi.SuggestedWeeklySalary(ovr))}/sem", 19, Ui.Text, Ui.Bold));
             if (mine != null) foot.AddChild(Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, 170, 52));
         }
-        else if (isMine) foot.AddChild(Ui.Label($"EN TU EQUIPO · {AssignmentLabel(s.Assignment)}", 16, Ui.Secondary, Ui.Bold));
+        else if (isMine) foot.AddChild(Ui.Label($"EN TU EQUIPO · {AssignmentLabel(s)}", 16, Ui.Secondary, Ui.Bold));
         else if (owner != null) foot.AddChild(Ui.TeamTag(owner.Branding.Abbreviation, owner.Branding.PrimaryColor, owner.Name, 17));
+        var who = s;
+        foot.AddChild(Ui.Button("i", () => OpenStaffDetail(who), Ui.Variant.Ghost, 52, 52));
         return card;
     }
 
@@ -278,11 +397,12 @@ public partial class LeagueScreen
             var slots = Ui.HBox(10, right);
             var options = item.Role == StaffRole.DepartmentChief
                 ? Department.All.Select(StaffAssignment.ForDepartment).ToList()
+                : item.Role == StaffRole.PitCrew ? new List<StaffAssignment> { StaffAssignment.ForDriver(1) }
                 : new List<StaffAssignment> { StaffAssignment.ForDriver(1), StaffAssignment.ForDriver(2) };
             foreach (var o in options)
             {
                 var opt = o;
-                var chip = Ui.Chip(AssignmentLabel(o).ToUpperInvariant(), assignment.SameSlot(o), () => { assignment = opt; Render(); });
+                var chip = Ui.Chip(item.Role == StaffRole.PitCrew ? "TODO EL EQUIPO" : AssignmentLabel(o).ToUpperInvariant(), assignment.SameSlot(o), () => { assignment = opt; Render(); });
                 chip.Disabled = takenSlots.Any(t => t.SameSlot(o));
                 slots.AddChild(Ui.Expand(chip));
             }

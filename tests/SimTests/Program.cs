@@ -567,6 +567,45 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     Check(ab.Feedback == 75 && ab.Experience == 25 && ab.Adaptability == 68, $"the roster's feedback, experience and adaptability reach the race ({ab.Feedback}/{ab.Experience}/{ab.Adaptability})");
 }
 
+// Staff on race day: the race engineer and the pit crew.
+{
+    var rolls = Enumerable.Range(0, 400).Select(i => (A: (i * 0.618034) % 1, B: (i * 0.414214) % 1, C: (i * 0.732051) % 1)).ToList();
+    double Mean(CarCrew c, bool pressure = false, bool queue = false) => rolls.Average(r => c.StationarySeconds(r.A, r.B, r.C, pressure, queue));
+    double Botches(CarCrew c, bool pressure) => rolls.Count(r => c.StationarySeconds(r.A, 0.5, 0.5, pressure, false) > 6) / (double)rolls.Count;
+    var fast = new CarCrew { PitSpeed = 95, PitConsistency = 90, PitComposure = 90, PitTeamwork = 90 };
+    var slow = new CarCrew { PitSpeed = 20, PitConsistency = 30, PitComposure = 30, PitTeamwork = 30 };
+    Check(Mean(fast) < 2.4 && Mean(slow) > 3.2 && Mean(CarCrew.Average) is > 2.6 and < 3.0,
+        $"pit crew: stationary {Mean(fast):0.00} s (great) / {Mean(CarCrew.Average):0.00} s (average) / {Mean(slow):0.00} s (poor)");
+    Check(Mean(fast with { Fatigue = 1 }) > Mean(fast) + 0.3 && Mean(fast with { Training = true }) < Mean(fast), "a tired crew is slower; a trained one quicker");
+    Check(Botches(CarCrew.Average with { Traits = CrewTrait.Nerves }, true) > Botches(CarCrew.Average, true) && Botches(CarCrew.Average with { Traits = CrewTrait.Flawless }, true) == 0,
+        "nerves: more botched stops under pressure; flawless: none");
+    Check(Mean(slow, queue: true) - Mean(slow) > Mean(fast, queue: true) - Mean(fast) + 0.5, "a double stack costs a poor crew more");
+    Check(new CarCrew { Setup = 95 }.SetupWidth < 1 && new CarCrew { Setup = 10 }.SetupWidth > 1 && new CarCrew { Strategy = 95 }.WeatherBoldness < new CarCrew { Strategy = 10 }.WeatherBoldness,
+        "a good engineer narrows the set-up zone and calls the weather sooner");
+
+    // Over a race: the same team finishes better with a great crew and engineer than with a poor one.
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var bestCrew = fast with { Setup = 95, Strategy = 95, Chemistry = 1 };
+    var worstCrew = slow with { Setup = 10, Strategy = 10, Fatigue = 1 };
+    (double Pos, double Time) Run(CarCrew crew)
+    {
+        double pos = 0, time = 0;
+        foreach (uint seed in new uint[] { 3, 11, 17, 23 })
+        {
+            var e = new RaceEngine(new RaceSimulationConfig(seed, track.Id, 20, "astonmartin",
+                Crew: new Dictionary<string, CarCrew> { ["astonmartin-1"] = crew, ["astonmartin-2"] = crew }), track);
+            e.SimulateToEnd();
+            var mine = e.LastSnapshot!.Cars.Where(c => c.TeamId == "astonmartin").ToList();
+            pos += mine.Average(c => c.Position);
+            time += mine.Sum(c => c.Retired ? 60 : c.GapToLeader);
+        }
+        return (pos / 4, time);
+    }
+    var (gp, gt) = Run(bestCrew);
+    var (bp, bt) = Run(worstCrew);
+    Check(gt < bt, $"over a race the crew counts: average place {gp:0.0} with the best staff, {bp:0.0} with the worst ({(bt - gt) / 8:0.0} s per car)");
+}
+
 // Race start: five red lights on the grid, then lights out.
 {
     var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
@@ -1074,11 +1113,35 @@ void OnlineChecks()
             && api.GetLeagueCars(league.Id).Result.Value!.All(c => c.Livery == null), "back to the team's real livery");
         api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = paint }).Wait();
     }
+    // Staff: traits, the weekend plan and what reaches the race.
+    {
+        var staffMarket = api.GetStaffMarket(league.Id).Result.Value!;
+        int withTraits = staffMarket.Count(m => m.Traits.Count > 0);
+        Check(withTraits > staffMarket.Count / 3 && withTraits < staffMarket.Count && staffMarket.All(m => m.Traits.All(t => StaffTraits.Get(t)?.Role == m.Role))
+            && staffMarket.All(m => m.Traits.SequenceEqual(StaffTraits.For(m.Role, m.StaffId))) && staffMarket.All(m => m.Traits.Count(t => StaffTraits.Get(t)!.Negative) <= 1),
+            $"staff traits: {withTraits}/{staffMarket.Count} have some, of their role, fixed, never two bad ones");
+        Check(api.SetWeekendPlan(league.Id, ferrari.Id, new WeekendPlanRequest { ChiefFocus = WeekendPlan.NextEra }).Result.IsFailure,
+            "the chiefs can't work on the next era before it is known");
+        var planned = api.SetWeekendPlan(league.Id, ferrari.Id, new WeekendPlanRequest { PitPlan = WeekendPlan.Train }).Result;
+        var crews = api.GetLeagueCars(league.Id).Result.Value!;
+        var ai = crews.First(c => c.TeamId != "ferrari" && api.IsAiTeam(api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.TeamId == c.TeamId)));
+        Check(planned.IsSuccess && crews.Where(c => c.TeamId == "ferrari").All(c => c.Crew is { Training: true, PitSpeed: 35 }) && ai.Crew!.PitSpeed != 35,
+            "the pit crew trains this weekend; a team without a crew races with a poor stand-in");
+    }
     long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     var round1 = api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = 1, TrackId = cal[0], Entries = Result(0) }).Result;
     var report = round1.Value!;
     Check(round1.IsSuccess && report.Classification.Sum(c => c.Points) == 101 && report.Classification[0].Points == 25
         && report.Classification.Where(c => c.Retired).All(c => c.Points == 0), "points: 25-18-15-12-10-8-6-4-2-1, nothing for a retirement");
+    {
+        var fer = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id);
+        var engineers = api.GetStaffMarket(league.Id).Result.Value!.Where(m => m.Role == StaffRole.RaceEngineer && m.LeagueTeamId != null).ToList();
+        Check(Math.Abs(fer.PitFatigue - 0.3) < 1e-9 && engineers.Count > 0 && engineers.All(m => m.ChemistryRaces == 1 && m.ChemistryDriver != null),
+            $"after the race: the trained crew is tired ({fer.PitFatigue:0.00}), engineers and drivers build chemistry");
+        Check(LocalGameApi.Chemistry(5, new[] { "MOTIVADOR" }) == 1 && LocalGameApi.Chemistry(5, new string[0]) == 0.5 && LocalGameApi.Chemistry(5, new[] { "TESTARUDO" }) == 0.25,
+            "chemistry: full after 10 races together (5 with a motivator, 20 with a stubborn one)");
+        api.SetWeekendPlan(league.Id, ferrari.Id, new WeekendPlanRequest { PitPlan = WeekendPlan.Normal }).Wait();
+    }
     var fm = report.Finances.First(f => f.TeamId == "ferrari");
     long cashAfter = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;
     Check(report.Finances.Count == 11 && cashAfter - cashBefore == fm.Net && fm.Net == fm.Income - fm.Expenses && fm.Lines.Any(l => l.Amount < 0),
@@ -1249,7 +1312,9 @@ void WeatherChecks()
     var wet = RunRace(new[] { new Shower(900, 1700, 0.6) }, out var wetEngine, out var wetStops);
     int toInters = wetStops.Count(m => m.Contains("intermedio"));
     Check(toInters >= 15, $"rain mid-race: the field boxes for intermediates ({toInters} stops)");
-    Check(wet.Cars.Where(c => !c.Retired).All(c => !WeatherModel.IsWetTyre(c.TyreCompound)), "and back onto slicks once it dries");
+    // (A bold driver may gamble on finishing on his intermediates; the field goes back to slicks.)
+    int stayedWet = wet.Cars.Count(c => !c.Retired && WeatherModel.IsWetTyre(c.TyreCompound));
+    Check(stayedWet <= 1, $"and back onto slicks once it dries ({stayedWet} stayed out on wets)");
     Check(wet.ElapsedSeconds > dry.ElapsedSeconds + 60, $"a wet race is slower ({wet.ElapsedSeconds - dry.ElapsedSeconds:+0} s)");
     Check(wet.Cars.Count(c => c.Status == CarStatus.Finished) >= 18, "the field still finishes in the wet");
 

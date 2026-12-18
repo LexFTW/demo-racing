@@ -197,8 +197,12 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     WeatherProfile? Climate = null,
     IReadOnlyList<Shower>? Showers = null,
     IReadOnlyDictionary<string, MechanicalFailure>? Failures = null,
-    IReadOnlyCollection<string>? HumanTeamIds = null)
+    IReadOnlyCollection<string>? HumanTeamIds = null,
+    IReadOnlyDictionary<string, CarCrew>? Crew = null)
 {
+    /// <summary>The people behind a car (the average crew when unknown).</summary>
+    public CarCrew CrewOf(string carId) => Crew != null && Crew.TryGetValue(carId, out var c) ? c : CarCrew.Average;
+
     /// <summary>Teams run by a manager: the player's, plus the other managers of a live online weekend.</summary>
     public bool IsHuman(string teamId) => teamId == PlayerTeamId || HumanTeamIds != null && System.Linq.Enumerable.Contains(HumanTeamIds, teamId);
 }

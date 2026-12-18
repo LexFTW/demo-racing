@@ -60,6 +60,7 @@ public interface IGameApi
     Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId);                    // GET  /leagues/{id}/cars
     Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId);        // GET  /leagues/{id}/teams/{teamId}/sponsors
     Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req); // PUT /leagues/{id}/teams/{teamId}/livery
+    Task<ApiResult<LeagueTeamResponse>> SetWeekendPlan(string leagueId, string leagueTeamId, WeekendPlanRequest req); // PUT /leagues/{id}/teams/{teamId}/weekend-plan
     Task<ApiResult<DriverMarketResponse>> GetDriverMarket(string leagueId, string leagueTeamId);              // GET  /leagues/{id}/teams/{teamId}/driver-market
     Task<ApiResult<DriverMarketResponse>> SignFreeAgent(string leagueId, string leagueTeamId, SignFreeAgentRequest req); // POST /leagues/{id}/teams/{teamId}/free-agents
     Task<ApiResult<DriverMarketResponse>> OfferForDriver(string leagueId, string leagueTeamId, TransferOfferRequest req); // POST /leagues/{id}/teams/{teamId}/transfers

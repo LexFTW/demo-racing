@@ -44,6 +44,7 @@ public sealed partial class LocalGameApi
         public Dictionary<string, CarTraits>? Traits;
         public double SkillScale;
         public Dictionary<string, MechanicalFailure>? Failures;
+        public Dictionary<string, CarCrew>? Crew;
         /// <summary>League team id → team id, of the teams with a manager.</summary>
         public required Dictionary<string, string> Managed;
         /// <summary>Team id → last time its manager was seen (lobby or weekend).</summary>
@@ -125,6 +126,7 @@ public sealed partial class LocalGameApi
             Traits = LeagueRaceSetup.Traits(cars, era),
             SkillScale = era.DriverScale,
             Failures = LeagueRaceSetup.Failures(cars, seed, LeagueRaceSetup.TotalLaps),
+            Crew = LeagueRaceSetup.Crew(cars),
             Managed = managed,
             Seen = seen,
         };
@@ -164,7 +166,7 @@ public sealed partial class LocalGameApi
         bool race = stage == SessionType.Race;
         w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, LeagueRaceSetup.TotalLaps, "", stage,
             race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, race ? w.TyreSets : null, null, null,
-            race ? w.Failures : null, w.Humans), w.Track);
+            race ? w.Failures : null, w.Humans, w.Crew), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));
         w.Engine.SnapshotPublished += s => w.Last = s;
         w.Engine.EventRaised += e => w.Pending.Add(e);
