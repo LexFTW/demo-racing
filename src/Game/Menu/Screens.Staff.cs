@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DemoRacing.Domain;
 using DemoRacing.Online;
 using Godot;
 
@@ -66,7 +67,7 @@ public partial class LeagueScreen
         var hl = Ui.Expand(Ui.VBox(2));
         header.AddChild(hl);
         hl.AddChild(Ui.Title("Personal", 34));
-        hl.AddChild(Ui.Label($"{myStaff.Count} de {seats} puestos cubiertos · los pilotos están en Equipo › Pilotos", 19, Ui.TextSecondary));
+        hl.AddChild(Ui.Label($"{myStaff.Count} de {seats} puestos cubiertos · cada piloto con su ingeniero, la fábrica y el box", 19, Ui.TextSecondary));
         var pc = Ui.Card(Ui.Surface, null, 20, 10);
         pc.CustomMinimumSize = new Vector2(620, 0);
         var pv = Ui.VBox(4, pc);
@@ -77,24 +78,21 @@ public partial class LeagueScreen
         pv.AddChild(Ui.Meter(usage, usage > 0.9 ? Ui.Danger : Ui.Secondary, 0, 12));
         header.AddChild(pc);
 
-        var deps = Ui.HBox(16, _body);
-        foreach (var dep in Departments)
+        // The org chart: each driver with his race engineer, then the factory chiefs and the pit crew.
+        var team = Teams.All.FirstOrDefault(t => t.Id == mine.TeamId);
+        var color = team != null ? new Color(team.Color) : Ui.Secondary;
+        var pairs = Ui.HBox(16, _body);
+        foreach (int slot in new[] { 1, 2 })
+            pairs.AddChild(DriverPair(mine, slot, color, myStaff));
+
+        var factory = Ui.HBox(14, _body);
+        foreach (var dept in Department.All)
         {
-            var members = myStaff.Where(s => s.Role == dep.Role).ToList();
-            int max = LocalGameApi.MaxSlots(dep.Role);
-            var card = Ui.Card(Ui.Panel, Ui.Border, 20, 14);
-            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            deps.AddChild(card);
-            var v = Ui.VBox(10, card);
-            var head = Ui.HBox(10, v);
-            var ht = Ui.Expand(Ui.VBox(0));
-            head.AddChild(ht);
-            ht.AddChild(Ui.Label(dep.Title, 23, Ui.Text, Ui.Bold));
-            ht.AddChild(Ui.Paragraph(dep.Description, 15, Ui.TextMuted));
-            head.AddChild(Ui.Label($"{members.Count}/{max}", 24, members.Count == max ? Ui.Success : Ui.Warning, Ui.Black));
-            for (int i = 0; i < max; i++)
-                v.AddChild(i < members.Count ? StaffSeat(members[i]) : EmptySeat(dep.Role));
+            var chief = myStaff.FirstOrDefault(m => m.Role == StaffRole.DepartmentChief && m.Assignment?.Department == dept);
+            factory.AddChild(StaffTile(DepartmentLabels[dept], chief, StaffRole.DepartmentChief, chief != null ? ChiefEffect(chief) : ("Sin jefe: las piezas se desgastan un 35 % más", Ui.Danger)));
         }
+        var pit = myStaff.FirstOrDefault(m => m.Role == StaffRole.PitCrew);
+        factory.AddChild(StaffTile("Pit crew", pit, StaffRole.PitCrew, pit != null ? PitEffect(pit, mine) : ("Sin pit crew: paradas lentas y fallos", Ui.Danger)));
         BuildWeekendPlan(mine);
     }
 
@@ -208,26 +206,158 @@ public partial class LeagueScreen
         Menu.OpenDialog(v, 820, StaffName(m));
     }
 
-    /// <summary>A filled seat: initials in the member's tone, name, where they work, rating, fire.</summary>
-    private Control StaffSeat(LeagueStaffMarketItemResponse m)
+    // ---------- Organigrama ----------
+
+    /// <summary>A driver and his race engineer: the photo over the team colour, their chemistry, and the
+    /// engineer (or the seat to sign one) with what he brings to the car.</summary>
+    private Control DriverPair(LeagueTeamResponse mine, int slot, Color color, List<LeagueStaffMarketItemResponse> myStaff)
+    {
+        var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        card.AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.09f, 0.1f, 0.13f, 0.97f), 12, 0, 0, new Color(color, 0.55f), 2));
+        var h = Ui.HBox(0, card);
+
+        string? driverId = mine.DriverIds.Count >= slot ? mine.DriverIds[slot - 1] : null;
+        var d = _drivers.FirstOrDefault(x => x.DriverId == driverId);
+        var photoBox = new Control { CustomMinimumSize = new Vector2(150, 190), ClipContents = true };
+        h.AddChild(photoBox);
+        var glow = new TextureRect
+        {
+            Texture = new GradientTexture2D
+            {
+                Gradient = new Gradient { Colors = new[] { new Color(color, 0.8f), new Color(color.Darkened(0.6f), 0.0f) }, Offsets = new[] { 0f, 1f } },
+                Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.8f), FillTo = new Vector2(0.5f, 0f), Width = 128, Height = 128,
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        glow.SetAnchorsPreset(LayoutPreset.FullRect);
+        photoBox.AddChild(glow);
+        string fullName = d != null ? $"{d.Identity.FirstName} {d.Identity.LastName}" : "";
+        var domain = d != null ? Drivers.All.FirstOrDefault(x => x.Key == d.DriverId || x.RosterId == d.DriverId) : null;
+        if (d != null && DriverArt.Portrait(domain?.RosterId ?? d.DriverId, mine.TeamId, fullName) is { } photo)
+        {
+            var img = new TextureRect { Texture = photo, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
+            img.SetAnchorsPreset(LayoutPreset.FullRect);
+            img.OffsetTop = 8;
+            photoBox.AddChild(img);
+        }
+        else
+        {
+            var ini = Ui.Label(d != null ? Ui.Initials(fullName) : "?", 60, new Color(1, 1, 1, 0.5f), Ui.Black, HorizontalAlignment.Center);
+            ini.SetAnchorsPreset(LayoutPreset.FullRect);
+            ini.VerticalAlignment = VerticalAlignment.Center;
+            photoBox.AddChild(ini);
+        }
+
+        var right = Ui.Card(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 16, 12);
+        right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        h.AddChild(right);
+        var v = Ui.VBox(6, right);
+        var top = Ui.HBox(10, v);
+        var nameCol = Ui.Expand(Ui.VBox(0));
+        top.AddChild(nameCol);
+        nameCol.AddChild(Ui.Caption($"Piloto {slot}", 15));
+        var last = Ui.Label(d != null ? d.Identity.LastName.ToUpperInvariant() : "SIN PILOTO", 28, Ui.Text, Ui.Black);
+        last.ClipText = true;
+        nameCol.AddChild(last);
+        if (d != null) top.AddChild(Ui.Label(d.Overall.ToString(), 34, Ui.Tone((d.Overall - 60) * 3), Ui.Black, HorizontalAlignment.Right));
+
+        var eng = myStaff.FirstOrDefault(m => m.Role == StaffRole.RaceEngineer && m.Assignment?.DriverSlot == slot);
+        // The link between them: chemistry.
+        var chemRow = Ui.HBox(10, v);
+        int races = eng != null ? ChemistryRaces(eng) : 0;
+        double chem = eng != null ? LocalGameApi.Chemistry(races, eng.Traits) : 0;
+        chemRow.AddChild(Ui.Label("⟷ QUÍMICA", 15, Ui.TextMuted, Ui.Bold));
+        var meter = Ui.Meter(chem, chem >= 0.7 ? Ui.Success : chem >= 0.3 ? Ui.Warning : Ui.TextMuted, 0, 10);
+        meter.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        meter.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        chemRow.AddChild(meter);
+        chemRow.AddChild(Ui.Label(eng == null ? "—" : $"{chem:P0} · {races} GP", 16, Ui.Text, Ui.Bold));
+
+        if (eng == null)
+        {
+            var seat = EmptySeat(StaffRole.RaceEngineer);
+            seat.CustomMinimumSize = new Vector2(0, 64);
+            v.AddChild(seat);
+            v.AddChild(Ui.Paragraph("Sin ingeniero el reglaje cuesta más de encontrar y la lluvia se lee tarde.", 14, Ui.Danger));
+            return card;
+        }
+        v.AddChild(MemberRow(eng, 44));
+        var crew = new Simulation.CarCrew { Setup = eng.Stats.GetValueOrDefault("setup"), Strategy = eng.Stats.GetValueOrDefault("strategy"), Traits = StaffTraits.Crew(eng.Traits) };
+        double width = crew.SetupWidth;
+        double bold = crew.WeatherBoldness;
+        double pace = (crew with { Chemistry = chem }).ChemistryPace * 100 - 100;
+        var effect = Ui.Label($"Zona de reglaje {width:0.00}x · lluvia {(bold < 0.95 ? "la canta antes" : bold > 1.05 ? "la canta tarde" : "a tiempo")} · "
+            + (pace > 0.005 ? $"ritmo +{pace:0.00} %" : "la química sube cada GP"), 15, width <= 1 ? Ui.Success : Ui.Warning);
+        effect.ClipText = true;
+        v.AddChild(effect);
+        return card;
+    }
+
+    /// <summary>A member in one line: initials, name, rating and stars, traits, and the i / × buttons.</summary>
+    private Control MemberRow(LeagueStaffMarketItemResponse m, float badge = 48)
     {
         int ovr = Overall(m);
-        var r = Ui.Card(Ui.Surface, new Color(Ui.Tone(ovr), 0.35f), 12, 8);
-        var h = Ui.HBox(12, r);
-        h.AddChild(Ui.Badge(Ui.Initials(StaffName(m)), Ui.Tone(ovr), 52));
+        var h = Ui.HBox(10);
+        h.AddChild(Ui.Badge(Ui.Initials(StaffName(m)), Ui.Tone(ovr), badge));
         var info = Ui.Expand(Ui.VBox(0));
         h.AddChild(info);
-        info.AddChild(Ui.Label(StaffName(m), 20, Ui.Text, Ui.Bold));
-        string chem = ChemistryRaces(m) > 0 ? $" · química {LocalGameApi.Chemistry(ChemistryRaces(m), m.Traits):P0}" : "";
-        info.AddChild(Ui.Label($"{AssignmentLabel(m)} · {Ui.Money(m.Contract?.Salary ?? 0)}/sem{chem}", 15, Ui.TextMuted));
-        if (TraitTags(m) is { } tags) info.AddChild(tags);
-        var rv = Ui.VBox(0, h);
-        rv.AddChild(Ui.Label(ovr.ToString(), 28, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
-        rv.AddChild(Ui.Stars(ovr, 14));
+        var nameRow = Ui.HBox(8, info);
+        var name = Ui.Label(StaffName(m), 19, Ui.Text, Ui.Bold);
+        name.ClipText = true;
+        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        nameRow.AddChild(name);
+        nameRow.AddChild(Ui.Label(ovr.ToString(), 22, Ui.Tone(ovr), Ui.Black));
+        var keys = LocalGameApi.StatOrder[m.Role].Take(2);
+        var statsLine = Ui.Label(string.Join(" · ", keys.Select(k => $"{StatLabels[k]} {m.Stats.GetValueOrDefault(k)}")) + $" · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 14, Ui.TextMuted);
+        statsLine.ClipText = true;
+        info.AddChild(statsLine);
+        if (TraitTags(m, 14) is { } tags) info.AddChild(tags);
         var member = m;
-        h.AddChild(Ui.Button("i", () => OpenStaffDetail(member), Ui.Variant.Ghost, 52, 52));
-        h.AddChild(Ui.Button("×", () => ConfirmFire(member), Ui.Variant.Ghost, 52, 52));
-        return r;
+        h.AddChild(Ui.Button("i", () => OpenStaffDetail(member), Ui.Variant.Ghost, 46, 46));
+        h.AddChild(Ui.Button("×", () => ConfirmFire(member), Ui.Variant.Ghost, 46, 46));
+        return h;
+    }
+
+    /// <summary>A factory or pit-lane post: its title, the member (or the seat to sign one) and what it does.</summary>
+    private Control StaffTile(string title, LeagueStaffMarketItemResponse? m, string role, (string Text, Color Color) effect)
+    {
+        var card = Ui.Card(Ui.Panel, m != null ? new Color(Ui.Tone(Overall(m)), 0.35f) : Ui.Border, 14, 12);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var v = Ui.VBox(8, card);
+        var head = Ui.HBox(8, v);
+        head.AddChild(Ui.Expand(Ui.Caption(title, 15)));
+        if (m != null) head.AddChild(Ui.Stars(Overall(m), 13));
+        if (m == null)
+        {
+            var seat = (Button)EmptySeat(role);
+            seat.CustomMinimumSize = new Vector2(0, 64);
+            seat.Text = "+  FICHAR";
+            v.AddChild(seat);
+        }
+        else v.AddChild(MemberRow(m, 42));
+        v.AddChild(Ui.Paragraph(effect.Text, 14, effect.Color));
+        return card;
+    }
+
+    /// <summary>A chief's mark on the car: how fast his department's parts wear (as the league computes it).</summary>
+    private static (string, Color) ChiefEffect(LeagueStaffMarketItemResponse m)
+    {
+        double wear = (1.3 - 0.55 * m.Stats.GetValueOrDefault("reliability") / 100.0) * (m.Traits.Contains("CUIDADOSO") ? 0.85 : 1);
+        string extra = m.Traits.Contains("AMBICIOSO") || m.Stats.GetValueOrDefault("leadership") >= 80 ? " · +1 diseño a la vez" : "";
+        int pct = (int)Math.Round((wear - 1) * 100);
+        return ($"Desgaste de piezas {(pct > 0 ? "+" : "")}{pct} %{extra}", pct <= 0 ? Ui.Success : Ui.Warning);
+    }
+
+    /// <summary>The pit crew's clean stop this weekend (the plan and tiredness count) and how tired they are.</summary>
+    private static (string, Color) PitEffect(LeagueStaffMarketItemResponse m, LeagueTeamResponse mine)
+    {
+        var crew = new Simulation.CarCrew
+        {
+            PitSpeed = m.Stats.GetValueOrDefault("speed") - (mine.PitPlan == WeekendPlan.Rest ? 5 : 0),
+            Fatigue = mine.PitFatigue, Training = mine.PitPlan == WeekendPlan.Train, Traits = StaffTraits.Crew(m.Traits),
+        };
+        double t = crew.StationarySeconds(0.99, 0.5, 0, false, false);
+        return ($"Parada limpia {t:0.0} s · cansancio {mine.PitFatigue:P0}", t < 2.6 ? Ui.Success : t < 3 ? Ui.Warning : Ui.Danger);
     }
 
     /// <summary>An empty seat: a dashed slot that opens the market on that role.</summary>
