@@ -44,8 +44,6 @@ public partial class RaceHud
     private WaterLevelChart _chart = null!;
     private Label _radarTitle = null!, _radarLevel = null!, _waterNow = null!, _waterBand = null!;
 
-    /// <summary>How far ahead the forecast sees (minutes) at each data centre level (0 = only what falls now).</summary>
-    public static int RadarMinutes(int level) => Domain.Eras.RadarMinutes(level);
 
     /// <summary>The weather window (as in Motorsport Manager): the water on the track now and, as far as the data
     /// centre sees, how it will rise and fall; full screen over the race, see-through.</summary>
@@ -97,39 +95,55 @@ public partial class RaceHud
         if (open) UpdateWeather(_weather);
     }
 
-    /// <summary>How much a data centre of this level gets the timing wrong (share of how far ahead it looks).</summary>
-    private static double ForecastError(int level) => level switch { <= 2 => 0.3, 3 => 0.18, 4 => 0.07, _ => 0 };
+    /// <summary>How many laps ahead the team sees the water on the track at each data centre level.</summary>
+    public static int ForecastLaps(int level) => Domain.Eras.ForecastLaps(level);
+
+    /// <summary>How many laps a data centre of this level gets the timing wrong by, per ten laps ahead.</summary>
+    private static double ForecastError(int level) => level switch { <= 2 => 3, 3 => 2, 4 => 0.7, _ => 0 };
 
     private static string Band(double wet) => wet >= WeatherModel.WetLimit ? "LLUVIA EXTREMA" : wet >= WeatherModel.InterLimit ? "INTERMEDIOS" : "SECO";
 
+    /// <summary>One lap of the forecast: the water on the track and the rain on it, if the team can see it.</summary>
+    public readonly record struct LapForecast(int Lap, bool Known, double Wet, double Rain, bool Now);
+
     /// <summary>
-    /// The forecast as the team sees it: the water expected on the track (every two minutes) up to the data
-    /// centre's horizon, shifted in time by its error (the same all weekend, so it doesn't jump about), and,
-    /// at the top level, the showers themselves.
+    /// The forecast lap by lap as the team sees it: from the lap the cars are on, as many laps as the data
+    /// centre sees (the rest unknown). Up to the third level only the band (dry, intermediates, full wets) and
+    /// off by a lap or few; from the fourth the real water and the rain; at the fifth, exact.
     /// </summary>
-    private (List<(double T, double Wet)> Curve, List<Shower> Rain, double Horizon) SeenForecast(WeatherInfo w, int level)
+    private List<LapForecast> SeenLaps(WeatherInfo w, int level, int currentLap, double lapFraction, int lastLap, int shown)
     {
-        double horizon = RadarMinutes(level) * 60;
-        var curve = new List<(double, double)> { (0, w.Wetness) };
-        var rain = new List<Shower>();
-        if (horizon <= 0 || w.WetnessAhead is not { Count: > 0 } ahead) return (curve, rain, horizon);
-        double step = Domain.Eras.RadarMinutes(5) * 60.0 / ahead.Count;
-        // A fixed bias for the weekend: from the circuit's climate (stays put between snapshots).
-        double bias = ((int)(w.RainChance * 1000) * 7919 % 200 - 100) / 100.0 * ForecastError(level);
-        for (int i = 0; i < ahead.Count; i++)
+        var laps = new List<LapForecast>();
+        int see = ForecastLaps(level);
+        double lapSeconds = RaceOrderCalculator.BaseLapSeconds;
+        // A fixed bias for the weekend (from the circuit's climate), so it doesn't jump about between snapshots.
+        double sign = ((int)(w.RainChance * 1000) * 7919 % 200 - 100) / 100.0;
+        double WetAt(double t)
         {
-            double t = (i + 1) * step;
-            double seenAt = t * (1 + bias);
-            if (seenAt > horizon) break;
-            double wet = ahead[i];
-            // Up to the third level only the band is known (dry, intermediates, full wets).
-            if (level <= 3) wet = wet >= WeatherModel.WetLimit ? 0.8 : wet >= WeatherModel.InterLimit ? 0.4 : 0.04;
-            curve.Add((seenAt, wet));
+            if (t <= 0 || w.WetnessAhead is not { Count: > 0 } ahead) return w.Wetness;
+            double step = 3600.0 / ahead.Count;
+            double i = t / step - 1;
+            if (i < 0) return w.Wetness + (ahead[0] - w.Wetness) * (t / step);
+            int k = (int)i;
+            if (k >= ahead.Count - 1) return ahead[^1];
+            return ahead[k] + (ahead[k + 1] - ahead[k]) * (i - k);
         }
-        if (level >= 4 && w.Radar != null)
-            foreach (var sh in w.Radar.Where(x => x.Start < horizon))
-                rain.Add(new Shower(Math.Max(0, sh.Start * (1 + bias)), Math.Min(horizon, sh.End * (1 + bias)), level >= 5 ? sh.Intensity : 0.5));
-        return (curve, rain, horizon);
+        double RainIn(double from, double to) => w.Radar?.Where(r => r.Start < to && r.End > from).Select(r => r.Intensity).DefaultIfEmpty(0).Max() ?? 0;
+        for (int n = 0; n < shown; n++)
+        {
+            int lap = currentLap + n;
+            if (lap > lastLap) break;
+            if (n == 0) { laps.Add(new LapForecast(lap, true, w.Wetness, w.Rain, true)); continue; }
+            if (n > see) { laps.Add(new LapForecast(lap, false, 0, 0, false)); continue; }
+            // The middle of that lap, seen with the data centre's error.
+            double shift = sign * ForecastError(level) * n / 10.0;
+            double t = (n - lapFraction + 0.5 + shift) * lapSeconds;
+            double wet = WetAt(t);
+            double rain = level >= 4 ? RainIn(t - lapSeconds / 2, t + lapSeconds / 2) : 0;
+            if (level <= 3) wet = wet >= WeatherModel.WetLimit ? 0.85 : wet >= WeatherModel.InterLimit ? 0.42 : 0.06;
+            laps.Add(new LapForecast(lap, true, wet, rain, false));
+        }
+        return laps;
     }
 
     private void UpdateWeather(WeatherInfo w)
@@ -147,43 +161,50 @@ public partial class RaceHud
         if (!_forecastPanel.Visible) return;
 
         int level = Math.Clamp(RadarLevel, 1, 5);
-        var (curve, rain, horizon) = SeenForecast(w, level);
-        _chart.Set(curve, rain, horizon, w.Wetness, w.Rain, level);
-        _radarLevel.Text = horizon > 0 ? $"CENTRO DE DATOS NV. {level} · VE {RadarMinutes(level)} MIN" : $"CENTRO DE DATOS NV. {level} · SIN PREVISIÓN";
+        // The race counts real laps; practice and qualifying, laps from now.
+        bool race = _last?.Session is not { IsTimed: true };
+        var lead = _last?.Cars.Where(c => !c.Retired).OrderBy(c => c.Position).FirstOrDefault();
+        int current = race ? Math.Max(1, Math.Min(_last?.CurrentLap ?? 1, _last?.TotalLaps ?? 1)) : 1;
+        double fraction = race && lead != null ? Math.Clamp(lead.Progress, 0, 1) : 0;
+        int last = race ? _last?.TotalLaps ?? 30 : 1000;
+        var laps = SeenLaps(w, level, current, fraction, last, 25);
+        _chart.Set(laps, race, level);
+        int see = ForecastLaps(level);
+        _radarLevel.Text = see > 0 ? $"CENTRO DE DATOS NV. {level} · VE {see} VUELTAS" : $"CENTRO DE DATOS NV. {level} · SIN PREVISIÓN";
         _waterNow.Text = $"{w.Wetness * 100:0} %";
         _waterBand.Text = (w.Wetness >= 0.05 && w.Wetness < WeatherModel.InterLimit ? "HÚMEDA, PARA SECO" : Band(w.Wetness)) + (w.Rain >= 0.05 ? " · LLUEVE" : "");
         _waterBand.AddThemeColorOverride("font_color", w.Wetness >= WeatherModel.WetLimit ? new Color("#3d8bff") : w.Wetness >= WeatherModel.InterLimit ? Gain : Colors.White);
 
+        string LapName(LapForecast l) => race ? $"la vuelta {l.Lap}" : $"{l.Lap - 1} vuelta{(l.Lap - 1 == 1 ? "" : "s")}";
+        string When(LapForecast l) => race ? $"desde {LapName(l)}" : $"en {LapName(l)}";
         var notes = new List<string>();
-        if (horizon <= 0) notes.Add("Sin previsión: no sabrás que llueve hasta que caiga en la pista.");
+        var known = laps.Where(l => l.Known).ToList();
+        if (see <= 0) notes.Add("Sin previsión: no sabrás que llueve hasta que caiga en la pista.");
         else
         {
-            // When the band changes next: the call the pit wall has to make.
-            string now = Band(w.Wetness);
-            var change = curve.Skip(1).FirstOrDefault(p => Band(p.Wet) != now);
-            if (change.T > 0)
-            {
-                string what = change.Wet >= WeatherModel.WetLimit ? "lluvia extrema" : change.Wet >= WeatherModel.InterLimit ? "intermedios" : "neumáticos de seco";
-                notes.Add($"Pista para {what} en {(level >= 5 ? "" : "~")}{Laps(change.T)}.");
-            }
-            else notes.Add($"Sin cambios en la pista en los próximos {RadarMinutes(level)} min.");
+            string approx = level >= 5 ? "" : "aprox. ";
             if (level >= 4)
             {
-                var next = rain.Where(r => r.Start > 0).OrderBy(r => r.Start).FirstOrDefault();
-                var falling = rain.FirstOrDefault(r => r.Start <= 0);
-                if (falling != null) notes.Add($"Deja de llover en {(level >= 5 ? "" : "~")}{Laps(falling.End)}.");
-                if (next != null) notes.Add($"Empieza a llover{(level >= 5 ? (next.Intensity >= 0.6 ? " con fuerza" : " flojo") : "")} en {(level >= 5 ? "" : "~")}{Laps(next.Start)}.");
+                var rainLap = known.Skip(1).FirstOrDefault(l => l.Rain >= 0.05);
+                if (w.Rain < 0.05 && rainLap.Known) notes.Add($"Empieza a llover{(level >= 5 ? (rainLap.Rain >= 0.6 ? " con fuerza" : " flojo") : "")} {approx}{When(rainLap)}.");
+                var stop = known.Skip(1).FirstOrDefault(l => l.Rain < 0.05);
+                if (w.Rain >= 0.05 && stop.Known) notes.Add($"Deja de llover {approx}{When(stop)}.");
             }
-            if (level >= 5 && curve.Any(p => p.Wet >= WeatherModel.InterLimit))
+            var change = known.Skip(1).FirstOrDefault(l => Band(l.Wet) != Band(w.Wetness));
+            if (change.Known)
             {
-                // The first time it dries enough for slicks after being wet.
-                int firstWet = curve.FindIndex(p => p.Wet >= WeatherModel.InterLimit);
-                int dry = firstWet >= 0 ? curve.FindIndex(firstWet, p => p.Wet < WeatherModel.InterLimit) : -1;
-                if (dry > 0) notes.Add($"La pista se seca para neumáticos de seco en {Laps(curve[dry].T)}.");
+                string what = change.Wet >= WeatherModel.WetLimit ? "lluvia extrema" : change.Wet >= WeatherModel.InterLimit ? "intermedios" : "neumáticos de seco";
+                notes.Add($"Pista para {what} {approx}{When(change)}.");
+                if (level >= 5 && change.Wet >= WeatherModel.InterLimit)
+                {
+                    var dry = known.SkipWhile(l => l.Lap < change.Lap).FirstOrDefault(l => l.Wet < WeatherModel.InterLimit);
+                    if (dry.Known) notes.Add($"Se seca para neumáticos de seco {When(dry)}.");
+                }
             }
+            else notes.Add($"Sin cambios en la pista en las próximas {see} vueltas.");
         }
         if (level < 5) notes.Add(level <= 3
-            ? "Mejora el Centro de datos en la Sede: a más nivel, ves más lejos y con más detalle (cuándo llueve y cuándo se seca)."
+            ? "Mejora el Centro de datos en la Sede para ver más vueltas y con más detalle."
             : "Con el Centro de datos al máximo sabrás exactamente cuándo llueve y cuándo se seca.");
         _forecastNote.Text = string.Join(" ", notes);
     }
@@ -294,91 +315,76 @@ public partial class WeatherIcon : Control
 }
 
 /// <summary>
-/// The water level chart (as in Motorsport Manager): the hour ahead left to right, how much water there will
-/// be on the track against the dry / intermediates / full wets bands, and the rain under it. Past the data
-/// centre's horizon there is nothing to see.
+/// The water on the track lap by lap (as in Motorsport Manager): a column per lap, as high as the water and
+/// coloured by the tyre it asks for (dry, intermediates, full wets), drops on the laps it rains, and the
+/// laps the data centre can't see yet greyed out with a question mark.
 /// </summary>
 public partial class WaterLevelChart : Control
 {
-    private List<(double T, double Wet)> _curve = new();
-    private List<Shower> _rain = new();
-    private double _horizon, _wetNow, _rainNow;
+    private List<RaceHud.LapForecast> _laps = new();
+    private bool _race = true;
     private int _level = 3;
-    private const double Span = 3600;
 
-    public void Set(List<(double T, double Wet)> curve, List<Shower> rain, double horizon, double wetNow, double rainNow, int level)
+    private static readonly Color Dry = new("#ffc928"), Inter = new("#2ecc71"), Wet = new("#3d8bff");
+
+    public void Set(List<RaceHud.LapForecast> laps, bool race, int level)
     {
-        _curve = curve; _rain = rain; _horizon = horizon; _wetNow = wetNow; _rainNow = rainNow; _level = level;
+        _laps = laps; _race = race; _level = level;
         QueueRedraw();
     }
 
     public override void _Draw()
     {
         var font = ThemeDB.FallbackFont;
-        float left = 180, right = Size.X - 10, top = 10, rainH = 34, bottom = Size.Y - 30 - rainH;
-        float W = right - left, H = bottom - top;
-        float X(double t) => left + (float)(Math.Clamp(t, 0, Span) / Span) * W;
+        float left = 170, right = Size.X - 6, top = 34, bottom = Size.Y - 34;
+        float H = bottom - top;
         float Y(double wet) => bottom - (float)Math.Clamp(wet, 0, 1) * H;
 
-        // Bands: dry, intermediates, full wets.
+        // The bands and their tyre, on the left.
         var bands = new (double From, double To, Color Color, string Name)[]
         {
-            (0, WeatherModel.InterLimit, new Color(1f, 0.85f, 0.4f, 0.10f), "SECO"),
-            (WeatherModel.InterLimit, WeatherModel.WetLimit, new Color(0.18f, 0.8f, 0.44f, 0.14f), "INTERMEDIOS"),
-            (WeatherModel.WetLimit, 1, new Color(0.24f, 0.55f, 1f, 0.18f), "LLUVIA EXTREMA"),
+            (0, WeatherModel.InterLimit, Dry, "SECO"),
+            (WeatherModel.InterLimit, WeatherModel.WetLimit, Inter, "INTERMEDIOS"),
+            (WeatherModel.WetLimit, 1, Wet, "LLUVIA EXTREMA"),
         };
         foreach (var (from, to, color, name) in bands)
         {
-            DrawRect(new Rect2(left, Y(to), W, Y(from) - Y(to)), color);
-            DrawString(font, new Vector2(8, (Y(from) + Y(to)) / 2 + 6), name, HorizontalAlignment.Left, left - 14, 16, color with { A = 0.95f });
+            DrawRect(new Rect2(left, Y(to), right - left, Y(from) - Y(to)), color with { A = 0.07f });
+            DrawLine(new Vector2(left, Y(from)), new Vector2(right, Y(from)), color with { A = 0.35f }, 1);
+            DrawString(font, new Vector2(10, (Y(from) + Y(to)) / 2 + 6), name, HorizontalAlignment.Left, left - 16, 16, color);
         }
-        // Time ticks every ten minutes.
-        for (int m = 0; m <= 60; m += 10)
-        {
-            float x = X(m * 60);
-            DrawLine(new Vector2(x, top), new Vector2(x, bottom + rainH), new Color(1, 1, 1, 0.12f), 1);
-            DrawString(font, new Vector2(x - 14, Size.Y - 8), m == 0 ? "AHORA" : $"+{m}'", HorizontalAlignment.Left, -1, 14, new Color(1, 1, 1, 0.7f));
-        }
-        DrawString(font, new Vector2(8, bottom + rainH * 0.65f), "LLUVIA", HorizontalAlignment.Left, left - 14, 15, new Color("#6fb1ff"));
+        if (_laps.Count == 0) return;
 
-        // Beyond what the data centre sees: hatched.
-        float hx = X(_horizon);
-        if (_horizon < Span)
+        float slot = (right - left) / _laps.Count;
+        float bar = Math.Max(6, slot * 0.72f);
+        for (int i = 0; i < _laps.Count; i++)
         {
-            DrawRect(new Rect2(hx, top, right - hx, bottom + rainH - top), new Color(0, 0, 0, 0.45f));
-            for (float x = hx - H; x < right; x += 16)
-                DrawLine(new Vector2(Math.Max(hx, x), bottom + rainH - Math.Max(0, hx - x)), new Vector2(Math.Min(right, x + H + rainH), top + Math.Max(0, x + H + rainH - right)), new Color(1, 1, 1, 0.06f), 2);
-            string msg = _horizon <= 0 ? "SIN PREVISIÓN · MEJORA EL CENTRO DE DATOS" : "SIN DATOS";
-            DrawString(font, new Vector2(hx + 16, top + H / 2), msg, HorizontalAlignment.Left, right - hx - 20, 18, new Color(1, 1, 1, 0.6f));
-        }
-
-        // Rain under the chart.
-        foreach (var r in _rain)
-        {
-            var col = r.Intensity >= 0.6 ? new Color("#3d5bff") : r.Intensity >= 0.3 ? new Color("#3d8bff") : new Color("#6fd6ff");
-            float x0 = X(r.Start), x1 = X(r.End);
-            float h = (float)(0.35 + 0.65 * Math.Clamp(r.Intensity, 0, 1)) * (rainH - 6);
-            DrawRect(new Rect2(x0, bottom + rainH - 2 - h, Math.Max(2, x1 - x0), h), col with { A = 0.85f });
-        }
-        if (_rainNow >= 0.05 && _rain.Count == 0) DrawRect(new Rect2(left, bottom + 4, 8, rainH - 8), new Color("#6fb1ff"));
-
-        // The water curve.
-        if (_curve.Count > 1)
-        {
-            var raw = _curve.Select(p => new Vector2(X(p.T), Y(p.Wet))).ToList();
-            // Up to the third level only the band is known: steps instead of a curve.
-            var pts = new List<Vector2> { raw[0] };
-            for (int i = 1; i < raw.Count; i++)
+            var l = _laps[i];
+            float cx = left + slot * (i + 0.5f);
+            string label = _race ? l.Lap.ToString() : (i == 0 ? "YA" : $"+{i}");
+            var labelColor = l.Now ? Colors.White : new Color(1, 1, 1, l.Known ? 0.75f : 0.35f);
+            DrawString(font, new Vector2(cx - slot / 2, bottom + 22), label, HorizontalAlignment.Center, slot, l.Now ? 16 : 14, labelColor);
+            if (!l.Known)
             {
-                if (_level <= 3) pts.Add(new Vector2(raw[i].X, pts[^1].Y));
-                pts.Add(raw[i]);
+                DrawRect(new Rect2(cx - bar / 2, top, bar, H), new Color(1, 1, 1, 0.04f));
+                DrawString(font, new Vector2(cx - slot / 2, top + H / 2), "?", HorizontalAlignment.Center, slot, 18, new Color(1, 1, 1, 0.3f));
+                continue;
             }
-            var fill = new List<Vector2>(pts) { new(pts[^1].X, bottom), new(pts[0].X, bottom) };
-            DrawColoredPolygon(fill.ToArray(), new Color(0.3f, 0.75f, 1f, 0.22f));
-            DrawPolyline(pts.ToArray(), Colors.White, 3, true);
+            var color = l.Wet >= WeatherModel.WetLimit ? Wet : l.Wet >= WeatherModel.InterLimit ? Inter : Dry;
+            float y = Y(Math.Max(0.03, l.Wet));
+            DrawRect(new Rect2(cx - bar / 2, y, bar, bottom - y), color with { A = l.Now ? 0.95f : 0.7f });
+            if (l.Now) DrawRect(new Rect2(cx - bar / 2 - 3, top - 4, bar + 6, H + 8), Colors.White, false, 2);
+            // Rain on this lap: drops above the column (heavier rain, more drops).
+            if (l.Rain >= 0.05)
+            {
+                int drops = l.Rain >= 0.6 ? 3 : l.Rain >= 0.3 ? 2 : 1;
+                for (int d = 0; d < drops; d++)
+                {
+                    float dx = cx + (d - (drops - 1) / 2f) * Math.Min(8, bar / 3);
+                    DrawLine(new Vector2(dx + 2, top - 26), new Vector2(dx - 2, top - 14), new Color("#6fb1ff"), 2.5f, true);
+                }
+            }
         }
-        // Now.
-        DrawCircle(new Vector2(X(0), Y(_wetNow)), 7, Colors.White);
-        DrawCircle(new Vector2(X(0), Y(_wetNow)), 4, _wetNow >= WeatherModel.InterLimit ? new Color("#3d8bff") : new Color("#ffc928"));
+        DrawString(font, new Vector2(10, bottom + 22), _race ? "VUELTA" : "VUELTAS", HorizontalAlignment.Left, left - 16, 14, new Color(1, 1, 1, 0.6f));
     }
 }

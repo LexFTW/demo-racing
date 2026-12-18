@@ -686,12 +686,12 @@ Rehecho desde cero con el trazado real (`tools/silverstone/make_silverstone.py`)
 Dos ventanas en la barra de control (iconos de la hoja de tiempos y del radar). Ocupan toda la pantalla por encima de la barra, son semitransparentes para seguir viendo la carrera y apartan la clasificación y las tarjetas de los pilotos mientras están abiertas (`RaceHud.Timing.cs`, `RaceHud.Weather.cs`).
 
 - **Tiempos**: todos los coches con intervalo, diferencia al líder (o vueltas perdidas), última y mejor vuelta, el último paso por cada sector, paradas y neumático con su edad. Morado = mejor de la sesión, verde = mejor personal, amarillo = más lento. La simulación cronometra cada sector (tercios de la vuelta, interpolado dentro del tick) y en carrera también cada vuelta (`RaceCarState.Sector1-3`, `BestSector1-3`). Las tarjetas de tus pilotos muestran sus tres sectores y su última vuelta con los mismos colores.
-- **Nivel de agua en pista**: la gráfica de la próxima hora con el agua que habrá en la pista frente a las franjas de seco, intermedios y lluvia extrema, y debajo la lluvia. Lo que ves depende del **Centro de datos** de la Sede:
+- **Nivel de agua en pista**: una columna por vuelta, desde la que se está corriendo: su altura es el agua que habrá en la pista y su color el neumático que pide (amarillo seco, verde intermedios, azul lluvia extrema); las gotas encima, las vueltas en que llueve. Debajo, en vueltas, cuándo cambia la pista. En libres y clasificación cuenta vueltas desde ahora (+1, +2...). Lo que ves depende del **Centro de datos** de la Sede (`Eras.ForecastLaps`):
   - Nivel 1: sin previsión, solo el agua que hay ahora (no sabes que llueve hasta que cae).
-  - Nivel 2 y 3: 10 y 20 minutos, solo la franja (seco / intermedios / lluvia extrema) y con algo de error en cuándo.
-  - Nivel 4: 40 minutos, la curva y la lluvia, casi sin error.
-  - Nivel 5: la hora entera, exacta: cuándo empieza a llover (y si flojo o fuerte), cuándo para y cuándo se seca la pista para los neumáticos de seco, en vueltas.
-  - El servidor manda los chubascos y el agua esperada cada dos minutos (`WeatherInfo.Radar`, `WetnessAhead`); cada móvil filtra según su Centro de datos (las carreras rápidas usan el nivel 3).
+  - Nivel 2 y 3: 3 y 6 vueltas, solo la franja (seco / intermedios / lluvia extrema) y con algún error de vueltas.
+  - Nivel 4: 12 vueltas, el agua y la lluvia, casi sin error.
+  - Nivel 5: 25 vueltas, exacto: en qué vuelta empieza a llover (y si flojo o fuerte), cuándo para y en qué vuelta se seca para los neumáticos de seco.
+  - El servidor manda los chubascos y el agua esperada cada dos minutos (`WeatherInfo.Radar`, `WetnessAhead`); cada móvil lo pasa a vueltas y lo filtra según su Centro de datos (las carreras rápidas usan el nivel 3).
 
 ## Clima por circuito
 
