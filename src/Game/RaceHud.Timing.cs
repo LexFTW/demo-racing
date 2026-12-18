@@ -23,7 +23,8 @@ public partial class RaceHud
     private Label _timingTitle = null!;
     private readonly List<Label[]> _timingCells = new();
     private readonly List<(PanelContainer Row, ColorRect Bar)> _timingRowBoxes = new();
-    private IconButton _timingButton = null!;
+    private const int ViewTabsHeight = 56;
+    private readonly Button[] _viewTabs = new Button[3];
 
     private static readonly (string Title, int Width, bool Right)[] TimingColumns =
     {
@@ -97,7 +98,7 @@ public partial class RaceHud
             float right = _root.GetThemeConstant("margin_right");
             window.OffsetLeft = Math.Max(12, side);
             window.OffsetRight = -Math.Max(12, right);
-            window.OffsetTop = Math.Max(10, _root.GetThemeConstant("margin_top"));
+            window.OffsetTop = Math.Max(10, _root.GetThemeConstant("margin_top")) + ViewTabsHeight + 4;
             window.OffsetBottom = -(Math.Max(10, _root.GetThemeConstant("margin_bottom")) + 96);
         }
         Fit();
@@ -112,9 +113,60 @@ public partial class RaceHud
         return b;
     }
 
+    /// <summary>The three views of the race at the top centre: the race itself, the timing and the water level.</summary>
+    private void BuildViewTabs()
+    {
+        var holder = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        holder.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
+        holder.GrowHorizontal = Control.GrowDirection.Both;
+        holder.AddThemeConstantOverride("separation", 0);
+        string[] names = { "CARRERA", "TIEMPOS", "AGUA" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            int index = i;
+            var b = new Button { Text = names[i], FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(148, ViewTabsHeight - 8) };
+            b.AddThemeFontOverride("font", _black);
+            b.AddThemeFontSizeOverride("font_size", 17);
+            b.Pressed += () =>
+            {
+                if (index == 0) { ToggleTiming(false); ToggleRadar(false); }
+                else if (index == 1) ToggleTiming(true);
+                else ToggleRadar(true);
+            };
+            _viewTabs[i] = b;
+            holder.AddChild(b);
+        }
+        void Fit() => holder.OffsetTop = Math.Max(8, _root.GetThemeConstant("margin_top"));
+        Fit();
+        GetViewport().SizeChanged += Fit;
+        AddChild(holder);
+        StyleViewTabs();
+    }
+
+    private void StyleViewTabs()
+    {
+        int active = _timing.Visible ? 1 : _forecastPanel.Visible ? 2 : 0;
+        for (int i = 0; i < _viewTabs.Length; i++)
+        {
+            if (_viewTabs[i] == null) return;
+            bool on = i == active;
+            var bg = on ? F1Red : new Color(0.05f, 0.05f, 0.07f, 0.85f);
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+            {
+                var box = Style(st == "pressed" && !on ? bg.Lightened(0.15f) : bg, 0, 12, 4);
+                box.CornerRadiusTopLeft = box.CornerRadiusBottomLeft = i == 0 ? 8 : 0;
+                box.CornerRadiusTopRight = box.CornerRadiusBottomRight = i == _viewTabs.Length - 1 ? 8 : 0;
+                _viewTabs[i].AddThemeStyleboxOverride(st, box);
+            }
+            _viewTabs[i].AddThemeColorOverride("font_color", on ? Colors.White : Muted);
+            _viewTabs[i].AddThemeColorOverride("font_hover_color", Colors.White);
+        }
+    }
+
     /// <summary>With a window open, the timing tower and the driver cards step aside.</summary>
     private void UpdateOverlays()
     {
+        StyleViewTabs();
         bool overlay = _timing.Visible || _forecastPanel.Visible;
         _towerColumn.Modulate = new Color(1, 1, 1, overlay ? 0 : 1);
         // (The window itself takes the touches over them.)

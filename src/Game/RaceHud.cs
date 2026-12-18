@@ -59,7 +59,7 @@ public partial class RaceHud : CanvasLayer
     private Label _flagLabel = null!;
     private VBoxContainer _rowsBox = null!;
     private Control _towerList = null!;
-    private IconButton _panelsButton = null!;
+    private Button _panelsPill = null!;
     private bool _panelsHidden;
     private PanelContainer _raceControl = null!;
     private Label _raceControlText = null!;
@@ -69,7 +69,7 @@ public partial class RaceHud : CanvasLayer
     private Label _lapBar = null!;
     private ProgressBar _lapProgress = null!;
     private IconButton _pauseButton = null!;
-    private IconButton _cameraButton = null!;
+    private Button _cameraPill = null!;
     private IconButton _speedButton = null!;
     private PanelContainer _menu = null!;
     private Button _dofButton = null!;
@@ -254,6 +254,7 @@ public partial class RaceHud : CanvasLayer
         BuildResults();
         BuildTiming();
         AddChild(BuildForecastPanel());
+        BuildViewTabs();
         BuildSetupPanel();
         ApplySafeArea();
     }
@@ -356,6 +357,8 @@ public partial class RaceHud : CanvasLayer
         col.AddThemeConstantOverride("separation", 8);
 
         // Race start: the five red lights.
+        // Room for the view tabs (CARRERA · TIEMPOS · AGUA) at the top centre.
+        col.AddChild(new Control { CustomMinimumSize = new Vector2(0, ViewTabsHeight), MouseFilter = Control.MouseFilterEnum.Ignore });
         _startLights = new StartLightsView { Visible = false, CustomMinimumSize = new Vector2(430, 112), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
         col.AddChild(_startLights);
 
@@ -399,22 +402,11 @@ public partial class RaceHud : CanvasLayer
         bar.AddThemeStyleboxOverride("panel", Style(Carbon, 10, 10, 8));
         var h = Box(new HBoxContainer(), 10);
 
+        // Just the essentials: the menu (camera, panels and settings), pause, the lap and the speed. The
+        // timing and the water level are the tabs at the top.
         h.AddChild(new IconButton(IconKind.Menu, () => _menu.Visible = !_menu.Visible, 0, F1Red));
-        _cameraButton = new IconButton(IconKind.Camera, () =>
-        {
-            int i = Array.IndexOf(CameraCycle, _cameraMode);
-            CameraSelected?.Invoke(CameraCycle[(i + 1) % CameraCycle.Length]);
-        }, CameraCycle.Length, F1Red);
-        h.AddChild(_cameraButton);
         _pauseButton = new IconButton(IconKind.Pause, () => PauseToggled?.Invoke(), 0, F1Red);
         h.AddChild(_pauseButton);
-        // Show / hide the timing tower and the pit-wall cards to see more of the track.
-        _panelsButton = new IconButton(IconKind.Panels, TogglePanels, 0, F1Red);
-        h.AddChild(_panelsButton);
-        // The timing screen and the weather radar.
-        _timingButton = new IconButton(IconKind.Timing, () => ToggleTiming(), 0, F1Red);
-        h.AddChild(_timingButton);
-        h.AddChild(new IconButton(IconKind.Radar, () => ToggleRadar(), 0, F1Red));
 
         var lap = Box(new VBoxContainer { CustomMinimumSize = new Vector2(210, 0) }, 2);
         lap.Alignment = BoxContainer.AlignmentMode.Center;
@@ -445,8 +437,7 @@ public partial class RaceHud : CanvasLayer
         _towerList.Visible = !_panelsHidden;
         if (_last != null) _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden && _last.Status != RaceStatus.Finished;
         else _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden;
-        _panelsButton.Kind = _panelsHidden ? IconKind.PanelsShow : IconKind.Panels;
-        _panelsButton.QueueRedraw();
+        _panelsPill.Text = _panelsHidden ? "PANELES: OCULTOS" : "PANELES: SÍ";
     }
 
     /// <summary>Menu opened from the bar: change circuit, depth of field, restart.</summary>
@@ -458,6 +449,15 @@ public partial class RaceHud : CanvasLayer
         var h = new HFlowContainer { CustomMinimumSize = new Vector2(860, 0), Alignment = FlowContainer.AlignmentMode.Center };
         h.AddThemeConstantOverride("h_separation", 8);
         h.AddThemeConstantOverride("v_separation", 8);
+        // Camera (cycles: car, onboard, TV, map) and the side panels, out of the bottom bar.
+        _cameraPill = Pill("CÁMARA: TV", () =>
+        {
+            int i = Array.IndexOf(CameraCycle, _cameraMode);
+            CameraSelected?.Invoke(CameraCycle[(i + 1) % CameraCycle.Length]);
+        }, 230);
+        h.AddChild(_cameraPill);
+        _panelsPill = Pill("PANELES: SÍ", () => { _menu.Visible = false; TogglePanels(); }, 230);
+        h.AddChild(_panelsPill);
         _trackPill = Pill("CIRCUITO  ›", () => { _menu.Visible = false; TrackCycled?.Invoke(); }, 200);
         h.AddChild(_trackPill);
         _dofButton = Pill("DESENFOQUE: NO", () => DepthOfFieldToggled?.Invoke(), 230);
@@ -984,9 +984,7 @@ public partial class RaceHud : CanvasLayer
     public void SetCameraMode(CameraMode mode)
     {
         _cameraMode = mode;
-        _cameraButton.ActiveDot = Array.IndexOf(CameraCycle, mode);
-        _cameraButton.TooltipText = _cameraButton.Caption = mode switch { CameraMode.Chase => "COCHE", CameraMode.Onboard => "ONBOARD", CameraMode.Tv => "TV", _ => "MAPA" };
-        _cameraButton.QueueRedraw();
+        _cameraPill.Text = "CÁMARA: " + mode switch { CameraMode.Chase => "COCHE", CameraMode.Onboard => "ONBOARD", CameraMode.Tv => "TV", _ => "MAPA" };
     }
 
     /// <summary>Refreshes the pit-wall cards (orders changed). The argument is kept for compatibility.</summary>
