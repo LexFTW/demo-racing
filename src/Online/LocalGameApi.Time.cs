@@ -251,7 +251,7 @@ public sealed partial class LocalGameApi
         int today = TodayOf(league);
         var r = new TimelineResponse
         {
-            LeagueId = league.Id, Today = league.CurrentDate, Day = today, RaceHour = league.RaceHour, CanSkip = true,
+            LeagueId = league.Id, Today = league.CurrentDate, Day = today, RaceHour = league.RaceHour, CanSkip = !Online || league.TestMode, LiveRace = Online,
             Weekday = (int)LeagueSchedule.RealDate(start, today).DayOfWeek,
         };
         if (league.Status == LeagueStatus.Waiting) return r;
@@ -275,7 +275,7 @@ public sealed partial class LocalGameApi
         for (int round = done + 1; round <= raceDays.Count; round++)
         {
             int d = raceDays[round - 1];
-            Add(d, TimelineKind.GrandPrix, LeagueCalendar.Get(league.Calendar[round - 1]).Name.ToUpperInvariant(), $"Ronda {round} de {raceDays.Count} · {league.RaceHour:00}:00", 0);
+            Add(d, TimelineKind.GrandPrix, LeagueCalendar.Get(league.Calendar[round - 1]).Name.ToUpperInvariant(), $"Ronda {round} de {raceDays.Count} · {(d == today ? RaceStart(league, round).ToString("HH:mm", CultureInfo.InvariantCulture) : $"{league.RaceHour:00}:00")}", 0);
             if (vote is { Winner: null } && vote.ClosesAfterRound == round) Add(d, TimelineKind.Vote, "Se cierra la votación de la era", "Tras la carrera");
             if (round == raceDays.Count)
             {
@@ -291,8 +291,16 @@ public sealed partial class LocalGameApi
             r.NextGpInDays = raceDays[done] - today;
             r.NextGpDate = Iso(LeagueSchedule.GameDate(league.SeasonNumber, league.SeasonStartDay, raceDays[done]));
             r.RaceToday = raceDays[done] == today;
-            // Live at the race hour for everyone; local leagues can race any time of the race day.
-            r.RaceOpen = r.RaceToday && (r.CanSkip || Clock().Hour >= league.RaceHour);
+            if (r.RaceToday)
+            {
+                // Live at the race hour for everyone, with the lobby open its last minutes; local leagues
+                // can race any time of the race day.
+                var at = RaceStart(league, done + 1);
+                r.RaceStartsIn = (int)Math.Floor((at - Clock()).TotalSeconds);
+                r.RaceStartsAt = at.ToString("HH:mm", CultureInfo.InvariantCulture);
+                r.RaceOpen = !Online || r.RaceStartsIn <= 0;
+                r.LobbyOpen = Online && r.RaceStartsIn <= LobbyMinutes * 60;
+            }
         }
         int horizon = today + 14;
         for (int d = today; d <= horizon; d++)

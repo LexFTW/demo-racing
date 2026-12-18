@@ -92,6 +92,7 @@ public partial class LeagueScreen : MenuScreen
         await LoadCars();
         _era = await Menu.Call(Menu.Api.GetEra(_leagueId, MyTeam?.Id), false);
         _timeline = await Menu.Call(Menu.Api.GetTimeline(_leagueId, MyTeam?.Id), false);
+        ArmRaceClock();
         await LoadMessages();
         if (AuctionPhase) _page = Page.Auctions;
         else if (_page == Page.Auctions) _page = Page.DriverMarket;
@@ -142,6 +143,13 @@ public partial class LeagueScreen : MenuScreen
                     Menu.Toast("Tienes un mensaje nuevo de tu equipo", MainMenu.ToastKind.Info);
                     _ = ReloadMessages();
                 }
+                break;
+            case "RaceLobbyChanged":
+                OnLobbyChanged(message.Payload);
+                break;
+            case "RaceScheduled":
+                Menu.Toast("Gran Premio adelantado: la sala previa se abre en breve");
+                _ = Refresh();
                 break;
             case "RaceResultRecorded":
                 if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);

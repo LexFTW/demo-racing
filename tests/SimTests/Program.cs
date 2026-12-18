@@ -32,6 +32,7 @@ MessagesChecks();
 NoticeChecks();
 ContractChecks();
 RosterSyncChecks();
+RaceLobbyChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -1470,6 +1471,43 @@ void ContractChecks()
 }
 static long RoundTo(long v, long step = 10_000) => (long)Math.Round(v / (double)step) * step;
 
+
+void RaceLobbyChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now, Online = true };
+    var me = api.RegisterUser("user-lobby", "Alexis");
+    var mate = api.RegisterUser("user-lobby-2", "Andrea");
+    var real = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Real", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
+    Check(!real.TestMode, "a league is a test league only when asked");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Pruebas", MaxPlayers = 4, OwnerId = me.UserId, TestMode = true }).Result.Value!;
+    Check(league.TestMode, "test leagues online");
+    var teams = api.GetLeagueTeams(league.Id).Result.Value!;
+    api.AssignPlayer(league.Id, teams[0].Id, me.UserId).Wait();
+    api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = mate.UserId }).Wait();
+    api.AssignPlayer(league.Id, teams[1].Id, mate.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    var tl = api.GetTimeline(league.Id, teams[0].Id).Result.Value!;
+    Check(tl.LiveRace && tl.CanSkip, "online test leagues have live races and can skip days");
+    var soon = api.BringRaceForward(league.Id, teams[0].Id, 11).Result;
+    Check(soon.IsSuccess && soon.Value!.RaceToday && !soon.Value.LobbyOpen && !soon.Value.RaceOpen && soon.Value.RaceStartsIn is >= 650 and <= 660,
+        $"bringing the GP forward: race day, starts in 11 min ({soon.Error?.Message ?? soon.Value!.RaceStartsIn?.ToString()})");
+    Check(!api.EnterRaceLobby(league.Id, new RaceLobbyRequest { LeagueTeamId = teams[0].Id }).Result.IsSuccess, "the lobby is closed before its 10 minutes");
+    now = now.AddMinutes(2);
+    tl = api.GetTimeline(league.Id, teams[0].Id).Result.Value!;
+    Check(tl.LobbyOpen && !tl.RaceOpen, "10 minutes before, the lobby opens");
+    var lobby = api.EnterRaceLobby(league.Id, new RaceLobbyRequest { LeagueTeamId = teams[0].Id, Ready = true }).Result.Value!;
+    Check(lobby.Managers.Count == 2 && lobby.Managers.First(m => m.PlayerId == me.UserId) is { Present: true, Ready: true }
+          && lobby.Managers.First(m => m.PlayerId == mate.UserId) is { Present: false } && lobby.AiTeams == teams.Count - 2,
+        "the lobby lists the managers, who is in and who is ready");
+    now = now.AddMinutes(2);
+    Check(api.GetRaceLobby(league.Id).Result.Value!.Managers.First(m => m.PlayerId == me.UserId).Present == false, "a manager who stops pinging leaves the lobby");
+    now = now.AddMinutes(8);
+    tl = api.GetTimeline(league.Id, teams[0].Id).Result.Value!;
+    Check(tl.RaceOpen && tl.RaceStartsIn <= 0, "at its time the Grand Prix starts");
+    var realTl = api.GetTimeline(real.Id, null).Result.Value!;
+    Check(!realTl.CanSkip && realTl.LiveRace && !api.BringRaceForward(real.Id, null, 11).Result.IsSuccess, "a real online league can't skip days or bring the GP forward");
+}
 
 void RosterSyncChecks()
 {

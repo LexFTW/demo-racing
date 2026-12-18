@@ -329,6 +329,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             StaffDays = Math.Clamp(request.StaffDays, 1, 14),
             PreseasonDays = Math.Clamp(request.PreseasonDays, 1, 21),
             ContractDays = Math.Clamp(request.ContractDays, 2, 10),
+            TestMode = request.TestMode && Online && AllowTestLeagues,
         };
         _s.Leagues.Add(league);
         foreach (var t in Teams.All)
@@ -396,7 +397,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 return ("Liga finalizada", false);
         }
         var timeline = Timeline(league, team?.Id);
-        if (timeline.RaceToday) return ($"GP de hoy · a las {league.RaceHour}:00", true);
+        if (timeline.RaceToday)
+            return (timeline.LobbyOpen ? $"Sala previa abierta · sale a las {timeline.RaceStartsAt}" : $"GP de hoy · a las {timeline.RaceStartsAt ?? $"{league.RaceHour}:00"}", true);
         var next = timeline.Entries.FirstOrDefault(e => e.InDays >= 0 && e.Kind == TimelineKind.GrandPrix) ?? timeline.Entries.FirstOrDefault(e => e.InDays >= 0);
         if (next == null) return (HomeStatus(league.Status), false);
         return ($"{next.Title} · {When(next.InDays)}{(next.Kind == TimelineKind.GrandPrix ? $" {league.RaceHour}:00" : "")}", next.InDays == 0);

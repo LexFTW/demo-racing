@@ -19,6 +19,9 @@ public interface IGameApi
     Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request);                    // POST /leagues
     Task<ApiResult<List<LeagueResponse>>> GetLeagues(string? playerId);                          // GET  /leagues?playerId=
     Task<ApiResult<List<LeagueCardResponse>>> GetLeagueCards(string playerId);                   // GET  /leagues/cards?playerId=
+    Task<ApiResult<RaceLobbyResponse>> GetRaceLobby(string leagueId);                            // GET  /leagues/{id}/race-lobby
+    Task<ApiResult<RaceLobbyResponse>> EnterRaceLobby(string leagueId, RaceLobbyRequest req);    // POST /league-teams/{id}/{teamId}/race-lobby
+    Task<ApiResult<TimelineResponse>> BringRaceForward(string leagueId, string? leagueTeamId, int minutes); // POST /leagues/{id}/test/race-soon (test leagues)
     Task<ApiResult<LeagueResponse>> GetLeague(string leagueId);                                  // GET  /leagues/{id}
     Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId);                 // GET  /leagues/{id}/participants
     Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req);  // POST /leagues/{id}/participants

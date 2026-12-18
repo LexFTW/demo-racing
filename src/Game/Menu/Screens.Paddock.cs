@@ -99,6 +99,7 @@ public partial class LeagueScreen
         left.OffsetLeft = 6; left.OffsetTop = 6; left.OffsetRight = 700; left.OffsetBottom = -6;
         stage.AddChild(left);
         left.AddChild(AdvanceCard());
+        if (TestTools() is { } tools) left.AddChild(tools);
         left.AddChild(UpcomingList());
         left.AddChild(Ui.Spacer(false));
         if (NextGpCard() is { } gp) left.AddChild(gp);
@@ -132,7 +133,14 @@ public partial class LeagueScreen
         string title, sub;
         Action? action = null;
         bool primary = true;
-        if (league.Status == LeagueStatus.Season && tl is { RaceToday: true } && NextRound is { } next)
+        if (league.Status == LeagueStatus.Season && tl is { RaceToday: true, LiveRace: true } && NextRound is { } live)
+        {
+            // Online: the Grand Prix is at its hour for everyone; its lobby opens the last minutes.
+            title = tl.RaceOpen ? "GRAN PREMIO EN MARCHA" : tl.LobbyOpen ? "SALA PREVIA ABIERTA" : $"GRAN PREMIO HOY · {tl.RaceStartsAt}";
+            sub = tl.RaceOpen || tl.LobbyOpen ? $"{live.Name} · sale a las {tl.RaceStartsAt}" : $"{live.Name} · la sala previa abre {LocalGameApi.LobbyMinutes} minutos antes";
+            if (tl.LobbyOpen && mine != null) action = () => ShowRaceLobby(true);
+        }
+        else if (league.Status == LeagueStatus.Season && tl is { RaceToday: true } && NextRound is { } next)
         {
             title = tl.RaceOpen ? "IR AL GRAN PREMIO" : $"GRAN PREMIO HOY · {tl.RaceHour:00}:00";
             sub = next.Name;
@@ -254,7 +262,7 @@ public partial class LeagueScreen
         var e = LeagueCalendar.Get(trackId);
         var card = Ui.Card(PanelBg, Ui.Primary, 22, 12);
         var v = Ui.VBox(6, card);
-        v.AddChild(Ui.Caption($"Próximo Gran Premio · {(entry.InDays == 0 ? "hoy" : entry.InDays == 1 ? "mañana" : $"en {entry.InDays} días")} a las {league.RaceHour:00}:00", 17));
+        v.AddChild(Ui.Caption($"Próximo Gran Premio · {(entry.InDays == 0 ? "hoy" : entry.InDays == 1 ? "mañana" : $"en {entry.InDays} días")} a las {(entry.InDays == 0 && _timeline?.RaceStartsAt is { } at ? at : $"{league.RaceHour:00}:00")}", 17));
         var h = Ui.HBox(14, v);
         h.AddChild(Ui.Label(date.Day.ToString(), 52, Ui.Text, Ui.Black));
         var md = Ui.VBox(0, h);

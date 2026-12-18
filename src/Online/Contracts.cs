@@ -97,6 +97,14 @@ public sealed class LeagueResponse
     public List<int> RaceDays { get; set; } = new();
     /// <summary>Days skipped by hand (local leagues and tests only).</summary>
     public int DayOffset { get; set; }
+    /// <summary>
+    /// A test league online: its creator can skip days, bring the Grand Prix forward and send its result
+    /// from his phone. Everything else works as in a real league.
+    /// </summary>
+    public bool TestMode { get; set; }
+    /// <summary>Test leagues: the round brought forward and when it starts (local time, yyyy-MM-ddTHH:mm:ss).</summary>
+    public int TestRaceRound { get; set; }
+    public string? TestRaceAt { get; set; }
 }
 
 public sealed class CreateLeagueRequest
@@ -119,6 +127,8 @@ public sealed class CreateLeagueRequest
     public int PreseasonDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultPreseasonDays;
     /// <summary>Days of the contract window after the last Grand Prix.</summary>
     public int ContractDays { get; set; } = DemoRacing.Domain.LeagueSchedule.DefaultContractDays;
+    /// <summary>A test league (online): the creator moves the time and the Grand Prix by hand.</summary>
+    public bool TestMode { get; set; }
 }
 
 public sealed class AddParticipantRequest
@@ -1049,6 +1059,48 @@ public sealed class TimelineResponse
     public bool RaceOpen { get; set; }
     /// <summary>Days can be skipped by hand (local leagues).</summary>
     public bool CanSkip { get; set; }
+    /// <summary>The Grand Prix is live for everyone at its hour, with a lobby before (online leagues).</summary>
+    public bool LiveRace { get; set; }
+    /// <summary>Race day: seconds until the start (negative once it has started).</summary>
+    public int? RaceStartsIn { get; set; }
+    /// <summary>Race day: when it starts (local time, HH:mm).</summary>
+    public string? RaceStartsAt { get; set; }
+    /// <summary>The lobby before the Grand Prix is open (its last minutes, and while it runs).</summary>
+    public bool LobbyOpen { get; set; }
+}
+
+/// <summary>The lobby before a live Grand Prix: who is in, who is ready, and when it starts.</summary>
+public sealed class RaceLobbyResponse
+{
+    public string LeagueId { get; set; } = "";
+    public int Round { get; set; }
+    public string TrackId { get; set; } = "";
+    public int StartsIn { get; set; }
+    public string StartsAt { get; set; } = "";
+    public bool Open { get; set; }
+    public List<RaceLobbyManager> Managers { get; set; } = new();
+    /// <summary>Teams run by the game's AI.</summary>
+    public int AiTeams { get; set; }
+}
+
+public sealed class RaceLobbyManager
+{
+    public string LeagueTeamId { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    public string PlayerId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Avatar { get; set; } = "";
+    /// <summary>Has the lobby open now.</summary>
+    public bool Present { get; set; }
+    public bool Ready { get; set; }
+}
+
+public sealed class RaceLobbyRequest
+{
+    public string LeagueTeamId { get; set; } = "";
+    public bool Ready { get; set; }
+    /// <summary>Leaving the lobby.</summary>
+    public bool Leave { get; set; }
 }
 
 // ---------- Team messages (MM4-style situations before and after a Grand Prix) ----------

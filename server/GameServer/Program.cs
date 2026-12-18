@@ -86,6 +86,16 @@ Task<IResult> AsOwner(HttpContext ctx, string leagueId, Func<Caller, Task<IResul
         return l.Value!.OwnerId == c.UserId ? await run(c) : Fail("Forbidden", "Solo el creador de la liga puede hacerlo", 403);
     });
 
+// Test tools: only the creator of a test league.
+Task<IResult> AsTester(HttpContext ctx, string leagueId, Func<Caller, Task<IResult>> run) =>
+    Signed(ctx, async c =>
+    {
+        var l = await api.GetLeague(leagueId);
+        if (!l.IsSuccess) return Reply(l);
+        if (!l.Value!.TestMode) return Fail("Forbidden", "En una liga online el tiempo y los resultados los lleva el servidor", 403);
+        return l.Value.OwnerId == c.UserId ? await run(c) : Fail("Forbidden", "Solo el creador de la liga de pruebas puede hacerlo", 403);
+    });
+
 string? Q(HttpContext ctx, string k) => ctx.Request.Query.TryGetValue(k, out var v) && !string.IsNullOrEmpty(v) ? v.ToString() : null;
 
 app.MapGet("/health", () => Results.Ok(new { ok = true }));
@@ -166,7 +176,9 @@ app.MapPost("/league-teams/{id}/{teamId}/driver-auctions/{auctionId}/bids", (Htt
 app.MapGet("/leagues/{id}/season", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetSeason(id))));
 // Online the Grand Prix is the server's: a result sent by a phone is not accepted (a GP nobody raced is
 // simulated by the league clock the next day; the live GP comes later).
-app.MapPost("/leagues/{id}/races", () => Fail("Forbidden", "En una liga online el resultado lo pone el servidor", 403));
+// Test leagues: the creator's phone sends the result, to try the whole Grand Prix.
+app.MapPost("/leagues/{id}/races", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
+    Reply(await api.SubmitRaceResult(id, await Body<RaceResultRequest>(ctx)))));
 
 // ---------- Cars, sponsors, market, development ----------
 
@@ -240,8 +252,22 @@ app.MapGet("/leagues/{id}/timeline", (HttpContext ctx, string id) => Signed(ctx,
     if (teamId != null && !await host.Owns(c.UserId, id, teamId)) teamId = null;
     return Reply(await api.GetTimeline(id, teamId));
 }));
-// Online the server keeps the time: no skipping days.
-app.MapPost("/leagues/{id}/time/advance", () => Fail("Forbidden", "En una liga online el tiempo lo lleva el servidor", 403));
+// Online the server keeps the time: no skipping days (but in test leagues, by their creator).
+app.MapPost("/leagues/{id}/time/advance", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
+    Reply(await api.AdvanceTime(id, Q(ctx, "leagueTeamId")))));
+app.MapPost("/leagues/{id}/test/race-soon", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
+    Reply(await api.BringRaceForward(id, Q(ctx, "leagueTeamId"), int.TryParse(Q(ctx, "minutes"), out var m) ? m : LocalGameApi.LobbyMinutes + 1))));
+
+// ---------- Race day ----------
+
+app.MapGet("/leagues/{id}/race-lobby", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetRaceLobby(id))));
+app.MapPost("/league-teams/{id}/{teamId}/race-lobby", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ =>
+    {
+        var req = await Body<RaceLobbyRequest>(ctx);
+        req.LeagueTeamId = teamId;
+        return Reply(await api.EnterRaceLobby(id, req));
+    }));
 
 // ---------- Realtime ----------
 

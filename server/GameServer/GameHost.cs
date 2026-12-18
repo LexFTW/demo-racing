@@ -24,6 +24,9 @@ public sealed class GameHost
         {
             // One real day is one league day, in the league's time zone (Spain for now).
             Clock = () => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone),
+            // Grands Prix live at their hour, with the lobby before; test leagues unless TEST_LEAGUES=0.
+            Online = true,
+            AllowTestLeagues = Environment.GetEnvironmentVariable("TEST_LEAGUES") != "0",
         };
         Api.Published += (leagueId, msg) => _ = Broadcast(leagueId, msg);
     }

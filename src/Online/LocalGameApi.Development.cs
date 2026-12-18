@@ -76,7 +76,7 @@ public sealed partial class LocalGameApi
     private static string Ui(long amount) => amount >= 1_000_000 ? $"{amount / 1_000_000.0:0.#} M $".Replace('.', ',') : $"{amount / 1000} K $";
 
     /// <summary>Department → the rating of the chief running it (0 = nobody).</summary>
-    private Dictionary<string, int> Chiefs(LeagueTeamResponse team) => Online.Department.All.ToDictionary(d => d, d =>
+    private Dictionary<string, int> Chiefs(LeagueTeamResponse team) => DemoRacing.Online.Department.All.ToDictionary(d => d, d =>
         _s.Staff.Where(s => s.LeagueTeamId == team.Id && s.Role == StaffRole.DepartmentChief && s.Assignment?.Department == d)
             .Select(s => StaffOverall(s.Role, s.Stats)).DefaultIfEmpty(0).Max());
 
@@ -85,7 +85,7 @@ public sealed partial class LocalGameApi
     {
         var catalog = StaffCatalog();
         return _s.Staff.Where(s => s.LeagueTeamId == team.Id && s.Role == StaffRole.DepartmentChief && s.Assignment?.Department != null)
-            .OrderBy(s => Array.IndexOf(Online.Department.All, s.Assignment!.Department))
+            .OrderBy(s => Array.IndexOf(DemoRacing.Online.Department.All, s.Assignment!.Department))
             .Select(s =>
             {
                 var c = catalog.FirstOrDefault(m => m.Id == s.StaffId);

@@ -332,6 +332,7 @@ public partial class CreateLeagueScreen : MenuScreen
     private int _maxPlayers = 10;
     private string _visibility = "public";
     private bool _fillWithAi = true;
+    private bool _testMode;
     private readonly HashSet<string> _calendar = new(LeagueCalendar.DefaultOrder);
     private readonly HashSet<int> _raceWeekdays = new() { 0 };
     private int _raceHour = LeagueSchedule.DefaultRaceHour;
@@ -405,6 +406,25 @@ public partial class CreateLeagueScreen : MenuScreen
         priv.Pressed += () => { _visibility = "private"; Paint(); };
         Paint();
 
+        // Online only: a league to try things in (its creator moves the time and the Grand Prix by hand).
+        if (!Menu.Api.IsLocal)
+        {
+            right.AddChild(Ui.Label("Tipo de liga", 20, Ui.TextSecondary));
+            var kinds = Ui.HBox(14, right);
+            var real = Option("Normal", "El tiempo corre de verdad: un día de juego es un día real y el GP es a su hora.", "real");
+            var test = Option("De pruebas", "Tú adelantas los días y el Gran Premio, para probarlo todo sin esperar.", "test");
+            kinds.AddChild(real);
+            kinds.AddChild(test);
+            void PaintKind()
+            {
+                Paint1(real, !_testMode);
+                Paint1(test, _testMode);
+            }
+            real.Pressed += () => { _testMode = false; PaintKind(); };
+            test.Pressed += () => { _testMode = true; PaintKind(); };
+            PaintKind();
+        }
+
         Button create = null!;
         BuildCalendar(content, () => create);
         BuildSchedule(content, () => create);
@@ -429,6 +449,7 @@ public partial class CreateLeagueScreen : MenuScreen
                 AuctionDays = _auctionDays,
                 StaffDays = _staffDays,
                 PreseasonDays = _preseasonDays,
+                TestMode = _testMode && !Menu.Api.IsLocal,
             }));
             create.Disabled = _calendar.Count == 0 || _raceWeekdays.Count == 0;
             if (league != null) Menu.Go(new LobbyScreen(league.Id));
