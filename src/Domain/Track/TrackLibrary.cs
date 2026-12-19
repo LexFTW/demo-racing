@@ -30,14 +30,23 @@ public static class TrackLibrary
 
     public static TrackDefinition Get(string id) => All.TryGetValue(id, out var track) ? track : All[DefaultTrackId];
 
-    /// <summary>Half an F1 race distance (km): 305 km, Monaco 260 km.</summary>
-    private const double RaceKm = 152.5, MonacoRaceKm = 130;
+    /// <summary>An F1 race distance (km): 305 km, Monaco 260 km.</summary>
+    private const double RaceKm = 305, MonacoRaceKm = 260;
+
+    /// <summary>The real Grand Prix laps (Madring as announced); others by the rule.</summary>
+    private static readonly Dictionary<string, int> RealRaceLaps = new()
+    {
+        ["melbourne-circuit"] = 58, ["bahrain-circuit"] = 57, ["monaco-circuit"] = 78, ["barcelona-circuit"] = 66,
+        ["austria-circuit"] = 71, ["silverstone-circuit"] = 52, ["spa-circuit"] = 44, ["madring-circuit"] = 57,
+        ["brasil-circuit"] = 71, ["yasmarina-circuit"] = 58,
+    };
 
     /// <summary>Real lap length (km) of the circuit.</summary>
     public static double RealLapKm(string id) => RealLapMetres.TryGetValue(id, out var m) ? m / 1000 : 5;
 
     /// <summary>Laps of the circuit's Grand Prix (see <see cref="TrackDefinition.RaceLaps"/>).</summary>
     public static int RaceLapsOf(string id) =>
+        RealRaceLaps.TryGetValue(id, out var real) ? real :
         RealLapMetres.TryGetValue(id, out var m) ? (int)System.Math.Ceiling((id == "monaco-circuit" ? MonacoRaceKm : RaceKm) * 1000 / m) : 30;
 
     /// <summary>

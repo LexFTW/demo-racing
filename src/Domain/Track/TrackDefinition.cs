@@ -79,8 +79,8 @@ public sealed class TrackDefinition
 	/// </summary>
 	public double TyreEnergy { get; init; }
 	/// <summary>
-	/// Laps of the Grand Prix: half the real race distance (153 km; Monaco 130 km, as its real 260), rounded
-	/// up like the real rule, so short circuits run more laps and long ones fewer.
+	/// Laps of the Grand Prix, as in F1: the real race's laps (305 km rounded up; Monaco 260 km), so short
+	/// circuits run more laps and long ones fewer.
 	/// </summary>
 	public int RaceLaps { get; init; } = 30;
 	public TrackBiome Biome { get; init; } = TrackBiome.Temperate;

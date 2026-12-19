@@ -728,7 +728,7 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 
 ## Vueltas de cada Gran Premio
 
-Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): media distancia de un GP real (152,5 km; Mónaco 130 km, como sus 260 reales), redondeando hacia arriba como la regla real. Australia, Baréin y Abu Dabi 29, Mónaco 39, Barcelona 33, Austria y São Paulo 36, Silverstone 26, Spa 22, Madring 28, Summit 44. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
+Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): las del GP real de F1 (305 km; Mónaco 260 km). Australia 58, Baréin 57, Mónaco 78, Barcelona 66, Austria 71, Silverstone 52, Spa 44, Madring 57, São Paulo 71, Abu Dabi 58; Summit, inventado, por la regla: 88. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
 
 ## Neumáticos del fin de semana (como en Motorsport Manager)
 
