@@ -174,6 +174,7 @@ public partial class RaceHud
             RadioAction.Conserve => "Entendido, cuido las gomas.",
             RadioAction.Harvest => "Recargando batería.",
             RadioAction.Normal => "Copiado, con paciencia.",
+            RadioAction.GiveBack => "Entendido, le dejo pasar.",
             _ => "Copiado.",
         };
         _radioShown = m with { Speaker = RadioSpeaker.Driver, Text = ack, Replies = RadioMessage.NoReplies };

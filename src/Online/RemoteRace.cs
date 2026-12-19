@@ -280,6 +280,13 @@ public sealed class RemoteRace : IRaceSession
         Send(new LiveCommand { CarId = carId, Kind = "energy", Energy = mode });
     }
 
+    public bool GiveBackPosition(string carId)
+    {
+        if (!Mine(carId)) return false;
+        Send(new LiveCommand { CarId = carId, Kind = "giveback" });
+        return true;
+    }
+
     public void SetPriority(string carId, bool priority)
     {
         if (!Mine(carId) || !_states.TryGetValue(carId, out var car)) return;

@@ -700,8 +700,8 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     var ai = end.Where(c => c.TeamId != "astonmartin").ToList();
     Check(ai.All(c => TyreAllocation.DryCount(c.DryCompoundsUsed) >= 2 || c.PitStopCount == 0),
         $"computer-run teams use two dry compounds ({ai.Count(c => TyreAllocation.DryCount(c.DryCompoundsUsed) >= 2)}/{ai.Count})");
-    Check(end.All(c => (TyreAllocation.DryCount(c.DryCompoundsUsed) < 2) == (c.PenaltySeconds > 0)),
-        $"one dry compound only: +{TyreAllocation.TwoCompoundPenalty:0} s ({end.Count(c => c.PenaltySeconds > 0)} penalised)");
+    Check(end.All(c => (TyreAllocation.DryCount(c.DryCompoundsUsed) < 2) == c.BrokeTyreRule),
+        $"one dry compound only: +{TyreAllocation.TwoCompoundPenalty:0} s ({end.Count(c => c.BrokeTyreRule)} penalised)");
     Check(race.RaceSets("ferrari-1").Count < afterQuali["ferrari-1"].Count, "a race stop takes a set off the rack");
 
     // A car that never stops is penalised and drops behind whoever finished within 20 s of it.
@@ -885,7 +885,7 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     e.SetSpeed(8); e.Start(); e.Tick();
     var player = e.LastSnapshot!.Cars.First(c => c.TeamId == "astonmartin").CarId;
     var suggested = e.Strategy(player);
-    e.SetStrategy(player, new[] { new PlannedStop(6, TyreCompound.Hard), new PlannedStop(13, TyreCompound.Medium) });
+    e.SetStrategy(player, new[] { new PlannedStop(4, TyreCompound.Hard), new PlannedStop(12, TyreCompound.Hard) });
     var pitLaps = new List<(int Lap, TyreCompound Tyre)>();
     int stops = 0, t = 0;
     while (!e.IsFinished && t++ < 60_000)
@@ -894,9 +894,51 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         var c = e.LastSnapshot!.Cars.First(x => x.CarId == player);
         if (c.PitStopCount > stops) { stops = c.PitStopCount; pitLaps.Add((c.Lap, c.TyreCompound)); }
     }
-    bool ok = suggested is { Count: 1 } && pitLaps.Count == 2 && Math.Abs(pitLaps[0].Lap - 7) <= 1 && pitLaps[0].Tyre == TyreCompound.Hard
-        && Math.Abs(pitLaps[1].Lap - 14) <= 1 && pitLaps[1].Tyre == TyreCompound.Medium;
+    bool ok = suggested is { Count: 1 } && pitLaps.Count == 2 && Math.Abs(pitLaps[0].Lap - 5) <= 1 && pitLaps[0].Tyre == TyreCompound.Hard
+        && Math.Abs(pitLaps[1].Lap - 13) <= 1 && pitLaps[1].Tyre == TyreCompound.Hard;
     Check(ok, $"player strategy followed: stops {string.Join(", ", pitLaps.Select(p => $"lap {p.Lap} {p.Tyre}"))} (suggested {suggested?.Count} stop)");
+}
+
+{
+    // Race direction: contacts in battles, investigations, verdicts and penalties at the flag.
+    int investigations = 0, penalties = 0, decided = 0, races = 0;
+    bool reordered = false;
+    foreach (uint seed in new uint[] { 31, 62, 93, 124, 155, 186 })
+    {
+        var bar = TrackLibrary.Get("bahrain-circuit");
+        var e = new RaceEngine(new RaceSimulationConfig(seed, bar.Id, bar.RaceLaps, "ferrari"), bar);
+        e.EventRaised += ev =>
+        {
+            if (ev.Message.Contains("investiga el incidente")) investigations++;
+            if (ev.Message.Contains("de penalización a")) penalties++;
+            if (ev.Message.Contains("Sin más acción") || ev.Message.Contains("advertencia a") || ev.Message.Contains("de penalización a")) decided++;
+        };
+        e.SimulateToEnd();
+        races++;
+        var fin = e.LastSnapshot!.Cars.Where(c => c.Status == CarStatus.Finished && !c.Retired).ToList();
+        if (fin.Any(c => c.PenaltySeconds > 0)) reordered |= fin.OrderBy(c => c.FinishOrder).Zip(fin.OrderBy(c => c.FinishOrder).Skip(1))
+            .All(p => p.First.Lap > p.Second.Lap || p.First.FinishTime + p.First.PenaltySeconds <= p.Second.FinishTime + p.Second.PenaltySeconds + 1e-6);
+        Check(e.OpenInvestigations == 0, $"race direction closes every case by the flag (seed {seed})");
+    }
+    Check(investigations >= races && investigations <= races * 6 && decided >= investigations * 0.7 && penalties > 0,
+        $"race direction: {investigations / (double)races:0.0} investigations a race, {penalties} penalties, {decided} decisions in {races} races (a case closes without one if the car retires)");
+    Check(reordered, "time penalties redo the finishing order");
+
+    var st = new Stewards(() => 0.0);
+    var dIds = new RaceEngine(new RaceSimulationConfig(1, "bahrain-circuit", 10, "ferrari"), TrackLibrary.Get("bahrain-circuit")).PlayerCars().Select(c => c.DriverId).ToList();
+    var hitter = new RaceCarState { CarId = "a", TeamId = "ta", DriverId = dIds[0], Position = 3 };
+    var hit = new RaceCarState { CarId = "b", TeamId = "tb", DriverId = dIds[1], Position = 4 };
+    st.Report(new ContactReport("a", "b", 5, ContactOutcome.Spin, 0.9, false), hitter, hit, 100);
+    bool gave = st.GiveBack(hitter, new[] { hitter, hit });
+    hit.Position = 3; hitter.Position = 4;
+    var said = st.Update(new[] { hitter, hit }, 110);
+    Check(gave && !hitter.UnderInvestigation && hitter.PenaltySeconds == 0 && said.Any(m => m.Message.Contains("devuelve la posición")),
+        "giving the place back settles the investigation");
+    var hitter2 = new RaceCarState { CarId = "c", TeamId = "ta", DriverId = dIds[0], Position = 1 };
+    var hit2 = new RaceCarState { CarId = "d", TeamId = "tb", DriverId = dIds[1], Position = 2 };
+    st.Report(new ContactReport("c", "d", 5, ContactOutcome.Out, 0.9, false), hitter2, hit2, 100);
+    st.Update(new[] { hitter2, hit2 }, 1000);
+    Check(hitter2.PenaltySeconds == 10 && !hitter2.UnderInvestigation, "putting another car out: 10 s");
 }
 
 {
@@ -1517,9 +1559,14 @@ void CarDevelopmentChecks()
     int HaasFinish(double boost)
     {
         Teams.CarOverride = Teams.All.SelectMany(t => new[] { $"{t.Id}-1", $"{t.Id}-2" }).ToDictionary(id => id, id => id == "haas-1" ? boost : 1.0);
-        var e = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari"), track);
-        e.SimulateToEnd();
-        return e.LastSnapshot!.Cars.First(c => c.CarId == "haas-1").Position;
+        int sum = 0;
+        foreach (uint seed in new uint[] { 20260101, 7, 99 })
+        {
+            var e = new RaceEngine(new RaceSimulationConfig(seed, track.Id, 30, "ferrari"), track);
+            e.SimulateToEnd();
+            sum += e.LastSnapshot!.Cars.First(c => c.CarId == "haas-1").Position;
+        }
+        return (int)Math.Round(sum / 3.0);
     }
     int equal = HaasFinish(1.0), better = HaasFinish(1.03);
     Check(better <= equal - 4, $"league cars: the same car with 3 % better parts finishes P{better} instead of P{equal}");

@@ -726,6 +726,12 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Contactos entre coches y dirección de carrera (`Stewards`)
+
+- **Contactos**: en una batalla, el atacante que se tira en la frenada puede tocar al de delante (más si está muy cerca, es agresivo, el otro cierra el interior o llueve); en la salida, el que va pegado al de delante. Resultado: un toque (40 %), un trompo (28 %), daños (20 %: alerón roto, el coche va un 2-3 % más lento hasta cambiar el morro, +6 s en boxes) o fuera (12 %).
+- **Dirección de carrera**: un toque leve puede quedarse en "anotado"; lo demás se investiga (INV en la clasificación). Tras una o dos vueltas decide según la culpa (agresividad del atacante; menos si el otro se movió en la frenada): incidente de carrera, advertencia (la segunda es 5 s), 5 s por un trompo, 10 s por daños o un abandono. Las penalizaciones se suman en meta y rehacen la clasificación (+5s en la torre).
+- **Devolver la posición**: si investigan a tu piloto y el otro va justo detrás, el ingeniero te lo ofrece por radio (DEVOLVER POSICIÓN): le deja pasar y el caso se cierra sin sanción. También avisa del veredicto y si a tu piloto le han dado.
+
 ## Estrategia de neumáticos: datos de los libres, pista que evoluciona y ventana ESTRATEGIA
 
 - **El fin de semana de los neumáticos** (`TyreWeekend`, uno para libres, clasificación y carrera): cada circuito gasta más o menos (por su energía en los neumáticos: Silverstone ~1,3, Mónaco ~0,65) y cada fin de semana cada compuesto se desvía hasta ±20 % sin que nadie lo sepa de antemano.

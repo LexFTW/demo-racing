@@ -70,6 +70,7 @@ public sealed class RaceEngine : IRaceSession
 	private double _vscRemaining;
 	/// <summary>Race control's own dice (kept apart from the race's RNG stream).</summary>
 	private readonly SeededRandom _control;
+	private readonly Stewards _stewards;
 
 	public RaceEngine(RaceSimulationConfig config, TrackDefinition track)
 	{
@@ -82,6 +83,8 @@ public sealed class RaceEngine : IRaceSession
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
 		_control = new SeededRandom(config.Seed ^ 0x5afe7c42u);
+		var stewardsRng = new SeededRandom(config.Seed ^ 0x57e3a2d1u);
+		_stewards = new Stewards(stewardsRng.Next);
 		_cars = RaceGrid.Create(_rng, TrackLibrary.GridSlotUnits(track.Id) / track.Length, config.StartingGrid);
 		var climate = config.Climate ?? track.Weather;
 		double length = config.Session switch
@@ -440,19 +443,48 @@ public sealed class RaceEngine : IRaceSession
 	private static void MarkDry(RaceCarState car) => car.DryCompoundsUsed |= TyreAllocation.Bit(car.TyreCompound);
 
 	/// <summary>
-	/// The two-compound rule at the flag: in a dry race, a finisher who ran only one dry compound gets
-	/// <see cref="TyreAllocation.TwoCompoundPenalty"/> seconds, and the finishing order is redone on time.
+	/// Race direction (<see cref="Stewards"/>): contacts reported by the simulation open investigations, and
+	/// the cases due are decided (at the flag, all the ones still open).
 	/// </summary>
-	private void ApplyTwoCompoundRule()
+	private void UpdateStewards(bool flag)
 	{
-		if (IsTimed || _weather.EverWet) return;
-		var guilty = _cars.Where(c => c.Status == CarStatus.Finished && !c.Retired && TyreAllocation.DryCount(c.DryCompoundsUsed) < 2).ToList();
-		if (guilty.Count == 0) return;
-		foreach (var car in guilty)
+		foreach (var contact in _carSimulator.Contacts)
 		{
-			car.PenaltySeconds = TyreAllocation.TwoCompoundPenalty;
-			Emit(RaceEventType.StatusChanged, $"{ShortName(car)}: +{TyreAllocation.TwoCompoundPenalty:0} s por no usar dos compuestos de seco", car.CarId);
+			var a = _cars.First(c => c.CarId == contact.AttackerId);
+			var v = _cars.First(c => c.CarId == contact.VictimId);
+			if (_stewards.Report(contact, a, v, _elapsed) is { } msg) Emit(RaceEventType.StatusChanged, msg, a.CarId, v.CarId);
 		}
+		_carSimulator.Contacts.Clear();
+		foreach (var (msg, carId) in _stewards.Update(_cars, flag ? double.PositiveInfinity : _elapsed))
+			Emit(RaceEventType.StatusChanged, msg, carId);
+	}
+
+	/// <summary>Contacts so far that race direction has looked at or noted (tests).</summary>
+	public int OpenInvestigations => _stewards.Open;
+
+	/// <summary>One of the player's cars under investigation gives the place back (lets the other car by).</summary>
+	public bool GiveBackPosition(string carId)
+	{
+		if (!_playerControllers.ContainsKey(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return false;
+		return _stewards.GiveBack(car, _cars);
+	}
+
+	/// <summary>
+	/// Penalties at the flag: the stewards' seconds, and the two-compound rule (in a dry race, a finisher who
+	/// ran only one dry compound gets <see cref="TyreAllocation.TwoCompoundPenalty"/> seconds); the finishing
+	/// order is redone on time.
+	/// </summary>
+	private void ApplyPenalties()
+	{
+		if (IsTimed) return;
+		if (!_weather.EverWet)
+			foreach (var car in _cars.Where(c => c.Status == CarStatus.Finished && !c.Retired && TyreAllocation.DryCount(c.DryCompoundsUsed) < 2))
+			{
+				car.PenaltySeconds += TyreAllocation.TwoCompoundPenalty;
+				car.BrokeTyreRule = true;
+				Emit(RaceEventType.StatusChanged, $"{ShortName(car)}: +{TyreAllocation.TwoCompoundPenalty:0} s por no usar dos compuestos de seco", car.CarId);
+			}
+		if (!_cars.Any(c => c.PenaltySeconds > 0 && c.Status == CarStatus.Finished && !c.Retired)) return;
 		var finished = _cars.Where(c => c.Status == CarStatus.Finished && !c.Retired)
 			.OrderByDescending(c => c.Lap).ThenBy(c => c.FinishTime + c.PenaltySeconds).ToList();
 		for (int i = 0; i < finished.Count; i++) finished[i].FinishOrder = i + 1;
@@ -560,6 +592,7 @@ public sealed class RaceEngine : IRaceSession
 		DetectPitStops();
 		UpdateFailures();
 		UpdateCautionState(dt);
+		UpdateStewards(false);
 		foreach (var r in _radios) r.Race(_cars, _status.Status, _weather.Wetness, _elapsed, dt);
 		EmitRadio();
 
@@ -568,7 +601,8 @@ public sealed class RaceEngine : IRaceSession
 		bool allFinished = _cars.All(c => c.Status == CarStatus.Finished || c.Retired);
 		if (allFinished && _status.Status != RaceStatus.Finished)
 		{
-			ApplyTwoCompoundRule();
+			UpdateStewards(true);
+			ApplyPenalties();
 			_status.TransitionTo(RaceStatus.Finished);
 			Emit(RaceEventType.RaceFinished, "¡Bandera a cuadros!");
 			IsRunning = false;

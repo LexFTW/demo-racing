@@ -46,6 +46,8 @@ public interface IRaceSession
     void SetEnergyMode(string carId, EnergyMode mode);
     /// <summary>Team orders: priority for this car over its teammate (false = no orders).</summary>
     void SetPriority(string carId, bool priority);
+    /// <summary>A car under investigation gives the place back to the car it hit (the stewards then drop it).</summary>
+    bool GiveBackPosition(string carId);
     void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops);
     bool SetStartingTyre(string carId, TyreCompound compound);
     bool SendOut(string carId, TyreCompound compound, bool newSet = true);

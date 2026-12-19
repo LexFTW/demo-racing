@@ -8,6 +8,12 @@ public enum IncidentResponse { LocalYellow, Vsc, SafetyCar }
 /// <summary>A car that has just crashed out: where, how fast and in what conditions, for race control.</summary>
 public sealed record CrashReport(string CarId, double Progress, bool InRunOff, double Kmh, bool OpeningLap, double Wetness, bool Contact, bool Breakdown = false);
 
+/// <summary>What a touch between two cars did.</summary>
+public enum ContactOutcome { Touch, Spin, Damage, Out }
+
+/// <summary>Two cars touched: the one who hit (<paramref name="AttackerId"/>), the one hit, what it did, and how much of it was the attacker's doing (0..1, for the stewards).</summary>
+public sealed record ContactReport(string AttackerId, string VictimId, int Lap, ContactOutcome Outcome, double Blame, bool OpeningLap);
+
 /// <summary>
 /// Crashes and race control, with no scripted incident: a car only crashes out from something that happened
 /// on track, and the flags depend on where and how.
@@ -61,6 +67,34 @@ public static class IncidentModel
         double first = cornerIndex == 0 ? 1.8 : 1;   // Turn 1 is where it all happens
         return OpeningContact * close * first * (0.6 + aggression / 100.0);
     }
+
+    /// <summary>Per braking zone in a battle: chance of contact for an attacker alongside or right behind.</summary>
+    public const double BattleContact = 0.012;
+
+    /// <summary>
+    /// Chance that an attack into a braking zone ends in contact: closer, more aggressive, against a car that
+    /// moves to cover the inside, and in the wet, it is likelier.
+    /// </summary>
+    public static double BattleContactChance(double gap, double aggression, bool defended, double wetness)
+    {
+        if (gap >= ContactGap + 0.15) return 0;
+        double close = 1 - gap / (ContactGap + 0.15);
+        return BattleContact * close * (0.5 + aggression / 100.0) * (defended ? 1.8 : 1) * (1 + Math.Clamp(wetness, 0, 1));
+    }
+
+    /// <summary>What a contact does (<paramref name="roll"/> uniform 0..1): mostly a touch or a spin, sometimes damage or out.</summary>
+    public static ContactOutcome Outcome(double roll) =>
+        roll < 0.40 ? ContactOutcome.Touch : roll < 0.68 ? ContactOutcome.Spin : roll < 0.88 ? ContactOutcome.Damage : ContactOutcome.Out;
+
+    /// <summary>How much a contact was the attacker's doing (0..1): his aggression, less if the other car moved under braking.</summary>
+    public static double Blame(double aggression, bool defended, bool opening, double roll) =>
+        Math.Clamp(0.30 + 0.40 * aggression / 100.0 - (defended ? 0.25 : 0) - (opening ? 0.10 : 0) + 0.35 * roll, 0, 1);
+
+    /// <summary>Pace lost per unit of damage (a broken front wing ~0.5: 2.5 % slower, a stop for a new nose pays).</summary>
+    public const double DamagePace = 0.05;
+    /// <summary>Extra seconds in the box to change the nose (any damage over <see cref="RepairThreshold"/>).</summary>
+    public const double RepairSeconds = 6;
+    public const double RepairThreshold = 0.1;
 
     /// <summary>
     /// Race control's call for a crash (<paramref name="roll"/> uniform 0..1): the chance of a safety car

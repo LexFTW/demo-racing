@@ -1237,7 +1237,8 @@ public partial class RaceHud : CanvasLayer
         row.Position.Text = car.Position.ToString();
         row.TeamBar.Color = new Color(team.Color);
         row.Name.Text = Surname(driver);
-        row.Badge.Text = car.Retired ? "OUT" : car.PitLane ? "PIT" : car.BlueFlag ? "AZUL" : car.YieldTo != null ? "CEDE" : car.OvertakeActive ? "OVT" : car.Battery < 0.05 ? "BAT" : "";
+        row.Badge.Text = car.Retired ? "OUT" : car.PitLane ? "PIT" : car.UnderInvestigation ? "INV" : car.BlueFlag ? "AZUL" : car.YieldTo != null ? "CEDE"
+            : car.PenaltySeconds > 0 ? $"+{car.PenaltySeconds:0}s" : car.OvertakeActive ? "OVT" : car.Battery < 0.05 ? "BAT" : "";
 
         bool timed = s.Session is { IsTimed: true };
         double gap = _showLeaderGap ? car.GapToLeader : car.GapToCarAhead;
@@ -1269,7 +1270,7 @@ public partial class RaceHud : CanvasLayer
         row.Position.AddThemeColorOverride("font_color", fg);
         row.Name.AddThemeColorOverride("font_color", fg);
         row.Gap.AddThemeColorOverride("font_color", followed ? Ink : car.Position == 1 ? Muted : Colors.White);
-        row.Badge.AddThemeColorOverride("font_color", car.Retired ? Loss : car.BlueFlag && !car.PitLane ? BlueFlagColor : car.OvertakeActive && !car.PitLane ? Drs : car.Battery < 0.05 ? Loss : Amber);
+        row.Badge.AddThemeColorOverride("font_color", car.Retired ? Loss : car.UnderInvestigation && !car.PitLane ? Amber : car.PenaltySeconds > 0 && !car.PitLane && !car.BlueFlag && car.YieldTo == null ? Loss : car.BlueFlag && !car.PitLane ? BlueFlagColor : car.OvertakeActive && !car.PitLane ? Drs : car.Battery < 0.05 ? Loss : Amber);
         if (timed)
         {
             // Qualifying: knock-out zone in red, eliminated cars greyed out.

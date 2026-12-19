@@ -87,6 +87,17 @@ public sealed class RaceCarState
     public double FinishTime { get; set; }
     /// <summary>Team orders: this driver has priority over his teammate in the race.</summary>
     public bool Priority { get; set; }
+    // ---- Race direction ----
+    /// <summary>The stewards are looking at a contact this car caused (with <see cref="InvestigationWith"/>).</summary>
+    public bool UnderInvestigation { get; set; }
+    public string? InvestigationWith { get; set; }
+    /// <summary>Giving the place back to this car (lets it by, like a team order) to settle an investigation.</summary>
+    public string? GiveBackTo { get; set; }
+    /// <summary>Warnings and time penalties (the seconds are in <see cref="PenaltySeconds"/>) from the stewards this race.</summary>
+    public int Warnings { get; set; }
+    public int Penalties { get; set; }
+    /// <summary>Penalised at the flag for running only one dry compound.</summary>
+    public bool BrokeTyreRule { get; set; }
 
     // ---- The engineer's tyre picture (see TyreWeekend); arrays are soft, medium, hard and replaced, never edited ----
     /// <summary>Laps a fresh set of each dry compound lasts at normal pace before the cliff (the engineer's estimate).</summary>

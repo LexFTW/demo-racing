@@ -170,6 +170,7 @@ public partial class RaceController : Node3D
                 case RadioAction.Normal: _engine.SetDriverMode(id, DriverMode.Normal); break;
                 case RadioAction.Conserve: _engine.SetDriverMode(id, DriverMode.Conserve); break;
                 case RadioAction.Harvest: _engine.SetEnergyMode(id, EnergyMode.Harvest); break;
+                case RadioAction.GiveBack: _engine.GiveBackPosition(id); break;
             }
             _hud.SetOrders(_engine.PlayerOrders(id));
         };

@@ -8,7 +8,7 @@ namespace DemoRacing.Simulation;
 public enum RadioSpeaker { Driver, Engineer }
 
 /// <summary>What answering a radio message does on the pit wall.</summary>
-public enum RadioAction { None, BoxThisLap, StayOut, Push, Normal, Conserve, Harvest }
+public enum RadioAction { None, BoxThisLap, StayOut, Push, Normal, Conserve, Harvest, GiveBack }
 
 public sealed record RadioReply(string Label, RadioAction Action);
 
@@ -57,6 +57,10 @@ public sealed class TeamRadio
         public bool EliminatedSaid;
         public double ColdSeconds;
         public bool ColdSaid;
+        public bool WasInvestigated;
+        public string? HitBy;
+        public double PenaltySeen;
+        public int WarningsSeen;
         public string? UndercutKey;
         public bool BehindWasInPits;
         public string? BehindId;
@@ -218,6 +222,43 @@ public sealed class TeamRadio
                     urgent: true, R("BOX ESTA VUELTA", RadioAction.BoxThisLap), R("SIGUE FUERA", RadioAction.StayOut));
             }
 
+            if (car.Damage <= 0) s.DamageSaid = false;
+
+            // Race direction: an investigation into a contact we caused, and the verdict.
+            if (car.UnderInvestigation && !s.WasInvestigated && cars.FirstOrDefault(c => c.CarId == car.InvestigationWith) is { } other)
+            {
+                s.WasInvestigated = true;
+                bool canGive = !other.Retired && other.Position > car.Position && other.Position - car.Position <= 2;
+                if (canGive)
+                    Say(car, now, RadioSpeaker.Engineer, "investigation", $"Dirección de carrera investiga el toque con {Surname(other)}. Si le devolvemos la posición, lo dejan estar.",
+                        true, R("DEVOLVER POSICIÓN", RadioAction.GiveBack), R("NO, SEGUIMOS", RadioAction.None));
+                else
+                    Say(car, now, RadioSpeaker.Engineer, "investigation", $"Dirección de carrera investiga el incidente con {Surname(other)}. Esperamos la decisión.", true);
+            }
+            if (!car.UnderInvestigation && s.WasInvestigated)
+            {
+                s.WasInvestigated = false;
+                if (car.PenaltySeconds <= s.PenaltySeen && car.Warnings <= s.WarningsSeen)
+                    Say(car, now, RadioSpeaker.Engineer, "verdict", Pick(car, "nfa", "Sin sanción, seguimos.", "Dirección de carrera lo deja estar. Seguimos."), true);
+            }
+            if (car.PenaltySeconds > s.PenaltySeen)
+            {
+                Say(car, now, RadioSpeaker.Engineer, "penalty", $"Nos han puesto {car.PenaltySeconds - s.PenaltySeen:0} segundos de penalización. Hay que abrir hueco con el de detrás.", true);
+                s.PenaltySeen = car.PenaltySeconds;
+            }
+            if (car.Warnings > s.WarningsSeen)
+            {
+                Say(car, now, RadioSpeaker.Engineer, "warning", "Advertencia de dirección de carrera. Una más y será penalización.", true);
+                s.WarningsSeen = car.Warnings;
+            }
+            // Hit by another car.
+            foreach (var hitter in cars.Where(c => c.UnderInvestigation && c.InvestigationWith == car.CarId && c.TeamId != car.TeamId))
+                if (s.HitBy != hitter.CarId)
+                {
+                    s.HitBy = hitter.CarId;
+                    Say(car, now, RadioSpeaker.Driver, "hit", Pick(car, "hit", $"¡{Surname(hitter)} me ha dado! Que lo miren.", $"¿Has visto eso? {Surname(hitter)} me ha echado."), true);
+                }
+
             // Weather.
             bool slicks = !WeatherModel.IsWetTyre(car.TyreCompound);
             if (!s.RainSaid && wetness > WeatherModel.InterLimit * 0.55)
@@ -312,7 +353,7 @@ public sealed class TeamRadio
                 Say(car, now, RadioSpeaker.Engineer, "blueflag", $"Banderas azules, {Surname(car)}. Deja pasar a {Surname(lapper)}.");
             }
             // Team orders.
-            if (car.YieldTo != null && car.YieldTo != s.YieldFor && cars.FirstOrDefault(c => c.CarId == car.YieldTo) is { } mate)
+            if (car.YieldTo != null && car.GiveBackTo == null && car.YieldTo != s.YieldFor && cars.FirstOrDefault(c => c.CarId == car.YieldTo) is { } mate)
             {
                 s.YieldFor = car.YieldTo;
                 Say(car, now, RadioSpeaker.Engineer, "teamorder", $"{Surname(car)}, orden de equipo: deja pasar a {Surname(mate)}.");

@@ -136,6 +136,8 @@ public sealed class AiDriverController : IDriverController
 		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
 		if (dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= MandatoryStopBy && c.LapsRemaining > 1) return true;
 		if (c.LapsRemaining <= 2) return false;
+		// A broken wing: in for a new nose (worth it with a few laps left).
+		if (c.Car.Damage >= 0.4 && c.LapsRemaining > 4) return true;
 		double wear = c.Car.TyreWear;
 		// Near the end, stay out if the tyres will last (worn but not over the cliff) to the flag.
 		double perLap = c.Car.TyreAge > 0.5 ? wear / c.Car.TyreAge : 0;
