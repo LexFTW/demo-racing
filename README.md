@@ -720,7 +720,7 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 ## Tarjetas de los pilotos (compactas)
 
 En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`):
-- Cabecera: posición en una ficha blanca, apellido, escudería y estado, y el retrato con el color del equipo fundido con la tarjeta.
+- Cabecera: posición en una ficha blanca, apellido, escudería y estado, y el retrato con el color del equipo y la esquina redondeada como la tarjeta.
 - Tres lecturas: el neumático (anillo de color con su letra, vueltas y estado) y, según la sesión, las diferencias delante/detrás (carrera) o la última y la mejor vuelta (libres y clasificación, en morado si es la mejor).
 - Controles: en carrera, CUIDAR · NORMAL · ATACAR como un selector; en el garaje, los cinco compuestos para tocar el que montas, y el juego y la vuelta de salida (clasificación) o el REGLAJE (libres); en pista, qué hace el coche y la temperatura de las gomas.
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).

@@ -560,26 +560,18 @@ public partial class RaceHud : CanvasLayer
         hh.AddChild(infoPad);
 
         var frame = new PanelContainer { CustomMinimumSize = new Vector2(104, 96), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
-        frame.AddThemeStyleboxOverride("panel", Style(Colors.Transparent, 0, 0, 0));
+        // The photo follows the card's rounded top-right corner (clipped to this shape).
+        var mask = Style(Colors.White, 0, 0, 0);
+        mask.CornerRadiusTopRight = 12;
+        frame.AddThemeStyleboxOverride("panel", mask);
+        frame.ClipChildren = CanvasItem.ClipChildrenMode.Only;
         var portraitBg = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portraitBg);
-        // The team colour fades into the card instead of ending in a hard block.
-        var fade = new TextureRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
-            Texture = new GradientTexture2D
-            {
-                Gradient = new Gradient { Colors = new[] { new Color(0.07f, 0.075f, 0.1f, 1), new Color(0.07f, 0.075f, 0.1f, 0) }, Offsets = new[] { 0.05f, 0.7f } },
-                FillFrom = new Vector2(0, 0.5f), FillTo = new Vector2(1, 0.5f), Width = 64, Height = 4,
-            },
-        };
-
         var initials = Text("", _black, 40, new Color(1, 1, 1, 0.9f));
         initials.HorizontalAlignment = HorizontalAlignment.Center;
         frame.AddChild(initials);
         var portrait = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portrait);
-        frame.AddChild(fade);
         hh.AddChild(frame);
         header.AddChild(hh);
         v.AddChild(header);
