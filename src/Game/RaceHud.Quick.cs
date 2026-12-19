@@ -33,6 +33,9 @@ public partial class RaceHud
         public required Button Set, Prep, Setup, Main, More;
         public required Label TrackText;
         public required ProgressBar TrackBar;
+        public required Control BatteryRow;
+        public required ProgressBar Battery;
+        public required Label BatteryText;
     }
 
     private readonly Dictionary<DriverCard, QuickParts> _quick = new();
@@ -104,12 +107,29 @@ public partial class RaceHud
         {
             var mode = QuickModes[i].Mode;
             var b = Flat(QuickModes[i].Label, 15, 44);
-            b.Pressed += () => DriverModeSelected?.Invoke(card.CarId, mode);
+            // The mode carries the battery with it: attack deploys it, look after recharges it.
+            b.Pressed += () =>
+            {
+                DriverModeSelected?.Invoke(card.CarId, mode);
+                EnergyModeSelected?.Invoke(card.CarId, mode switch { DriverMode.Push => EnergyMode.Boost, DriverMode.Conserve => EnergyMode.Harvest, _ => EnergyMode.Balanced });
+                if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
+            };
             modeButtons[i] = b;
             modes.AddChild(b);
         }
         modesPanel.AddChild(modes);
         v.AddChild(modesPanel);
+        // The battery: how much charge is left for the attack.
+        var batteryRow = Box(new HBoxContainer(), 8);
+        batteryRow.AddChild(Text("BATERÍA", _bold, 11, Muted));
+        var battery = new ProgressBar { MinValue = 0, MaxValue = 100, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 8), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        battery.AddThemeStyleboxOverride("background", Style(new Color(1, 1, 1, 0.12f), 4, 0, 0));
+        batteryRow.AddChild(battery);
+        var batteryText = Text("80%", _black, 13, Colors.White);
+        batteryText.CustomMinimumSize = new Vector2(40, 0);
+        batteryText.HorizontalAlignment = HorizontalAlignment.Right;
+        batteryRow.AddChild(batteryText);
+        v.AddChild(batteryRow);
 
         // Practice and qualifying, in the garage: the compound to fit, then the set and out-lap (qualifying)
         // or the set-up (practice).
@@ -179,7 +199,7 @@ public partial class RaceHud
         {
             Panel = panel, Captions = captions, Values = values, Tyre = tyreChip, Modes = modesPanel, Garage = garage, SetRow = setRow, Track = track,
             ModeButtons = modeButtons, Compounds = compounds, Set = set, Prep = prep, Setup = setup, Main = main, More = more,
-            TrackText = trackText, TrackBar = trackBar,
+            TrackText = trackText, TrackBar = trackBar, BatteryRow = batteryRow, Battery = battery, BatteryText = batteryText,
         };
     }
 
@@ -204,7 +224,7 @@ public partial class RaceHud
         var shownCompound = garage ? ChosenCompound(car.CarId) : car.TyreCompound;
         q.Tyre.Compound = shownCompound;
         q.Tyre.QueueRedraw();
-        q.Values[0].Text = garage ? TyreName(shownCompound) : $"{car.TyreAge:0}v {(1 - car.TyreWear) * 100:0}%";
+        q.Values[0].Text = garage ? TyreName(shownCompound) : $"{(1 - car.TyreWear) * 100:0}%";
         q.Values[0].AddThemeColorOverride("font_color", garage ? TyreColor(shownCompound) : Colors.White);
         if (timed)
         {
@@ -227,8 +247,18 @@ public partial class RaceHud
             q.Values[2].AddThemeColorOverride("font_color", behind != null && behind.GapToCarAhead < 1 ? Loss : Colors.White);
         }
 
-        // Race: driving modes.
+        // Race: driving modes and the battery.
         Show(q.Modes, !timed);
+        Show(q.BatteryRow, !timed);
+        if (!timed)
+        {
+            double pct = car.Battery * 100;
+            q.Battery.Value = pct;
+            var energy = EnergyProvider?.Invoke(car.CarId) ?? car.Energy;
+            q.Battery.AddThemeStyleboxOverride("fill", Style(energy == EnergyMode.Boost ? new Color("#ff8a00") : energy == EnergyMode.Harvest ? new Color("#2ecc71") : Cyan, 4, 0, 0));
+            q.BatteryText.Text = $"{pct:0}%";
+            q.BatteryText.AddThemeColorOverride("font_color", pct < 15 ? Loss : Colors.White);
+        }
         if (!timed)
         {
             var mode = OrdersProvider?.Invoke(car.CarId)?.Mode ?? car.Mode;
