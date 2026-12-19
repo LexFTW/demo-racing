@@ -115,6 +115,11 @@ public sealed class CarSimulator
 
 	private readonly TrafficModel _traffic;
 
+	/// <summary>Pace on an out-lap or in-lap against a lap on the attack (timed sessions).</summary>
+	public const double SlowLapPace = 0.7;
+	/// <summary>Out-lap with the aggressive preparation (pushing to warm the tyres harder).</summary>
+	public const double AggressiveOutLapPace = 0.8;
+
 	/// <summary>Each car's race engineer and pit crew.</summary>
 	private readonly Func<string, CarCrew> _crew;
 	/// <summary>Team → its pit box is busy until this race time (a car being serviced).</summary>
@@ -389,6 +394,11 @@ public sealed class CarSimulator
 		f *= _crew(car.CarId).ChemistryPace;
 		f *= car.Mode switch { DriverMode.Push => 1.007, DriverMode.Conserve => 0.991, _ => 1.0 };
 		f *= car.SetupFactor * TrackGrip;
+		// Practice and qualifying: the out-lap (warming the tyres) and the in-lap back to the pits are driven
+		// about 30 % slower than a lap on the attack; a car on an out-lap still matching the cars around it
+		// (aggressive preparation) is a little quicker.
+		if (TimedSession && !car.PitLane && car.Run is RunPhase.OutLap or RunPhase.InLap)
+			f *= car.Run == RunPhase.OutLap && car.Mode == DriverMode.Normal ? AggressiveOutLapPace : SlowLapPace;
 
 		// The car directly ahead on the road (by position), unless it is in the pits.
 		int index = car.Position - 1;

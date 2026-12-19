@@ -622,6 +622,26 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
         "the weather radar carries the shower to come and the track's wetness hour by hour");
 }
 
+// Practice: out-laps and in-laps are driven about 30 % slower than laps on the attack.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var e = new RaceEngine(new RaceSimulationConfig(6, track.Id, 20, "astonmartin", SessionType.Practice), track);
+    e.SetSpeed(8); e.Start();
+    var speed = new Dictionary<RunPhase, (double Sum, int N)>();
+    for (int i = 0; i < 2500; i++)
+    {
+        e.Tick();
+        foreach (var c in e.LastSnapshot!.Cars.Where(c => !c.InGarage && !c.PitLane && c.Speed > 1))
+        {
+            var (sum, n) = speed.GetValueOrDefault(c.Run);
+            speed[c.Run] = (sum + c.Speed, n + 1);
+        }
+    }
+    double Avg(RunPhase r) => speed.TryGetValue(r, out var v) && v.N > 0 ? v.Sum / v.N : 0;
+    double ratio = Avg(RunPhase.OutLap) / Avg(RunPhase.Flying), back = Avg(RunPhase.InLap) / Avg(RunPhase.Flying);
+    Check(ratio is > 0.6 and < 0.85 && back is > 0.6 and < 0.8, $"out-laps at {ratio:P0} and in-laps at {back:P0} of the speed of a flying lap");
+}
+
 // Race start: five red lights on the grid, then lights out.
 {
     var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
@@ -1140,8 +1160,12 @@ void OnlineChecks()
             "the chiefs can't work on the next era before it is known");
         var planned = api.SetWeekendPlan(league.Id, ferrari.Id, new WeekendPlanRequest { PitPlan = WeekendPlan.Train }).Result;
         var crews = api.GetLeagueCars(league.Id).Result.Value!;
-        var ai = crews.First(c => c.TeamId != "ferrari" && api.IsAiTeam(api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.TeamId == c.TeamId)));
-        Check(planned.IsSuccess && crews.Where(c => c.TeamId == "ferrari").All(c => c.Crew is { Training: true, PitSpeed: 35 }) && ai.Crew!.PitSpeed != 35,
+        // A computer-run team with a pit crew races with that crew's speed.
+        var withCrew = staffMarket.First(m => m.Role == StaffRole.PitCrew && m.LeagueTeamId != null && m.LeagueTeamId != ferrari.Id);
+        var aiTeam = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == withCrew.LeagueTeamId);
+        var ai = crews.First(c => c.TeamId == aiTeam.TeamId);
+        Check(planned.IsSuccess && crews.Where(c => c.TeamId == "ferrari").All(c => c.Crew is { Training: true, PitSpeed: 35 })
+            && ai.Crew!.PitSpeed == withCrew.Stats["speed"] - (aiTeam.PitPlan == WeekendPlan.Rest ? 5 : 0),
             "the pit crew trains this weekend; a team without a crew races with a poor stand-in");
     }
     long cashBefore = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id).Finances.Balance;

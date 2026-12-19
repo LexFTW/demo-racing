@@ -719,6 +719,8 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 
 ## Clasificación: juegos de neumáticos y vuelta de preparación
 
+- En libres y clasificación, la vuelta de salida y la de vuelta a boxes se ruedan un 30 % más lentas que una vuelta al ataque (un 20 % con la preparación agresiva), `CarSimulator.SlowLapPace`.
+
 La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `SessionDirector`):
 
 - **Juegos limitados por coche**: 4 blandos nuevos, 2 blandos usados (de los libres), 1 medio nuevo + 1 usado y 1 duro. Cada intento gasta el juego que montas. Un blando usado es ~0,45 s más lento, y cada ciclo de calor (salir y volver a boxes) le quita un poco de agarre. En la tarjeta del piloto, **NUEVO ×N / USADO** elige qué juego montar.
