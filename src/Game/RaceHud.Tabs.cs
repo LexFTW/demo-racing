@@ -156,7 +156,7 @@ public partial class RaceHud
 
         // Tyre outlook: how many laps the current set has left at this rate.
         double perLap = car.TyreAge > 0.5 ? car.TyreWear / car.TyreAge : 0;
-        string life = perLap > 0 ? $"~{Math.Max(0, (TyreModel.StopThreshold - car.TyreWear) / perLap):0} vueltas hasta el límite" : "";
+        string life = perLap > 0 ? $"unas {Math.Max(0, (TyreModel.StopThreshold - car.TyreWear) / perLap):0} vueltas hasta el límite" : "";
         tabs.StrategyInfo.Text = $"{TyreName(car.TyreCompound)} · {car.TyreAge:0} vueltas · {car.TyreWear * 100:0}% desgaste{(life == "" ? "" : " · " + life)}";
 
         if (plan == null) return;

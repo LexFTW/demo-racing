@@ -45,6 +45,12 @@ public sealed class CarSimulator
 
 	/// <summary>Water on the track (0 dry .. 1 soaked), from the session's weather.</summary>
 	public double TrackWetness { get; set; }
+	/// <summary>Asphalt temperature (°C).</summary>
+	public double TrackTemp { get; set; } = TyreWeekend.ReferenceTrackTemp;
+	/// <summary>The weekend's wear on a compound right now (see <see cref="TyreWeekend.WearFactor"/>).</summary>
+	public Func<TyreCompound, double>? TyreWearOf { get; set; }
+	/// <summary>A car covered this share of a lap on track (rubber, practice data).</summary>
+	public Action<RaceCarState, double>? Drove { get; set; }
 	/// <summary>Grip of the surface (track evolution), multiplies every car's pace.</summary>
 	public double TrackGrip { get; set; } = 1;
 	/// <summary>How slowly tyre temperatures move (qualifying: slower, so the out-lap preparation matters).</summary>
@@ -233,7 +239,12 @@ public sealed class CarSimulator
 			bool overridden = false;
 
 			if (!car.PitLane)
-				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, dt / RaceOrderCalculator.BaseLapSeconds * trackFactor, totalLaps, ability.TyreManagement, TyreRelaxScale, TrackWetness);
+			{
+				double share = dt / RaceOrderCalculator.BaseLapSeconds * trackFactor;
+				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, share, totalLaps, ability.TyreManagement, TyreRelaxScale, TrackWetness,
+					TyreWearOf?.Invoke(car.TyreCompound) ?? 1, TrackTemp);
+				Drove?.Invoke(car, share);
+			}
 
 			if (UpdatePitTest(car, dt, progressDelta, speed) is { } pit)
 			{

@@ -212,7 +212,8 @@ public sealed class RemoteRace : IRaceSession
     public IReadOnlyDictionary<string, double> SetupByCar() => _states.Values.ToDictionary(c => c.CarId, c => c.SetupProgress);
     public IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSetsByCar() => null;
     public IReadOnlyList<RaceCarState> PlayerCars() => _states.Values.Where(c => c.TeamId == _teamId).OrderBy(c => c.Position).Select(c => c.Clone()).ToList();
-    public List<StrategyOption> StrategyOptions() => StrategyPlanner.Options(_totalLaps, _weather.Wetness);
+    public List<StrategyOption> StrategyOptions(string carId) => _states.TryGetValue(carId, out var car)
+        ? StrategyPlanner.ForCar(car, _totalLaps, _weather.Wetness) : StrategyPlanner.Options(_totalLaps, _weather.Wetness);
 
     // ---------- This manager's cars ----------
 

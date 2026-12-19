@@ -55,6 +55,11 @@ public sealed class TeamRadio
         public int PitStops;
         public int OvertakeSaidLap = -100, OvertakenSaidLap = -100;
         public bool EliminatedSaid;
+        public double ColdSeconds;
+        public bool ColdSaid;
+        public string? UndercutKey;
+        public bool BehindWasInPits;
+        public string? BehindId;
     }
 
     private readonly string _teamId;
@@ -256,6 +261,40 @@ public sealed class TeamRadio
                 if (Say(car, now, RadioSpeaker.Driver, "overheat", Pick(car, "hot", "Las traseras se están calentando demasiado.", "Temperatura de gomas muy alta, deslizo en cada curva."),
                         false, R("BAJA EL RITMO", RadioAction.Conserve), R("IGNORAR", RadioAction.None)))
                     s.HotSaid = true;
+            }
+
+            // Pushing on cold tyres: graining.
+            s.ColdSeconds = car.Mode == DriverMode.Push && car.TyreTemp < spec.WindowLow - 6 && car.Status == CarStatus.Racing ? s.ColdSeconds + dt : Math.Max(0, s.ColdSeconds - dt);
+            if (!s.ColdSaid && s.ColdSeconds > 6 && !WeatherModel.IsWetTyre(car.TyreCompound))
+            {
+                if (Say(car, now, RadioSpeaker.Driver, "graining", Pick(car, "cold", "Las gomas están frías y empiezan a granular.", "No consigo temperatura, las delanteras granulan."),
+                        false, R("RITMO NORMAL", RadioAction.Normal), R("SIGUE APRETANDO", RadioAction.None)))
+                    s.ColdSaid = true;
+            }
+            if (car.TyreAge < 1) s.ColdSaid = false;
+
+            // Strategy calls: the undercut on the car rivalAhead, and the car rivalBehind trying it on us.
+            int lapsLeft = _totalLaps - car.Lap;
+            if (status == RaceStatus.Racing && car.Lap > 3 && lapsLeft > StrategyPlanner.MinStint && !car.PitLane && wetness < 0.15)
+            {
+                var rivalAhead = cars.FirstOrDefault(c => c.Position == car.Position - 1 && !c.Retired);
+                if (rivalAhead != null && rivalAhead.TeamId != car.TeamId && !rivalAhead.PitLane && car.TyreWear > 0.3
+                    && rivalAhead.TyreWear >= car.TyreWear - 0.05 && car.GapToCarAhead < StrategyPlanner.UndercutGain(rivalAhead.TyreWear))
+                {
+                    string key = $"{rivalAhead.CarId}:{car.PitStopCount}";
+                    if (s.UndercutKey != key && Say(car, now, RadioSpeaker.Engineer, "undercut",
+                            $"Ventana de undercut sobre {Surname(rivalAhead)}: está a {car.GapToCarAhead:0.0} s con gomas de {rivalAhead.TyreAge:0} vueltas. ¿Paramos?",
+                            false, R("BOX ESTA VUELTA", RadioAction.BoxThisLap), R("SEGUIMOS", RadioAction.StayOut)))
+                        s.UndercutKey = key;
+                }
+                var rivalBehind = cars.FirstOrDefault(c => c.Position == car.Position + 1 && !c.Retired);
+                bool rivalPits = rivalBehind != null && rivalBehind.TeamId != car.TeamId && rivalBehind.PitLane;
+                if (rivalPits && rivalBehind!.CarId == s.BehindId && !s.BehindWasInPits && rivalBehind.GapToCarAhead < 4 && car.TyreWear > 0.3)
+                    Say(car, now, RadioSpeaker.Engineer, "overcut",
+                        $"{Surname(rivalBehind)} ha entrado en boxes: busca el undercut. ¿Respondemos?",
+                        true, R("BOX ESTA VUELTA", RadioAction.BoxThisLap), R("AGUANTA FUERA", RadioAction.StayOut));
+                s.BehindWasInPits = rivalPits;
+                s.BehindId = rivalBehind?.CarId;
             }
 
             // Battery.

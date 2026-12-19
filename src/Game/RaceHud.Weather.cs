@@ -89,7 +89,7 @@ public partial class RaceHud
     private void ToggleRadar(bool? show = null)
     {
         bool open = show ?? !_forecastPanel.Visible;
-        if (open) _timing.Visible = false;
+        if (open) { _timing.Visible = false; _strategyWindow.Visible = false; }
         _forecastPanel.Visible = open;
         UpdateOverlays();
         if (open) UpdateWeather(_weather);

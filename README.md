@@ -726,6 +726,15 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Estrategia de neumáticos: datos de los libres, pista que evoluciona y ventana ESTRATEGIA
+
+- **El fin de semana de los neumáticos** (`TyreWeekend`, uno para libres, clasificación y carrera): cada circuito gasta más o menos (por su energía en los neumáticos: Silverstone ~1,3, Mónaco ~0,65) y cada fin de semana cada compuesto se desvía hasta ±20 % sin que nadie lo sepa de antemano.
+- **Datos de los libres**: las vueltas con cada compuesto enseñan al ingeniero cómo se degrada (completo a las 10 vueltas). Sin datos solo conoce la fama del circuito: estima con un margen amplio (13–23 vueltas); con datos, exacto. Se ve en la tarjeta del garaje (DATOS / DURA), en la pantalla de estrategia y en la ventana ESTRATEGIA.
+- **Pista que evoluciona**: cada vuelta deja goma (pista verde: +15 % de desgaste; con goma: −15 %), la lluvia la lava, y el asfalto caliente calienta y gasta más las gomas.
+- **Temperatura y precipicio**: fuera de la ventana se pierde hasta un 6 %; apretar con las gomas frías las granula; el desgaste quita un 2 % hasta el límite y pasado el límite viene el precipicio (unos 4 % a mitad, 12 % al final) y la goma se gasta 1,6 veces más rápido.
+- **Planificador** (`StrategyPlanner`): planes de hasta dos paradas con la vida que estima el ingeniero, solo con los juegos que quedan, stints de 8 vueltas como mínimo y la regla de dos compuestos; antes de la salida y desde la vuelta actual (`FromHere`), con su ventana de parada.
+- **Ventana ESTRATEGIA** (cuarta pestaña): por piloto, la goma que lleva (ventana de temperatura, desgaste, vueltas hasta el precipicio), la ventana de parada, tu plan, los planes desde aquí con USAR, lo que sabe el ingeniero de cada compuesto y los rivales de delante y detrás (UNDERCUT POSIBLE / RIESGO DE UNDERCUT). La radio avisa del undercut, de que el de detrás ha parado y del graining.
+
 ## Vueltas de cada Gran Premio
 
 Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): las del GP real de F1 (305 km; Mónaco 260 km). Australia 58, Baréin 57, Mónaco 78, Barcelona 66, Austria 71, Silverstone 52, Spa 44, Madring 57, São Paulo 71, Abu Dabi 58; Summit, inventado, por la regla: 88. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.

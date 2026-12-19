@@ -58,6 +58,8 @@ public sealed partial class LocalGameApi
         public IReadOnlyList<string>? Grid;
         public IReadOnlyDictionary<string, double>? Setup;
         public IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSets;
+        /// <summary>The weekend's tyre picture: rubber and practice data across the sessions.</summary>
+        public TyreWeekend? Tyres;
         public int BreakTicks;
         public string? BreakText;
         public Action? AfterBreak;
@@ -167,7 +169,7 @@ public sealed partial class LocalGameApi
         bool race = stage == SessionType.Race;
         w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, w.Track.RaceLaps, "", stage,
             race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, w.TyreSets, null, null,
-            race ? w.Failures : null, w.Humans, w.Crew), w.Track);
+            race ? w.Failures : null, w.Humans, w.Crew, w.Tyres ??= new TyreWeekend(w.Seed, w.Track.TyreEnergy)), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));
         w.Engine.SnapshotPublished += s => w.Last = s;
         w.Engine.EventRaised += e => w.Pending.Add(e);

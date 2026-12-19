@@ -326,6 +326,9 @@ public partial class RaceController : Node3D
     }
 
     /// <summary>A new Grand Prix weekend on the current circuit: starts with free practice.</summary>
+    /// <summary>The weekend's tyres (see <see cref="TyreWeekend"/>); null = each session on its own.</summary>
+    private TyreWeekend? _tyreWeekend;
+
     private void StartRace()
     {
         _grid = null;
@@ -333,6 +336,8 @@ public partial class RaceController : Node3D
         TotalLaps = TrackLibrary.Get(TrackId).RaceLaps;
         // The weekend's tyres: the split each league team chose (the computer's for the rest).
         _tyreSets = LeagueRaceSetup.WeekendSets(Menu.GameSession.Cars, TrackLibrary.Get(TrackId).TyreEnergy);
+        // The weekend's tyre picture: rubber and the practice data carry over to qualifying and the race.
+        _tyreWeekend = new TyreWeekend(Seed, TrackLibrary.Get(TrackId).TyreEnergy);
         StartSession(SessionType.Practice);
     }
 
@@ -402,7 +407,7 @@ public partial class RaceController : Node3D
         {
             var engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
                 _tyreSets, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null,
-                Crew: LeagueRaceSetup.Crew(Menu.GameSession.Cars)), track);
+                Crew: LeagueRaceSetup.Crew(Menu.GameSession.Cars), Tyres: _tyreWeekend), track);
             engine.SnapshotPublished += OnSnapshot;
             engine.EventRaised += OnEvent;
             _engine = engine;
@@ -443,7 +448,9 @@ public partial class RaceController : Node3D
             var mine = _engine.PlayerCars()
                 .Select(c => (c.CarId, Drivers.Get(c.DriverId), Teams.Get(c.TeamId))).ToList();
             // Live: only a manager who drives this race picks (the AI runs the others' cars).
-            if (_remote is not { Driving: false }) _hud.ShowStrategyPicker(mine, _engine.StrategyOptions(), TotalLaps);
+            if (_remote is not { Driving: false })
+                _hud.ShowStrategyPicker(mine, mine.ToDictionary(m => m.CarId, m => (IReadOnlyList<StrategyOption>)_engine.StrategyOptions(m.CarId)),
+                    _engine.PlayerCars().ToDictionary(c => c.CarId), TotalLaps);
             _hud.SetRunning(false, false);
         }
         else

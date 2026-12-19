@@ -5,8 +5,13 @@ using System.Linq;
 namespace DemoRacing.Simulation;
 
 /// <summary>A complete race strategy: starting tyre and the stops, with its estimated race time.</summary>
+/// <remarks><see cref="WindowFrom"/>..<see cref="WindowTo"/>: laps where the first stop costs at most
+/// <see cref="StrategyPlanner.WindowSeconds"/> more than at its best lap (0 = no stop).</remarks>
 public sealed record StrategyOption(string Name, TyreCompound Start, IReadOnlyList<PlannedStop> Stops, double Seconds)
 {
+    public int WindowFrom { get; init; }
+    public int WindowTo { get; init; }
+
     /// <summary>Compounds in order, e.g. "M-H".</summary>
     public string Sequence => string.Join("-", new[] { Start }.Concat(Stops.Select(s => s.Compound)).Select(Letter));
 
@@ -17,24 +22,45 @@ public sealed record StrategyOption(string Name, TyreCompound Start, IReadOnlyLi
 }
 
 /// <summary>
-/// Pre-race strategy options, like the strategy screen of the F1 games: every one- and two-stop plan that
-/// uses at least two dry compounds is timed with the same tyre model the race uses (compound grip, wear per
-/// lap, the cliff past the stop threshold) plus the time lost in the pit lane, with the stop laps searched
-/// for the quickest; the best few distinct plans are offered, quickest first.
+/// Race strategy options, like the strategy screen of the F1 games: every plan of up to two stops that
+/// keeps the two-dry-compound rule is timed with the race's tyre model (compound grip, wear per lap, the
+/// cliff past the stop threshold) plus the time lost in the pit lane, with the stop laps searched for the
+/// quickest. Tyre life comes from the team's engineer (his estimate from the practice data, see
+/// <see cref="TyreWeekend"/>), and a plan only uses the sets the car still has. Before the start every
+/// stint is on a set from the rack; during the race the first stint is the tyre the car is on now.
 /// </summary>
 public static class StrategyPlanner
 {
     /// <summary>Time lost per stop: pit-lane speed limit plus the stop itself (seconds).</summary>
     public const double PitLossSeconds = 21;
-    private static readonly TyreCompound[] Dry = { TyreCompound.Soft, TyreCompound.Medium, TyreCompound.Hard };
+    /// <summary>A stop lap is "in the window" if it costs at most this much more than the best lap.</summary>
+    public const double WindowSeconds = 3;
+    private static readonly TyreCompound[] Dry = TyreWeekend.Dry;
+    /// <summary>Shortest stint a plan uses on a set from the rack (no one-lap stint just to tick the two-compound rule).</summary>
+    public const int MinStint = 8;
+
+    /// <summary>Laps a fresh set lasts on an average weekend (no data, no circuit).</summary>
+    public static double[] DefaultLife(int totalLaps) => Dry.Select(c => TyreModel.Spec(c).LifeShare * totalLaps).ToArray();
+
+    /// <summary>The car's engineer's estimate (the average weekend before the engine has filled it in).</summary>
+    public static double[] LifeOf(RaceCarState car, int totalLaps) =>
+        car.TyreLife is { Length: 3 } l && l.All(x => x > 0) ? l : DefaultLife(totalLaps);
+
+    public static List<StrategyOption> Options(int totalLaps, int count = 4) => Options(totalLaps, 0, null, null, count);
+
+    public static List<StrategyOption> Options(int totalLaps, double wetness, int count = 4) => Options(totalLaps, wetness, null, null, count);
+
+    /// <summary>Pre-race options for one car: its engineer's tyre life and the sets it has left.</summary>
+    public static List<StrategyOption> ForCar(RaceCarState car, int totalLaps, double wetness, int count = 4) =>
+        Options(totalLaps, wetness, LifeOf(car, totalLaps), car.SetsLeft, count);
 
     /// <summary>
     /// Options for a race that starts this wet: the rain tyre first (no planned stop, the team switches to
     /// slicks when the track dries), then the dry plans with what a few laps on slicks in the wet would cost.
     /// </summary>
-    public static List<StrategyOption> Options(int totalLaps, double wetness, int count = 4)
+    public static List<StrategyOption> Options(int totalLaps, double wetness, double[]? life, int[]? sets, int count = 4)
     {
-        var dry = Options(totalLaps, count);
+        var dry = Plans(totalLaps, life ?? DefaultLife(totalLaps), sets, null, 0, 0, 1, count);
         if (WeatherModel.WetCompoundFor(wetness) is not { } wet || dry.Count == 0) return dry;
         double best = dry[0].Seconds;
         var options = new List<StrategyOption> { new(wet == TyreCompound.Wet ? "LLUVIA" : "INTERMEDIOS", wet, Array.Empty<PlannedStop>(), best) };
@@ -43,69 +69,152 @@ public static class StrategyPlanner
         return options;
     }
 
-    public static List<StrategyOption> Options(int totalLaps, int count = 4)
+    /// <summary>
+    /// The race from where a car is now: stay out, or one or two more stops, its current tyre (and wear)
+    /// first; quickest first. Stop laps are absolute (the car pits at the end of that lap).
+    /// </summary>
+    public static List<StrategyOption> FromHere(RaceCarState car, int totalLaps, int count = 3)
     {
+        int lapsLeft = totalLaps - Math.Max(1, car.Lap) + 1;
+        if (lapsLeft < 1 || WeatherModel.IsWetTyre(car.TyreCompound)) return new();
+        return Plans(lapsLeft, LifeOf(car, totalLaps), car.SetsLeft, car.TyreCompound, car.TyreWear, car.DryCompoundsUsed, Math.Max(1, car.Lap), count);
+    }
+
+    /// <summary>
+    /// Time an undercut wins on a rival whose tyres are this worn: the lap and a half on new tyres against
+    /// his old ones before he answers, less the cold out-lap. Bigger than the gap = the undercut works.
+    /// </summary>
+    public static double UndercutGain(double rivalWear) =>
+        1.5 * RaceOrderCalculator.BaseLapSeconds * (1 / TyreModel.WearGrip(rivalWear) - 1 / TyreModel.WearGrip(0.03)) - 0.8;
+
+    /// <summary>Laps the car's current tyre has left before the cliff, at normal pace (its engineer's estimate).</summary>
+    public static double LapsToCliff(RaceCarState car, int totalLaps)
+    {
+        int i = TyreWeekend.Index(car.TyreCompound);
+        if (i < 0) return double.PositiveInfinity;
+        double perLap = TyreModel.StopThreshold / Math.Max(1, LifeOf(car, totalLaps)[i]);
+        return Math.Max(0, (TyreModel.StopThreshold - car.TyreWear) / perLap);
+    }
+
+    /// <param name="laps">Laps to plan (the whole race, or the laps left).</param>
+    /// <param name="current">The tyre the car runs now (null: before the start, the first set comes off the rack).</param>
+    /// <param name="usedBits">Dry compounds already run (two-compound rule).</param>
+    /// <param name="firstLap">Lap the plan starts on, to make the stop laps absolute.</param>
+    private static List<StrategyOption> Plans(int laps, double[] life, int[]? sets, TyreCompound? current, double currentWear, int usedBits, int firstLap, int count)
+    {
+        var fresh = Dry.Select((c, i) => Prefix(c, life[i], 0, laps)).ToArray();
+        double[]? now = current is { } cc && TyreWeekend.Index(cc) is var ci && ci >= 0 ? Prefix(cc, life[ci], currentWear, laps) : null;
+        if (current != null && now == null) return new();
         var all = new List<StrategyOption>();
-        foreach (var a in Dry)
+        var starts = current is { } on ? new[] { on } : Dry;
+        foreach (var a in starts)
+        {
+            var first = now ?? fresh[TyreWeekend.Index(a)];
+            // Stay out to the flag.
+            if (current != null && Allowed(new[] { a }, current, sets, usedBits) && !double.IsInfinity(first[laps]))
+                all.Add(new StrategyOption("SIN PARADAS", a, Array.Empty<PlannedStop>(), first[laps]));
             foreach (var b in Dry)
             {
-                if (a == b) continue;
-                if (Best1(a, b, totalLaps) is { } one) all.Add(one);
+                if (Allowed(new[] { a, b }, current, sets, usedBits) && Best1(a, b, first, fresh, laps, firstLap, current != null) is { } one) all.Add(one);
+                if (laps < 8) continue;
+                foreach (var c in Dry)
+                {
+                    if (a == b && b == c) continue;
+                    if (Allowed(new[] { a, b, c }, current, sets, usedBits) && Best2(a, b, c, first, fresh, laps, firstLap, current != null) is { } two) all.Add(two);
+                }
             }
-        if (totalLaps >= 12)
-            foreach (var a in Dry)
-                foreach (var b in Dry)
-                    foreach (var c in Dry)
-                    {
-                        if (a == b && b == c) continue;
-                        if (a == b || b == c) continue; // a new set of the same compound in a row adds nothing here
-                        if (Best2(a, b, c, totalLaps) is { } two) all.Add(two);
-                    }
-        return all.OrderBy(o => o.Seconds).Take(count).ToList();
-    }
-
-    private static StrategyOption? Best1(TyreCompound a, TyreCompound b, int laps)
-    {
-        StrategyOption? best = null;
-        for (int stop = 2; stop <= laps - 2; stop++)
-        {
-            double t = Stint(a, stop, laps) + Stint(b, laps - stop, laps) + PitLossSeconds;
-            if (double.IsInfinity(t)) continue;
-            if (best == null || t < best.Seconds)
-                best = new StrategyOption("1 PARADA", a, new[] { new PlannedStop(stop, b) }, t);
         }
-        return best;
+        return all.OrderBy(o => o.Seconds).DistinctBy(o => o.Sequence).Take(count).ToList();
     }
 
-    private static StrategyOption? Best2(TyreCompound a, TyreCompound b, TyreCompound c, int laps)
+    /// <summary>The plan keeps the two-compound rule and only uses sets the car has (the tyre on the car is free).</summary>
+    private static bool Allowed(TyreCompound[] seq, TyreCompound? current, int[]? sets, int usedBits)
     {
-        StrategyOption? best = null;
-        for (int s1 = 2; s1 <= laps - 4; s1++)
-            for (int s2 = s1 + 2; s2 <= laps - 2; s2++)
-            {
-                double t = Stint(a, s1, laps) + Stint(b, s2 - s1, laps) + Stint(c, laps - s2, laps) + 2 * PitLossSeconds;
-                if (double.IsInfinity(t)) continue;
-                if (best == null || t < best.Seconds)
-                    best = new StrategyOption("2 PARADAS", a, new[] { new PlannedStop(s1, b), new PlannedStop(s2, c) }, t);
-            }
-        return best;
+        int bits = usedBits;
+        foreach (var c in seq) bits |= TyreAllocation.Bit(c);
+        if (TyreAllocation.DryCount(bits) < 2) return false;
+        if (sets == null) return true;
+        var need = new int[3];
+        for (int k = current == null ? 0 : 1; k < seq.Length; k++) need[TyreWeekend.Index(seq[k])]++;
+        for (int i = 0; i < 3; i++) if (sets.Length > i && sets[i] >= 0 && need[i] > sets[i]) return false;
+        return true;
     }
 
-    /// <summary>Time for a stint of <paramref name="laps"/> laps on a fresh set (infinite if the tyre would be destroyed).</summary>
-    public static double Stint(TyreCompound compound, int laps, int totalLaps)
+    /// <summary>Shortest stint: <see cref="MinStint"/>, less in a short race; the tyre already on the car can stop at once.</summary>
+    private static int Min(int laps, int stints) => Math.Max(1, Math.Min(MinStint, laps / (stints * 2)));
+
+    private static StrategyOption? Best1(TyreCompound a, TyreCompound b, double[] first, double[][] fresh, int laps, int firstLap, bool onCar)
+    {
+        int m = Min(laps, 2), lo = onCar ? 1 : m, hi = laps - m;
+        var fb = fresh[TyreWeekend.Index(b)];
+        double best = double.PositiveInfinity;
+        int at = 0;
+        var t = new double[laps];
+        for (int s = 1; s < laps; s++) t[s] = double.PositiveInfinity;
+        for (int s = lo; s <= hi; s++)
+        {
+            t[s] = first[s] + fb[laps - s] + PitLossSeconds;
+            if (t[s] < best) { best = t[s]; at = s; }
+        }
+        if (double.IsInfinity(best)) return null;
+        var (from, to) = Window(t, lo, hi, best);
+        return new StrategyOption("1 PARADA", a, new[] { new PlannedStop(firstLap + at - 1, b) }, best)
+        { WindowFrom = firstLap + from - 1, WindowTo = firstLap + to - 1 };
+    }
+
+    private static StrategyOption? Best2(TyreCompound a, TyreCompound b, TyreCompound c, double[] first, double[][] fresh, int laps, int firstLap, bool onCar)
+    {
+        int m = Min(laps, 3), lo = onCar ? 1 : m;
+        var fb = fresh[TyreWeekend.Index(b)];
+        var fc = fresh[TyreWeekend.Index(c)];
+        double best = double.PositiveInfinity;
+        int b1 = 0, b2 = 0;
+        var byFirst = new double[laps];
+        for (int s1 = 1; s1 < laps; s1++) byFirst[s1] = double.PositiveInfinity;
+        for (int s1 = lo; s1 <= laps - 2 * m; s1++)
+        {
+            double bestHere = double.PositiveInfinity;
+            for (int s2 = s1 + m; s2 <= laps - m; s2++)
+            {
+                double t = first[s1] + fb[s2 - s1] + fc[laps - s2] + 2 * PitLossSeconds;
+                if (t < bestHere) bestHere = t;
+                if (t < best) { best = t; b1 = s1; b2 = s2; }
+            }
+            byFirst[s1] = bestHere;
+        }
+        if (double.IsInfinity(best)) return null;
+        var (from, to) = Window(byFirst, lo, laps - 2 * m, best);
+        return new StrategyOption("2 PARADAS", a, new[] { new PlannedStop(firstLap + b1 - 1, b), new PlannedStop(firstLap + b2 - 1, c) }, best)
+        { WindowFrom = firstLap + from - 1, WindowTo = firstLap + to - 1 };
+    }
+
+    private static (int From, int To) Window(double[] t, int lo, int hi, double best)
+    {
+        int from = hi, to = lo;
+        for (int s = lo; s <= hi; s++)
+            if (t[s] <= best + WindowSeconds) { from = Math.Min(from, s); to = Math.Max(to, s); }
+        return (from, to);
+    }
+
+    /// <summary>Time for the first n laps (n = 0..laps) of a stint from this wear (infinite once the tyre would be destroyed).</summary>
+    private static double[] Prefix(TyreCompound compound, double life, double startWear, int laps)
     {
         var spec = TyreModel.Spec(compound);
-        double perLap = TyreModel.StopThreshold / Math.Max(1, spec.LifeShare * totalLaps);
-        if (perLap * laps > 0.98) return double.PositiveInfinity;
-        double t = 0, wear = 0;
-        for (int i = 0; i < laps; i++)
+        double perLap = TyreModel.StopThreshold / Math.Max(1, life);
+        var t = new double[laps + 1];
+        double wear = startWear;
+        for (int i = 1; i <= laps; i++)
         {
-            wear += perLap * 0.5;
-            double cliff = Math.Max(0, wear - TyreModel.StopThreshold) / (1 - TyreModel.StopThreshold);
-            double grip = spec.Grip * (1 - 0.014 * wear - 0.06 * cliff * cliff);
-            t += RaceOrderCalculator.BaseLapSeconds / grip;
-            wear += perLap * 0.5;
+            double rate = perLap * (wear > TyreModel.StopThreshold ? TyreModel.CliffWear : 1);
+            double mid = wear + rate * 0.5;
+            wear += rate;
+            t[i] = wear > 0.98 || double.IsInfinity(t[i - 1]) ? double.PositiveInfinity
+                : t[i - 1] + RaceOrderCalculator.BaseLapSeconds / (spec.Grip * TyreModel.WearGrip(mid));
         }
         return t;
     }
+
+    /// <summary>Time for a stint of <paramref name="laps"/> laps on a fresh set on an average weekend (infinite if the tyre would be destroyed).</summary>
+    public static double Stint(TyreCompound compound, int laps, int totalLaps) =>
+        Prefix(compound, TyreModel.Spec(compound).LifeShare * totalLaps, 0, laps)[laps];
 }

@@ -226,7 +226,19 @@ public partial class RaceHud
         q.Tyre.QueueRedraw();
         q.Values[0].Text = garage ? TyreName(shownCompound) : $"{(1 - car.TyreWear) * 100:0}%";
         q.Values[0].AddThemeColorOverride("font_color", garage ? TyreColor(shownCompound) : Colors.White);
-        if (timed)
+        int dryIndex = TyreWeekend.Index(shownCompound);
+        if (garage && session!.Type == SessionType.Practice && dryIndex >= 0)
+        {
+            // Practice: what the engineer knows of this compound (long runs teach him how it degrades).
+            double data = car.TyreData is { Length: 3 } d ? d[dryIndex] : 0;
+            q.Captions[1].Text = "DATOS";
+            q.Values[1].Text = $"{data * 100:0}%";
+            q.Values[1].AddThemeColorOverride("font_color", data >= 0.999 ? Gain : data <= 0.001 ? Loss : TyreMedium);
+            q.Captions[2].Text = "DURA";
+            q.Values[2].Text = LifeRange(car, dryIndex).Replace(" vueltas", "").Replace("–", "-");
+            q.Values[2].AddThemeColorOverride("font_color", Colors.White);
+        }
+        else if (timed)
         {
             double best = session!.BestLap;
             q.Captions[1].Text = "ÚLTIMA";

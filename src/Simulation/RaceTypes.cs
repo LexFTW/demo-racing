@@ -87,6 +87,19 @@ public sealed class RaceCarState
     public double FinishTime { get; set; }
     /// <summary>Team orders: this driver has priority over his teammate in the race.</summary>
     public bool Priority { get; set; }
+
+    // ---- The engineer's tyre picture (see TyreWeekend); arrays are soft, medium, hard and replaced, never edited ----
+    /// <summary>Laps a fresh set of each dry compound lasts at normal pace before the cliff (the engineer's estimate).</summary>
+    public double[] TyreLife { get; set; } = { 0, 0, 0 };
+    /// <summary>How unsure that estimate is (± laps).</summary>
+    public double[] TyreLifeSpread { get; set; } = { 0, 0, 0 };
+    /// <summary>The team's data on each dry compound from practice (0..1).</summary>
+    public double[] TyreData { get; set; } = { 0, 0, 0 };
+    /// <summary>Sets of each dry compound the car still has this weekend (-1 = no allocation: unlimited).</summary>
+    public int[] SetsLeft { get; set; } = { -1, -1, -1 };
+    /// <summary>Rubber on the track (0 green .. 1 rubbered in) and asphalt temperature (°C), for the HUD.</summary>
+    public double TrackRubber { get; set; }
+    public double TrackTemp { get; set; } = TyreWeekend.ReferenceTrackTemp;
     /// <summary>Team orders: the teammate with priority this car is letting by (null = none).</summary>
     public string? YieldTo { get; set; }
     /// <summary>The car about to lap this one (while <see cref="BlueFlag"/>).</summary>
@@ -212,6 +225,7 @@ public sealed record SafetyCarState(
 /// <param name="StartingGrid">Race only: car ids in grid order (from qualifying). Null = seeded shuffle.</param>
 /// <param name="Setup">Set-up progress per car id (0-100) carried over from practice.</param>
 /// <param name="Climate">Overrides the circuit's climate (null = the track's own <see cref="TrackDefinition.Weather"/>).</param>
+/// <param name="Tyres">The weekend's tyre picture, kept across the sessions (null = a fresh one for this session).</param>
 /// <param name="Showers">Forces this session's weather (tests, chosen conditions); null = drawn from the climate.</param>
 public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLaps, string PlayerTeamId,
     SessionType Session = SessionType.Race,
@@ -222,7 +236,8 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     IReadOnlyList<Shower>? Showers = null,
     IReadOnlyDictionary<string, MechanicalFailure>? Failures = null,
     IReadOnlyCollection<string>? HumanTeamIds = null,
-    IReadOnlyDictionary<string, CarCrew>? Crew = null)
+    IReadOnlyDictionary<string, CarCrew>? Crew = null,
+    TyreWeekend? Tyres = null)
 {
     /// <summary>The people behind a car (the average crew when unknown).</summary>
     public CarCrew CrewOf(string carId) => Crew != null && Crew.TryGetValue(carId, out var c) ? c : CarCrew.Average;

@@ -32,7 +32,8 @@ public interface IRaceSession
     IReadOnlyDictionary<string, double> SetupByCar();
     IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSetsByCar();
     IReadOnlyList<RaceCarState> PlayerCars();
-    List<StrategyOption> StrategyOptions();
+    /// <summary>Pre-race strategy choices for one car (its engineer's tyre life, the sets it has), quickest first.</summary>
+    List<StrategyOption> StrategyOptions(string carId);
 
     (DriverMode Mode, bool PitRequested)? PlayerOrders(string carId);
     EnergyMode? PlayerEnergy(string carId);

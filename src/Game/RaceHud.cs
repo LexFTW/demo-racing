@@ -259,6 +259,7 @@ public partial class RaceHud : CanvasLayer
         BuildPodium();
         BuildResults();
         BuildTiming();
+        BuildStrategyWindow();
         AddChild(BuildForecastPanel());
         BuildViewTabs();
         BuildSetupPanel();
@@ -1080,6 +1081,7 @@ public partial class RaceHud : CanvasLayer
         EnsureRows(ordered.Count);
         for (int i = 0; i < ordered.Count; i++) FillRow(_rows[i], ordered[i], s, i);
         if (_timing.Visible) FillTiming(s, ordered);
+        if (_strategyWindow.Visible) FillStrategyWindow(s);
         UpdateCards(s, ordered);
         UpdateFlag(s.Status);
 

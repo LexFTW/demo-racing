@@ -897,6 +897,36 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
+    // Weekend tyres: practice data, the circuit's wear, rubber, the cliff and the planner's use of them.
+    var sil = TrackLibrary.Get("silverstone-circuit");
+    var tw = new TyreWeekend(5, sil.TyreEnergy);
+    var before = tw.Estimate("ferrari", TyreCompound.Medium, sil.RaceLaps, 35);
+    var p = new RaceEngine(new RaceSimulationConfig(5, sil.Id, sil.RaceLaps, "ferrari", SessionType.Practice, Tyres: tw), sil);
+    p.SimulateToEnd();
+    var after = tw.Estimate("ferrari", TyreCompound.Medium, sil.RaceLaps, 35);
+    double rubber = tw.Rubber;
+    Check(rubber > 0.4 && tw.Data("ferrari", TyreCompound.Medium) > 0.5 && after.Spread < before.Spread * 0.6,
+        $"practice lays rubber ({rubber:0.00}) and teaches the engineer (medium ±{before.Spread:0.0} -> ±{after.Spread:0.0} laps)");
+    tw.Wash(600, 1);
+    Check(tw.Rubber < rubber * 0.6, $"rain washes the rubber off ({rubber:0.00} -> {tw.Rubber:0.00})");
+    var mon = TrackLibrary.Get("monaco-circuit");
+    double silShare = new TyreWeekend(1, sil.TyreEnergy).Estimate("x", TyreCompound.Soft, 100, 35).Laps;
+    double monShare = new TyreWeekend(1, mon.TyreEnergy).Estimate("x", TyreCompound.Soft, 100, 35).Laps;
+    Check(monShare > silShare * 1.5, $"the circuit decides the wear: a soft lasts {silShare:0}% of the race at Silverstone, {monShare:0}% at Monaco");
+    Check(TyreModel.WearGrip(0.9) < TyreModel.WearGrip(0.72) - 0.03, $"the cliff: {(1 - TyreModel.WearGrip(0.9) / TyreModel.WearGrip(0.72)) * 100:0.0}% slower past it");
+    var noSoft = StrategyPlanner.Options(50, 0, new double[] { 18, 30, 40 }, new[] { 0, 2, 2 });
+    Check(noSoft.Count > 0 && noSoft.All(o => o.Start != TyreCompound.Soft && o.Stops.All(x => x.Compound != TyreCompound.Soft)),
+        $"plans only use the sets left: {string.Join(" | ", noSoft.Select(o => o.Sequence))}");
+    var lateCar = new RaceCarState { CarId = "x", TeamId = "x", DriverId = "x", Lap = 40, TyreCompound = TyreCompound.Hard, TyreWear = 0.2, DryCompoundsUsed = TyreAllocation.Bit(TyreCompound.Medium) | TyreAllocation.Bit(TyreCompound.Hard),
+        TyreLife = new double[] { 18, 30, 40 }, TyreLifeSpread = new double[] { 1, 1, 1 }, SetsLeft = new[] { 2, 1, 1 } };
+    var here = StrategyPlanner.FromHere(lateCar, 50);
+    Check(here.Count > 0 && here[0].Stops.Count == 0 && here.All(o => o.Stops.All(x => x.Lap >= 40)),
+        $"from lap 40 on fresh hards the best plan is to stay out: {string.Join(" | ", here.Select(o => $"{o.Sequence} {string.Join("/", o.Stops.Select(x => x.Lap))}"))}");
+    Check(StrategyPlanner.UndercutGain(0.6) > 1 && StrategyPlanner.UndercutGain(0.1) < 0.5,
+        $"undercut: {StrategyPlanner.UndercutGain(0.6):0.0} s on a rival at 60% wear, {StrategyPlanner.UndercutGain(0.1):0.0} s at 10%");
+}
+
+{
     // Pre-race strategy screen: options use two compounds, quickest first; the starting tyre can be changed before the lights.
     var opts = StrategyPlanner.Options(30);
     bool twoCompounds = opts.All(o => new[] { o.Start }.Concat(o.Stops.Select(x => x.Compound)).Distinct().Count() >= 2);
@@ -1429,7 +1459,7 @@ void WeatherChecks()
 
     var startWet = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari", Showers: new[] { new Shower(-600, 900, 0.9) }), track);
     Check(startWet.LastSnapshot == null && startWet.PlayerCars().All(c => c.TyreCompound == TyreCompound.Wet)
-        && startWet.StrategyOptions().First().Start == TyreCompound.Wet, "a soaked start lines everyone up on full wets (and the strategy screen offers them)");
+        && startWet.StrategyOptions(startWet.PlayerCars()[0].CarId).First().Start == TyreCompound.Wet, "a soaked start lines everyone up on full wets (and the strategy screen offers them)");
 
     var quali = new RaceEngine(new RaceSimulationConfig(20260101, track.Id, 30, "ferrari", SessionType.Qualifying, Showers: new[] { new Shower(-300, 4000, 0.4) }), track);
     int interLaps = 0;

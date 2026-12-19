@@ -24,7 +24,7 @@ public partial class RaceHud
     private readonly List<Label[]> _timingCells = new();
     private readonly List<(PanelContainer Row, ColorRect Bar)> _timingRowBoxes = new();
     private const int ViewTabsHeight = 56;
-    private readonly Button[] _viewTabs = new Button[3];
+    private readonly Button[] _viewTabs = new Button[4];
 
     private static readonly (string Title, int Width, bool Right)[] TimingColumns =
     {
@@ -78,7 +78,7 @@ public partial class RaceHud
     private void ToggleTiming(bool? show = null)
     {
         bool open = show ?? !_timing.Visible;
-        if (open) _forecastPanel.Visible = false;
+        if (open) { _forecastPanel.Visible = false; _strategyWindow.Visible = false; }
         _timing.Visible = open;
         UpdateOverlays();
         if (open && _last != null) FillTiming(_last, _last.Cars.OrderBy(c => c.Position).ToList());
@@ -120,18 +120,19 @@ public partial class RaceHud
         holder.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
         holder.GrowHorizontal = Control.GrowDirection.Both;
         holder.AddThemeConstantOverride("separation", 0);
-        string[] names = { "CARRERA", "TIEMPOS", "CLIMA" };
+        string[] names = { "CARRERA", "TIEMPOS", "CLIMA", "ESTRATEGIA" };
         for (int i = 0; i < names.Length; i++)
         {
             int index = i;
-            var b = new Button { Text = names[i], FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(148, ViewTabsHeight - 8) };
+            var b = new Button { Text = names[i], FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(i == 3 ? 176 : 148, ViewTabsHeight - 8) };
             b.AddThemeFontOverride("font", _black);
             b.AddThemeFontSizeOverride("font_size", 17);
             b.Pressed += () =>
             {
-                if (index == 0) { ToggleTiming(false); ToggleRadar(false); }
+                if (index == 0) { ToggleTiming(false); ToggleRadar(false); ToggleStrategyWindow(false); }
                 else if (index == 1) ToggleTiming(true);
-                else ToggleRadar(true);
+                else if (index == 2) ToggleRadar(true);
+                else ToggleStrategyWindow(true);
             };
             _viewTabs[i] = b;
             holder.AddChild(b);
@@ -145,7 +146,7 @@ public partial class RaceHud
 
     private void StyleViewTabs()
     {
-        int active = _timing.Visible ? 1 : _forecastPanel.Visible ? 2 : 0;
+        int active = _timing.Visible ? 1 : _forecastPanel.Visible ? 2 : _strategyWindow?.Visible == true ? 3 : 0;
         for (int i = 0; i < _viewTabs.Length; i++)
         {
             if (_viewTabs[i] == null) return;
@@ -167,7 +168,7 @@ public partial class RaceHud
     private void UpdateOverlays()
     {
         StyleViewTabs();
-        bool overlay = _timing.Visible || _forecastPanel.Visible;
+        bool overlay = _timing.Visible || _forecastPanel.Visible || _strategyWindow.Visible;
         _towerColumn.Modulate = new Color(1, 1, 1, overlay ? 0 : 1);
         // (The window itself takes the touches over them.)
         _cardsScroll.Modulate = new Color(1, 1, 1, overlay ? 0 : 1);

@@ -54,10 +54,14 @@ public static class TyreModel
     /// <param name="dirtyAir">0..1: how deep in another car's wake (overheats the tyres).</param>
     /// <param name="paceShare">Fraction of a lap covered this tick at reference pace (wear follows distance).</param>
     /// <param name="wetness">Water on the track (cools every tyre; rain tyres overheat when it dries).</param>
-    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement, double relaxScale = 1, double wetness = 0)
+    /// <param name="wearFactor">The weekend's wear on this compound (circuit, rubber, asphalt; see <see cref="TyreWeekend"/>).</param>
+    /// <param name="trackTemp">Asphalt temperature (°C): hot asphalt heats the tyres.</param>
+    public static void Update(RaceCarState car, double dt, DriverMode mode, double dirtyAir, bool caution, double paceShare, int totalLaps, int tyreManagement, double relaxScale = 1, double wetness = 0,
+        double wearFactor = 1, double trackTemp = TyreWeekend.ReferenceTrackTemp)
     {
         var spec = Spec(car.TyreCompound);
         double target = spec.WindowCentre
+            + (trackTemp - TyreWeekend.ReferenceTrackTemp) * 0.35
             + mode switch { DriverMode.Push => 12, DriverMode.Conserve => -9, _ => 0 }
             + dirtyAir * 13
             + (caution ? -16 : 0)
@@ -66,12 +70,15 @@ public static class TyreModel
         car.TyreTemp += (target - car.TyreTemp) * (1 - Math.Exp(-dt / (RelaxSeconds * relaxScale)));
 
         double overheat = Math.Max(0, car.TyreTemp - spec.WindowHigh);
+        // Pushing on cold tyres tears the surface (graining); past the cliff the rubber goes quickly.
+        double cold = mode == DriverMode.Push && !caution ? Math.Max(0, spec.WindowLow - car.TyreTemp) : 0;
+        double pastCliff = car.TyreWear > StopThreshold ? CliffWear : 1;
         double modeWear = mode switch { DriverMode.Push => 1.55, DriverMode.Conserve => 0.62, _ => 1.0 };
         double management = 1.22 - 0.44 * tyreManagement / 100.0;
         double perLap = StopThreshold / Math.Max(1, spec.LifeShare * totalLaps);
         double cautionWear = caution ? 0.35 : 1;
         double weather = WeatherModel.WearFactor(car.TyreCompound, wetness);
-        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * weather * (1 + overheat * 0.03) * Teams.TraitsOf(car.CarId).TyreWear);
+        car.TyreWear = Math.Min(1, car.TyreWear + perLap * paceShare * modeWear * management * cautionWear * weather * (1 + overheat * 0.04) * (1 + cold * 0.025) * pastCliff * wearFactor * Teams.TraitsOf(car.CarId).TyreWear);
         car.TyreAge += paceShare;
     }
 
@@ -81,11 +88,34 @@ public static class TyreModel
     {
         var spec = Spec(car.TyreCompound);
         double outside = Math.Max(0, Math.Max(spec.WindowLow - car.TyreTemp, car.TyreTemp - spec.WindowHigh));
-        double temperature = 1 - Math.Min(0.045, 0.00013 * outside * outside);
-        double cliff = Math.Max(0, car.TyreWear - StopThreshold) / (1 - StopThreshold);
-        double wear = 1 - 0.014 * car.TyreWear - 0.06 * cliff * cliff;
+        double temperature = 1 - Math.Min(0.06, 0.00018 * outside * outside);
+        double wear = WearGrip(car.TyreWear);
         double cycles = 1 - QualifyingTyres.HeatCycleGripLoss * Math.Min(car.TyreHeatCycles, 4);
         return spec.Grip * temperature * wear * cycles * WeatherModel.Grip(car.TyreCompound, wetness);
+    }
+
+    /// <summary>Wear past the stop threshold goes this much faster (the tyre is finished).</summary>
+    public const double CliffWear = 1.6;
+
+    /// <summary>
+    /// Grip left at this wear: a steady fade (about 2 % at the stop threshold, which is what makes an
+    /// undercut work), then the cliff past <see cref="StopThreshold"/> (about 4 % slower
+    /// halfway down it, 12 % at the canvas).
+    /// </summary>
+    public static double WearGrip(double wear)
+    {
+        double cliff = Math.Max(0, wear - StopThreshold) / (1 - StopThreshold);
+        return 1 - 0.03 * wear - 0.12 * cliff * Math.Sqrt(cliff);
+    }
+
+    /// <summary>Is the tyre over the cliff (losing seconds a lap)?</summary>
+    public static bool OverCliff(RaceCarState car) => !WeatherModel.IsWetTyre(car.TyreCompound) && car.TyreWear > StopThreshold + 0.03;
+
+    /// <summary>Temperature state for the HUD: -1 cold, 0 in the window, 1 overheating.</summary>
+    public static int Window(RaceCarState car)
+    {
+        var spec = Spec(car.TyreCompound);
+        return car.TyreTemp < spec.WindowLow ? -1 : car.TyreTemp > spec.WindowHigh ? 1 : 0;
     }
 
     /// <summary>Compound for the remaining laps: soft for a short sprint, hard for a long stint.</summary>

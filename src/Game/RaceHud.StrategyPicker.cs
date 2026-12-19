@@ -23,11 +23,12 @@ public partial class RaceHud
 
     public bool StrategyPickerOpen => _picker != null;
 
-    public void ShowStrategyPicker(IReadOnlyList<(string CarId, Driver Driver, Team Team)> cars, IReadOnlyList<StrategyOption> options, int totalLaps)
+    public void ShowStrategyPicker(IReadOnlyList<(string CarId, Driver Driver, Team Team)> cars, IReadOnlyDictionary<string, IReadOnlyList<StrategyOption>> optionsByCar,
+        IReadOnlyDictionary<string, RaceCarState> states, int totalLaps)
     {
         CloseStrategyPicker();
         _picked.Clear();
-        if (options.Count == 0) return;
+        if (cars.Count == 0 || cars.Any(c => !optionsByCar.TryGetValue(c.CarId, out var o) || o.Count == 0)) return;
 
         var dim = new ColorRect { Color = new Color(0, 0, 0, 0.55f), MouseFilter = Control.MouseFilterEnum.Stop, Theme = _root.Theme };
         dim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -55,14 +56,16 @@ public partial class RaceHud
         inner.AddChild(_pickerNote);
 
         var columns = Box(new HBoxContainer(), 22);
-        double best = options.Min(o => o.Seconds);
         foreach (var (carId, driver, team) in cars)
         {
+            var options = optionsByCar[carId];
+            double best = options.Min(o => o.Seconds);
             var col = Box(new VBoxContainer(), 8);
             var head = Box(new HBoxContainer(), 8);
             head.AddChild(new ColorRect { Color = new Color(team.Color), CustomMinimumSize = new Vector2(5, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
             head.AddChild(Text(Surname(driver).ToUpperInvariant(), _black, 22, Colors.White));
             col.AddChild(head);
+            if (states.TryGetValue(carId, out var state)) col.AddChild(TyreLifeTable(state));
             var group = new ButtonGroup();
             for (int i = 0; i < options.Count; i++)
             {
@@ -159,6 +162,49 @@ public partial class RaceHud
         pad.AddChild(v);
         b.AddChild(pad);
         return b;
+    }
+
+    /// <summary>
+    /// What the engineer knows of each dry compound: how many laps a new set lasts (a range while he lacks
+    /// practice data), how much data there is, and the sets left.
+    /// </summary>
+    private Control TyreLifeTable(RaceCarState car)
+    {
+        var table = Box(new VBoxContainer(), 3);
+        for (int i = 0; i < 3; i++)
+        {
+            var c = TyreWeekend.Dry[i];
+            var row = Box(new HBoxContainer(), 8);
+            row.AddChild(TyreChip(c));
+            var life = Text(LifeRange(car, i), _bold, 16, Colors.White);
+            life.CustomMinimumSize = new Vector2(150, 0);
+            life.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            row.AddChild(life);
+            double data = car.TyreData is { Length: 3 } d ? d[i] : 0;
+            var dataLabel = Text(data >= 0.999 ? "DATOS COMPLETOS" : data <= 0.001 ? "SIN DATOS" : $"DATOS {data * 100:0}%", _bold, 13,
+                data >= 0.999 ? Gain : data <= 0.001 ? Loss : TyreMedium);
+            dataLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            dataLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            row.AddChild(dataLabel);
+            int sets = car.SetsLeft is { Length: 3 } s ? s[i] : -1;
+            if (sets >= 0)
+            {
+                var setsLabel = Text($"{sets} {(sets == 1 ? "JUEGO" : "JUEGOS")}", _bold, 13, sets == 0 ? Loss : Muted);
+                setsLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                row.AddChild(setsLabel);
+            }
+            table.AddChild(row);
+        }
+        return table;
+    }
+
+    /// <summary>"20–26 vueltas", or "24 vueltas" when the engineer is sure.</summary>
+    private static string LifeRange(RaceCarState car, int i)
+    {
+        if (car.TyreLife is not { Length: 3 } l || l[i] <= 0) return "";
+        double spread = car.TyreLifeSpread is { Length: 3 } sp ? sp[i] : 0;
+        int lo = (int)Math.Floor(l[i] - spread), hi = (int)Math.Ceiling(l[i] + spread);
+        return hi - lo <= 2 ? $"{l[i]:0} vueltas" : $"{Math.Max(1, lo)}–{hi} vueltas";
     }
 
     private Control TyreChip(TyreCompound c)

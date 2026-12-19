@@ -168,11 +168,18 @@ public sealed class SessionWeather
         return list;
     }
 
-    public WeatherInfo Info(TimeOfDay timeOfDay)
+    /// <summary>Asphalt temperature (°C): the air plus the sun on it, cooled by rain and water.</summary>
+    public double TrackTemp(TimeOfDay timeOfDay)
     {
         double air = _profile.AirTemp - 4 * Rain;
         double sun = timeOfDay == TimeOfDay.Night ? 4 : timeOfDay == TimeOfDay.Evening ? 9 : 16;
-        double track = air + sun * (1 - Math.Min(1, Wetness * 1.5)) * (1 - Rain);
+        return air + sun * (1 - Math.Min(1, Wetness * 1.5)) * (1 - Rain);
+    }
+
+    public WeatherInfo Info(TimeOfDay timeOfDay)
+    {
+        double air = _profile.AirTemp - 4 * Rain;
+        double track = TrackTemp(timeOfDay);
         var radar = _showers.Where(s => s.End > _time && s.Start < _time + RadarSeconds)
             .Select(s => new Shower(Math.Round(s.Start - _time), Math.Round(s.End - _time), Math.Round(s.Intensity, 2))).ToList();
         return new WeatherInfo(Rain, Wetness, Math.Round(air, 1), Math.Round(track, 1), _profile.RainChance, Forecast(), radar, WetnessAhead());

@@ -127,11 +127,18 @@ public sealed class RaceEngine : IRaceSession
 			car.NextCompound = TyreModel.ChooseFor(config.TotalLaps / 2, config.TotalLaps, _weather.Wetness);
 			_previousStops[car.CarId] = 0;
 		}
+		// The weekend's tyres: a race nobody practised for starts on a fairly rubbered track.
+		_tyres = config.Tyres ?? new TyreWeekend(config.Seed, track.TyreEnergy, config.Session == SessionType.Race ? 0.6 : 0);
+		_trackTemp = _weather.TrackTemp(track.TimeOfDay);
+		bool practice = config.Session == SessionType.Practice;
 		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones, config.CrewOf)
 		{
 			FitTyres = FitFromPool,
 			Street = track.Id == "monaco-circuit",
 			TrackWetness = _weather.Wetness,
+			TrackTemp = _trackTemp,
+			TyreWearOf = c => _tyres.WearFactor(c, _trackTemp),
+			Drove = (car, share) => { if (!car.InGarage) _tyres.Drive(car.TeamId, car.TyreCompound, share, practice); },
 		};
 		if (IsTimed)
 		{
@@ -311,7 +318,13 @@ public sealed class RaceEngine : IRaceSession
 		_cars.Where(c => _playerControllers.ContainsKey(c.CarId)).OrderBy(c => c.Position).Select(c => c.Clone()).ToList();
 
 	/// <summary>Pre-race strategy choices (quickest first) for this race distance.</summary>
-	public List<StrategyOption> StrategyOptions() => StrategyPlanner.Options(_config.TotalLaps, _weather.Wetness);
+	public List<StrategyOption> StrategyOptions(string carId)
+	{
+		if (_cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return StrategyPlanner.Options(_config.TotalLaps, _weather.Wetness);
+		_tyreInfoAt = double.NegativeInfinity;
+		RefreshTyreInfo();
+		return StrategyPlanner.ForCar(car, _config.TotalLaps, _weather.Wetness);
+	}
 
 	/// <summary>Before the start lights: put a player car on a different starting tyre.</summary>
 	public bool SetStartingTyre(string carId, TyreCompound compound)
@@ -340,6 +353,46 @@ public sealed class RaceEngine : IRaceSession
 		}
 		else TyreModel.Fit(car, compound, TyreModel.GridOffset);
 		car.DryCompoundsUsed = TyreAllocation.Bit(car.TyreCompound);
+	}
+
+	private readonly TyreWeekend _tyres;
+	private double _trackTemp;
+	private double _tyreInfoAt = double.NegativeInfinity;
+
+	/// <summary>The weekend's tyre picture (rubber, practice data), to hand to the next session.</summary>
+	public TyreWeekend Tyres => _tyres;
+
+	/// <summary>
+	/// The engineer's tyre picture on every car (life estimate per dry compound, data, sets left, the track),
+	/// refreshed about once a simulated second; arrays are replaced so published snapshots keep theirs.
+	/// </summary>
+	private void RefreshTyreInfo()
+	{
+		if (_elapsed - _tyreInfoAt < 1 && _tyreInfoAt >= 0) return;
+		_tyreInfoAt = _elapsed;
+		var timedSets = _session?.TyreSetsByCar();
+		foreach (var car in _cars)
+		{
+			var life = new double[3];
+			var spread = new double[3];
+			var data = new double[3];
+			for (int i = 0; i < 3; i++)
+			{
+				var c = TyreWeekend.Dry[i];
+				(life[i], spread[i]) = _tyres.Estimate(car.TeamId, c, _config.TotalLaps, _trackTemp);
+				life[i] /= Teams.TraitsOf(car.CarId).TyreWear;
+				data[i] = _tyres.Data(car.TeamId, c);
+			}
+			IReadOnlyList<TyreSet>? sets = timedSets != null && timedSets.TryGetValue(car.CarId, out var ts) ? ts : _session == null ? Pool(car.CarId) : null;
+			// Before the start the set on the car is still a choice: it counts as one on the rack.
+			if (_session == null && sets != null && !IsRunning && _lightsTick < 0 && _fitted.TryGetValue(car.CarId, out var on)) sets = sets.Append(on).ToList();
+			car.TyreLife = life;
+			car.TyreLifeSpread = spread;
+			car.TyreData = data;
+			car.SetsLeft = sets == null ? new[] { -1, -1, -1 } : TyreWeekend.Dry.Select(c => sets.Count(s => s.Compound == c)).ToArray();
+			car.TrackRubber = _tyres.Rubber;
+			car.TrackTemp = _trackTemp;
+		}
 	}
 
 	/// <summary>The sets each car has left in the race (the weekend's, from qualifying).</summary>
@@ -530,6 +583,9 @@ public sealed class RaceEngine : IRaceSession
 		int running = _cars.Count(c => !c.Retired && !c.InGarage && !c.PitLane && c.Status == CarStatus.Racing);
 		if (_weather.Update(dt, running) is { } news) Emit(RaceEventType.StatusChanged, news);
 		_carSimulator.TrackWetness = _weather.Wetness;
+		_trackTemp = _weather.TrackTemp(Track.TimeOfDay);
+		_carSimulator.TrackTemp = _trackTemp;
+		_tyres.Wash(dt, _weather.Wetness);
 	}
 
 	/// <summary>Red lights on the gantry right now (0-5), or -1 once they are out.</summary>
@@ -840,6 +896,7 @@ public sealed class RaceEngine : IRaceSession
 
 	private void Publish(int? leaderLap = null)
 	{
+		RefreshTyreInfo();
 		var safetyCar = _status.Status == RaceStatus.SafetyCar ? _safetyCar.ToSnapshot() : SafetyCarState.None;
 		var cars = _cars.Select(c => c.Clone()).ToList();
 		SessionInfo info;
