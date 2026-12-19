@@ -717,6 +717,10 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 - **Focos**: todos los circuitos tienen torres de focos orientadas a la pista, y las gradas y los boxes llevan luces en el techo. Están siempre encendidos de noche, a media potencia al atardecer y se encienden solos cuando se nubla o llueve. La luz en pista no son luces de Godot: el renderizador móvil solo admite 8 por malla y la pista es una sola malla, así que `FloodlightPools` añade una pasada de superposición compartida por todo el mundo (pista, suelo, gradas, público y coches) con los círculos de luz de los 48 focos más cercanos a la cámara (16 en calidad baja y 32 en media).
 - **Menú de carrera**: "CLIMA" alterna entre el clima del circuito, siempre seco o fin de semana de lluvia.
 
+## Órdenes de equipo: prioridad entre pilotos
+
+En carrera, la tarjeta de cada piloto tiene el botón **PRIORIDAD**: el piloto con prioridad no tiene que pelear con su compañero. Cuando le alcanza (a menos de 1,2 s, en la misma vuelta), el compañero levanta un 12 %, se aparta de la trazada como con bandera azul y le deja pasar (unos segundos); después no le ataca ni le mete presión. La clasificación muestra "CEDE" mientras deja pasar y el ingeniero lo avisa por radio. Volver a tocar el botón quita la orden. Funciona también en el GP en directo (orden `priority`). Código: `CarSimulator.UpdateBlueFlags`, `TrafficModel`, `RaceEngine.SetPriority`.
+
 ## Clasificación: juegos de neumáticos y vuelta de preparación
 
 - En libres y clasificación, la vuelta de salida y la de vuelta a boxes se ruedan un 30 % más lentas que una vuelta al ataque (un 20 % con la preparación agresiva), `CarSimulator.SlowLapPace`.

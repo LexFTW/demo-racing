@@ -291,6 +291,14 @@ public sealed class RaceEngine : IRaceSession
 
 	public EnergyMode? PlayerEnergy(string carId) => _playerControllers.TryGetValue(carId, out var p) ? p.Energy : null;
 
+	/// <summary>Team orders: this car gets priority over its teammate (who lets it by), or loses it.</summary>
+	public void SetPriority(string carId, bool priority)
+	{
+		if (!_playerControllers.ContainsKey(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return;
+		foreach (var mate in _cars.Where(c => c.TeamId == car.TeamId)) mate.Priority = false;
+		car.Priority = priority;
+	}
+
 	/// <summary>Publishes the grid as it stands, before the start (cars shown on the grid behind the strategy screen).</summary>
 	public void PublishPreview()
 	{

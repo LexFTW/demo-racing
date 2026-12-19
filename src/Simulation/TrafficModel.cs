@@ -350,8 +350,8 @@ public sealed class TrafficModel
             return;
         }
 
-        // Blue flag: no defending, move off the racing line to the side away from the faster car.
-        if (car.BlueFlag && active.FirstOrDefault(c => c.CarId == car.BlueFlagFor) is { } lapper)
+        // Blue flag (or a team order): no defending, move off the racing line to the side away from the faster car.
+        if ((car.BlueFlag || car.YieldTo != null) && active.FirstOrDefault(c => c.CarId == (car.BlueFlag ? car.BlueFlagFor : car.YieldTo)) is { } lapper)
         {
             car.Passing = car.Defending = false;
             bool lapperLeft = lapper.Passing ? lapper.TargetLateral > 0 : lapper.Lateral > car.Lateral;
@@ -393,7 +393,9 @@ public sealed class TrafficModel
             else if (!Steering(car) && rel > CarLength * 0.8 && Math.Abs(target.Lateral - car.Lateral) < CarWidth)
                 PickPassingSide(car, target, active);
         }
-        if (!car.Passing && heldBy != null && PassOpportunity(car, heldBy) && PickPassingSide(car, heldBy, active))
+        // Team orders: never attack the teammate who has priority.
+        bool holds = heldBy != null && heldBy.Priority && !car.Priority && heldBy.TeamId == car.TeamId;
+        if (!car.Passing && heldBy != null && !holds && PassOpportunity(car, heldBy) && PickPassingSide(car, heldBy, active))
         {
             car.Passing = true;
             car.PassTargetId = heldBy.CarId;

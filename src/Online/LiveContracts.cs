@@ -98,6 +98,7 @@ public sealed class LiveCommand
     public TyreCompound? Compound { get; set; }
     public bool? NewSet { get; set; }
     public EnergyMode? Energy { get; set; }
+    public bool? Priority { get; set; }
     public OutLapPrep? Prep { get; set; }
     public CarSetup? Setup { get; set; }
     public List<PlannedStop>? Stops { get; set; }

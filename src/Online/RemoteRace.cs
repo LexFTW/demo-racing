@@ -279,6 +279,14 @@ public sealed class RemoteRace : IRaceSession
         Send(new LiveCommand { CarId = carId, Kind = "energy", Energy = mode });
     }
 
+    public void SetPriority(string carId, bool priority)
+    {
+        if (!Mine(carId) || !_states.TryGetValue(carId, out var car)) return;
+        foreach (var mate in _states.Values.Where(c => c.TeamId == car.TeamId)) mate.Priority = false;
+        car.Priority = priority;
+        Send(new LiveCommand { CarId = carId, Kind = "priority", Priority = priority });
+    }
+
     public void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops)
     {
         if (!Mine(carId)) return;

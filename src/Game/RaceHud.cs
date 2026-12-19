@@ -157,6 +157,8 @@ public partial class RaceHud : CanvasLayer
     public Func<string, EnergyMode?>? EnergyProvider { get; set; }
     /// <summary>The player changed how a car uses its battery.</summary>
     public event Action<string, EnergyMode>? EnergyModeSelected;
+    /// <summary>Team orders: priority for this car over its teammate (true) or no orders (false).</summary>
+    public event Action<string, bool>? PrioritySelected;
 
     private sealed class Row
     {
@@ -212,6 +214,8 @@ public partial class RaceHud : CanvasLayer
         public string CarId = "";
         /// <summary>The last time through each sector and the last lap (see RaceHud.Timing).</summary>
         public Label[]? Sectors;
+        /// <summary>Team orders (race): give this driver priority over his teammate.</summary>
+        public Button? PriorityButton;
         public Label? LastLapTime;
         public string PortraitKey = "";
         public bool Followed;
@@ -567,7 +571,18 @@ public partial class RaceHud : CanvasLayer
         var b = Box(new VBoxContainer(), 6);
         var title = Text("ESTRATEGIA", _black, 18, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        b.AddChild(title);
+        var titleRow = Box(new HBoxContainer(), 6);
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        titleRow.AddChild(title);
+        var priority = new Button { Text = "PRIORIDAD", ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(124, 34), Visible = false };
+        priority.AddThemeFontSizeOverride("font_size", 13);
+        priority.AddThemeStyleboxOverride("normal", Style(new Color("#26303d"), 6, 6, 2));
+        priority.AddThemeStyleboxOverride("pressed", Style(Amber, 6, 6, 2));
+        priority.AddThemeStyleboxOverride("hover_pressed", Style(Amber, 6, 6, 2));
+        priority.AddThemeColorOverride("font_pressed_color", Ink);
+        priority.AddThemeColorOverride("font_hover_pressed_color", Ink);
+        titleRow.AddChild(priority);
+        b.AddChild(titleRow);
         var (sectorRow, sectorLabels, lastLapLabel) = BuildSectorStrip();
         b.AddChild(sectorRow);
 
@@ -688,6 +703,8 @@ public partial class RaceHud : CanvasLayer
             QualiRow = qualiRow, SetButton = setButton, PrepButton = prepButton, TempRow = tempRow, TempBar = tempBar, TempText = tempText, Info = qualiInfo,
         };
         card.Sectors = sectorLabels;
+        card.PriorityButton = priority;
+        priority.Pressed += () => PrioritySelected?.Invoke(card.CarId, priority.ButtonPressed);
         card.LastLapTime = lastLapLabel;
         // Collapsed card (two cards taller than the screen): only the header and the main action.
         var compact = new Button { ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 50), Visible = false };
@@ -1206,7 +1223,7 @@ public partial class RaceHud : CanvasLayer
         row.Position.Text = car.Position.ToString();
         row.TeamBar.Color = new Color(team.Color);
         row.Name.Text = Surname(driver);
-        row.Badge.Text = car.Retired ? "OUT" : car.PitLane ? "PIT" : car.BlueFlag ? "AZUL" : car.OvertakeActive ? "OVT" : car.Battery < 0.05 ? "BAT" : "";
+        row.Badge.Text = car.Retired ? "OUT" : car.PitLane ? "PIT" : car.BlueFlag ? "AZUL" : car.YieldTo != null ? "CEDE" : car.OvertakeActive ? "OVT" : car.Battery < 0.05 ? "BAT" : "";
 
         bool timed = s.Session is { IsTimed: true };
         double gap = _showLeaderGap ? car.GapToLeader : car.GapToCarAhead;
@@ -1369,6 +1386,17 @@ public partial class RaceHud : CanvasLayer
         // Practice / qualifying fill the rest of the card themselves. Each property is set exactly once per
         // refresh: toggling Disabled / Visible off and on again in the same frame cancels a tap in progress.
         FillTabs(card, car);
+        // Team orders: only in the race, with the teammate still running.
+        if (card.PriorityButton is { } pb)
+        {
+            bool race = _last?.Session is not { IsTimed: true };
+            bool mate = _last?.Cars.Any(c => c.TeamId == car.TeamId && c.CarId != car.CarId && !c.Retired) ?? false;
+            bool show = race && mate && !car.Retired;
+            if (pb.Visible != show) pb.Visible = show;
+            if (pb.ButtonPressed != car.Priority) pb.SetPressedNoSignal(car.Priority);
+            string text = car.Priority ? "★ PRIORIDAD" : car.YieldTo != null ? "CEDE" : "PRIORIDAD";
+            if (pb.Text != text) pb.Text = text;
+        }
         if (_last?.Session is { IsTimed: true } session) { FillTimedCard(card, car, session); return; }
         card.Title.Text = "ÓRDENES";
         card.AheadCaption.Text = "DELANTE";

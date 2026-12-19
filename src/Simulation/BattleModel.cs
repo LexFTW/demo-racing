@@ -93,7 +93,7 @@ public static class BattleModel
             // Pressure from the car behind.
             var behind = i + 1 < byPosition.Count ? byPosition[i + 1] : null;
             double target = 0;
-            if (!calm && behind != null && Racing(behind) && !behind.BlueFlag && behind.GapToCarAhead < PressureRange)
+            if (!calm && behind != null && Racing(behind) && !behind.BlueFlag && car.YieldTo != behind.CarId && behind.GapToCarAhead < PressureRange)
             {
                 var b = abilities[behind.CarId];
                 double closeness = 1 - behind.GapToCarAhead / PressureRange;
@@ -124,7 +124,8 @@ public static class BattleModel
             }
             // Attacking: right behind a car that defends well.
             var ahead = i > 0 ? byPosition[i - 1] : null;
-            if (!calm && ahead != null && Racing(ahead) && !car.BlueFlag && car.GapToCarAhead < AttackRiskRange)
+            bool teamOrder = ahead != null && ahead.Priority && !car.Priority && ahead.TeamId == car.TeamId;
+            if (!calm && ahead != null && Racing(ahead) && !car.BlueFlag && !teamOrder && car.GapToCarAhead < AttackRiskRange)
             {
                 var d = abilities[ahead.CarId];
                 double covering = ahead.Defending ? 1.6 : 1;

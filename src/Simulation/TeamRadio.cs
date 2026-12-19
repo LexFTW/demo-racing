@@ -49,6 +49,7 @@ public sealed class TeamRadio
         public bool DamageSaid;
         public bool BatterySaid;
         public string? BlueFor;
+        public string? YieldFor;
         public bool LastLapSaid, FinishSaid, RetiredSaid, FirstLapSaid;
         public bool RainSaid, WetCallSaid, DryCallSaid;
         public int PitStops;
@@ -271,6 +272,13 @@ public sealed class TeamRadio
                 s.BlueFor = car.BlueFlagFor;
                 Say(car, now, RadioSpeaker.Engineer, "blueflag", $"Banderas azules, {Surname(car)}. Deja pasar a {Surname(lapper)}.");
             }
+            // Team orders.
+            if (car.YieldTo != null && car.YieldTo != s.YieldFor && cars.FirstOrDefault(c => c.CarId == car.YieldTo) is { } mate)
+            {
+                s.YieldFor = car.YieldTo;
+                Say(car, now, RadioSpeaker.Engineer, "teamorder", $"{Surname(car)}, orden de equipo: deja pasar a {Surname(mate)}.");
+            }
+            if (car.YieldTo == null) s.YieldFor = null;
 
             // Fights: in the slipstream of the car ahead, or under pressure from the one behind.
             if (status != RaceStatus.Racing || car.Lap < 3) { s.CloseAheadSeconds = s.CloseBehindSeconds = 0; continue; }

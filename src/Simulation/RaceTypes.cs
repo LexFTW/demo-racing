@@ -79,6 +79,10 @@ public sealed class RaceCarState
     public TyreCompound NextCompound { get; set; } = TyreCompound.Hard;
     /// <summary>Blue flag: a car a lap ahead is right behind; let it through.</summary>
     public bool BlueFlag { get; set; }
+    /// <summary>Team orders: this driver has priority over his teammate in the race.</summary>
+    public bool Priority { get; set; }
+    /// <summary>Team orders: the teammate with priority this car is letting by (null = none).</summary>
+    public string? YieldTo { get; set; }
     /// <summary>The car about to lap this one (while <see cref="BlueFlag"/>).</summary>
     public string? BlueFlagFor { get; set; }
 

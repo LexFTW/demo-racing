@@ -43,6 +43,8 @@ public interface IRaceSession
     void SetDriverMode(string carId, DriverMode mode);
     void RequestPit(string carId, bool request, TyreCompound? compound = null);
     void SetEnergyMode(string carId, EnergyMode mode);
+    /// <summary>Team orders: priority for this car over its teammate (false = no orders).</summary>
+    void SetPriority(string carId, bool priority);
     void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops);
     bool SetStartingTyre(string carId, TyreCompound compound);
     bool SendOut(string carId, TyreCompound compound, bool newSet = true);

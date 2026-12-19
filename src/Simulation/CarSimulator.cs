@@ -418,6 +418,9 @@ public sealed class CarSimulator
 		if (!car.PitLane) f *= EnergyModel.Update(car, dt, ratio, caution, _straightSeconds, _cornerSeconds);
 		// Blue flag: the lapped car lifts a little and moves off the line (TrafficModel) to let the leader by.
 		if (car.BlueFlag) f *= 1 - (_blueGap.GetValueOrDefault(car.CarId, 9) < 0.7 ? BlueFlagLift : BlueFlagLift * 0.3);
+		// Team orders: lifts to let the teammate with priority by.
+		// (A clear lift, so the swap takes seconds and doesn't cost the pair a stream of places.)
+		else if (car.YieldTo != null) f *= 1 - YieldLift;
 
 		if (_speedKmh.Length > 0 && SampleLoop(_speedKmh, WrapProgress(car.Progress + 0.004)) < refKmh - 5)
 			f *= 1 + 0.015 * (ability.Braking - 50) / 50.0;
@@ -459,9 +462,25 @@ public sealed class CarSimulator
 	private void UpdateBlueFlags(IReadOnlyList<RaceCarState> cars, bool caution, bool timed)
 	{
 		_blueGap.Clear();
-		foreach (var car in cars) { car.BlueFlag = false; car.BlueFlagFor = null; }
+		_yieldGap.Clear();
+		foreach (var car in cars) { car.BlueFlag = false; car.BlueFlagFor = null; car.YieldTo = null; }
 		if (caution) return;
 		var onTrack = cars.Where(c => !c.Retired && !c.PitLane && c.Status != CarStatus.Finished && (timed || c.Lap >= 1)).ToList();
+		// Team orders (race): a driver lets his teammate with priority by when he is right behind on the road
+		// and level in the race (not a lap down: that's a blue flag).
+		if (!timed)
+			foreach (var car in onTrack.Where(c => !c.Priority))
+			{
+				var mate = onTrack.FirstOrDefault(c => c.Priority && c.TeamId == car.TeamId && c != car);
+				if (mate == null) continue;
+				double behind = ForwardProgressDistance(mate.Progress, car.Progress) * RaceOrderCalculator.BaseLapSeconds;
+				bool level = Math.Abs(RaceDistance(car) - RaceDistance(mate)) < 0.5;
+				if (level && RaceDistance(mate) < RaceDistance(car) && behind > 0 && behind < YieldRange)
+				{
+					car.YieldTo = mate.CarId;
+					_yieldGap[car.CarId] = behind;
+				}
+			}
 		foreach (var slow in onTrack)
 		{
 			RaceCarState? lapper = null;
@@ -485,6 +504,12 @@ public sealed class CarSimulator
 	}
 
 	/// <summary>Overtake Mode: earned on entering a zone within <see cref="EnergyModel.OvertakeGap"/> of the car ahead (whatever the battery: it is an extra allowance); ends at the zone end.</summary>
+	/// <summary>How close the teammate with priority must be for the team order to let him by (s).</summary>
+	public const double YieldRange = 1.2;
+	/// <summary>How much a driver lifts while letting his teammate by.</summary>
+	public const double YieldLift = 0.12;
+	private readonly Dictionary<string, double> _yieldGap = new();
+
 	private void UpdateOvertake(RaceCarState car, double gapAhead, bool enabled)
 	{
 		DrsZone? zone = null;

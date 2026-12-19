@@ -353,6 +353,7 @@ public sealed partial class LocalGameApi
                 case "mode" when cmd.Mode is { } m: e.SetDriverMode(cmd.CarId, m); break;
                 case "pit": e.RequestPit(cmd.CarId, cmd.Pit ?? true, cmd.Compound); break;
                 case "energy" when cmd.Energy is { } en: e.SetEnergyMode(cmd.CarId, en); break;
+                case "priority": e.SetPriority(cmd.CarId, cmd.Priority ?? true); break;
                 case "strategy" when cmd.Stops != null: e.SetStrategy(cmd.CarId, cmd.Stops); break;
                 case "start-tyre" when cmd.Compound is { } st: ok = e.SetStartingTyre(cmd.CarId, st); break;
                 case "send-out" when cmd.Compound is { } so: ok = e.SendOut(cmd.CarId, so, cmd.NewSet ?? true); break;

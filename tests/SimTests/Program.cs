@@ -642,6 +642,33 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     Check(ratio is > 0.6 and < 0.85 && back is > 0.6 and < 0.8, $"out-laps at {ratio:P0} and in-laps at {back:P0} of the speed of a flying lap");
 }
 
+// Team orders: the driver with priority gets by his teammate when he catches him, in seconds.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    int swaps = 0;
+    double longest = 0;
+    foreach (uint seed in new uint[] { 2, 9, 21 })
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(seed, track.Id, 12, "astonmartin"), track);
+        e.Start();
+        var mine = e.LastSnapshot!.Cars.Where(c => c.TeamId == "astonmartin").OrderBy(c => c.Position).ToList();
+        string back = mine[^1].CarId, front = mine[0].CarId;
+        e.SetPriority(back, true);
+        double since = -1;
+        bool swapped = false;
+        e.SnapshotPublished += sn =>
+        {
+            var f = sn.Cars.First(c => c.CarId == front);
+            var b = sn.Cars.First(c => c.CarId == back);
+            if (f.YieldTo != null && since < 0) since = sn.ElapsedSeconds;
+            if (!swapped && since >= 0 && b.Position < f.Position) { swapped = true; longest = Math.Max(longest, sn.ElapsedSeconds - since); }
+        };
+        e.SimulateToEnd();
+        if (swapped) swaps++;
+    }
+    Check(swaps == 3 && longest < 20, $"team orders: the teammate lets the driver with priority by ({swaps}/3 races, the slowest swap {longest:0.0} s)");
+}
+
 // Race start: five red lights on the grid, then lights out.
 {
     var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));
