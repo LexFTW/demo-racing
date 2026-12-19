@@ -717,9 +717,14 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 - **Focos**: todos los circuitos tienen torres de focos orientadas a la pista, y las gradas y los boxes llevan luces en el techo. Están siempre encendidos de noche, a media potencia al atardecer y se encienden solos cuando se nubla o llueve. La luz en pista no son luces de Godot: el renderizador móvil solo admite 8 por malla y la pista es una sola malla, así que `FloodlightPools` añade una pasada de superposición compartida por todo el mundo (pista, suelo, gradas, público y coches) con los círculos de luz de los 48 focos más cercanos a la cámara (16 en calidad baja y 32 en media).
 - **Menú de carrera**: "CLIMA" alterna entre el clima del circuito, siempre seco o fin de semana de lluvia.
 
-## Tarjetas de carrera compactas
+## Tarjetas de los pilotos (compactas)
 
-En carrera cada tarjeta de piloto es compacta: neumático (compuesto, vueltas y estado), diferencia con el de delante y el de detrás, los tres modos (CUIDAR · NORMAL · ATACAR) y LLAMAR A BOX. Al tocar la cabecera se abre la tarjeta completa de ese piloto (pestañas, batería y energía, sectores, prioridad, estrategia, coche) y la otra se queda compacta; otro toque la cierra (`RaceHud.Quick.cs`). En libres y clasificación las tarjetas siguen como estaban.
+En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`):
+- Cabecera: posición en una ficha blanca, apellido, escudería y estado, y el retrato con el color del equipo fundido con la tarjeta.
+- Tres lecturas: el neumático (anillo de color con su letra, vueltas y estado) y, según la sesión, las diferencias delante/detrás (carrera) o la última y la mejor vuelta (libres y clasificación, en morado si es la mejor).
+- Controles: en carrera, CUIDAR · NORMAL · ATACAR como un selector; en el garaje, los cinco compuestos para tocar el que montas, y el juego y la vuelta de salida (clasificación) o el REGLAJE (libres); en pista, qué hace el coche y la temperatura de las gomas.
+- Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
+- La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
 ## Órdenes de equipo: prioridad entre pilotos
 

@@ -216,11 +216,8 @@ public partial class RaceHud : CanvasLayer
         public Label[]? Sectors;
         /// <summary>Team orders (race): give this driver priority over his teammate.</summary>
         public Button? PriorityButton;
-        /// <summary>Race: the compact card (tyre and gaps, the three modes, box); the full card opens on a tap.</summary>
+        /// <summary>The compact card (RaceHud.Quick); the full card opens on a tap.</summary>
         public Control? Quick;
-        public Label? QuickTyre, QuickAhead, QuickBehind;
-        public Button[]? QuickModes;
-        public Button? QuickBox;
         public Label? LastLapTime;
         public string PortraitKey = "";
         public bool Followed;
@@ -510,12 +507,12 @@ public partial class RaceHud : CanvasLayer
 
     private DriverCard CreateCard()
     {
-        var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop };
-        panel.AddThemeStyleboxOverride("panel", Style(Carbon, 10, 0, 0));
+        var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop, ClipContents = true };
+        panel.AddThemeStyleboxOverride("panel", Style(new Color(0.07f, 0.075f, 0.1f, 0.94f), 12, 0, 0, new Color(1, 1, 1, 0.08f)));
         var v = Box(new VBoxContainer(), 0);
 
         // Header (tap to follow): position, team bar, surname, lap — portrait on the right.
-        var header = new Button { FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 112) };
+        var header = new Button { FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 96) };
         foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed" })
             header.AddThemeStyleboxOverride(state, Style(state == "pressed" ? CarbonRow.Lightened(0.1f) : CarbonDeep with { A = 0.0f }, 10, 0, 0));
         var hh = Fill(new HBoxContainer());
@@ -529,13 +526,18 @@ public partial class RaceHud : CanvasLayer
         foreach (var (side, value) in new[] { ("left", 14), ("bottom", 8), ("top", 8), ("right", 6) }) infoPad.AddThemeConstantOverride($"margin_{side}", value);
         var line = Fill(new HBoxContainer(), false);
         line.AddThemeConstantOverride("separation", 8);
-        var pos = Text("1º", _black, 26, Colors.White);
+        // The position on a white tile, as on the TV graphics.
+        var pos = Text("1º", _black, 22, Ink);
+        pos.HorizontalAlignment = HorizontalAlignment.Center;
+        var posTile = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(44, 34), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        posTile.AddThemeStyleboxOverride("panel", Style(Colors.White, 6, 4, 0));
+        posTile.AddChild(pos);
         var bar = new ColorRect { CustomMinimumSize = new Vector2(4, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
-        var name = Text("", _bold, 22, Colors.White);
+        var name = Text("", _black, 24, Colors.White);
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         name.CustomMinimumSize = new Vector2(20, 0);
-        line.AddChild(pos);
+        line.AddChild(posTile);
         line.AddChild(bar);
         line.AddChild(name);
         var lapRow = Box(new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 8);
@@ -557,15 +559,27 @@ public partial class RaceHud : CanvasLayer
         infoPad.AddChild(info);
         hh.AddChild(infoPad);
 
-        var frame = new PanelContainer { CustomMinimumSize = new Vector2(112, 112), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
+        var frame = new PanelContainer { CustomMinimumSize = new Vector2(104, 96), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
         frame.AddThemeStyleboxOverride("panel", Style(Colors.Transparent, 0, 0, 0));
         var portraitBg = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portraitBg);
+        // The team colour fades into the card instead of ending in a hard block.
+        var fade = new TextureRect
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
+            Texture = new GradientTexture2D
+            {
+                Gradient = new Gradient { Colors = new[] { new Color(0.07f, 0.075f, 0.1f, 1), new Color(0.07f, 0.075f, 0.1f, 0) }, Offsets = new[] { 0.05f, 0.7f } },
+                FillFrom = new Vector2(0, 0.5f), FillTo = new Vector2(1, 0.5f), Width = 64, Height = 4,
+            },
+        };
+
         var initials = Text("", _black, 40, new Color(1, 1, 1, 0.9f));
         initials.HorizontalAlignment = HorizontalAlignment.Center;
         frame.AddChild(initials);
         var portrait = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portrait);
+        frame.AddChild(fade);
         hh.AddChild(frame);
         header.AddChild(hh);
         v.AddChild(header);
@@ -724,8 +738,8 @@ public partial class RaceHud : CanvasLayer
         setupButton.Pressed += () => ShowSetup(card.CarId);
         header.Pressed += () =>
         {
-            // Race: a tap opens this driver's full card (and closes it again); the other stays compact.
-            if (!Timed) _detailCarId = _detailCarId == card.CarId ? null : card.CarId;
+            // A tap opens this driver's full card (and closes it again); the other stays compact.
+            _detailCarId = _detailCarId == card.CarId ? null : card.CarId;
             _expandedCarId = card.CarId;
             CarSelected?.Invoke(card.CarId);
             if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
@@ -1298,7 +1312,7 @@ public partial class RaceHud : CanvasLayer
         {
             var card = _cards[i];
             card.Panel.Visible = i < mine.Count;
-            if (i < mine.Count) FillCard(card, mine[i], ordered);
+            if (i < mine.Count) { FillCard(card, mine[i], ordered); FillQuick(card, mine[i], ordered); }
         }
         FitCards(mine.Count);
     }
@@ -1315,8 +1329,8 @@ public partial class RaceHud : CanvasLayer
     /// </summary>
     private void FitCards(int count)
     {
-        if (!Timed) { FitRaceCards(count); return; }
-        foreach (var c in _cards) if (c.Quick is { Visible: true } q) q.Visible = false;
+        FitCompactCards(count);
+        return;
         float available = _cardsScroll.Size.Y;
         if (count == 0 || available <= 0) return;
         foreach (var c in _cards.Take(count))
@@ -1385,7 +1399,7 @@ public partial class RaceHud : CanvasLayer
             var parts = driver.Name.Split(' ');
             card.Initials.Text = $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
         }
-        card.PortraitBg.Color = teamColor.Darkened(0.25f);
+        card.PortraitBg.Color = teamColor.Darkened(0.15f);
 
         var spec = TyreModel.Spec(car.TyreCompound);
         card.Tyre.Text = $"{TyreLetter(car.TyreCompound)}  {car.TyreTemp:0}°  {(1 - car.TyreWear) * 100:0}%";
@@ -1443,7 +1457,6 @@ public partial class RaceHud : CanvasLayer
         card.Box.Disabled = !active || car.PitLane;
         card.Box.SetPressedNoSignal(box);
         card.Box.Text = car.PitLane ? "EN BOXES" : box ? "BOX ESTA VUELTA" : "LLAMAR A BOX";
-        FillQuick(card, car, mode, active, box);
     }
 
     /// <summary>Battery bar and the energy-mode button (the button shows the order, the bar the charge).</summary>
@@ -1527,7 +1540,7 @@ public partial class RaceHud : CanvasLayer
         card.Box.Disabled = disabled;
         FillQualifying(card, car, session, canAct);
         if (!cutOk && !car.Eliminated) card.Position.AddThemeColorOverride("font_color", Loss);
-        else card.Position.AddThemeColorOverride("font_color", Colors.White);
+        else card.Position.AddThemeColorOverride("font_color", Ink);
     }
 
     // ---------- Session results (practice, qualifying segments) ----------
