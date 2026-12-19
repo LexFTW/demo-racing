@@ -559,10 +559,9 @@ public partial class RaceHud : CanvasLayer
         infoPad.AddChild(info);
         hh.AddChild(infoPad);
 
-        var frame = new PanelContainer { CustomMinimumSize = new Vector2(104, 96), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
-        // The photo follows the card's rounded top-right corner (clipped to this shape).
-        var mask = Style(Colors.White, 0, 0, 0);
-        mask.CornerRadiusTopRight = 12;
+        var frame = new PanelContainer { CustomMinimumSize = new Vector2(84, 84), MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        // The photo sits inside the card on its own rounded tile (clipped to this shape).
+        var mask = Style(Colors.White, 8, 0, 0);
         frame.AddThemeStyleboxOverride("panel", mask);
         frame.ClipChildren = CanvasItem.ClipChildrenMode.Only;
         var portraitBg = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -572,7 +571,10 @@ public partial class RaceHud : CanvasLayer
         frame.AddChild(initials);
         var portrait = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = Control.MouseFilterEnum.Ignore };
         frame.AddChild(portrait);
-        hh.AddChild(frame);
+        var framePad = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        foreach (var side in new[] { "top", "right", "bottom" }) framePad.AddThemeConstantOverride($"margin_{side}", 6);
+        framePad.AddChild(frame);
+        hh.AddChild(framePad);
         header.AddChild(hh);
         v.AddChild(header);
 
