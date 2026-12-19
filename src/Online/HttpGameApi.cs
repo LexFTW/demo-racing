@@ -111,6 +111,15 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId) => Send<List<LeagueCarResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/cars");
     public Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId) => Send<SponsorsResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/sponsors");
     public Task<ApiResult<LeagueTeamResponse>> SetTyreAllocation(string leagueId, string leagueTeamId, TyreAllocationRequest req) => Send<LeagueTeamResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/tyres", req);
+
+    public Task<ApiResult<BlindTimerChallengeResponse>> GetBlindTimer(string leagueId, string negotiationId, string? leagueTeamId) =>
+        Send<BlindTimerChallengeResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/blind-timer/{E(negotiationId)}" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
+    public Task<ApiResult<BlindTimerChallengeResponse>> SetBlindTimerTarget(string leagueId, string negotiationId, int targetMs) =>
+        Send<BlindTimerChallengeResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/blind-timer/{E(negotiationId)}", new BlindTimerTargetRequest { TargetMs = targetMs });
+    public Task<ApiResult<BlindTimerAttemptResponse>> SubmitBlindTimer(string leagueId, string leagueTeamId, string negotiationId, BlindTimerAttemptRequest request) =>
+        Send<BlindTimerAttemptResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/blind-timer/{E(negotiationId)}", request);
+    public Task<ApiResult<List<BlindTimerAttemptResponse>>> GetNegotiationPriority(string leagueId, string negotiationId) =>
+        Send<List<BlindTimerAttemptResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/blind-timer/{E(negotiationId)}/priority");
     public Task<ApiResult<LeagueTeamResponse>> SetWeekendPlan(string leagueId, string leagueTeamId, WeekendPlanRequest req) => Send<LeagueTeamResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/weekend-plan", req);
     public Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req) => Send<LeagueTeamResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/livery", req);
     public Task<ApiResult<DriverMarketResponse>> GetDriverMarket(string leagueId, string leagueTeamId) => Send<DriverMarketResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/driver-market");

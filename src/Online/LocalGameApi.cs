@@ -78,6 +78,18 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<DriverTransferResponse> Transfers { get; set; } = new();
         public List<StoredMessage> Messages { get; set; } = new();
         public List<DriverOfferResponse> DriverOffers { get; set; } = new();
+        /// <summary>«Cronómetro a ciegas»: the target of each negotiation's contest, and every attempt.</summary>
+        public List<BlindTimerChallenge> BlindTimers { get; set; } = new();
+        public List<BlindTimerAttemptResponse> BlindTimerAttempts { get; set; } = new();
+    }
+
+    /// <summary>A blind-timer contest's settings (one per negotiation).</summary>
+    public sealed class BlindTimerChallenge
+    {
+        public string LeagueId { get; set; } = "";
+        public string NegotiationId { get; set; } = "";
+        public int TargetMs { get; set; }
+        public int Seq { get; set; }
     }
 
     /// <summary>The vote for the next era (one per league and season).</summary>
@@ -496,6 +508,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s.Transfers.RemoveAll(x => teams.Contains(x.FromLeagueTeamId) || teams.Contains(x.ToLeagueTeamId));
         _s.Messages.RemoveAll(x => x.Message.LeagueId == leagueId);
         _s.DriverOffers.RemoveAll(x => x.LeagueId == leagueId);
+        _s.BlindTimers.RemoveAll(x => x.LeagueId == leagueId);
+        _s.BlindTimerAttempts.RemoveAll(x => x.LeagueId == leagueId);
         _live.Remove(leagueId);
         Commit();
         return Done(ApiResult<bool>.Ok(true));

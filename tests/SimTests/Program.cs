@@ -900,6 +900,40 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
+    // «Cronómetro a ciegas»: one attempt per team, a target per negotiation, priority by the smallest difference.
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var store = new MemoryStore();
+    var api = new LocalGameApi(store) { Clock = () => now };
+    var me = api.RegisterUser("user-bt", "Alexis");
+    var l = api.CreateLeague(new CreateLeagueRequest { Name = "Liga cronómetro", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
+    var ts = api.GetLeagueTeams(l.Id).Result.Value!;
+    api.AssignPlayer(l.Id, ts[0].Id, me.UserId).Wait();
+    Check(api.GetBlindTimer(l.Id, "neg-1", ts[0].Id).Result.Value!.TargetMs == 10_000 && api.SetBlindTimerTarget(l.Id, "neg-2", 7_500).Result.Value!.TargetMs == 7_500
+        && api.SetBlindTimerTarget(l.Id, "neg-2", 500).Result.IsFailure, "the target is 10 s by default and can be set per negotiation (within limits)");
+    int[] played = { 10_400, 9_874, 10_126, 11_500 };
+    for (int i = 0; i < played.Length; i++)
+    {
+        now = now.AddSeconds(30);
+        api.SubmitBlindTimer(l.Id, ts[i].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = played[i] }).Wait();
+    }
+    var second = api.SubmitBlindTimer(l.Id, ts[1].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result;
+    var order = api.GetNegotiationPriority(l.Id, "neg-1").Result.Value!;
+    Check(second.IsFailure && order.Count == 4 && order.Select(o => o.LeagueTeamId).SequenceEqual(new[] { ts[1].Id, ts[2].Id, ts[0].Id, ts[3].Id })
+        && order[0].DiffMs == 126 && order[0].Priority == 1 && order[1].DiffMs == 126,
+        $"priority: smallest difference first, the earlier attempt first on a tie, one attempt per team ({string.Join(", ", order.Select(o => $"{o.ElapsedMs}→{o.DiffMs}"))})");
+    var mine = api.GetBlindTimer(l.Id, "neg-1", ts[0].Id).Result.Value!;
+    Check(mine.YourAttempt?.ElapsedMs == 10_400 && mine.YourAttempt.PlayerId == me.UserId && mine.Attempts == 4 && mine.YourAttempt.CreatedAt.Length > 0
+        && api.SetBlindTimerTarget(l.Id, "neg-1", 8_000).Result.IsFailure,
+        "an attempt keeps the player, team, time, difference and date; the target is fixed once someone has played");
+    Check(api.SubmitBlindTimer(l.Id, ts[4].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = 120 }).Result.IsFailure
+        && api.SubmitBlindTimer(l.Id, ts[4].Id, "neg-3", new BlindTimerAttemptRequest { ElapsedMs = 7_500 }).Result.IsSuccess
+        && api.SubmitBlindTimer(l.Id, ts[4].Id, "neg-2", new BlindTimerAttemptRequest { ElapsedMs = 7_400 }).Result.Value!.DiffMs == 100,
+        "a time under 0.3 s is refused, each negotiation is its own contest, and its target counts");
+    var reloaded = new LocalGameApi(store);
+    Check(reloaded.GetNegotiationPriority(l.Id, "neg-1").Result.Value!.Count == 4, "attempts survive a restart");
+}
+
+{
     // Offline leagues can be deleted, with everything in them; another league is left alone.
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
@@ -1630,7 +1664,7 @@ void CalendarChecks()
     Check(day0.Day == 0 && day0.Today == "2026-01-01" && api.GetLeague(league.Id).Result.Value!.Status == LeagueStatus.DriverAuction
         && day0.Entries.Any(e => e.Kind == TimelineKind.Phase && e.InDays == 3), "day 1 of the league is 1 January: the auction runs for its days");
     now = now.AddDays(1);
-    Check(api.GetDriverAuctions(league.Id, null).Result.Value!.First().CurrentPhase == 2, "one auction round a day");
+    Check(api.GetDriverAuctions(league.Id, null).Result.Value!.First(a => a.Status == "OPEN").CurrentPhase == 2, "one auction round a day");
     now = now.AddDays(4);
     var l5 = api.GetLeague(league.Id).Result.Value!;
     Check(l5.Status == LeagueStatus.Preseason && api.GetLeagueTeams(league.Id).Result.Value!.All(t => t.DriverIds.Count == 2),

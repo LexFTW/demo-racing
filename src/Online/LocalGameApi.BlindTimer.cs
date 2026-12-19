@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace DemoRacing.Online;
+
+/// <summary>
+/// «Cronómetro a ciegas»: the mini-game that decides who negotiates first. Every team of the league gets one
+/// attempt per negotiation at counting the target time (10 s unless the negotiation sets another) without
+/// a clock; the priority goes from the smallest difference to the largest, an earlier attempt first on a tie.
+/// </summary>
+public sealed partial class LocalGameApi
+{
+    public const int DefaultBlindTimerTargetMs = 10_000;
+    public const int MinBlindTimerTargetMs = 3_000, MaxBlindTimerTargetMs = 60_000;
+    /// <summary>Taps sooner than this after the start are ignored by the game (a double tap), so no attempt is shorter.</summary>
+    public const int MinBlindTimerElapsedMs = 300;
+    /// <summary>Longest attempt kept (a manager who walked away).</summary>
+    public const int MaxBlindTimerElapsedMs = 10 * 60_000;
+
+    private BlindTimerChallenge? FindBlindTimer(string leagueId, string negotiationId) =>
+        _s.BlindTimers.FirstOrDefault(c => c.LeagueId == leagueId && c.NegotiationId == negotiationId);
+
+    private int BlindTimerTarget(string leagueId, string negotiationId) =>
+        FindBlindTimer(leagueId, negotiationId)?.TargetMs ?? DefaultBlindTimerTargetMs;
+
+    private IEnumerable<BlindTimerAttemptResponse> BlindTimerAttemptsOf(string leagueId, string negotiationId) =>
+        _s.BlindTimerAttempts.Where(a => a.LeagueId == leagueId && a.NegotiationId == negotiationId);
+
+    /// <summary>The contest of a negotiation: its target and, with a team, that team's attempt.</summary>
+    public Task<ApiResult<BlindTimerChallengeResponse>> GetBlindTimer(string leagueId, string negotiationId, string? leagueTeamId)
+    {
+        if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<BlindTimerChallengeResponse>("Liga"));
+        if (string.IsNullOrWhiteSpace(negotiationId)) return Done(Invalid<BlindTimerChallengeResponse>("Falta la negociación"));
+        var attempts = BlindTimerAttemptsOf(leagueId, negotiationId).ToList();
+        return Done(ApiResult<BlindTimerChallengeResponse>.Ok(new BlindTimerChallengeResponse
+        {
+            LeagueId = leagueId,
+            NegotiationId = negotiationId,
+            TargetMs = BlindTimerTarget(leagueId, negotiationId),
+            Attempts = attempts.Count,
+            YourAttempt = leagueTeamId == null ? null : attempts.FirstOrDefault(a => a.LeagueTeamId == leagueTeamId),
+        }));
+    }
+
+    /// <summary>Sets the target of a negotiation's contest (before anyone has played).</summary>
+    public Task<ApiResult<BlindTimerChallengeResponse>> SetBlindTimerTarget(string leagueId, string negotiationId, int targetMs)
+    {
+        if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<BlindTimerChallengeResponse>("Liga"));
+        if (string.IsNullOrWhiteSpace(negotiationId)) return Done(Invalid<BlindTimerChallengeResponse>("Falta la negociación"));
+        if (targetMs < MinBlindTimerTargetMs || targetMs > MaxBlindTimerTargetMs)
+            return Done(Invalid<BlindTimerChallengeResponse>($"El objetivo tiene que estar entre {MinBlindTimerTargetMs / 1000} y {MaxBlindTimerTargetMs / 1000} segundos"));
+        if (BlindTimerAttemptsOf(leagueId, negotiationId).Any())
+            return Done(Conflict<BlindTimerChallengeResponse>("Alguien ya ha jugado: el objetivo no se puede cambiar"));
+        var c = FindBlindTimer(leagueId, negotiationId);
+        if (c == null) _s.BlindTimers.Add(c = new BlindTimerChallenge { LeagueId = leagueId, NegotiationId = negotiationId });
+        c.TargetMs = targetMs;
+        Commit();
+        return GetBlindTimer(leagueId, negotiationId, null);
+    }
+
+    /// <summary>
+    /// A team's attempt (the time its manager stopped at). One per team and negotiation, and per manager:
+    /// a second one is refused. The player is the team's manager.
+    /// </summary>
+    public Task<ApiResult<BlindTimerAttemptResponse>> SubmitBlindTimer(string leagueId, string leagueTeamId, string negotiationId, BlindTimerAttemptRequest request)
+    {
+        var t = TeamOf(leagueId, leagueTeamId);
+        if (t.IsFailure) return Done(ApiResult<BlindTimerAttemptResponse>.Fail(t.Error!.Name, t.Error.Message, t.Error.HttpStatus));
+        var team = t.Value.Team;
+        if (string.IsNullOrWhiteSpace(negotiationId)) return Done(Invalid<BlindTimerAttemptResponse>("Falta la negociación"));
+        if (request.ElapsedMs < MinBlindTimerElapsedMs || request.ElapsedMs > MaxBlindTimerElapsedMs)
+            return Done(Invalid<BlindTimerAttemptResponse>("Tiempo no válido"));
+        var attempts = BlindTimerAttemptsOf(leagueId, negotiationId).ToList();
+        string player = team.AssignedPlayerId ?? "";
+        if (attempts.Any(a => a.LeagueTeamId == leagueTeamId || player.Length > 0 && a.PlayerId == player))
+            return Done(Conflict<BlindTimerAttemptResponse>("Ya has hecho tu intento en esta negociación"));
+        int target = BlindTimerTarget(leagueId, negotiationId);
+        var attempt = new BlindTimerAttemptResponse
+        {
+            Id = NewId(),
+            LeagueId = leagueId,
+            NegotiationId = negotiationId,
+            LeagueTeamId = leagueTeamId,
+            PlayerId = player,
+            ElapsedMs = request.ElapsedMs,
+            TargetMs = target,
+            DiffMs = Math.Abs(request.ElapsedMs - target),
+            CreatedAt = Clock().ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture),
+            Seq = attempts.Select(a => a.Seq).DefaultIfEmpty(0).Max() + 1,
+        };
+        _s.BlindTimerAttempts.Add(attempt);
+        Commit();
+        Publish(leagueId, "BlindTimerPlayed", new { negotiationId, leagueTeamId });
+        return Done(ApiResult<BlindTimerAttemptResponse>.Ok(attempt));
+    }
+
+    /// <summary>
+    /// The negotiation priority: the teams that played, from the smallest difference to the largest (on a
+    /// tie, whoever played first), with their place in <see cref="BlindTimerAttemptResponse.Priority"/>.
+    /// </summary>
+    public Task<ApiResult<List<BlindTimerAttemptResponse>>> GetNegotiationPriority(string leagueId, string negotiationId)
+    {
+        if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<List<BlindTimerAttemptResponse>>("Liga"));
+        return Done(ApiResult<List<BlindTimerAttemptResponse>>.Ok(NegotiationPriority(leagueId, negotiationId)));
+    }
+
+    /// <summary>The priority list itself (see <see cref="GetNegotiationPriority"/>), for the server's own rules.</summary>
+    public List<BlindTimerAttemptResponse> NegotiationPriority(string leagueId, string negotiationId)
+    {
+        var list = BlindTimerAttemptsOf(leagueId, negotiationId)
+            .OrderBy(a => a.DiffMs).ThenBy(a => a.CreatedAt, StringComparer.Ordinal).ThenBy(a => a.Seq)
+            .Select(a => new BlindTimerAttemptResponse
+            {
+                Id = a.Id, LeagueId = a.LeagueId, NegotiationId = a.NegotiationId, LeagueTeamId = a.LeagueTeamId, PlayerId = a.PlayerId,
+                ElapsedMs = a.ElapsedMs, TargetMs = a.TargetMs, DiffMs = a.DiffMs, CreatedAt = a.CreatedAt, Seq = a.Seq,
+            })
+            .ToList();
+        for (int i = 0; i < list.Count; i++) list[i].Priority = i + 1;
+        return list;
+    }
+}

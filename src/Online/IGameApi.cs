@@ -64,6 +64,12 @@ public interface IGameApi
     Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req); // PUT /leagues/{id}/teams/{teamId}/livery
     Task<ApiResult<LeagueTeamResponse>> SetWeekendPlan(string leagueId, string leagueTeamId, WeekendPlanRequest req); // PUT /leagues/{id}/teams/{teamId}/weekend-plan
     Task<ApiResult<LeagueTeamResponse>> SetTyreAllocation(string leagueId, string leagueTeamId, TyreAllocationRequest req); // PUT /leagues/{id}/teams/{teamId}/tyres
+
+    // «Cronómetro a ciegas»: who negotiates first (see LocalGameApi.BlindTimer).
+    Task<ApiResult<BlindTimerChallengeResponse>> GetBlindTimer(string leagueId, string negotiationId, string? leagueTeamId); // GET /leagues/{id}/blind-timer/{negotiationId}?leagueTeamId=
+    Task<ApiResult<BlindTimerChallengeResponse>> SetBlindTimerTarget(string leagueId, string negotiationId, int targetMs); // PUT /leagues/{id}/blind-timer/{negotiationId} (creator)
+    Task<ApiResult<BlindTimerAttemptResponse>> SubmitBlindTimer(string leagueId, string leagueTeamId, string negotiationId, BlindTimerAttemptRequest request); // POST /league-teams/{id}/{teamId}/blind-timer/{negotiationId}
+    Task<ApiResult<List<BlindTimerAttemptResponse>>> GetNegotiationPriority(string leagueId, string negotiationId); // GET /leagues/{id}/blind-timer/{negotiationId}/priority
     Task<ApiResult<DriverMarketResponse>> GetDriverMarket(string leagueId, string leagueTeamId);              // GET  /leagues/{id}/teams/{teamId}/driver-market
     Task<ApiResult<DriverMarketResponse>> SignFreeAgent(string leagueId, string leagueTeamId, SignFreeAgentRequest req); // POST /leagues/{id}/teams/{teamId}/free-agents
     Task<ApiResult<DriverMarketResponse>> OfferForDriver(string leagueId, string leagueTeamId, TransferOfferRequest req); // POST /leagues/{id}/teams/{teamId}/transfers

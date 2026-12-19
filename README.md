@@ -726,6 +726,14 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Minijuego «Cronómetro a ciegas» (prioridad de negociación)
+
+- **Componente** `BlindTimer` (src/Game/Menu/BlindTimer.cs): pantalla completa, zona de toque casi a pantalla entera. Primer toque arranca, segundo para (los toques de los primeros 0,3 s no cuentan); mientras corre solo "En marcha…" y una animación sin ritmo. Resultado con 3 decimales, diferencia y veredicto (<0,1 s ¡Clavado!, <0,5 s Muy bien, <1 s Aceptable, si no Toca mejorar). Tiempo con `Time.GetTicksUsec()` leído en el propio evento; cuenta el dedo al bajar (no al soltar), clic real y barra espaciadora; vibración corta en el móvil.
+- **Con el servidor** `BlindTimerFlow.Play(menu, liga, equipo, negociación)`: toma el objetivo de la negociación, guarda el intento y, si el equipo ya jugó, enseña su resultado. `BlindTimerFlow.Practice` juega sin guardar (Menú › Minijuegos).
+- **Datos** (`LocalGameApi.BlindTimer.cs`, en el mismo JSON de la liga): `BlindTimers` (objetivo por negociación, 10 s por defecto, 3–60 s, fijo en cuanto alguien juega) y `BlindTimerAttempts` (jugador, equipo, negociación, ms, diferencia absoluta en ms, fecha, orden). Un intento por equipo y jugador en cada negociación.
+- **Prioridad** `NegotiationPriority(liga, negociación)` / `GET /leagues/{id}/blind-timer/{negotiationId}/priority`: de menor a mayor diferencia; en empate, el que jugó antes.
+- Rutas: `GET /leagues/{id}/blind-timer/{negotiationId}?leagueTeamId=`, `PUT` (creador de la liga) para el objetivo, `POST /league-teams/{id}/{teamId}/blind-timer/{negotiationId}` (el mánager del equipo) para el intento.
+
 ## Contactos entre coches y dirección de carrera (`Stewards`)
 
 - **Contactos**: en una batalla, el atacante que se tira en la frenada puede tocar al de delante (más si está muy cerca, es agresivo, el otro cierra el interior o llueve); en la salida, el que va pegado al de delante. Resultado: un toque (40 %), un trompo (28 %), daños (20 %: alerón roto, el coche va un 2-3 % más lento hasta cambiar el morro, +6 s en boxes) o fuera (12 %).

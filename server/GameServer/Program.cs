@@ -214,6 +214,22 @@ app.MapGet("/leagues/{id}/teams/{teamId}/sponsors", (HttpContext ctx, string id,
     AsTeam(ctx, id, teamId, async _ => Reply(await api.GetSponsors(id, teamId))));
 app.MapPost("/leagues/{id}/teams/{teamId}/sponsors", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.SignSponsor(id, teamId, await Body<SignSponsorRequest>(ctx)))));
+// ---------- «Cronómetro a ciegas»: negotiation priority ----------
+
+app.MapGet("/leagues/{id}/blind-timer/{negotiationId}", (HttpContext ctx, string id, string negotiationId) => Signed(ctx, async c =>
+{
+    // A team's own attempt is only shown to its manager.
+    string? teamId = Q(ctx, "leagueTeamId");
+    if (teamId != null && !await host.Owns(c.UserId, id, teamId)) teamId = null;
+    return Reply(await api.GetBlindTimer(id, negotiationId, teamId));
+}));
+app.MapPut("/leagues/{id}/blind-timer/{negotiationId}", (HttpContext ctx, string id, string negotiationId) =>
+    AsOwner(ctx, id, async _ => Reply(await api.SetBlindTimerTarget(id, negotiationId, (await Body<BlindTimerTargetRequest>(ctx)).TargetMs))));
+app.MapPost("/league-teams/{id}/{teamId}/blind-timer/{negotiationId}", (HttpContext ctx, string id, string teamId, string negotiationId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.SubmitBlindTimer(id, teamId, negotiationId, await Body<BlindTimerAttemptRequest>(ctx)))));
+app.MapGet("/leagues/{id}/blind-timer/{negotiationId}/priority", (HttpContext ctx, string id, string negotiationId) =>
+    Signed(ctx, async _ => Reply(await api.GetNegotiationPriority(id, negotiationId))));
+
 app.MapPut("/leagues/{id}/teams/{teamId}/tyres", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.SetTyreAllocation(id, teamId, await Body<TyreAllocationRequest>(ctx)))));
 app.MapPut("/leagues/{id}/teams/{teamId}/weekend-plan", (HttpContext ctx, string id, string teamId) =>

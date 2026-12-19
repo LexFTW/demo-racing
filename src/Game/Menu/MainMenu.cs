@@ -268,6 +268,9 @@ public partial class MainMenu : Control
         v.AddChild(Toggle("Música", () => MenuAudio.MusicOn, MenuAudio.ToggleMusic));
         v.AddChild(Toggle("Sonidos", () => MenuAudio.SoundsOn, MenuAudio.ToggleSounds));
 
+        v.AddChild(Ui.Caption("Minijuegos", 16));
+        v.AddChild(Ui.Button("CRONÓMETRO A CIEGAS · PRÁCTICA", () => BlindTimerFlow.Practice(this), Ui.Variant.Secondary, 0, 68));
+
         if (User != null)
         {
             v.AddChild(Ui.Spacer(false));
@@ -412,6 +415,15 @@ public partial class MainMenu : Control
         center.AddChild(card);
         content.Resized += () => scroll.CustomMinimumSize = new Vector2(0, Math.Min(content.GetCombinedMinimumSize().Y + 8, maxH - 140));
         return card;
+    }
+
+    /// <summary>Opens a full-screen page over everything (a mini-game); <see cref="CloseDialog"/> closes it.</summary>
+    public void OpenFullScreen(Control content)
+    {
+        CloseDialog();
+        _overlay.Visible = true;
+        content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _overlay.AddChild(content);
     }
 
     public void CloseDialog()
