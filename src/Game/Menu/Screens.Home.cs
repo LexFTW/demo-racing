@@ -132,21 +132,16 @@ public partial class HomeScreen : MenuScreen
         row.CustomMinimumSize = new Vector2(0, 740);
         var strip = Ui.HBox(22);
         strip.SizeFlagsVertical = SizeFlags.ExpandFill;
-        // Up to three fill the width; more scroll sideways.
-        if (_cards.Count <= 3)
-        {
-            strip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(strip);
-        }
-        else
-        {
-            var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            scroll.AddChild(strip);
-            row.AddChild(scroll);
-        }
+        // The cards keep their width; when they don't fit, the row scrolls sideways (drag with the finger).
+        // Few cards fill the width.
+        bool fill = _cards.Count <= 2;
+        strip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var scroll = new TouchScroll { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        scroll.AddChild(strip);
+        row.AddChild(scroll);
         foreach (var c in _cards)
         {
-            var card = LeagueCard(c, _cards.Count <= 3);
+            var card = LeagueCard(c, fill);
             if (!Menu.Api.IsLocal) { strip.AddChild(card); continue; }
             // Offline: the league lives on this device, so it can be deleted.
             var col = Ui.VBox(10);
@@ -185,6 +180,9 @@ public partial class HomeScreen : MenuScreen
         v.AddChild(link);
     }
 
+    /// <summary>Width of a league card (its widest line, "MUNDIAL DE CONSTRUCTORES" and the GP name, fit in it).</summary>
+    private const float CardWidth = 470;
+
     /// <summary>A league: the team's colour and initials on top, then the league, what's next and the standing.</summary>
     private Control LeagueCard(LeagueCardResponse c, bool fill)
     {
@@ -192,7 +190,8 @@ public partial class HomeScreen : MenuScreen
         var color = team != null ? new Color(team.Branding.PrimaryColor) : Ui.SurfaceLight;
         var ink = color.Luminance > 0.55f ? Ui.Background : Ui.Text;
         var button = new Button { FocusMode = FocusModeEnum.None, ClipContents = true, SizeFlagsVertical = SizeFlags.ExpandFill };
-        button.CustomMinimumSize = new Vector2(fill ? 300 : 440, 0);
+        // A Button doesn't take its size from what it holds: give it a width its content fits in.
+        button.CustomMinimumSize = new Vector2(CardWidth, 0);
         if (fill) button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         button.AddThemeStyleboxOverride("normal", Ui.Box(Ui.Panel, 16, 0, 0, Ui.Border));
         button.AddThemeStyleboxOverride("hover", Ui.Box(Ui.Surface, 16, 0, 0, color));
@@ -216,6 +215,9 @@ public partial class HomeScreen : MenuScreen
         bh.AddChild(abbr);
         var tn = Ui.Label(team?.Name ?? "Sin escudería", 24, ink, Ui.Bold, HorizontalAlignment.Right);
         tn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        tn.ClipText = true;
+        tn.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        tn.CustomMinimumSize = new Vector2(60, 0);
         tn.SizeFlagsVertical = SizeFlags.ShrinkEnd;
         bh.AddChild(tn);
 
@@ -224,31 +226,34 @@ public partial class HomeScreen : MenuScreen
         v.AddChild(body);
         var bv = Ui.VBox(10, body);
         var name = Ui.Label(c.League.Name, 38, Ui.Text, Ui.Black);
+        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         name.CustomMinimumSize = new Vector2(200, 0);
         bv.AddChild(name);
-        bv.AddChild(Ui.Label($"T{c.League.SeasonNumber} · {c.League.Players.Count} / {c.League.MaxPlayers} managers", 23, Ui.TextSecondary));
+        var meta = Ui.Label($"T{c.League.SeasonNumber} · {c.League.Players.Count} / {c.League.MaxPlayers} managers", 23, Ui.TextSecondary);
+        meta.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        meta.CustomMinimumSize = new Vector2(200, 0);
+        bv.AddChild(meta);
         var next = Ui.Label(c.Next, 26, c.Urgent ? Ui.Warning : Ui.Text, Ui.Bold);
         next.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         next.CustomMinimumSize = new Vector2(200, 0);
         bv.AddChild(next);
         bv.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
-        var foot = Ui.HBox(12, bv);
+        var foot = Ui.VBox(8, bv);
+        if (c.Messages > 0)
+        {
+            var badge = Ui.Card(Ui.Primary, null, 16, 4);
+            badge.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            badge.AddChild(Ui.Label($"{c.Messages} mensaje{(c.Messages > 1 ? "s" : "")}", 22, Ui.Text, Ui.Bold));
+            foot.AddChild(badge);
+        }
         var pos = Ui.VBox(0, foot);
-        pos.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         if (c.Position > 0)
         {
             pos.AddChild(Ui.Label($"{c.Position}.º", 66, Ui.Text, Ui.Black));
             pos.AddChild(Ui.Label("MUNDIAL DE CONSTRUCTORES", 18, Ui.TextSecondary, Ui.Bold));
         }
         else pos.AddChild(Ui.Label(c.League.Status == LeagueStatus.Waiting ? "ESPERANDO" : "SIN EMPEZAR", 20, Ui.TextMuted, Ui.Bold));
-        if (c.Messages > 0)
-        {
-            var badge = Ui.Card(Ui.Primary, null, 16, 4);
-            badge.SizeFlagsVertical = SizeFlags.ShrinkEnd;
-            badge.AddChild(Ui.Label($"{c.Messages} mensaje{(c.Messages > 1 ? "s" : "")}", 22, Ui.Text, Ui.Bold));
-            foot.AddChild(badge);
-        }
         foreach (var n in button.FindChildren("*", "", true, false).OfType<Control>()) n.MouseFilter = MouseFilterEnum.Ignore;
         return button;
     }
