@@ -33,7 +33,7 @@ public static class TyreModel
     public static TyreSpec Spec(TyreCompound compound) => compound switch
     {
         TyreCompound.Soft => new(compound, 1.006, 100, 0.28),
-        TyreCompound.Hard => new(compound, 0.995, 88, 0.80),
+        TyreCompound.Hard => new(compound, 0.990, 88, 0.80),
         // Rain tyres: their window sits low (water cools them); grip in the wet comes from WeatherModel.
         TyreCompound.Intermediate => new(compound, 1.000, 70, 0.75),
         TyreCompound.Wet => new(compound, 1.000, 58, 0.90),
@@ -89,7 +89,7 @@ public static class TyreModel
         var spec = Spec(car.TyreCompound);
         double outside = Math.Max(0, Math.Max(spec.WindowLow - car.TyreTemp, car.TyreTemp - spec.WindowHigh));
         double temperature = 1 - Math.Min(0.06, 0.00018 * outside * outside);
-        double wear = WearGrip(car.TyreWear);
+        double wear = WearGrip(car.TyreWear, car.TyreCompound);
         double cycles = 1 - QualifyingTyres.HeatCycleGripLoss * Math.Min(car.TyreHeatCycles, 4);
         return spec.Grip * temperature * wear * cycles * WeatherModel.Grip(car.TyreCompound, wetness);
     }
@@ -98,15 +98,26 @@ public static class TyreModel
     public const double CliffWear = 1.6;
 
     /// <summary>
-    /// Grip left at this wear: a steady fade (about 3.6 % at the stop threshold, which is what makes an
-    /// undercut work), then the cliff past <see cref="StopThreshold"/> (about 4 % slower
+    /// Grip left at this wear: a steady fade (see <see cref="Fade"/>; it is what makes an undercut work),
+    /// then the cliff past <see cref="StopThreshold"/> (about 4 % slower
     /// halfway down it, 12 % at the canvas).
     /// </summary>
-    public static double WearGrip(double wear)
+    public static double WearGrip(double wear, TyreCompound compound = TyreCompound.Medium)
     {
         double cliff = Math.Max(0, wear - StopThreshold) / (1 - StopThreshold);
-        return 1 - 0.05 * wear - 0.12 * cliff * Math.Sqrt(cliff);
+        return 1 - Fade(compound) * wear - 0.12 * cliff * Math.Sqrt(cliff);
     }
+
+    /// <summary>
+    /// Pace a compound loses over its life before the cliff (share at full wear): the soft fades fast, the
+    /// hard is consistent (slower when new, but it keeps its lap times stint-long).
+    /// </summary>
+    public static double Fade(TyreCompound c) => c switch
+    {
+        TyreCompound.Soft => 0.065,
+        TyreCompound.Hard => 0.025,
+        _ => 0.045,
+    };
 
     /// <summary>Is the tyre over the cliff (losing seconds a lap)?</summary>
     public static bool OverCliff(RaceCarState car) => !WeatherModel.IsWetTyre(car.TyreCompound) && car.TyreWear > StopThreshold + 0.03;

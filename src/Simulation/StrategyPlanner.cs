@@ -84,8 +84,8 @@ public static class StrategyPlanner
     /// Time an undercut wins on a rival whose tyres are this worn: the lap and a half on new tyres against
     /// his old ones before he answers, less the cold out-lap. Bigger than the gap = the undercut works.
     /// </summary>
-    public static double UndercutGain(double rivalWear) =>
-        1.5 * RaceOrderCalculator.BaseLapSeconds * (1 / TyreModel.WearGrip(rivalWear) - 1 / TyreModel.WearGrip(0.03)) - 0.8;
+    public static double UndercutGain(double rivalWear, TyreCompound rivalCompound = TyreCompound.Medium) =>
+        1.5 * RaceOrderCalculator.BaseLapSeconds * (1 / TyreModel.WearGrip(rivalWear, rivalCompound) - 1 / TyreModel.WearGrip(0.03)) - 0.8;
 
     /// <summary>Laps the car's current tyre has left before the cliff, at normal pace (its engineer's estimate).</summary>
     public static double LapsToCliff(RaceCarState car, int totalLaps)
@@ -209,7 +209,7 @@ public static class StrategyPlanner
             double mid = wear + rate * 0.5;
             wear += rate;
             t[i] = wear > 0.98 || double.IsInfinity(t[i - 1]) ? double.PositiveInfinity
-                : t[i - 1] + RaceOrderCalculator.BaseLapSeconds / (spec.Grip * TyreModel.WearGrip(mid));
+                : t[i - 1] + RaceOrderCalculator.BaseLapSeconds / (spec.Grip * TyreModel.WearGrip(mid, compound));
         }
         return t;
     }

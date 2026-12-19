@@ -227,6 +227,7 @@ public partial class RaceHud
 
     private TyreCompound StartCompound(RaceCarState car)
     {
+        if (car.StartTyre is { } start) return start;
         if (car.PitStopCount == 0) _startCompound[car.CarId] = car.TyreCompound;
         return _startCompound.TryGetValue(car.CarId, out var c) ? c : car.TyreCompound;
     }

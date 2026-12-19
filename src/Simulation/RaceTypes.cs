@@ -81,6 +81,8 @@ public sealed class RaceCarState
     public bool BlueFlag { get; set; }
     /// <summary>Race: the dry compounds this car has run (bits, <see cref="TyreAllocation.Bit"/>), for the two-compound rule.</summary>
     public int DryCompoundsUsed { get; set; }
+    /// <summary>The compound the car started the race on (null before the grid is set).</summary>
+    public TyreCompound? StartTyre { get; set; }
     /// <summary>Race: seconds added to the car's time at the finish (the two-compound rule).</summary>
     public double PenaltySeconds { get; set; }
     /// <summary>Race time at which the car took the chequered flag (0 = not yet).</summary>

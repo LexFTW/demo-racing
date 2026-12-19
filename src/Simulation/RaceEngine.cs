@@ -356,6 +356,7 @@ public sealed class RaceEngine : IRaceSession
 		}
 		else TyreModel.Fit(car, compound, TyreModel.GridOffset);
 		car.DryCompoundsUsed = TyreAllocation.Bit(car.TyreCompound);
+		car.StartTyre = car.TyreCompound;
 	}
 
 	private readonly TyreWeekend _tyres;
@@ -629,6 +630,7 @@ public sealed class RaceEngine : IRaceSession
 	{
 		_status.TransitionTo(RaceStatus.Racing);
 		_lightsTick = -1;
+		foreach (var car in _cars) car.StartTyre = car.TyreCompound;
 		Emit(RaceEventType.RaceStarted, $"¡Se apagan los semáforos! {_config.TotalLaps} vueltas");
 	}
 

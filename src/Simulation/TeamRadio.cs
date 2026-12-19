@@ -281,7 +281,7 @@ public sealed class TeamRadio
             if (wetness < WeatherModel.InterLimit * 0.3) s.RainSaid = false;
 
             // Tyre wear.
-            if (s.WearLevel < 1 && car.TyreWear > 0.55)
+            if (s.WearLevel < 1 && car.TyreWear > (car.TyreCompound == TyreCompound.Hard ? 0.66 : 0.55))
             {
                 if (Say(car, now, RadioSpeaker.Driver, "tyres", Pick(car, "wear1", "Los neumáticos empiezan a caer.", "Estoy perdiendo agarre atrás, las gomas bajan.", "Las delanteras empiezan a granular."),
                         false, R("CUIDA LAS GOMAS", RadioAction.Conserve), R("SIGUE ASÍ", RadioAction.None)))
@@ -320,7 +320,7 @@ public sealed class TeamRadio
             {
                 var rivalAhead = cars.FirstOrDefault(c => c.Position == car.Position - 1 && !c.Retired);
                 if (rivalAhead != null && rivalAhead.TeamId != car.TeamId && !rivalAhead.PitLane && car.TyreWear > 0.3
-                    && rivalAhead.TyreWear >= car.TyreWear - 0.05 && car.GapToCarAhead < StrategyPlanner.UndercutGain(rivalAhead.TyreWear))
+                    && rivalAhead.TyreWear >= car.TyreWear - 0.05 && car.GapToCarAhead < StrategyPlanner.UndercutGain(rivalAhead.TyreWear, rivalAhead.TyreCompound))
                 {
                     string key = $"{rivalAhead.CarId}:{car.PitStopCount}";
                     if (s.UndercutKey != key && Say(car, now, RadioSpeaker.Engineer, "undercut",

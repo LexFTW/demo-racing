@@ -210,7 +210,7 @@ public partial class RaceHud
         col.WearBar.Value = car.TyreWear;
         col.WearBar.Fill = over ? Loss : car.TyreWear > TyreModel.StopThreshold - 0.08 ? Amber : Gain;
         col.WearBar.QueueRedraw();
-        col.Note.Text = over ? $"Pasado el límite: pierde {RaceOrderCalculator.BaseLapSeconds * (1 / TyreModel.WearGrip(car.TyreWear) - 1 / TyreModel.WearGrip(TyreModel.StopThreshold)):0.0} s por vuelta."
+        col.Note.Text = over ? $"Pasado el límite: pierde {RaceOrderCalculator.BaseLapSeconds * (1 / TyreModel.WearGrip(car.TyreWear, car.TyreCompound) - 1 / TyreModel.WearGrip(TyreModel.StopThreshold, car.TyreCompound)):0.0} s por vuelta."
             : car.InGarage ? ""
             : window < 0 ? "Gomas frías: apretar ahora las granula."
             : window > 0 ? "Gomas por encima de su temperatura: se gastan más rápido."
@@ -345,8 +345,8 @@ public partial class RaceHud
         Color tagColor = Gain;
         if (rival.PitLane) { tag = "EN BOXES"; tagColor = Cyan; }
         else if (rival.TeamId == car.TeamId) tag = null;
-        else if (ahead && car.TyreWear > 0.3 && rival.TyreWear >= car.TyreWear - 0.05 && gap < StrategyPlanner.UndercutGain(rival.TyreWear)) tag = "UNDERCUT";
-        else if (!ahead && rival.TyreWear > 0.3 && car.TyreWear >= rival.TyreWear - 0.05 && gap < StrategyPlanner.UndercutGain(car.TyreWear)) { tag = "RIESGO"; tagColor = Amber; }
+        else if (ahead && car.TyreWear > 0.3 && rival.TyreWear >= car.TyreWear - 0.05 && gap < StrategyPlanner.UndercutGain(rival.TyreWear, rival.TyreCompound)) tag = "UNDERCUT";
+        else if (!ahead && rival.TyreWear > 0.3 && car.TyreWear >= rival.TyreWear - 0.05 && gap < StrategyPlanner.UndercutGain(car.TyreWear, car.TyreCompound)) { tag = "RIESGO"; tagColor = Amber; }
         var tagBox = new PanelContainer { CustomMinimumSize = new Vector2(96, 0) };
         tagBox.AddThemeStyleboxOverride("panel", Style(tag == null ? Colors.Transparent : tagColor, 4, 6, 2));
         var tl = Text(tag ?? "", _black, 12, Ink);
