@@ -39,38 +39,47 @@ public partial class RaceHud
         var panel = new PanelContainer();
         panel.AddThemeStyleboxOverride("panel", Style(CarbonDeep with { A = 0.97f }, 10, 0, 0));
         var box = Box(new VBoxContainer(), 0);
-        box.AddChild(new ColorRect { Color = F1Red, CustomMinimumSize = new Vector2(0, 6) });
+        box.AddChild(new ColorRect { Color = F1Red, CustomMinimumSize = new Vector2(0, 5) });
         var pad = new MarginContainer();
-        foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 26);
-        foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 18);
+        foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 22);
+        foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 16);
         var inner = Box(new VBoxContainer(), 12);
-        var title = Text("ESTRATEGIA DE CARRERA", _wide, 26, Colors.White);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        inner.AddChild(title);
-        var subtitle = Text($"{totalLaps} vueltas · elige neumático de salida y paradas para cada piloto", _bold, 16, Muted);
-        subtitle.HorizontalAlignment = HorizontalAlignment.Center;
-        inner.AddChild(subtitle);
-        _pickerNote = Text("", _bold, 18, Amber);
-        _pickerNote.HorizontalAlignment = HorizontalAlignment.Center;
+        var titleRow = Box(new HBoxContainer(), 10);
+        var title = Text("ESTRATEGIA DE CARRERA", _wide, 22, Colors.White);
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        titleRow.AddChild(title);
+        var lapsLabel = Text($"{totalLaps} VUELTAS", _black, 18, Muted);
+        lapsLabel.VerticalAlignment = VerticalAlignment.Center;
+        titleRow.AddChild(lapsLabel);
+        inner.AddChild(titleRow);
+        _pickerNote = Text("", _bold, 16, Amber);
         _pickerNote.Visible = false;
         inner.AddChild(_pickerNote);
 
-        var columns = Box(new HBoxContainer(), 22);
+        // The weekend's tyres as the engineer knows them (team data; sets of the first car).
+        if (states.TryGetValue(cars[0].CarId, out var first))
+        {
+            inner.AddChild(Text("NEUMÁTICOS · CUÁNTO DURA UN JUEGO NUEVO", _bold, 12, Muted));
+            var tiles = Box(new HBoxContainer(), 8);
+            for (int i = 0; i < 3; i++) tiles.AddChild(CompoundTile(first, i));
+            inner.AddChild(tiles);
+        }
+
+        var columns = Box(new HBoxContainer(), 16);
         foreach (var (carId, driver, team) in cars)
         {
             var options = optionsByCar[carId];
             double best = options.Min(o => o.Seconds);
-            var col = Box(new VBoxContainer(), 8);
+            var col = Box(new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, 6);
             var head = Box(new HBoxContainer(), 8);
             head.AddChild(new ColorRect { Color = new Color(team.Color), CustomMinimumSize = new Vector2(5, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
-            head.AddChild(Text(Surname(driver).ToUpperInvariant(), _black, 22, Colors.White));
+            head.AddChild(Text(Surname(driver).ToUpperInvariant(), _black, 20, Colors.White));
             col.AddChild(head);
-            if (states.TryGetValue(carId, out var state)) col.AddChild(TyreLifeTable(state));
             var group = new ButtonGroup();
             for (int i = 0; i < options.Count; i++)
             {
                 var option = options[i];
-                var button = OptionButton(option, option.Seconds - best, i == 0, group);
+                var button = OptionButton(option, option.Seconds - best, i == 0, group, totalLaps);
                 button.ButtonPressed = i == 0;
                 button.Toggled += on => { if (on) _picked[carId] = option; };
                 col.AddChild(button);
@@ -85,12 +94,9 @@ public partial class RaceHud
             var chosen = new Dictionary<string, StrategyOption>(_picked);
             CloseStrategyPicker();
             StrategyConfirmed?.Invoke(chosen);
-        }, 360);
+        }, 340);
         go.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         inner.AddChild(go);
-        var hint = Text("Podrás ajustar las paradas durante la carrera en la pestaña ESTRATEGIA.", _semi, 14, Muted);
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
-        inner.AddChild(hint);
 
         pad.AddChild(inner);
         box.AddChild(pad);
@@ -124,78 +130,35 @@ public partial class RaceHud
         _pickerNote.Visible = text.Length > 0;
     }
 
-    private Button OptionButton(StrategyOption option, double delta, bool recommended, ButtonGroup group)
+    /// <summary>A strategy as a flat card: name and time against the best, and the race as stints.</summary>
+    private Button OptionButton(StrategyOption option, double delta, bool recommended, ButtonGroup group, int totalLaps)
     {
-        var b = new Button { ToggleMode = true, ButtonGroup = group, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(380, 92) };
-        b.AddThemeStyleboxOverride("normal", Style(CarbonRow, 8, 0, 0));
-        b.AddThemeStyleboxOverride("hover", Style(CarbonRow.Lightened(0.08f), 8, 0, 0));
-        b.AddThemeStyleboxOverride("pressed", Style(CarbonRow.Lightened(0.05f), 8, 0, 0, F1Red));
-        b.AddThemeStyleboxOverride("hover_pressed", Style(CarbonRow.Lightened(0.1f), 8, 0, 0, F1Red));
+        var b = new Button { ToggleMode = true, ButtonGroup = group, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(400, 84) };
+        b.AddThemeStyleboxOverride("normal", Style(CarbonRow, 6, 0, 0));
+        b.AddThemeStyleboxOverride("hover", Style(CarbonRow.Lightened(0.06f), 6, 0, 0));
+        b.AddThemeStyleboxOverride("pressed", Style(CarbonRow.Lightened(0.04f), 6, 0, 0, F1Red));
+        b.AddThemeStyleboxOverride("hover_pressed", Style(CarbonRow.Lightened(0.08f), 6, 0, 0, F1Red));
         var pad = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         pad.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 14);
-        foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 10);
-        var v = Box(new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 4);
-
+        foreach (var side in new[] { "left", "right" }) pad.AddThemeConstantOverride($"margin_{side}", 12);
+        foreach (var side in new[] { "top", "bottom" }) pad.AddThemeConstantOverride($"margin_{side}", 8);
+        var v = Box(new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 2);
         var top = Box(new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }, 6);
-        foreach (var compound in new[] { option.Start }.Concat(option.Stops.Select(s => s.Compound)))
-            top.AddChild(TyreChip(compound));
-        var name = Text(option.Name, _black, 18, Colors.White);
-        name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        name.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-        top.AddChild(new Control { CustomMinimumSize = new Vector2(6, 0), MouseFilter = Control.MouseFilterEnum.Ignore });
-        top.AddChild(name);
-        var deltaLabel = recommended
-            ? Text("RECOMENDADA", _black, 15, Gain)
-            : delta < 0.05 ? Text("MISMO TIEMPO", _bold, 15, Gain)
-            : Text($"+{delta:0.0} s", _bold, 16, delta < 5 ? TyreMedium : Loss);
-        deltaLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        string name = option.Stops.Count == 0 && WeatherModel.IsWetTyre(option.Start) ? $"{option.Name} · A SECO AL SECARSE" : option.Name;
+        var nameLabel = Text(name, _black, 16, Colors.White);
+        nameLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        top.AddChild(nameLabel);
+        var deltaLabel = recommended ? Text("RECOMENDADA", _black, 14, Gain)
+            : delta < 0.05 ? Text("MISMO TIEMPO", _black, 14, Gain)
+            : Text($"+{delta:0.0} s", _black, 15, delta < 5 ? TyreMedium : Loss);
         top.AddChild(deltaLabel);
         v.AddChild(top);
-
-        string laps = string.Join(" · ", option.Stops.Select(s => $"box V.{s.Lap} → {TyreName(s.Compound).ToLowerInvariant()}"));
-        if (option.Stops.Count == 0)
-            laps = WeatherModel.IsWetTyre(option.Start) ? "cambio a seco cuando se seque la pista" : "sin paradas";
-        var detail = Text($"Sale con {TyreName(option.Start).ToLowerInvariant()} · {laps}", _semi, 14, Muted);
-        detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        v.AddChild(detail);
+        var stints = new StintBar { CustomMinimumSize = new Vector2(0, 46), Font = _bold, HideLap = true, MouseFilter = Control.MouseFilterEnum.Ignore };
+        stints.Set(totalLaps, totalLaps + 1, option.Start, option.Stops, 0, option.Start); // drawn as "done": full colour
+        v.AddChild(stints);
         pad.AddChild(v);
         b.AddChild(pad);
         return b;
-    }
-
-    /// <summary>
-    /// What the engineer knows of each dry compound: how many laps a new set lasts (a range while he lacks
-    /// practice data), how much data there is, and the sets left.
-    /// </summary>
-    private Control TyreLifeTable(RaceCarState car)
-    {
-        var table = Box(new VBoxContainer(), 3);
-        for (int i = 0; i < 3; i++)
-        {
-            var c = TyreWeekend.Dry[i];
-            var row = Box(new HBoxContainer(), 8);
-            row.AddChild(TyreChip(c));
-            var life = Text(LifeRange(car, i), _bold, 16, Colors.White);
-            life.CustomMinimumSize = new Vector2(150, 0);
-            life.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-            row.AddChild(life);
-            double data = car.TyreData is { Length: 3 } d ? d[i] : 0;
-            var dataLabel = Text(data >= 0.999 ? "DATOS COMPLETOS" : data <= 0.001 ? "SIN DATOS" : $"DATOS {data * 100:0}%", _bold, 13,
-                data >= 0.999 ? Gain : data <= 0.001 ? Loss : TyreMedium);
-            dataLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            dataLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-            row.AddChild(dataLabel);
-            int sets = car.SetsLeft is { Length: 3 } s ? s[i] : -1;
-            if (sets >= 0)
-            {
-                var setsLabel = Text($"{sets} {(sets == 1 ? "JUEGO" : "JUEGOS")}", _bold, 13, sets == 0 ? Loss : Muted);
-                setsLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-                row.AddChild(setsLabel);
-            }
-            table.AddChild(row);
-        }
-        return table;
     }
 
     /// <summary>"20–26 vueltas", or "24 vueltas" when the engineer is sure.</summary>

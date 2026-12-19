@@ -332,6 +332,10 @@ public partial class RaceHud
 public partial class StintBar : Control
 {
     public Font? Font { get; set; }
+    /// <summary>Laps where the next stop costs little (drawn as an amber band), null = none.</summary>
+    public (int From, int To)? Window { get; set; }
+    /// <summary>Hide the current-lap marker (before the start).</summary>
+    public bool HideLap { get; set; }
     private int _total = 1, _lap = 1, _done;
     private TyreCompound _start;
     private IReadOnlyList<PlannedStop> _plan = Array.Empty<PlannedStop>();
@@ -382,9 +386,15 @@ public partial class StintBar : Control
                     DrawString(Font, new Vector2((x0 + x1 - size.X) / 2, top + h - 5), letter, HorizontalAlignment.Left, -1, 14, Colors.Black);
             }
         }
+        if (Window is { } win && win.To >= win.From)
+        {
+            float a0 = X(win.From - 1), a1 = Mathf.Max(a0 + 4, X(win.To));
+            DrawRect(new Rect2(a0, top - 3, a1 - a0, h + 6), new Color(1, 0.77f, 0, 0.28f));
+            DrawRect(new Rect2(a0, top - 3, a1 - a0, h + 6), new Color(1, 0.77f, 0, 0.9f), false, 2);
+        }
         // Current lap marker and lap numbers under the bar.
         float xl = X(_lap - 0.5f);
-        DrawRect(new Rect2(xl - 1.5f, 0, 3, h + 8), Colors.White);
+        if (!HideLap) DrawRect(new Rect2(xl - 1.5f, 0, 3, h + 8), Colors.White);
         if (Font != null)
         {
             DrawString(Font, new Vector2(0, top + h + 16), "V1", HorizontalAlignment.Left, -1, 13, new Color(1, 1, 1, 0.6f));
