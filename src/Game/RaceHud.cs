@@ -456,11 +456,7 @@ public partial class RaceHud : CanvasLayer
         h.AddThemeConstantOverride("h_separation", 8);
         h.AddThemeConstantOverride("v_separation", 8);
         // Camera (cycles: car, onboard, TV, map) and the side panels, out of the bottom bar.
-        _cameraPill = Pill("CÁMARA: TV", () =>
-        {
-            int i = Array.IndexOf(CameraCycle, _cameraMode);
-            CameraSelected?.Invoke(CameraCycle[(i + 1) % CameraCycle.Length]);
-        }, 230);
+        _cameraPill = Pill("CÁMARA: TV", NextCamera, 230);
         h.AddChild(_cameraPill);
         _panelsPill = Pill("PANELES: SÍ", () => { _menu.Visible = false; TogglePanels(); }, 230);
         h.AddChild(_panelsPill);
