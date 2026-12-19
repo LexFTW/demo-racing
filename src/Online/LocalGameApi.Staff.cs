@@ -135,6 +135,8 @@ public sealed partial class LocalGameApi
     private static void Sign(LeagueTeamResponse team, LeagueStaffMarketItemResponse staff, long salary, int seasons, StaffAssignment assignment)
     {
         staff.LeagueTeamId = team.Id;
+        // Signed: the contest for him is over; when he is free again it is a new one.
+        staff.Signings++;
         staff.Contract = new StaffContract { Salary = salary, Seasons = seasons };
         staff.Assignment = assignment;
         if (!team.StaffIds.Contains(staff.Id)) team.StaffIds.Add(staff.Id);
@@ -181,7 +183,11 @@ public sealed partial class LocalGameApi
         if (existing != null)
         {
             if (existing.Status == "REJECTED") return Done(Conflict<StaffNegotiationResponse>("Rompió las negociaciones con tu equipo"));
-            if (existing.Status == "OPEN") return Done(ApiResult<StaffNegotiationResponse>.Ok(existing));
+            if (existing.Status == "OPEN")
+            {
+                existing.ContestId = staff.ContestId;
+                return Done(ApiResult<StaffNegotiationResponse>.Ok(existing));
+            }
             _s.Negotiations.Remove(existing);
         }
         int overall = StaffOverall(staff.Role, staff.Stats);
@@ -193,6 +199,7 @@ public sealed partial class LocalGameApi
             LeagueId = leagueId,
             LeagueTeamId = leagueTeamId,
             LeagueStaffId = staff.Id,
+            ContestId = staff.ContestId,
             Status = "OPEN",
             Patience = NegotiationPatience,
             Expectation = new StaffExpectation

@@ -900,7 +900,8 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
-    // «Cronómetro a ciegas»: one attempt per team, a target per negotiation, priority by the smallest difference.
+    // «Cronómetro a ciegas»: the shared negotiation of a free staff member, one attempt per team, a target
+    // per negotiation, priority by the smallest difference.
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var store = new MemoryStore();
     var api = new LocalGameApi(store) { Clock = () => now };
@@ -908,29 +909,51 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     var l = api.CreateLeague(new CreateLeagueRequest { Name = "Liga cronómetro", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
     var ts = api.GetLeagueTeams(l.Id).Result.Value!;
     api.AssignPlayer(l.Id, ts[0].Id, me.UserId).Wait();
-    Check(api.GetBlindTimer(l.Id, "neg-1", ts[0].Id).Result.Value!.TargetMs == 10_000 && api.SetBlindTimerTarget(l.Id, "neg-2", 7_500).Result.Value!.TargetMs == 7_500
-        && api.SetBlindTimerTarget(l.Id, "neg-2", 500).Result.IsFailure, "the target is 10 s by default and can be set per negotiation (within limits)");
+    api.FillWithBots(l.Id).Wait();
+    api.StartLeague(l.Id).Wait();
+    var free = api.GetStaffMarket(l.Id).Result.Value!.Where(x => x.LeagueTeamId == null).ToList();
+    var s1 = free[0]; var s2 = free[1]; var s3 = free[2];
+    string c1 = s1.ContestId;
+    var opened = api.OpenNegotiation(l.Id, ts[0].Id, s1.Id).Result.Value!;
+    Check(c1 == StaffContest.Id(s1.Id, s1.Signings) && c1 != s2.ContestId && opened.ContestId == c1 && opened.Id != c1,
+        $"each free staff member has one shared negotiation id ({c1}), the same in every team's own negotiation with him");
+    Check(api.GetBlindTimer(l.Id, "neg-1", ts[0].Id).Result.IsFailure && api.SubmitBlindTimer(l.Id, ts[0].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = 9000 }).Result.IsFailure,
+        "an id that isn't a staff member's negotiation is refused");
+    Check(api.GetBlindTimer(l.Id, c1, ts[0].Id).Result.Value!.TargetMs == 10_000 && api.SetBlindTimerTarget(l.Id, s2.ContestId, 7_500).Result.Value!.TargetMs == 7_500
+        && api.SetBlindTimerTarget(l.Id, s2.ContestId, 500).Result.IsFailure, "the target is 10 s by default and can be set per negotiation (within limits)");
     int[] played = { 10_400, 9_874, 10_126, 11_500 };
     for (int i = 0; i < played.Length; i++)
     {
         now = now.AddSeconds(30);
-        api.SubmitBlindTimer(l.Id, ts[i].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = played[i] }).Wait();
+        api.SubmitBlindTimer(l.Id, ts[i].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = played[i] }).Wait();
     }
-    var second = api.SubmitBlindTimer(l.Id, ts[1].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result;
-    var order = api.GetNegotiationPriority(l.Id, "neg-1").Result.Value!;
+    var second = api.SubmitBlindTimer(l.Id, ts[1].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result;
+    var order = api.GetNegotiationPriority(l.Id, c1).Result.Value!;
     Check(second.IsFailure && order.Count == 4 && order.Select(o => o.LeagueTeamId).SequenceEqual(new[] { ts[1].Id, ts[2].Id, ts[0].Id, ts[3].Id })
-        && order[0].DiffMs == 126 && order[0].Priority == 1 && order[1].DiffMs == 126,
+        && order[0].DiffMs == 126 && order[0].Priority == 1 && order[1].DiffMs == 126 && api.StaffNegotiationPriority(l.Id, s1.Id).Count == 4,
         $"priority: smallest difference first, the earlier attempt first on a tie, one attempt per team ({string.Join(", ", order.Select(o => $"{o.ElapsedMs}→{o.DiffMs}"))})");
-    var mine = api.GetBlindTimer(l.Id, "neg-1", ts[0].Id).Result.Value!;
+    var mine = api.GetBlindTimer(l.Id, c1, ts[0].Id).Result.Value!;
     Check(mine.YourAttempt?.ElapsedMs == 10_400 && mine.YourAttempt.PlayerId == me.UserId && mine.Attempts == 4 && mine.YourAttempt.CreatedAt.Length > 0
-        && api.SetBlindTimerTarget(l.Id, "neg-1", 8_000).Result.IsFailure,
+        && api.SetBlindTimerTarget(l.Id, c1, 8_000).Result.IsFailure,
         "an attempt keeps the player, team, time, difference and date; the target is fixed once someone has played");
-    Check(api.SubmitBlindTimer(l.Id, ts[4].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = 120 }).Result.IsFailure
-        && api.SubmitBlindTimer(l.Id, ts[4].Id, "neg-3", new BlindTimerAttemptRequest { ElapsedMs = 7_500 }).Result.IsSuccess
-        && api.SubmitBlindTimer(l.Id, ts[4].Id, "neg-2", new BlindTimerAttemptRequest { ElapsedMs = 7_400 }).Result.Value!.DiffMs == 100,
-        "a time under 0.3 s is refused, each negotiation is its own contest, and its target counts");
+    Check(api.SubmitBlindTimer(l.Id, ts[4].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 120 }).Result.IsFailure
+        && api.SubmitBlindTimer(l.Id, ts[4].Id, s3.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 7_500 }).Result.IsSuccess
+        && api.SubmitBlindTimer(l.Id, ts[4].Id, s2.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 7_400 }).Result.Value!.DiffMs == 100,
+        "a time under 0.3 s is refused, each staff member is his own contest, and its target counts");
+    // Signing him ends that negotiation; free again later, he is a new one.
+    var e = opened.Expectation;
+    var signed = api.Propose(l.Id, ts[0].Id, opened.Id, new ProposalRequest { Salary = e.BaseWeeklySalary, Seasons = e.PreferredSeasons, Assignment = e.PreferredAssignment! }).Result.Value!;
+    var after = api.GetStaffMarket(l.Id).Result.Value!.First(x => x.Id == s1.Id);
+    bool closed = api.SubmitBlindTimer(l.Id, ts[5].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result.IsFailure;
+    api.FireStaff(l.Id, ts[0].Id, s1.Id).Wait();
+    var again = api.GetStaffMarket(l.Id).Result.Value!.First(x => x.Id == s1.Id);
+    Check(signed.Outcome.Kind == "accepted" && closed && after.ContestId != c1 && again.ContestId == after.ContestId
+        && api.SubmitBlindTimer(l.Id, ts[5].Id, again.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result.IsSuccess
+        && api.GetNegotiationPriority(l.Id, c1).Result.Value!.Count == 4,
+        $"signing ends the negotiation (its attempts stay); free again, he is a new one ({again.ContestId})");
     var reloaded = new LocalGameApi(store);
-    Check(reloaded.GetNegotiationPriority(l.Id, "neg-1").Result.Value!.Count == 4, "attempts survive a restart");
+    Check(reloaded.GetNegotiationPriority(l.Id, c1).Result.Value!.Count == 4
+        && reloaded.GetStaffMarket(l.Id).Result.Value!.First(x => x.Id == s1.Id).ContestId == again.ContestId, "attempts and negotiation ids survive a restart");
 }
 
 {

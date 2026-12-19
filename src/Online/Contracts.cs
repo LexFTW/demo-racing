@@ -318,6 +318,13 @@ public sealed class StaffMemberResponse
 public sealed class LeagueStaffMarketItemResponse
 {
     public string Id { get; set; } = "";
+    /// <summary>Times this member has been signed in the league (each time he is free again, a new contest).</summary>
+    public int Signings { get; set; }
+    /// <summary>
+    /// The negotiation shared by every team that wants him while he is free: the id of its «Cronómetro a
+    /// ciegas» (who negotiates first). It changes each time he signs for someone.
+    /// </summary>
+    public string ContestId => StaffContest.Id(Id, Signings);
     public string StaffId { get; set; } = "";
     public string LeagueId { get; set; } = "";
     public string Role { get; set; } = StaffRole.RaceEngineer;
@@ -360,6 +367,8 @@ public sealed class StaffNegotiationResponse
     public string LeagueId { get; set; } = "";
     public string LeagueTeamId { get; set; } = "";
     public string LeagueStaffId { get; set; } = "";
+    /// <summary>The shared negotiation for this member (see <see cref="LeagueStaffMarketItemResponse.ContestId"/>).</summary>
+    public string ContestId { get; set; } = "";
     /// <summary>OPEN, ACCEPTED or REJECTED.</summary>
     public string Status { get; set; } = "OPEN";
     public int Patience { get; set; }
@@ -1262,4 +1271,24 @@ public sealed class TeamMessageEffect
 public sealed class AnswerMessageRequest
 {
     public string OptionId { get; set; } = "";
+}
+
+/// <summary>
+/// Ids of the shared negotiations (the contests every interested team joins): "staff:{leagueStaffId}:{n}",
+/// where n is how many times that staff member has signed before (a new contest each time he is free).
+/// </summary>
+public static class StaffContest
+{
+    public const string Prefix = "staff:";
+
+    public static string Id(string leagueStaffId, int signings) => $"{Prefix}{leagueStaffId}:{signings}";
+
+    /// <summary>The staff member and listing a contest id names (null if it is not a staff contest).</summary>
+    public static (string LeagueStaffId, int Signings)? Parse(string contestId)
+    {
+        if (!contestId.StartsWith(Prefix, System.StringComparison.Ordinal)) return null;
+        int colon = contestId.LastIndexOf(':');
+        if (colon <= Prefix.Length || !int.TryParse(contestId[(colon + 1)..], out int n)) return null;
+        return (contestId[Prefix.Length..colon], n);
+    }
 }

@@ -3,8 +3,8 @@ namespace DemoRacing.Online;
 // ---------- «Cronómetro a ciegas» (blind timer): the mini-game that decides negotiation priority ----------
 //
 // Each manager counts a target time (10 s by default) without seeing a clock; whoever stops closest to it
-// negotiates first. One attempt per team and negotiation. The negotiation id is whatever the caller uses to
-// name the contest (e.g. a staff member on the market everybody wants).
+// negotiates first. One attempt per team and negotiation. The negotiation id is shared by every team: the
+// staff member's ContestId (StaffContest.Id), new each time he is free on the market.
 
 /// <summary>A blind-timer contest: its target and, for the team that asked, its own attempt.</summary>
 public sealed class BlindTimerChallengeResponse

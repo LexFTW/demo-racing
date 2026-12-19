@@ -9,8 +9,8 @@ namespace DemoRacing.Game.Menu;
 /// with that negotiation's target, sends the attempt and hands the saved attempt back. A team that has
 /// already played sees its result again (no second attempt). <see cref="Practice"/> plays without saving.
 /// <code>
-/// await BlindTimerFlow.Play(Menu, leagueId, myTeamId, negotiationId, attempt => { ... });
-/// var order = await Menu.Api.GetNegotiationPriority(leagueId, negotiationId); // who negotiates first
+/// await BlindTimerFlow.PlayForStaff(Menu, leagueId, myTeamId, staffMember, attempt => { ... });
+/// var order = await Menu.Api.GetNegotiationPriority(leagueId, staffMember.ContestId); // who negotiates first
 /// </code>
 /// </summary>
 public static class BlindTimerFlow
@@ -43,6 +43,10 @@ public static class BlindTimerFlow
         };
         menu.OpenFullScreen(game);
     }
+
+    /// <summary>The contest for a staff member on the market (his shared negotiation, <see cref="LeagueStaffMarketItemResponse.ContestId"/>).</summary>
+    public static Task PlayForStaff(MainMenu menu, string leagueId, string leagueTeamId, LeagueStaffMarketItemResponse staff, Action<BlindTimerAttemptResponse>? done = null) =>
+        Play(menu, leagueId, leagueTeamId, staff.ContestId, done);
 
     /// <summary>The game alone, nothing saved, with OTRA VEZ to try again.</summary>
     public static void Practice(MainMenu menu, double targetSeconds = 10)
