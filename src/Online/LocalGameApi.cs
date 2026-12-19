@@ -470,6 +470,37 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         if (league.Status == LeagueStatus.Waiting && league.Players.Count >= league.MaxPlayers && StartBlocker(league) == null) Begin(league);
     }
 
+    /// <summary>
+    /// Deletes a league on the device with everything in it: its teams and their cars, parts, projects,
+    /// sponsors, staff and messages, the drivers, auctions, races, history, votes, transfers and offers.
+    /// </summary>
+    public Task<ApiResult<bool>> DeleteLeague(string leagueId)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<bool>("Liga"));
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == leagueId).Select(t => t.Id).ToHashSet();
+        _s.Leagues.Remove(league);
+        _s.Extras.RemoveAll(x => x.LeagueId == leagueId);
+        _s.LeagueTeams.RemoveAll(t => t.LeagueId == leagueId);
+        _s.Staff.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Negotiations.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Drivers.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Auctions.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Races.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Parts.RemoveAll(x => teams.Contains(x.LeagueTeamId));
+        _s.Projects.RemoveAll(x => teams.Contains(x.Public.LeagueTeamId));
+        _s.EraVotes.RemoveAll(x => x.LeagueId == leagueId);
+        _s.History.RemoveAll(x => x.LeagueId == leagueId);
+        _s.SponsorContracts.RemoveAll(x => teams.Contains(x.LeagueTeamId));
+        _s.SponsorOffers.RemoveAll(x => teams.Contains(x.LeagueTeamId));
+        _s.Transfers.RemoveAll(x => teams.Contains(x.FromLeagueTeamId) || teams.Contains(x.ToLeagueTeamId));
+        _s.Messages.RemoveAll(x => x.Message.LeagueId == leagueId);
+        _s.DriverOffers.RemoveAll(x => x.LeagueId == leagueId);
+        _live.Remove(leagueId);
+        Commit();
+        return Done(ApiResult<bool>.Ok(true));
+    }
+
     public Task<ApiResult<LeagueResponse>> StartLeague(string leagueId)
     {
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);

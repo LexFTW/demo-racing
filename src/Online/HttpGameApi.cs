@@ -75,6 +75,8 @@ public sealed class HttpGameApi : IGameApi
     public Task<ApiResult<List<ParticipantResponse>>> GetParticipants(string leagueId) => Send<List<ParticipantResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/participants");
     public Task<ApiResult<LeagueResponse>> AddParticipant(string leagueId, AddParticipantRequest req) => Send<LeagueResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/participants", req);
     public Task<ApiResult<LeagueResponse>> JoinByCode(AddParticipantRequest req) => Send<LeagueResponse>(HttpMethod.Post, "/leagues/join", req);
+    public Task<ApiResult<bool>> DeleteLeague(string leagueId) =>
+        Task.FromResult(ApiResult<bool>.Fail("Forbidden", "Las ligas online no se pueden borrar desde el juego", 403));
     public Task<ApiResult<LeagueResponse>> StartLeague(string leagueId) => Send<LeagueResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/start");
     public Task<ApiResult<List<LeagueDriverResponse>>> GetLeagueDrivers(string leagueId) => Send<List<LeagueDriverResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/drivers");
     public Task<ApiResult<LeagueDriverResponse>> TrainDriver(string leagueId, string driverId, TrainDriverRequest req) => Send<LeagueDriverResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/drivers/{E(driverId)}/train", req);

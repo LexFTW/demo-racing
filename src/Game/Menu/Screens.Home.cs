@@ -144,7 +144,20 @@ public partial class HomeScreen : MenuScreen
             scroll.AddChild(strip);
             row.AddChild(scroll);
         }
-        foreach (var c in _cards) strip.AddChild(LeagueCard(c, _cards.Count <= 3));
+        foreach (var c in _cards)
+        {
+            var card = LeagueCard(c, _cards.Count <= 3);
+            if (!Menu.Api.IsLocal) { strip.AddChild(card); continue; }
+            // Offline: the league lives on this device, so it can be deleted.
+            var col = Ui.VBox(10);
+            col.SizeFlagsHorizontal = card.SizeFlagsHorizontal;
+            col.SizeFlagsVertical = SizeFlags.ExpandFill;
+            col.AddChild(card);
+            var delete = Ui.Button("BORRAR LIGA", () => ConfirmDelete(c.League), Ui.Variant.Ghost, 0, 56);
+            delete.AddThemeColorOverride("font_color", Ui.Danger);
+            col.AddChild(delete);
+            strip.AddChild(col);
+        }
 
         var side = Ui.VBox(18, row);
         side.CustomMinimumSize = new Vector2(380, 0);
@@ -301,6 +314,29 @@ public partial class HomeScreen : MenuScreen
         b.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         v.AddChild(b);
         return card;
+    }
+
+    /// <summary>Asks before deleting an offline league (it can't be undone).</summary>
+    private void ConfirmDelete(LeagueResponse league)
+    {
+        var v = Ui.VBox(18);
+        var text = Ui.Paragraph($"Se borrará «{league.Name}» de este dispositivo con todo lo que tiene: temporadas, resultados, pilotos, coches y personal. No se puede deshacer.");
+        v.AddChild(text);
+        var row = Ui.HBox(16, v);
+        var cancel = Ui.Button("CANCELAR", () => Menu.CloseDialog(), Ui.Variant.Secondary, 0, 70);
+        cancel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(cancel);
+        var ok = Ui.Button("BORRAR", async () =>
+        {
+            Menu.CloseDialog();
+            var result = await Menu.Api.DeleteLeague(league.Id);
+            if (!result.IsSuccess) { Menu.Toast(result.Error?.Message ?? "No se ha podido borrar la liga", MainMenu.ToastKind.Error); return; }
+            Menu.Toast($"Liga «{league.Name}» borrada", MainMenu.ToastKind.Success);
+            await Refresh();
+        }, Ui.Variant.Danger, 0, 70);
+        ok.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(ok);
+        Menu.OpenDialog(v, 760, "¿Borrar la liga?");
     }
 
     private void OpenJoin()

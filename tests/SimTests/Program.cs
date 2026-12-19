@@ -900,6 +900,33 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
+    // Offline leagues can be deleted, with everything in them; another league is left alone.
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-del", "Alexis");
+    LeagueResponse Make(string name)
+    {
+        var l = api.CreateLeague(new CreateLeagueRequest { Name = name, MaxPlayers = 4, OwnerId = me.UserId, Calendar = new() { "bahrain-circuit", "spa-circuit" },
+            RaceWeekdays = new() { 0 }, RaceHour = 20, AuctionDays = 1, StaffDays = 1, PreseasonDays = 2 }).Result.Value!;
+        var t = api.GetLeagueTeams(l.Id).Result.Value!.First();
+        api.AssignPlayer(l.Id, t.Id, me.UserId).Wait();
+        api.StartLeague(l.Id).Wait();
+        return l;
+    }
+    var gone = Make("Liga a borrar");
+    var kept = Make("Liga que queda");
+    for (int i = 0; i < 12; i++) { now = now.AddDays(1); api.GetLeague(gone.Id).Wait(); api.GetLeague(kept.Id).Wait(); }
+    var teamsGone = api.Snapshot.LeagueTeams.Where(t => t.LeagueId == gone.Id).Select(t => t.Id).ToHashSet();
+    bool deleted = api.DeleteLeague(gone.Id).Result.IsSuccess;
+    var snap = api.Snapshot;
+    bool clean = !snap.Leagues.Any(l => l.Id == gone.Id) && !snap.LeagueTeams.Any(t => t.LeagueId == gone.Id) && !snap.Drivers.Any(d => d.LeagueId == gone.Id)
+        && !snap.Races.Any(r => r.LeagueId == gone.Id) && !snap.Parts.Any(p => teamsGone.Contains(p.LeagueTeamId)) && !snap.Messages.Any(m => m.Message.LeagueId == gone.Id);
+    bool other = snap.Leagues.Any(l => l.Id == kept.Id) && snap.LeagueTeams.Any(t => t.LeagueId == kept.Id) && snap.Drivers.Any(d => d.LeagueId == kept.Id);
+    Check(deleted && clean && other && api.GetLeague(gone.Id).Result.IsFailure && api.DeleteLeague(gone.Id).Result.IsFailure,
+        "an offline league is deleted with everything in it (the other league stays)");
+}
+
+{
     // Race direction: contacts in battles, investigations, verdicts and penalties at the flag.
     int investigations = 0, penalties = 0, decided = 0, races = 0;
     bool reordered = false;
