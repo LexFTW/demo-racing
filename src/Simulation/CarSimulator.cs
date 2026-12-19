@@ -115,6 +115,9 @@ public sealed class CarSimulator
 
 	private readonly TrafficModel _traffic;
 
+	/// <summary>Race stops: fits a set of this compound from the car's weekend sets.</summary>
+	public Action<RaceCarState, TyreCompound>? FitTyres { get; set; }
+
 	/// <summary>Pace on an out-lap or in-lap against a lap on the attack (timed sessions).</summary>
 	public const double SlowLapPace = 0.7;
 	/// <summary>Out-lap with the aggressive preparation (pushing to warm the tyres harder).</summary>
@@ -367,6 +370,7 @@ public sealed class CarSimulator
 			{
 				car.Status = CarStatus.Finished;
 				car.FinishOrder = ++_finishCount;
+				car.FinishTime = _clock;
 				car.Progress = 0;
 				car.Speed = 0;
 			}
@@ -587,7 +591,12 @@ public sealed class CarSimulator
 				if (state.DwellRemaining <= 0)
 				{
 					state.Phase = PitPhase.Exiting;
-					if (!state.FromGarage) TyreModel.Fit(car, car.NextCompound, TyreModel.ColdOffset);
+					if (!state.FromGarage)
+					{
+						// The race takes the set from the car's weekend sets (the engine's), else a fresh one.
+						if (FitTyres != null && !TimedSession) FitTyres(car, car.NextCompound);
+						else TyreModel.Fit(car, car.NextCompound, TyreModel.ColdOffset);
+					}
 					state.FromGarage = false;
 					car.PitRequested = false;
 				}

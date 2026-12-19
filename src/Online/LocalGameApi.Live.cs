@@ -127,6 +127,7 @@ public sealed partial class LocalGameApi
             SkillScale = era.DriverScale,
             Failures = LeagueRaceSetup.Failures(cars, seed, LeagueRaceSetup.TotalLaps),
             Crew = LeagueRaceSetup.Crew(cars),
+            TyreSets = LeagueRaceSetup.WeekendSets(cars, track.TyreEnergy),
             Managed = managed,
             Seen = seen,
         };
@@ -165,7 +166,7 @@ public sealed partial class LocalGameApi
         w.Humans = w.Seen.Where(kv => Clock() - kv.Value < LivePresence).Select(kv => kv.Key).ToHashSet();
         bool race = stage == SessionType.Race;
         w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, LeagueRaceSetup.TotalLaps, "", stage,
-            race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, race ? w.TyreSets : null, null, null,
+            race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, w.TyreSets, null, null,
             race ? w.Failures : null, w.Humans, w.Crew), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));
         w.Engine.SnapshotPublished += s => w.Last = s;
@@ -235,6 +236,7 @@ public sealed partial class LocalGameApi
         {
             case SessionType.Practice:
                 w.Setup = w.Engine.SetupByCar();
+                w.TyreSets = w.Engine.TyreSetsByCar();
                 Break(w, PracticeBreakSeconds, "La clasificación empieza en", () => NewSession(w, SessionType.Qualifying));
                 break;
             case SessionType.Qualifying:

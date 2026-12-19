@@ -213,6 +213,8 @@ public sealed class LeagueTeamResponse
     public string ChiefFocus { get; set; } = WeekendPlan.Current;
     /// <summary>Days into the next-era focus (the current designs move every other day).</summary>
     public int FocusDays { get; set; }
+    /// <summary>The split of dry sets for the next Grand Prix [soft, medium, hard] (null = the engineer's).</summary>
+    public int[]? TyreAllocation { get; set; }
 }
 
 /// <summary>The weekend decisions of a team's staff.</summary>
@@ -227,6 +229,14 @@ public static class WeekendPlan
     public const string Current = "CURRENT";
     /// <summary>The chiefs work on next era's car: free transition work, the current designs at half speed.</summary>
     public const string NextEra = "NEXT_ERA";
+}
+
+/// <summary>Body of PUT /leagues/{id}/teams/{teamId}/tyres: the dry sets for the next Grand Prix.</summary>
+public sealed class TyreAllocationRequest
+{
+    public int Soft { get; set; }
+    public int Medium { get; set; }
+    public int Hard { get; set; }
 }
 
 /// <summary>Body of PUT /leagues/{id}/teams/{teamId}/weekend-plan (null = leave as is).</summary>
@@ -940,6 +950,8 @@ public sealed class LeagueCarResponse
     public LiveryResponse? Livery { get; set; }
     /// <summary>The car's race engineer and the team's pit crew on race day (null = the average crew).</summary>
     public Simulation.CarCrew? Crew { get; set; }
+    /// <summary>The team's split of dry sets for this Grand Prix [soft, medium, hard] (null = the computer's).</summary>
+    public int[]? TyreAllocation { get; set; }
 }
 
 public sealed class DevelopmentResponse

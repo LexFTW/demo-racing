@@ -154,6 +154,7 @@ public sealed partial class LocalGameApi
                     Sponsors = ContractsOf(team.Id).ToDictionary(c => c.Slot, c => c.SponsorId),
                     Livery = team.Livery,
                     Crew = CrewOf(team, slot),
+                    TyreAllocation = team.TyreAllocation,
                 });
             }
         }

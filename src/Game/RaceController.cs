@@ -330,7 +330,8 @@ public partial class RaceController : Node3D
     {
         _grid = null;
         _setup = null;
-        _tyreSets = null;
+        // The weekend's tyres: the split each league team chose (the computer's for the rest).
+        _tyreSets = LeagueRaceSetup.WeekendSets(Menu.GameSession.Cars, TrackLibrary.Get(TrackId).TyreEnergy);
         StartSession(SessionType.Practice);
     }
 
@@ -351,6 +352,7 @@ public partial class RaceController : Node3D
         {
             case SessionType.Practice:
                 _setup = _engine.SetupByCar();
+                _tyreSets = _engine.TyreSetsByCar();
                 StartSession(SessionType.Qualifying);
                 break;
             case SessionType.Qualifying:
@@ -398,7 +400,7 @@ public partial class RaceController : Node3D
         else
         {
             var engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
-                session == SessionType.Race ? _tyreSets : null, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null,
+                _tyreSets, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null,
                 Crew: LeagueRaceSetup.Crew(Menu.GameSession.Cars)), track);
             engine.SnapshotPublished += OnSnapshot;
             engine.EventRaised += OnEvent;

@@ -726,6 +726,15 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Neumáticos del fin de semana (como en Motorsport Manager)
+
+Antes de cada Gran Premio cada equipo reparte **10 juegos de seco** entre blando, medio y duro (tarjeta del Próximo Gran Premio en el Paddock › ELEGIR; si no lo tocas vale el del ingeniero, que pone más blandos donde las gomas cuestan de calentar y más duros donde se recalientan). Los de lluvia van aparte (4 intermedios y 3 de lluvia extrema). Código: `Simulation/QualifyingTyres.cs` (`TyreAllocation`), `LeagueRaceSetup.WeekendSets`, `PUT /leagues/{id}/teams/{teamId}/tyres`.
+
+- Libres, clasificación y carrera tiran de los **mismos juegos**: cada tanda se lleva un juego (nuevo o usado, lo eliges en la tarjeta), que vuelve al garaje con su desgaste y sus ciclos de calor. Lo que gastes en libres no lo tendrás el domingo. Las tarjetas muestran cuántos juegos quedan de cada compuesto; sin juegos de uno, no se puede montar.
+- En carrera, la salida y cada parada toman un juego de los que quedan (uno nuevo si hay); sin juegos del compuesto pedido se monta el más parecido que quede.
+- **Regla de dos compuestos**: en una carrera seca hay que usar al menos dos compuestos de seco distintos, o **+20 s** al final (se reordena la llegada). Los equipos de la IA cambian de compuesto en su parada para cumplirla; tú lo decides en tu estrategia.
+- La IA reparte como su ingeniero, a veces con un juego cambiado de sitio. El reparto vale para ese GP; el siguiente vuelve al recomendado hasta que elijas.
+
 ## Órdenes de equipo: prioridad entre pilotos
 
 En carrera, la tarjeta de cada piloto tiene el botón **PRIORIDAD**: el piloto con prioridad no tiene que pelear con su compañero. Cuando le alcanza (a menos de 1,2 s, en la misma vuelta), el compañero levanta un 12 %, se aparta de la trazada como con bandera azul y le deja pasar (unos segundos); después no le ataca ni le mete presión. La clasificación muestra "CEDE" mientras deja pasar y el ingeniero lo avisa por radio. Volver a tocar el botón quita la orden. Funciona también en el GP en directo (orden `priority`). Código: `CarSimulator.UpdateBlueFlags`, `TrafficModel`, `RaceEngine.SetPriority`.

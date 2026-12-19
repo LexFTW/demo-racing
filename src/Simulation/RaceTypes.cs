@@ -79,6 +79,12 @@ public sealed class RaceCarState
     public TyreCompound NextCompound { get; set; } = TyreCompound.Hard;
     /// <summary>Blue flag: a car a lap ahead is right behind; let it through.</summary>
     public bool BlueFlag { get; set; }
+    /// <summary>Race: the dry compounds this car has run (bits, <see cref="TyreAllocation.Bit"/>), for the two-compound rule.</summary>
+    public int DryCompoundsUsed { get; set; }
+    /// <summary>Race: seconds added to the car's time at the finish (the two-compound rule).</summary>
+    public double PenaltySeconds { get; set; }
+    /// <summary>Race time at which the car took the chequered flag (0 = not yet).</summary>
+    public double FinishTime { get; set; }
     /// <summary>Team orders: this driver has priority over his teammate in the race.</summary>
     public bool Priority { get; set; }
     /// <summary>Team orders: the teammate with priority this car is letting by (null = none).</summary>

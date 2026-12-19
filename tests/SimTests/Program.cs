@@ -669,6 +669,48 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit" })
     Check(swaps == 3 && longest < 20, $"team orders: the teammate lets the driver with priority by ({swaps}/3 races, the slowest swap {longest:0.0} s)");
 }
 
+// The weekend's tyres: a split of 10 dry sets that practice, qualifying and the race share.
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    Check(new[] { -10.0, 0, 8 }.All(e => { var (s, m, h) = TyreAllocation.Recommended(e); return TyreAllocation.Valid(s, m, h); })
+        && TyreAllocation.Build(5, 3, 2).Count == 10 + TyreAllocation.Intermediates + TyreAllocation.FullWets
+        && TyreAllocation.Recommended(8).Hard > TyreAllocation.Recommended(-10).Hard,
+        "tyre split: 10 dry sets plus the rain tyres; more hards where the tyres overheat");
+    var cars = new[] { "astonmartin-1", "astonmartin-2" };
+    var given = Teams.All.SelectMany(t => new[] { $"{t.Id}-1", $"{t.Id}-2" })
+        .ToDictionary(id => id, id => (IReadOnlyList<TyreSet>)TyreAllocation.Build(id.StartsWith("astonmartin") ? (3, 3, 4) : (5, 3, 2)));
+    var practice = new RaceEngine(new RaceSimulationConfig(4, track.Id, 20, "astonmartin", SessionType.Practice, TyreSets: given), track);
+    practice.SimulateToEnd();
+    var afterPractice = practice.TyreSetsByCar()!;
+    bool kept = cars.All(id => afterPractice[id].Count(s => s.Compound == TyreCompound.Hard) == 4 && afterPractice[id].Count(s => s.Compound == TyreCompound.Soft) == 3);
+    int usedInPractice = afterPractice.Values.Sum(l => l.Count(s => !s.IsNew));
+    var quali = new RaceEngine(new RaceSimulationConfig(4, track.Id, 20, "astonmartin", SessionType.Qualifying, TyreSets: afterPractice), track);
+    quali.SimulateToEnd();
+    var afterQuali = quali.TyreSetsByCar()!;
+    int usedAfterQuali = afterQuali.Values.Sum(l => l.Count(s => !s.IsNew));
+    Check(kept && usedInPractice > 0 && usedAfterQuali > usedInPractice,
+        $"the sets carry over: practice used {usedInPractice}, after qualifying {usedAfterQuali} (each team keeps its split)");
+
+    // Race: stops take sets from what is left; in the dry, two dry compounds or 20 s.
+    var race = new RaceEngine(new RaceSimulationConfig(4, track.Id, 20, "astonmartin", SessionType.Race, quali.Classification(), TyreSets: afterQuali), track);
+    race.SimulateToEnd();
+    var end = race.LastSnapshot!.Cars.Where(c => !c.Retired && c.Status == CarStatus.Finished).ToList();
+    var ai = end.Where(c => c.TeamId != "astonmartin").ToList();
+    Check(ai.All(c => TyreAllocation.DryCount(c.DryCompoundsUsed) >= 2 || c.PitStopCount == 0),
+        $"computer-run teams use two dry compounds ({ai.Count(c => TyreAllocation.DryCount(c.DryCompoundsUsed) >= 2)}/{ai.Count})");
+    Check(end.All(c => (TyreAllocation.DryCount(c.DryCompoundsUsed) < 2) == (c.PenaltySeconds > 0)),
+        $"one dry compound only: +{TyreAllocation.TwoCompoundPenalty:0} s ({end.Count(c => c.PenaltySeconds > 0)} penalised)");
+    Check(race.RaceSets("ferrari-1").Count < afterQuali["ferrari-1"].Count, "a race stop takes a set off the rack");
+
+    // A car that never stops is penalised and drops behind whoever finished within 20 s of it.
+    var norace = new RaceEngine(new RaceSimulationConfig(7, track.Id, 6, "astonmartin", SessionType.Race, TyreSets: afterQuali), track);
+    norace.Start();
+    foreach (var id in cars) norace.SetStrategy(id, Array.Empty<PlannedStop>());
+    norace.SimulateToEnd();
+    var mine = norace.LastSnapshot!.Cars.Where(c => c.TeamId == "astonmartin" && !c.Retired).ToList();
+    Check(mine.All(c => c.PitStopCount > 0 || c.PenaltySeconds == TyreAllocation.TwoCompoundPenalty), "a dry race without a stop gets the penalty");
+}
+
 // Race start: five red lights on the grid, then lights out.
 {
     var e = new RaceEngine(new RaceSimulationConfig(9, "barcelona-circuit", 5, "astonmartin"), TrackLibrary.Get("barcelona-circuit"));

@@ -276,25 +276,36 @@ public partial class RaceHud
         Show(q.Garage, garage && !car.Eliminated);
         if (garage)
         {
-            bool canAct = !card.Box.Disabled;
+            bool over = session!.TimeRemaining <= 0 || session.Intermission || _last?.Status == RaceStatus.Finished;
+            bool canAct = !car.Eliminated && !over;
+            // The weekend's sets: how many of each compound are left (new and used), and which one goes on.
+            var sets = TyreSetsProvider?.Invoke(car.CarId) ?? Array.Empty<TyreSet>();
             var choice = ChosenCompound(car.CarId);
             foreach (var chip in q.Compounds)
             {
                 chip.Selected = chip.Compound == choice;
-                chip.Disabled = !canAct;
+                chip.Count = sets.Count(s => s.Compound == chip.Compound);
+                chip.Disabled = !canAct || chip.Count == 0;
                 chip.QueueRedraw();
             }
-            bool quali = session!.Type == SessionType.Qualifying;
-            Show(q.SetRow, quali);
+            int fresh = QualifyingTyres.NewCount(sets, choice);
+            var used = QualifyingTyres.BestUsed(sets, choice);
+            bool wantNew = WantsNew(car.CarId);
+            if (wantNew && fresh == 0 && used != null) wantNew = false;
+            if (!wantNew && used == null && fresh > 0) wantNew = true;
+            _newSetChoice[car.CarId] = wantNew;
+            bool quali = session.Type == SessionType.Qualifying;
+            q.Set.Text = fresh == 0 && used == null ? "SIN JUEGOS" : wantNew ? $"NUEVO ×{fresh}" : $"USADO {used!.Wear * 100:0}%";
+            q.Set.Disabled = !canAct || fresh == 0 || used == null;
+            Show(q.Prep, quali);
             Show(q.Setup, !quali);
             if (quali)
             {
-                q.Set.Text = card.SetButton.Text;
-                q.Set.Disabled = card.SetButton.Disabled;
                 q.Prep.Text = card.PrepButton.Text;
                 q.Prep.Disabled = card.PrepButton.Disabled;
             }
             else q.Setup.Disabled = card.SetupButton.Disabled;
+            if (fresh == 0 && used == null) card.Box.Disabled = true;
         }
 
         // On track in practice / qualifying: what the car is doing, the tyre temperature.
@@ -347,6 +358,8 @@ public partial class TyreChip : Control
 {
     public TyreCompound Compound = TyreCompound.Soft;
     public bool Selected = true, Clickable, Disabled;
+    /// <summary>Sets of this compound left (drawn as a small number; -1 = not shown).</summary>
+    public int Count = -1;
     public Font? LetterFont;
     public event Action? Picked;
 
@@ -386,5 +399,14 @@ public partial class TyreChip : Control
         var text = LetterOf(Compound);
         var w = font.GetStringSize(text, HorizontalAlignment.Left, -1, size);
         DrawString(font, new Vector2(c.X - w.X / 2, c.Y + size * 0.36f), text, HorizontalAlignment.Left, -1, size, Colors.White with { A = alpha });
+        if (Clickable && Count >= 0)
+        {
+            // How many sets of it are left, on a small dot at the corner.
+            var at = c + new Vector2(r * 0.85f, -r * 0.8f);
+            DrawCircle(at, 8, Count == 0 ? new Color("#5a1f1f") : new Color("#e8ecf2"));
+            string n = Count.ToString();
+            var nw = font.GetStringSize(n, HorizontalAlignment.Left, -1, 11);
+            DrawString(font, new Vector2(at.X - nw.X / 2, at.Y + 4), n, HorizontalAlignment.Left, -1, 11, Count == 0 ? Colors.White : new Color("#15151e"));
+        }
     }
 }

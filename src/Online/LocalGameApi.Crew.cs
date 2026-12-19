@@ -101,6 +101,19 @@ public sealed partial class LocalGameApi
 
     // ---------- Weekend decisions ----------
 
+    /// <summary>The team's split of dry sets for the next Grand Prix (soft + medium + hard = <see cref="TyreAllocation.DrySets"/>).</summary>
+    public Task<ApiResult<LeagueTeamResponse>> SetTyreAllocation(string leagueId, string leagueTeamId, TyreAllocationRequest req)
+    {
+        var team = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId && t.LeagueId == leagueId);
+        if (team == null) return Done(NotFound<LeagueTeamResponse>("Equipo"));
+        if (!TyreAllocation.Valid(req.Soft, req.Medium, req.Hard))
+            return Done(Invalid<LeagueTeamResponse>($"Reparte exactamente {TyreAllocation.DrySets} juegos de seco"));
+        team.TyreAllocation = new[] { req.Soft, req.Medium, req.Hard };
+        Commit();
+        Publish(leagueId, "WeekendPlanChanged", new { leagueTeamId });
+        return Done(ApiResult<LeagueTeamResponse>.Ok(team));
+    }
+
     public Task<ApiResult<LeagueTeamResponse>> SetWeekendPlan(string leagueId, string leagueTeamId, WeekendPlanRequest req)
     {
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
@@ -145,6 +158,8 @@ public sealed partial class LocalGameApi
                 if (eng.ChemistryDriver != driver) { eng.ChemistryDriver = driver; eng.ChemistryRaces = 0; }
                 eng.ChemistryRaces++;
             }
+            // The tyre split was for this Grand Prix: the next one gets the engineer's until the team chooses.
+            team.TyreAllocation = null;
             var pit = PitCrewOf(team);
             double tire = HasTrait(pit, "INCANSABLE") ? 0.5 : 1;
             team.PitFatigue = Math.Clamp(team.PitPlan switch

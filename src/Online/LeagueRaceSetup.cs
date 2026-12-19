@@ -40,6 +40,14 @@ public static class LeagueRaceSetup
         cars is not { Count: > 0 } ? null
             : cars.ToDictionary(c => c.CarId, c => new CarTraits(Eras.MedicalNoise(Level(c, Facility.Medical), era), Eras.TyreWearFactor(Level(c, Facility.DataCentre), era)));
 
+    /// <summary>A car's split of dry sets for the weekend: its team's choice, or the computer's for its team.</summary>
+    public static (int Soft, int Medium, int Hard) TyreSplit(LeagueCarResponse car, double tyreEnergy) =>
+        car.TyreAllocation is { Length: 3 } a && TyreAllocation.Valid(a[0], a[1], a[2]) ? (a[0], a[1], a[2]) : TyreAllocation.ForAi(car.TeamId, tyreEnergy);
+
+    /// <summary>The weekend's sets for every car, new (practice starts with them).</summary>
+    public static Dictionary<string, IReadOnlyList<TyreSet>>? WeekendSets(IReadOnlyList<LeagueCarResponse>? cars, double tyreEnergy) =>
+        cars is not { Count: > 0 } ? null : cars.ToDictionary(c => c.CarId, c => (IReadOnlyList<TyreSet>)TyreAllocation.Build(TyreSplit(c, tyreEnergy)));
+
     /// <summary>Each car's race engineer and pit crew (null = the average crew for all).</summary>
     public static Dictionary<string, CarCrew>? Crew(IReadOnlyList<LeagueCarResponse>? cars) =>
         cars is not { Count: > 0 } ? null : cars.Where(c => c.Crew != null).ToDictionary(c => c.CarId, c => c.Crew!);

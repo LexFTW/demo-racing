@@ -65,9 +65,13 @@ public sealed class SessionDirector
     /// <summary>Each car's race engineer (narrows the set-up zone, gets the AI's set-up right sooner).</summary>
     public Func<string, CarCrew> CrewOf { get; init; } = _ => CarCrew.Average;
 
+    /// <summary>The weekend's sets each car brings to this session (null: the engineer's split, new).</summary>
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? _givenSets;
+
     public SessionDirector(SessionType type, List<RaceCarState> cars, CarSimulator sim, uint seed, Func<string, bool> isPlayer,
-        IReadOnlyDictionary<string, double>? setup, Domain.Track.TrackDefinition track)
+        IReadOnlyDictionary<string, double>? setup, Domain.Track.TrackDefinition track, IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? sets = null)
     {
+        _givenSets = sets;
         _type = type;
         _track = track;
         _cars = cars;
@@ -90,13 +94,16 @@ public sealed class SessionDirector
                 car.SetupFactor = SetupModel.PaceFactor(car.SetupProgress);
             }
             _gridOrder.Add(car.CarId);
-            if (type == SessionType.Qualifying) _sets[car.CarId] = QualifyingTyres.Allocation();
+            // The weekend's sets: what is left from the session before, or the split brought to the circuit.
+            _sets[car.CarId] = _givenSets != null && _givenSets.TryGetValue(car.CarId, out var given)
+                ? given.Select(s => s.Clone()).ToList()
+                : type == SessionType.Qualifying ? QualifyingTyres.Allocation() : TyreAllocation.Build(TyreAllocation.ForAi(car.TeamId, track.TyreEnergy));
         }
     }
 
     // ---------------------------------------------------------------- qualifying tyres
 
-    /// <summary>Qualifying: the sets a car has left (empty in practice, where tyres are unlimited).</summary>
+    /// <summary>The sets a car has left this weekend.</summary>
     public IReadOnlyList<TyreSet> Sets(string carId) => _sets.TryGetValue(carId, out var list) ? list : Array.Empty<TyreSet>();
 
     /// <summary>Every car's sets after qualifying (copies), for the race start.</summary>
@@ -190,6 +197,9 @@ public sealed class SessionDirector
             run.NextRelease = Math.Max(_segmentElapsed + 15, run.RunsDone * window + Hash(car.CarId, run.RunsDone) % (int)(window * 0.55));
             run.Target = run.RunsDone == 2 ? 6 + Hash(car.CarId, 13) % 3 : 3 + Hash(car.CarId, 10 + run.RunsDone) % 3;
             run.Compound = run.RunsDone switch { 0 => TyreCompound.Medium, 1 => TyreCompound.Hard, 2 => TyreCompound.Medium, _ => TyreCompound.Soft };
+            // Practice runs go on used sets where there are any: the new ones are kept for later in the weekend
+            // (the "quali sim" on softs takes one new set).
+            run.UseNew = run.RunsDone == 3;
         }
         else
         {
@@ -217,7 +227,7 @@ public sealed class SessionDirector
     public bool SendOut(RaceCarState car, TyreCompound compound, bool newSet = true)
     {
         if (!car.InGarage || car.Eliminated || FlagOut || Finished || Intermission) return false;
-        if (_type == SessionType.Qualifying && QualifyingTyres.Pick(_sets[car.CarId], compound, newSet) == null) return false;
+        if (QualifyingTyres.Pick(_sets[car.CarId], compound, newSet) == null) return false;
         var run = _runs[car.CarId];
         run.Manual = true;
         run.Compound = compound;
@@ -314,10 +324,14 @@ public sealed class SessionDirector
     {
         // The team's own runs go out on the tyre the conditions call for (the player picks his).
         if (!run.Manual && WeatherModel.WetCompoundFor(Wetness) is { } wet) run.Compound = wet;
+        // A team out of sets of the compound it planned takes the closest one it has.
+        if (!run.Manual && QualifyingTyres.Pick(_sets[car.CarId], run.Compound, run.UseNew) == null
+            && TyreAllocation.PickOrSubstitute(_sets[car.CarId], run.Compound, run.UseNew) is { } other)
+            run.Compound = other.Compound;
         _sim.ReleaseFromGarage(car, run.Compound);
         car.Battery = 1; // charged in the garage
         run.Set = null;
-        if (_type == SessionType.Qualifying && QualifyingTyres.Pick(_sets[car.CarId], run.Compound, run.UseNew) is { } set)
+        if (QualifyingTyres.Pick(_sets[car.CarId], run.Compound, run.UseNew) is { } set)
         {
             QualifyingTyres.Fit(car, set, TyreModel.ColdOffset + 10);
             run.Set = set;

@@ -279,7 +279,80 @@ public partial class LeagueScreen
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         h.AddChild(name);
         h.AddChild(new TrackOutline(TrackLibrary.Get(trackId)) { CustomMinimumSize = new Vector2(120, 80) });
+        // The weekend's tyres: the split of dry sets for this Grand Prix (the engineer's until you choose).
+        if (league.Status == LeagueStatus.Season && MyTeam is { } mine && !(_timeline?.LiveNow ?? false))
+        {
+            var split = SplitOf(mine, trackId);
+            var row = Ui.HBox(10, v);
+            row.AddChild(Ui.Label("NEUMÁTICOS", 15, Ui.TextMuted, Ui.Bold));
+            foreach (var (letter, n, color) in new[] { ("S", split.Soft, new Color("#ff3b3b")), ("M", split.Medium, new Color("#ffd400")), ("H", split.Hard, new Color("#f2f2f2")) })
+                row.AddChild(Ui.Label($"{letter} {n}", 19, color, Ui.Black));
+            row.AddChild(Ui.Expand(Ui.Label(mine.TyreAllocation == null ? "· recomendado" : "· tu reparto", 15, Ui.TextMuted)));
+            row.AddChild(Ui.Button("ELEGIR ›", () => OpenTyreAllocation(trackId), Ui.Variant.Secondary, 150, 46));
+        }
         return card;
+    }
+
+    private (int Soft, int Medium, int Hard) SplitOf(LeagueTeamResponse team, string trackId) =>
+        team.TyreAllocation is { Length: 3 } a && Simulation.TyreAllocation.Valid(a[0], a[1], a[2]) ? (a[0], a[1], a[2])
+        : Simulation.TyreAllocation.Recommended(TrackLibrary.Get(trackId).TyreEnergy);
+
+    /// <summary>
+    /// The tyre split for the Grand Prix (as in Motorsport Manager): ten dry sets between soft, medium and
+    /// hard for the whole weekend (practice, qualifying and the race); the rain sets come on top.
+    /// </summary>
+    private void OpenTyreAllocation(string trackId)
+    {
+        if (MyTeam is not { } mine) return;
+        var counts = new int[3];
+        (counts[0], counts[1], counts[2]) = SplitOf(mine, trackId);
+        var rec = Simulation.TyreAllocation.Recommended(TrackLibrary.Get(trackId).TyreEnergy);
+        var v = Ui.VBox(16);
+        v.AddChild(Ui.Paragraph($"Reparte {Simulation.TyreAllocation.DrySets} juegos de seco para todo el fin de semana: libres, clasificación y carrera tiran de los mismos, y lo que gastes en libres no lo tendrás el domingo. "
+            + $"En seco hay que usar dos compuestos en carrera (o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s). Los de lluvia ({Simulation.TyreAllocation.Intermediates} intermedios y {Simulation.TyreAllocation.FullWets} de lluvia extrema) van aparte.", 17, Ui.TextSecondary));
+        var labels = new Label[3];
+        var left = Ui.Label("", 18, Ui.Text, Ui.Bold);
+        Button save = null!;
+        void Redraw()
+        {
+            for (int i = 0; i < 3; i++) labels[i].Text = counts[i].ToString();
+            int rest = Simulation.TyreAllocation.DrySets - counts.Sum();
+            left.Text = rest == 0 ? "Reparto completo" : rest > 0 ? $"Quedan {rest} juegos por repartir" : $"Te sobran {-rest} juegos";
+            left.AddThemeColorOverride("font_color", rest == 0 ? Ui.Success : Ui.Warning);
+            save.Disabled = rest != 0;
+        }
+        var names = new[] { ("BLANDO", "Más rápido, se gasta antes: la clasificación y los stints cortos.", new Color("#ff3b3b")), ("MEDIO", "El término medio.", new Color("#ffd400")), ("DURO", "Más lento pero aguanta: los stints largos.", new Color("#f2f2f2")) };
+        for (int i = 0; i < 3; i++)
+        {
+            int k = i;
+            var (name, hint, color) = names[i];
+            var row = Ui.HBox(14, v);
+            var info = Ui.Expand(Ui.VBox(0));
+            row.AddChild(info);
+            info.AddChild(Ui.Label(name, 22, color, Ui.Black));
+            info.AddChild(Ui.Label(hint, 15, Ui.TextMuted));
+            row.AddChild(Ui.Button("−", () => { if (counts[k] > 0) { counts[k]--; Redraw(); } }, Ui.Variant.Secondary, 64, 56));
+            labels[i] = Ui.Label("0", 30, Ui.Text, Ui.Black);
+            labels[i].CustomMinimumSize = new Vector2(60, 0);
+            labels[i].HorizontalAlignment = HorizontalAlignment.Center;
+            row.AddChild(labels[i]);
+            row.AddChild(Ui.Button("+", () => { if (counts.Sum() < Simulation.TyreAllocation.DrySets) { counts[k]++; Redraw(); } }, Ui.Variant.Secondary, 64, 56));
+        }
+        v.AddChild(left);
+        var actions = Ui.HBox(12, v);
+        actions.AddChild(Ui.Button($"RECOMENDADO  S{rec.Soft} · M{rec.Medium} · H{rec.Hard}", () => { (counts[0], counts[1], counts[2]) = rec; Redraw(); }, Ui.Variant.Ghost, 0, 56));
+        actions.AddChild(Ui.Spacer());
+        save = Ui.Button("GUARDAR", async () =>
+        {
+            if (await Menu.Call(Menu.Api.SetTyreAllocation(_leagueId, mine.Id, new TyreAllocationRequest { Soft = counts[0], Medium = counts[1], Hard = counts[2] })) != null)
+            {
+                Menu.CloseDialog();
+                await Refresh();
+            }
+        }, Ui.Variant.Primary, 220, 56);
+        actions.AddChild(save);
+        Redraw();
+        Menu.OpenDialog(v, 900, "Neumáticos del Gran Premio");
     }
 
     /// <summary>An alert as the hub's banners: dark red card, a title and a line, tappable.</summary>

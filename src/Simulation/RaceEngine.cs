@@ -129,6 +129,7 @@ public sealed class RaceEngine : IRaceSession
 		}
 		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones, config.CrewOf)
 		{
+			FitTyres = FitFromPool,
 			Street = track.Id == "monaco-circuit",
 			TrackWetness = _weather.Wetness,
 		};
@@ -139,7 +140,7 @@ public sealed class RaceEngine : IRaceSession
 			_carSimulator.TimedSession = true;
 			if (config.Session == SessionType.Qualifying) _carSimulator.TyreRelaxScale = QualifyingTyres.RelaxScale;
 			_session = new SessionDirector(config.Session, _cars, _carSimulator, config.Seed,
-				id => _playerControllers.ContainsKey(id), config.Setup, track)
+				id => _playerControllers.ContainsKey(id), config.Setup, track, config.TyreSets)
 			{
 				Wetness = _weather.Wetness,
 				CrewOf = config.CrewOf,
@@ -329,16 +330,90 @@ public sealed class RaceEngine : IRaceSession
 	/// </summary>
 	private void FitStartingSet(RaceCarState car, TyreCompound compound)
 	{
-		if (_config.TyreSets != null && _config.TyreSets.TryGetValue(car.CarId, out var sets)
-			&& QualifyingTyres.Pick(sets.ToList(), compound, preferNew: true) is { } set)
+		// A choice before the start puts the previous set back on the rack.
+		if (_fitted.Remove(car.CarId, out var previous) && Pool(car.CarId) is { } back) back.Add(previous);
+		if (Pool(car.CarId) is { } pool && QualifyingTyres.Pick(pool, compound, preferNew: true) is { } set)
+		{
 			QualifyingTyres.Fit(car, set, TyreModel.GridOffset);
+			pool.Remove(set);
+			_fitted[car.CarId] = set;
+		}
 		else TyreModel.Fit(car, compound, TyreModel.GridOffset);
+		car.DryCompoundsUsed = TyreAllocation.Bit(car.TyreCompound);
+	}
+
+	/// <summary>The sets each car has left in the race (the weekend's, from qualifying).</summary>
+	private readonly Dictionary<string, List<TyreSet>> _pools = new();
+	private readonly Dictionary<string, TyreSet> _fitted = new();
+
+	private List<TyreSet>? Pool(string carId)
+	{
+		if (_pools.TryGetValue(carId, out var pool)) return pool;
+		if (_config.TyreSets == null || !_config.TyreSets.TryGetValue(carId, out var sets)) return null;
+		return _pools[carId] = sets.Select(s => s.Clone()).ToList();
+	}
+
+	/// <summary>The sets a car has left in the race (with the one it runs on now taken off the rack).</summary>
+	public IReadOnlyList<TyreSet> RaceSets(string carId) => (IReadOnlyList<TyreSet>?)Pool(carId) ?? Array.Empty<TyreSet>();
+
+	/// <summary>
+	/// A race stop: the set comes from the car's weekend sets (a new one of that compound if there is one).
+	/// Out of that compound, the closest one it has. A computer-run team in the dry that has run only one dry
+	/// compound takes another one now, so as not to break the two-compound rule.
+	/// </summary>
+	private void FitFromPool(RaceCarState car, TyreCompound compound)
+	{
+		var pool = Pool(car.CarId);
+		if (pool == null) { TyreModel.Fit(car, compound, TyreModel.ColdOffset); MarkDry(car); return; }
+		bool dryRule = !_weather.EverWet && TyreAllocation.Bit(compound) != 0;
+		if (dryRule && !_playerControllers.ContainsKey(car.CarId) && TyreAllocation.DryCount(car.DryCompoundsUsed) < 2
+			&& (car.DryCompoundsUsed & TyreAllocation.Bit(compound)) != 0)
+		{
+			var other = pool.Where(s => TyreAllocation.Bit(s.Compound) != 0 && (car.DryCompoundsUsed & TyreAllocation.Bit(s.Compound)) == 0)
+				.OrderBy(s => s.Compound == TyreCompound.Soft ? 1 : 0).ThenBy(s => s.Wear).FirstOrDefault();
+			if (other != null) compound = other.Compound;
+		}
+		var set = TyreAllocation.PickOrSubstitute(pool, compound, preferNew: true);
+		if (set == null) TyreModel.Fit(car, compound, TyreModel.ColdOffset);
+		else
+		{
+			QualifyingTyres.Fit(car, set, TyreModel.ColdOffset);
+			pool.Remove(set);
+			_fitted[car.CarId] = set;
+		}
+		MarkDry(car);
+	}
+
+	private static void MarkDry(RaceCarState car) => car.DryCompoundsUsed |= TyreAllocation.Bit(car.TyreCompound);
+
+	/// <summary>
+	/// The two-compound rule at the flag: in a dry race, a finisher who ran only one dry compound gets
+	/// <see cref="TyreAllocation.TwoCompoundPenalty"/> seconds, and the finishing order is redone on time.
+	/// </summary>
+	private void ApplyTwoCompoundRule()
+	{
+		if (IsTimed || _weather.EverWet) return;
+		var guilty = _cars.Where(c => c.Status == CarStatus.Finished && !c.Retired && TyreAllocation.DryCount(c.DryCompoundsUsed) < 2).ToList();
+		if (guilty.Count == 0) return;
+		foreach (var car in guilty)
+		{
+			car.PenaltySeconds = TyreAllocation.TwoCompoundPenalty;
+			Emit(RaceEventType.StatusChanged, $"{ShortName(car)}: +{TyreAllocation.TwoCompoundPenalty:0} s por no usar dos compuestos de seco", car.CarId);
+		}
+		var finished = _cars.Where(c => c.Status == CarStatus.Finished && !c.Retired)
+			.OrderByDescending(c => c.Lap).ThenBy(c => c.FinishTime + c.PenaltySeconds).ToList();
+		for (int i = 0; i < finished.Count; i++) finished[i].FinishOrder = i + 1;
+		_order.Recompute(_cars);
 	}
 
 	/// <summary>Wear of the set a car would start the race on with this compound (0 = new).</summary>
-	public double StartingSetWear(string carId, TyreCompound compound) =>
-		_config.TyreSets != null && _config.TyreSets.TryGetValue(carId, out var sets)
-			&& QualifyingTyres.Pick(sets.ToList(), compound, preferNew: true) is { } set ? set.Wear : 0;
+	public double StartingSetWear(string carId, TyreCompound compound)
+	{
+		var pool = Pool(carId)?.ToList();
+		if (pool == null) return 0;
+		if (_fitted.TryGetValue(carId, out var on)) pool.Add(on);
+		return QualifyingTyres.Pick(pool, compound, preferNew: true) is { } set ? set.Wear : 0;
+	}
 
 	/// <summary>Player's pit wall: the strategy for one car (planned stops in order; empty = no more stops).</summary>
 	public void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops)
@@ -440,6 +515,7 @@ public sealed class RaceEngine : IRaceSession
 		bool allFinished = _cars.All(c => c.Status == CarStatus.Finished || c.Retired);
 		if (allFinished && _status.Status != RaceStatus.Finished)
 		{
+			ApplyTwoCompoundRule();
 			_status.TransitionTo(RaceStatus.Finished);
 			Emit(RaceEventType.RaceFinished, "¡Bandera a cuadros!");
 			IsRunning = false;
