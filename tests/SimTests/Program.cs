@@ -901,7 +901,7 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 
 {
     // «Cronómetro a ciegas»: the shared negotiation of a free staff member, one attempt per team, a target
-    // per negotiation, priority by the smallest difference.
+    // per negotiation, priority by the smallest difference, and the exclusive turns it decides.
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var store = new MemoryStore();
     var api = new LocalGameApi(store) { Clock = () => now };
@@ -909,23 +909,31 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     var l = api.CreateLeague(new CreateLeagueRequest { Name = "Liga cronómetro", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
     var ts = api.GetLeagueTeams(l.Id).Result.Value!;
     api.AssignPlayer(l.Id, ts[0].Id, me.UserId).Wait();
+    for (int i = 1; i <= 3; i++)
+    {
+        var u = api.RegisterUser($"user-bt{i}", $"Mánager {i}");
+        api.AddParticipant(l.Id, new AddParticipantRequest { PlayerId = u.UserId, JoinCode = l.JoinCode }).Wait();
+        api.AssignPlayer(l.Id, ts[i].Id, u.UserId).Wait();
+    }
     api.FillWithBots(l.Id).Wait();
     api.StartLeague(l.Id).Wait();
-    var free = api.GetStaffMarket(l.Id).Result.Value!.Where(x => x.LeagueTeamId == null).ToList();
+    var free = api.GetStaffMarket(l.Id).Result.Value!.Where(x => x.LeagueTeamId == null && x.Role == StaffRole.RaceEngineer).ToList();
     var s1 = free[0]; var s2 = free[1]; var s3 = free[2];
     string c1 = s1.ContestId;
-    var opened = api.OpenNegotiation(l.Id, ts[0].Id, s1.Id).Result.Value!;
-    Check(c1 == StaffContest.Id(s1.Id, s1.Signings) && c1 != s2.ContestId && opened.ContestId == c1 && opened.Id != c1,
-        $"each free staff member has one shared negotiation id ({c1}), the same in every team's own negotiation with him");
+    var gate = api.OpenNegotiation(l.Id, ts[0].Id, s1.Id).Result;
+    Check(c1 == StaffContest.Id(s1.Id, s1.Signings) && c1 != s2.ContestId && gate.Error?.Name == LocalGameApi.BlindTimerRequired,
+        $"each free staff member has one shared negotiation ({c1}), and nobody negotiates with him before playing the contest");
     Check(api.GetBlindTimer(l.Id, "neg-1", ts[0].Id).Result.IsFailure && api.SubmitBlindTimer(l.Id, ts[0].Id, "neg-1", new BlindTimerAttemptRequest { ElapsedMs = 9000 }).Result.IsFailure,
         "an id that isn't a staff member's negotiation is refused");
     Check(api.GetBlindTimer(l.Id, c1, ts[0].Id).Result.Value!.TargetMs == 10_000 && api.SetBlindTimerTarget(l.Id, s2.ContestId, 7_500).Result.Value!.TargetMs == 7_500
         && api.SetBlindTimerTarget(l.Id, s2.ContestId, 500).Result.IsFailure, "the target is 10 s by default and can be set per negotiation (within limits)");
     int[] played = { 10_400, 9_874, 10_126, 11_500 };
+    string phaseWhilePlaying = "";
     for (int i = 0; i < played.Length; i++)
     {
         now = now.AddSeconds(30);
         api.SubmitBlindTimer(l.Id, ts[i].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = played[i] }).Wait();
+        if (i == 1) phaseWhilePlaying = api.GetBlindTimer(l.Id, c1, ts[0].Id).Result.Value!.Phase + "/" + api.GetBlindTimer(l.Id, c1, ts[0].Id).Result.Value!.Order.Count;
     }
     var second = api.SubmitBlindTimer(l.Id, ts[1].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result;
     var order = api.GetNegotiationPriority(l.Id, c1).Result.Value!;
@@ -936,24 +944,50 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     Check(mine.YourAttempt?.ElapsedMs == 10_400 && mine.YourAttempt.PlayerId == me.UserId && mine.Attempts == 4 && mine.YourAttempt.CreatedAt.Length > 0
         && api.SetBlindTimerTarget(l.Id, c1, 8_000).Result.IsFailure,
         "an attempt keeps the player, team, time, difference and date; the target is fixed once someone has played");
-    Check(api.SubmitBlindTimer(l.Id, ts[4].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 120 }).Result.IsFailure
-        && api.SubmitBlindTimer(l.Id, ts[4].Id, s3.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 7_500 }).Result.IsSuccess
+    // The turns: the window closed when the four managers played; the closest negotiates alone.
+    var notMine = api.OpenNegotiation(l.Id, ts[0].Id, s1.Id).Result;
+    var turn = api.OpenNegotiation(l.Id, ts[1].Id, s1.Id).Result;
+    Check(phaseWhilePlaying == "PLAYING/0" && mine.Phase == "TURNS" && mine.CurrentTeamId == ts[1].Id && mine.YourPlace == 3 && mine.Order.Count == 4
+        && notMine.IsFailure && notMine.Error!.Message.Contains("exclusiva") && turn.IsSuccess && turn.Value!.ContestId == c1,
+        $"while they play nobody sees the times; then the closest negotiates alone ({notMine.Error?.Message})");
+    Check(api.SubmitBlindTimer(l.Id, ts[4].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result.IsFailure
+        && api.SubmitBlindTimer(l.Id, ts[4].Id, s3.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 120 }).Result.IsFailure
         && api.SubmitBlindTimer(l.Id, ts[4].Id, s2.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 7_400 }).Result.Value!.DiffMs == 100,
-        "a time under 0.3 s is refused, each staff member is his own contest, and its target counts");
+        "once the order is set nobody else plays; a time under 0.3 s is refused; each staff member is his own contest, and its target counts");
     // Signing him ends that negotiation; free again later, he is a new one.
-    var e = opened.Expectation;
-    var signed = api.Propose(l.Id, ts[0].Id, opened.Id, new ProposalRequest { Salary = e.BaseWeeklySalary, Seasons = e.PreferredSeasons, Assignment = e.PreferredAssignment! }).Result.Value!;
+    var e = turn.Value!.Expectation;
+    now = now.AddMinutes(1);
+    var signed = api.Propose(l.Id, ts[1].Id, turn.Value.Id, new ProposalRequest { Salary = e.BaseWeeklySalary, Seasons = e.PreferredSeasons, Assignment = e.PreferredAssignment! }).Result.Value;
     var after = api.GetStaffMarket(l.Id).Result.Value!.First(x => x.Id == s1.Id);
-    bool closed = api.SubmitBlindTimer(l.Id, ts[5].Id, c1, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result.IsFailure;
-    api.FireStaff(l.Id, ts[0].Id, s1.Id).Wait();
+    api.FireStaff(l.Id, ts[1].Id, s1.Id).Wait();
     var again = api.GetStaffMarket(l.Id).Result.Value!.First(x => x.Id == s1.Id);
-    Check(signed.Outcome.Kind == "accepted" && closed && after.ContestId != c1 && again.ContestId == after.ContestId
+    Check(signed?.Outcome.Kind == "accepted" && after.ContestId != c1 && again.ContestId == after.ContestId
+        && api.GetBlindTimer(l.Id, c1, ts[0].Id).Result.Value!.Phase == "CLOSED"
         && api.SubmitBlindTimer(l.Id, ts[5].Id, again.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 10_000 }).Result.IsSuccess
         && api.GetNegotiationPriority(l.Id, c1).Result.Value!.Count == 4,
         $"signing ends the negotiation (its attempts stay); free again, he is a new one ({again.ContestId})");
-    var reloaded = new LocalGameApi(store);
+    // A turn that runs out passes on; after the last one anyone can negotiate.
+    now = now.AddHours(LocalGameApi.PlayWindowHours + 0.5);
+    var s2Turn = api.GetBlindTimer(l.Id, s2.ContestId, ts[0].Id).Result.Value!;
+    now = now.AddHours(LocalGameApi.TurnHours);
+    var s2Open = api.GetBlindTimer(l.Id, s2.ContestId, ts[0].Id).Result.Value!;
+    Check(s2Turn.Phase == "TURNS" && s2Turn.CurrentTeamId == ts[4].Id && s2Open.Phase == "OPEN" && api.OpenNegotiation(l.Id, ts[0].Id, s2.Id).Result.IsSuccess,
+        "the play window closes after its hours; a turn that runs out passes on, and after the last one anyone negotiates");
+    var reloaded = new LocalGameApi(store) { Clock = () => now };
     Check(reloaded.GetNegotiationPriority(l.Id, c1).Result.Value!.Count == 4
         && reloaded.GetStaffMarket(l.Id).Result.Value!.First(x => x.Id == s1.Id).ContestId == again.ContestId, "attempts and negotiation ids survive a restart");
+
+    // Offline: the only manager plays and negotiates at once.
+    var solo = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me2 = solo.RegisterUser("user-solo", "Alexis");
+    var l2 = solo.CreateLeague(new CreateLeagueRequest { Name = "Liga solo", MaxPlayers = 4, OwnerId = me2.UserId }).Result.Value!;
+    var t2 = solo.GetLeagueTeams(l2.Id).Result.Value![0];
+    solo.AssignPlayer(l2.Id, t2.Id, me2.UserId).Wait();
+    solo.FillWithBots(l2.Id).Wait();
+    solo.StartLeague(l2.Id).Wait();
+    var x2 = solo.GetStaffMarket(l2.Id).Result.Value!.First(x => x.LeagueTeamId == null);
+    solo.SubmitBlindTimer(l2.Id, t2.Id, x2.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 12_000 }).Wait();
+    Check(solo.OpenNegotiation(l2.Id, t2.Id, x2.Id).Result.IsSuccess, "with a single manager his turn starts as soon as he plays");
 }
 
 {
@@ -1195,6 +1229,15 @@ void OnlineChecks()
 
     // Negotiation: a lowball is countered, the asking price is accepted.
     var engineer = market.Where(x => x.Role == StaffRole.RaceEngineer && x.LeagueTeamId == null).OrderByDescending(x => LocalGameApi.StaffOverall(x.Role, x.Stats)).First();
+    // Who negotiates first: both managers play the «Cronómetro a ciegas»; Ferrari is closer.
+    var mclarenTeam = teams.First(t => t.TeamId == "mclaren");
+    void PlayContest(LeagueStaffMarketItemResponse who)
+    {
+        api.SubmitBlindTimer(league.Id, ferrari.Id, who.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 10_050 }).Wait();
+        api.SubmitBlindTimer(league.Id, mclarenTeam.Id, who.ContestId, new BlindTimerAttemptRequest { ElapsedMs = 11_000 }).Wait();
+    }
+    PlayContest(engineer);
+    Check(api.OpenNegotiation(league.Id, mclarenTeam.Id, engineer.Id).Result.IsFailure, "the other manager waits for his turn");
     var neg = api.OpenNegotiation(league.Id, ferrari.Id, engineer.Id).Result.Value!;
     var e = neg.Expectation;
     var low = api.Propose(league.Id, ferrari.Id, neg.Id, new ProposalRequest { Salary = e.BaseWeeklySalary / 2, Seasons = e.PreferredSeasons, Assignment = e.PreferredAssignment! }).Result.Value!;
@@ -1204,6 +1247,7 @@ void OnlineChecks()
     Check(fair.Outcome.Kind == "accepted" && team.StaffIds.Contains(engineer.Id) && team.Finances.StaffPayroll.Committed == e.BaseWeeklySalary,
         $"the asking price is accepted (score {fair.Outcome.Score}) and charged to the staff payroll");
     var other = market.First(x => x.Role == StaffRole.RaceEngineer && x.LeagueTeamId == null && x.Id != engineer.Id);
+    PlayContest(other);
     var neg2 = api.OpenNegotiation(league.Id, ferrari.Id, other.Id).Result.Value!;
     var clash = api.Propose(league.Id, ferrari.Id, neg2.Id, new ProposalRequest { Salary = 999_000, Seasons = 1, Assignment = e.PreferredAssignment! }).Result;
     Check(clash.IsFailure, "two engineers can't take the same driver's seat");

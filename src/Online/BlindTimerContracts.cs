@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace DemoRacing.Online;
 
 // ---------- «Cronómetro a ciegas» (blind timer): the mini-game that decides negotiation priority ----------
@@ -16,6 +18,23 @@ public sealed class BlindTimerChallengeResponse
     public int Attempts { get; set; }
     /// <summary>The asking team's attempt, if it has played.</summary>
     public BlindTimerAttemptResponse? YourAttempt { get; set; }
+
+    // ---- The negotiation turns the contest decides (staff contests) ----
+    /// <summary>
+    /// NONE (nobody has played yet), PLAYING (the managers have until <see cref="PlayEndsInSeconds"/> to play),
+    /// TURNS (one team negotiates alone: <see cref="CurrentTeamId"/>), OPEN (the turns are over: anyone can
+    /// negotiate) or CLOSED (he has signed).
+    /// </summary>
+    public string Phase { get; set; } = "NONE";
+    public long? PlayEndsInSeconds { get; set; }
+    /// <summary>Managed teams that haven't played yet (the window closes early when none are left).</summary>
+    public int Waiting { get; set; }
+    public string? CurrentTeamId { get; set; }
+    public long? TurnEndsInSeconds { get; set; }
+    /// <summary>The asking team's place in the order (1 = first), once the order is set.</summary>
+    public int? YourPlace { get; set; }
+    /// <summary>The order (once the play window has closed; nobody sees the times before).</summary>
+    public List<BlindTimerAttemptResponse> Order { get; set; } = new();
 }
 
 /// <summary>One team's attempt.</summary>

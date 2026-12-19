@@ -90,6 +90,12 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public string NegotiationId { get; set; } = "";
         public int TargetMs { get; set; }
         public int Seq { get; set; }
+        /// <summary>When the first manager played (the contest opened) and when the play window closes (league clock, ISO).</summary>
+        public string? OpenedAt { get; set; }
+        public string? PlayUntil { get; set; }
+        /// <summary>Whose turn it is (index in the priority order) and since when.</summary>
+        public int TurnIndex { get; set; }
+        public string? TurnStartedAt { get; set; }
     }
 
     /// <summary>The vote for the next era (one per league and season).</summary>

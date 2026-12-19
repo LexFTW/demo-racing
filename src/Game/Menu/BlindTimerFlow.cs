@@ -15,12 +15,14 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public static class BlindTimerFlow
 {
-    public static async Task Play(MainMenu menu, string leagueId, string leagueTeamId, string negotiationId, Action<BlindTimerAttemptResponse>? done = null)
+    /// <param name="done">The attempt was saved.</param>
+    /// <param name="closed">The manager left the game (×), saved or not.</param>
+    public static async Task Play(MainMenu menu, string leagueId, string leagueTeamId, string negotiationId, Action<BlindTimerAttemptResponse>? done = null, Action? closed = null)
     {
         var challenge = await menu.Call(menu.Api.GetBlindTimer(leagueId, negotiationId, leagueTeamId));
         if (challenge == null) return;
         var game = new BlindTimer { TargetSeconds = challenge.TargetMs / 1000.0 };
-        game.Closed += menu.CloseDialog;
+        game.Closed += () => { menu.CloseDialog(); closed?.Invoke(); };
         if (challenge.YourAttempt is { } played)
         {
             game.Footnote = "Ya has hecho tu intento en esta negociación";
@@ -38,15 +40,15 @@ public static class BlindTimerFlow
                 game.SetFootnote(r.Error?.Message ?? "No se ha podido guardar el intento");
                 return;
             }
-            game.SetFootnote("Intento guardado · la prioridad de negociación sale de quien más se acerque");
+            game.SetFootnote("Intento guardado · quien más se acerque negocia primero. Toca × para volver");
             done?.Invoke(r.Value!);
         };
         menu.OpenFullScreen(game);
     }
 
     /// <summary>The contest for a staff member on the market (his shared negotiation, <see cref="LeagueStaffMarketItemResponse.ContestId"/>).</summary>
-    public static Task PlayForStaff(MainMenu menu, string leagueId, string leagueTeamId, LeagueStaffMarketItemResponse staff, Action<BlindTimerAttemptResponse>? done = null) =>
-        Play(menu, leagueId, leagueTeamId, staff.ContestId, done);
+    public static Task PlayForStaff(MainMenu menu, string leagueId, string leagueTeamId, LeagueStaffMarketItemResponse staff, Action<BlindTimerAttemptResponse>? done = null, Action? closed = null) =>
+        Play(menu, leagueId, leagueTeamId, staff.ContestId, done, closed);
 
     /// <summary>The game alone, nothing saved, with OTRA VEZ to try again.</summary>
     public static void Practice(MainMenu menu, double targetSeconds = 10)

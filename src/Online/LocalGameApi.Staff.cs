@@ -179,6 +179,8 @@ public sealed partial class LocalGameApi
         var staff = _s.Staff.FirstOrDefault(x => x.Id == leagueStaffId && x.LeagueId == leagueId);
         if (staff == null) return Done(NotFound<StaffNegotiationResponse>("Miembro del personal"));
         if (staff.LeagueTeamId != null) return Done(Conflict<StaffNegotiationResponse>("Ese miembro ya tiene equipo"));
+        // Who negotiates first: the «Cronómetro a ciegas» (exclusive turns).
+        if (StaffGate(t.Value.Team, staff) is { } gate) return Done(ApiResult<StaffNegotiationResponse>.Fail(gate.Name, gate.Message, gate.HttpStatus));
         var existing = _s.Negotiations.FirstOrDefault(n => n.LeagueTeamId == leagueTeamId && n.LeagueStaffId == leagueStaffId);
         if (existing != null)
         {
@@ -240,6 +242,7 @@ public sealed partial class LocalGameApi
         if (n.Status != "OPEN") return Done(Conflict<ProposalResponse>("La negociación está cerrada"));
         var staff = _s.Staff.First(x => x.Id == n.LeagueStaffId);
         if (staff.LeagueTeamId != null) return Done(Conflict<ProposalResponse>("Ese miembro ya ha firmado con otro equipo"));
+        if (StaffGate(team, staff) is { } gate) return Done(ApiResult<ProposalResponse>.Fail(gate.Name, gate.Message, gate.HttpStatus));
         if (request.Seasons is < 1 or > 3) return Done(Invalid<ProposalResponse>("El contrato debe ser de 1 a 3 temporadas"));
         if (request.Salary <= 0) return Done(Invalid<ProposalResponse>("El salario debe ser positivo"));
 

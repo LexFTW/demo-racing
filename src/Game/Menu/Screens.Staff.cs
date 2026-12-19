@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using DemoRacing.Domain;
 using DemoRacing.Online;
 using Godot;
@@ -476,11 +477,71 @@ public partial class LeagueScreen
 
     // ---------- Negociación ----------
 
+    /// <summary>Before negotiating with a free member: the «Cronómetro a ciegas» decides who goes first.</summary>
+    private void AskToPlay(LeagueStaffMarketItemResponse item, string why)
+    {
+        var mine = MyTeam!;
+        var v = Ui.VBox(18);
+        v.AddChild(Ui.Paragraph(why));
+        v.AddChild(Ui.Paragraph("Cuenta 10 segundos sin mirar. Quien más se acerque negocia en exclusiva durante unas horas; después, el siguiente. Solo tienes un intento.", 19, Ui.TextSecondary));
+        var row = Ui.HBox(16, v);
+        var later = Ui.Button("AHORA NO", () => Menu.CloseDialog(), Ui.Variant.Secondary, 0, 70);
+        later.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(later);
+        bool saved = false;
+        var play = Ui.Button("JUGAR", () =>
+        {
+            Menu.CloseDialog();
+            // Back from the game: straight to the negotiation if it's your turn, else where the order stands.
+            _ = BlindTimerFlow.PlayForStaff(Menu, _leagueId, mine.Id, item, _ => saved = true, () => { if (saved) OpenNegotiation(item); });
+        }, Ui.Variant.Primary, 0, 70);
+        play.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(play);
+        Menu.OpenDialog(v, 760, $"Cronómetro a ciegas · {StaffName(item)}");
+    }
+
+    /// <summary>Why you can't negotiate yet: the order of the turns and whose turn it is.</summary>
+    private async Task ShowContest(LeagueStaffMarketItemResponse item, string why)
+    {
+        var mine = MyTeam!;
+        var c = (await Menu.Api.GetBlindTimer(_leagueId, item.ContestId, mine.Id)).Value;
+        if (c == null || c.Phase is not ("PLAYING" or "TURNS"))
+        {
+            Menu.Toast(why, MainMenu.ToastKind.Error);
+            return;
+        }
+        var v = Ui.VBox(14);
+        v.AddChild(Ui.Paragraph(why));
+        if (c.YourAttempt is { } you)
+            v.AddChild(Ui.Label($"Tu intento: {BlindTimer.Seconds(you.ElapsedMs / 1000.0, 3)} s ({BlindTimer.Seconds(you.DiffMs / 1000.0, 3)} s de diferencia)", 20, Ui.TextSecondary, Ui.Bold));
+        foreach (var o in c.Order)
+        {
+            bool now = o.LeagueTeamId == c.CurrentTeamId, me = o.LeagueTeamId == mine.Id;
+            var team = TeamOfLeagueTeam(o.LeagueTeamId);
+            var card = Ui.Card(now ? new Color(Ui.Warning, 0.15f) : Ui.Surface, now ? Ui.Warning : me ? Ui.Secondary : null, 16, 8);
+            var h = Ui.HBox(12, card);
+            h.AddChild(Ui.Label($"{o.Priority}.º", 22, Ui.Text, Ui.Black));
+            if (team != null) h.AddChild(Ui.TeamTag(team.Branding.Abbreviation, team.Branding.PrimaryColor, team.Name, 18));
+            h.AddChild(Ui.Expand(Ui.Label(now ? "NEGOCIANDO" : "", 16, Ui.Warning, Ui.Bold)));
+            h.AddChild(Ui.Label($"±{BlindTimer.Seconds(o.DiffMs / 1000.0, 3)} s", 20, me ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
+            v.AddChild(card);
+        }
+        v.AddChild(Ui.Button("ENTENDIDO", () => Menu.CloseDialog(), Ui.Variant.Secondary, 0, 64));
+        Menu.OpenDialog(v, 760, $"Turnos · {StaffName(item)}");
+    }
+
     private async void OpenNegotiation(LeagueStaffMarketItemResponse item)
     {
         var mine = MyTeam!;
-        var negotiation = await Menu.Call(Menu.Api.OpenNegotiation(_leagueId, mine.Id, item.Id));
-        if (negotiation == null) return;
+        // Who negotiates first is decided by the «Cronómetro a ciegas»: play it, or wait for your turn.
+        var opened = await Menu.Api.OpenNegotiation(_leagueId, mine.Id, item.Id);
+        if (!opened.IsSuccess)
+        {
+            if (opened.Error?.Name == LocalGameApi.BlindTimerRequired) AskToPlay(item, opened.Error.Message);
+            else await ShowContest(item, opened.Error?.Message ?? "No puedes negociar ahora");
+            return;
+        }
+        var negotiation = opened.Value!;
         long salary = LocalGameApi.SuggestedWeeklySalary(Overall(item));
         int seasons = 1;
         var assignment = item.Role == StaffRole.DepartmentChief ? StaffAssignment.ForDepartment(Department.Aero) : StaffAssignment.ForDriver(1);
