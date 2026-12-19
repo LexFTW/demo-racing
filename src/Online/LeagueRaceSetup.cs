@@ -14,8 +14,11 @@ namespace DemoRacing.Online;
 /// </summary>
 public static class LeagueRaceSetup
 {
-    /// <summary>Laps of a league Grand Prix.</summary>
-    public const int TotalLaps = 30;
+    /// <summary>Laps of a league Grand Prix on this circuit.</summary>
+    public static int TotalLaps(string trackId) => TrackLibrary.RaceLapsOf(trackId);
+
+    /// <summary>Race distance (km) on this circuit.</summary>
+    public static double RaceKm(string trackId) => TrackLibrary.RaceLapsOf(trackId) * TrackLibrary.RealLapKm(trackId);
 
     /// <summary>The weekend's seed for a league round (the same on every device).</summary>
     public static uint Seed(int round) => 20260101u + (uint)(round * 7919);

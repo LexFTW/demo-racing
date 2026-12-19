@@ -274,10 +274,12 @@ public partial class LeagueScreen
         flag.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         flag.AddChild(Ui.Label(e.CountryCode, 17, new Color(0.08f, 0.09f, 0.12f), Ui.Black));
         h.AddChild(flag);
-        var name = Ui.Label(e.Name.ToUpperInvariant(), 21, Ui.Text, Ui.Bold);
-        name.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        h.AddChild(name);
+        var nameBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        nameBox.AddThemeConstantOverride("separation", 0);
+        nameBox.AddChild(Ui.Label(e.Name.ToUpperInvariant(), 21, Ui.Text, Ui.Bold));
+        var gpTrack = TrackLibrary.Get(trackId);
+        nameBox.AddChild(Ui.Label($"{gpTrack.RaceLaps} VUELTAS · {LeagueRaceSetup.RaceKm(trackId):0} KM", 15, Ui.TextMuted, Ui.Bold));
+        h.AddChild(nameBox);
         h.AddChild(new TrackOutline(TrackLibrary.Get(trackId)) { CustomMinimumSize = new Vector2(120, 80) });
         // The weekend's tyres: the split of dry sets for this Grand Prix (the engineer's until you choose).
         if (league.Status == LeagueStatus.Season && MyTeam is { } mine && !(_timeline?.LiveNow ?? false))

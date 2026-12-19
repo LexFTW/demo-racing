@@ -125,7 +125,7 @@ public sealed partial class LocalGameApi
             Pace = LeagueRaceSetup.Pace(cars, era, track),
             Traits = LeagueRaceSetup.Traits(cars, era),
             SkillScale = era.DriverScale,
-            Failures = LeagueRaceSetup.Failures(cars, seed, LeagueRaceSetup.TotalLaps),
+            Failures = LeagueRaceSetup.Failures(cars, seed, track.RaceLaps),
             Crew = LeagueRaceSetup.Crew(cars),
             TyreSets = LeagueRaceSetup.WeekendSets(cars, track.TyreEnergy),
             Managed = managed,
@@ -165,7 +165,7 @@ public sealed partial class LocalGameApi
         w.Tick = 0;
         w.Humans = w.Seen.Where(kv => Clock() - kv.Value < LivePresence).Select(kv => kv.Key).ToHashSet();
         bool race = stage == SessionType.Race;
-        w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, LeagueRaceSetup.TotalLaps, "", stage,
+        w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, w.Track.RaceLaps, "", stage,
             race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, w.TyreSets, null, null,
             race ? w.Failures : null, w.Humans, w.Crew), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));

@@ -30,6 +30,16 @@ public static class TrackLibrary
 
     public static TrackDefinition Get(string id) => All.TryGetValue(id, out var track) ? track : All[DefaultTrackId];
 
+    /// <summary>Half an F1 race distance (km): 305 km, Monaco 260 km.</summary>
+    private const double RaceKm = 152.5, MonacoRaceKm = 130;
+
+    /// <summary>Real lap length (km) of the circuit.</summary>
+    public static double RealLapKm(string id) => RealLapMetres.TryGetValue(id, out var m) ? m / 1000 : 5;
+
+    /// <summary>Laps of the circuit's Grand Prix (see <see cref="TrackDefinition.RaceLaps"/>).</summary>
+    public static int RaceLapsOf(string id) =>
+        RealLapMetres.TryGetValue(id, out var m) ? (int)System.Math.Ceiling((id == "monaco-circuit" ? MonacoRaceKm : RaceKm) * 1000 / m) : 30;
+
     /// <summary>
     /// Tightest bend radius (track units) of the drawn layout: the inner kerb piece sits ~4.5 m inside the
     /// centre line, so anything tighter than ~6 m would squash the kit pieces.
@@ -460,6 +470,7 @@ public static class TrackLibrary
             TimeOfDay = raw.TimeOfDay,
             OvertakingDifficulty = OvertakingDifficulty.TryGetValue(raw.Id, out var difficulty) ? difficulty : 0.5,
             TyreEnergy = TyreEnergy.TryGetValue(raw.Id, out var energy) ? energy : 0,
+            RaceLaps = RaceLapsOf(raw.Id),
             Weather = Climate.TryGetValue(raw.Id, out var climate) ? climate : WeatherProfile.Default,
         };
     }

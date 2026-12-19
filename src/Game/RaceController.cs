@@ -244,7 +244,7 @@ public partial class RaceController : Node3D
     /// <summary>Joins the weekend the server is running for the league: the same cars every manager sees.</summary>
     private void StartLive(string leagueId, string leagueTeamId)
     {
-        TotalLaps = LeagueRaceSetup.TotalLaps;
+        TotalLaps = TrackLibrary.Get(TrackId).RaceLaps;
         _remote = new RemoteRace(Menu.GameServices.Api, leagueId, leagueTeamId, PlayerTeamId, TotalLaps);
         _engine = _remote;
         _hud.SetLive(true);
@@ -330,6 +330,7 @@ public partial class RaceController : Node3D
     {
         _grid = null;
         _setup = null;
+        TotalLaps = TrackLibrary.Get(TrackId).RaceLaps;
         // The weekend's tyres: the split each league team chose (the computer's for the rest).
         _tyreSets = LeagueRaceSetup.WeekendSets(Menu.GameSession.Cars, TrackLibrary.Get(TrackId).TyreEnergy);
         StartSession(SessionType.Practice);

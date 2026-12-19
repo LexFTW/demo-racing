@@ -726,6 +726,10 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Vueltas de cada Gran Premio
+
+Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): media distancia de un GP real (152,5 km; Mónaco 130 km, como sus 260 reales), redondeando hacia arriba como la regla real. Australia, Baréin y Abu Dabi 29, Mónaco 39, Barcelona 33, Austria y São Paulo 36, Silverstone 26, Spa 22, Madring 28, Summit 44. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
+
 ## Neumáticos del fin de semana (como en Motorsport Manager)
 
 Antes de cada Gran Premio cada equipo reparte **10 juegos de seco** entre blando, medio y duro (tarjeta del Próximo Gran Premio en el Paddock › ELEGIR; si no lo tocas vale el del ingeniero, que pone más blandos donde las gomas cuestan de calentar y más duros donde se recalientan). Los de lluvia van aparte (4 intermedios y 3 de lluvia extrema). Código: `Simulation/QualifyingTyres.cs` (`TyreAllocation`), `LeagueRaceSetup.WeekendSets`, `PUT /leagues/{id}/teams/{teamId}/tyres`.

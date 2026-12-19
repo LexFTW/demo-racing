@@ -1762,7 +1762,7 @@ void LiveWeekendChecks()
     var frames = new List<(int Bytes, LiveFrame Frame)>();
     var types = new HashSet<string>();
     // A manager's phone watching it: the frames played back a tick at a time.
-    var remote = new RemoteRace(api, league.Id, teams[0].Id, teams[0].TeamId, LeagueRaceSetup.TotalLaps);
+    var remote = new RemoteRace(api, league.Id, teams[0].Id, teams[0].TeamId, LeagueRaceSetup.TotalLaps(api.GetLeague(league.Id).Result.Value!.Calendar[0]));
     var shown = new List<RaceSnapshot>();
     var stagesSeen = new List<string>();
     remote.SnapshotPublished += shown.Add;
