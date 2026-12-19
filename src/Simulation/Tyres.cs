@@ -32,12 +32,12 @@ public static class TyreModel
 
     public static TyreSpec Spec(TyreCompound compound) => compound switch
     {
-        TyreCompound.Soft => new(compound, 1.010, 100, 0.40),
-        TyreCompound.Hard => new(compound, 0.991, 88, 0.85),
+        TyreCompound.Soft => new(compound, 1.006, 100, 0.28),
+        TyreCompound.Hard => new(compound, 0.995, 88, 0.80),
         // Rain tyres: their window sits low (water cools them); grip in the wet comes from WeatherModel.
         TyreCompound.Intermediate => new(compound, 1.000, 70, 0.75),
         TyreCompound.Wet => new(compound, 1.000, 58, 0.90),
-        _ => new(TyreCompound.Medium, 1.000, 94, 0.60),
+        _ => new(TyreCompound.Medium, 1.000, 94, 0.48),
     };
 
     public static void Fit(RaceCarState car, TyreCompound compound, double tempOffset)
@@ -98,14 +98,14 @@ public static class TyreModel
     public const double CliffWear = 1.6;
 
     /// <summary>
-    /// Grip left at this wear: a steady fade (about 2 % at the stop threshold, which is what makes an
+    /// Grip left at this wear: a steady fade (about 3.6 % at the stop threshold, which is what makes an
     /// undercut work), then the cliff past <see cref="StopThreshold"/> (about 4 % slower
     /// halfway down it, 12 % at the canvas).
     /// </summary>
     public static double WearGrip(double wear)
     {
         double cliff = Math.Max(0, wear - StopThreshold) / (1 - StopThreshold);
-        return 1 - 0.03 * wear - 0.12 * cliff * Math.Sqrt(cliff);
+        return 1 - 0.05 * wear - 0.12 * cliff * Math.Sqrt(cliff);
     }
 
     /// <summary>Is the tyre over the cliff (losing seconds a lap)?</summary>
