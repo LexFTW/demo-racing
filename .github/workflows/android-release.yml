@@ -78,8 +78,8 @@ jobs:
       - name: Godot (.NET) and its export templates
         run: |
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
-          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
+          curl -sSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 --speed-limit 200000 --speed-time 60 -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
+          curl -sSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 --speed-limit 200000 --speed-time 60 -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
           mkdir -p "$HOME/godot"
           unzip -q godot.zip -d "$HOME/godot"
           GODOT=$(find "$HOME/godot" -type f -name "Godot_v*_mono_linux.x86_64" | head -1)
