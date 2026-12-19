@@ -220,11 +220,38 @@ public sealed partial class LocalGameApi
 
     private static long RoundTo(long value, long step) => (long)Math.Round(value / (double)step) * step;
 
+    /// <summary>
+    /// The minimum bid of a round, from what everyone can see of the driver then (so it gives nothing away):
+    /// a flat floor while he is hidden, then a share of the value of the middle of his public range.
+    /// </summary>
     private long MinBid(Auction a, int round)
     {
+        round = Math.Clamp(round, 1, 4);
+        if (round == 1) return FirstRoundMinBid;
         var d = _s.Drivers.First(x => x.LeagueId == a.LeagueId && x.DriverId == a.DriverId);
-        return Math.Max(100_000, RoundTo((long)(d.MarketValue * PhaseMinBid[Math.Clamp(round, 1, 4) - 1]), 100_000));
+        return Math.Max(100_000, RoundTo((long)(MarketValue(PublicOverall(a, d, round)) * PhaseMinBid[round - 1]), 100_000));
     }
+
+    /// <summary>Minimum bid of the first round, the same for every hidden driver.</summary>
+    public const long FirstRoundMinBid = 500_000;
+
+    /// <summary>A stat's public range in a round (the same for every team: it depends on the auction only).</summary>
+    private static (int Min, int Max) RangeOf(string key, int value, int spread, string salt)
+    {
+        int offset = (int)Math.Round((Roll(key + salt) - 0.5) * spread);
+        return (Math.Max(0, value - spread / 2 + offset), Math.Min(99, value + spread / 2 + offset));
+    }
+
+    /// <summary>What a driver's overall looks like to everyone in a round: the middle of his range (exact in round 4).</summary>
+    private static int PublicOverall(Auction a, LeagueDriverResponse d, int round) => round switch
+    {
+        <= 1 => 80,
+        2 => Mid(RangeOf(a.Id, d.Overall, 14, "ovr")),
+        3 => Mid(RangeOf(a.Id, d.Overall, 6, "ovr")),
+        _ => d.Overall,
+    };
+
+    private static int Mid((int Min, int Max) r) => (r.Min + r.Max) / 2;
 
     private static string Interest(int bids) => bids switch { 0 => "NONE", <= 2 => "LOW", <= 4 => "MEDIUM", _ => "HIGH" };
 
@@ -241,8 +268,8 @@ public sealed partial class LocalGameApi
 
         StatReveal Range(int value, int spread, string salt)
         {
-            int offset = (int)Math.Round((Roll(key + salt) - 0.5) * spread);
-            return new StatReveal { State = "range", Min = Math.Max(0, value - spread / 2 + offset), Max = Math.Min(99, value + spread / 2 + offset) };
+            var (min, max) = RangeOf(key, value, spread, salt);
+            return new StatReveal { State = "range", Min = min, Max = max };
         }
 
         var stats = new Dictionary<string, StatReveal>();
@@ -343,16 +370,22 @@ public sealed partial class LocalGameApi
         return GetDriverAuctions(leagueId, null);
     }
 
-    /// <summary>Closes the current round: the AI teams bid with what they can see, then the next round
-    /// starts (or, after the fourth, every auction is resolved).</summary>
+    /// <summary>
+    /// Closes the current round: the AI teams bid with what they can see, then every driver with bids goes
+    /// to the best of them (sealed bids: highest first). Bidding early is cheap but blind; waiting shows more
+    /// of the driver, but someone may take him first. The next round starts, or after the fourth (or once
+    /// every seat is taken) the rest are handed out and the auction ends.
+    /// </summary>
     private void AdvanceRound(LeagueResponse league)
     {
         var extra = Extra(league.Id);
         BotBids(league, extra.AuctionRound);
-        if (extra.AuctionRound < 4)
+        var awarded = AwardBids(league);
+        bool full = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).All(t => t.DriverIds.Count >= 2);
+        if (extra.AuctionRound < 4 && !full)
         {
             extra.AuctionRound++;
-            Publish(league.Id, "DriverAuctionRoundChanged", new { round = extra.AuctionRound });
+            Publish(league.Id, "DriverAuctionRoundChanged", new { round = extra.AuctionRound, awarded });
             return;
         }
         Resolve(league);
@@ -368,30 +401,77 @@ public sealed partial class LocalGameApi
         Publish(league.Id, "DriverAuctionsResolved", new { leagueId = league.Id });
     }
 
+    /// <summary>
+    /// The AI teams bid like the managers: on what they can see this round (their scouts included), more of
+    /// them and closer to the driver's value as he is revealed; a team with seats to fill late in the
+    /// auction bids for sure. Sealed bids: they don't see each other's.
+    /// </summary>
     private void BotBids(LeagueResponse league, int round)
     {
         var open = _s.Auctions.Where(a => a.LeagueId == league.Id && a.Status == "OPEN").ToList();
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)))
         {
-            // Each AI team chases the drivers it values most for its budget, a few per round.
+            int seats = 2 - team.DriverIds.Count;
+            if (seats <= 0) continue;
+            int sees = Math.Min(4, round + Eras.ScoutingReveal(Level(team, Facility.Scouting)));
+            // Each AI team chases the drivers that look best to it, a few per round.
             var targets = open
                 .Select(a => (a, d: _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId)))
-                .OrderByDescending(x => x.d.Overall + Roll(team.Id + x.a.Id + round) * 8)
-                .Take(2 + round)
+                .Select(x => (x.a, x.d, looks: sees <= 1 ? 70 + Roll(team.Id + x.a.Id + "blind") * 20 : PublicOverall(x.a, x.d, sees) + Roll(team.Id + x.a.Id + round) * 4))
+                .OrderByDescending(x => x.looks)
+                .Take(1 + seats + round)
                 .ToList();
-            foreach (var (a, d) in targets)
+            double chance = round switch { 1 => 0.12, 2 => 0.28, 3 => 0.45, _ => 0.8 };
+            // Share of what the driver looks worth that the team would pay now (more as it knows more).
+            double share = round switch { 1 => 0.35, 2 => 0.55, 3 => 0.8, _ => 1.0 };
+            foreach (var (a, d, looks) in targets)
             {
-                if (Roll(team.Id + a.Id + "go" + round) > 0.55) continue;
-                long top = a.Bids.Select(b => b.Amount).DefaultIfEmpty(0).Max();
-                long yours = a.Bids.Where(b => b.LeagueTeamId == team.Id).Select(b => b.Amount).DefaultIfEmpty(0).Max();
-                if (yours > 0 && yours == top) continue;
-                long ceiling = (long)(d.MarketValue * (0.9 + Roll(team.Id + a.Id + "c") * 0.5));
-                long amount = RoundTo(Math.Max(MinBid(a, round), Math.Max(top, yours) + MinRaise) + (long)(Roll(team.Id + a.Id + round) * 1_000_000), 100_000);
-                if (amount > ceiling) continue;
+                if (a.Bids.Any(b => b.LeagueTeamId == team.Id)) continue;
+                if (Roll(team.Id + a.Id + "go" + round) > chance) continue;
+                long value = MarketValue((int)Math.Round(looks));
+                long amount = RoundTo((long)(value * share * (0.85 + Roll(team.Id + a.Id + "c" + round) * 0.5)), 100_000);
+                amount = Math.Max(amount, MinBid(a, round));
+                if (Pledged(team.Id, league.Id, a.Id) + amount > team.Finances.TransferBudget) continue;
                 // AI bids land together at the end of the round: announced once, by the round change.
                 PlaceBidCore(league.Id, team.Id, a.Id, amount, publish: false);
             }
         }
+    }
+
+    /// <summary>
+    /// End of a round: every open auction with bids goes to its best bid (highest first, the earlier of two
+    /// equal ones) from a team that still has a seat and the money. A driver none of his bidders could take
+    /// stays in the auction, his bids dropped. Returns what went where, for the round's news.
+    /// </summary>
+    private List<object> AwardBids(LeagueResponse league)
+    {
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToDictionary(t => t.Id);
+        var awarded = new List<object>();
+        var withBids = _s.Auctions.Where(a => a.LeagueId == league.Id && a.Status == "OPEN" && a.Bids.Count > 0)
+            .OrderByDescending(a => a.Bids.Max(b => b.Amount)).ThenBy(a => a.Bids.Min(b => b.Seq)).ToList();
+        foreach (var a in withBids)
+        {
+            var best = a.Bids
+                .GroupBy(b => b.LeagueTeamId)
+                .Select(g => g.OrderByDescending(b => b.Amount).ThenBy(b => b.Seq).First())
+                .OrderByDescending(b => b.Amount).ThenBy(b => b.Seq);
+            foreach (var bid in best)
+            {
+                var team = teams[bid.LeagueTeamId];
+                if (team.DriverIds.Count >= 2 || team.Finances.TransferBudget < bid.Amount) continue;
+                team.Finances.TransferBudget -= bid.Amount;
+                // Starting contracts run one to three seasons (the league's dice).
+                Seat(team, a.DriverId, league.SeasonNumber + (int)(Roll(league.Id + a.DriverId + "contract") * 3));
+                a.Winner = new AuctionWinner { TeamId = team.Id, Amount = bid.Amount };
+                a.Status = "CLOSED";
+                var d = _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId);
+                awarded.Add(new { auctionId = a.Id, teamId = team.Id, driver = $"{d.Identity.FirstName} {d.Identity.LastName}", amount = bid.Amount });
+                break;
+            }
+            // Nobody who bid could take him: his bids are dropped and he stays in the auction.
+            if (a.Status == "OPEN") a.Bids.Clear();
+        }
+        return awarded;
     }
 
     /// <summary>

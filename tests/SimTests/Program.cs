@@ -1168,7 +1168,11 @@ void OnlineChecks()
     Check(bid.IsSuccess && bid.Value!.YourBid == first.MinBid && bid.Value.BidCount == 1, "a valid bid is stored as yours");
     Check(api.PlaceBid(league.Id, ferrari.Id, first.Id, first.MinBid!.Value + 100_000).Result.IsFailure, "raising your own bid needs +500k");
     api.AdvanceAuctionRound(league.Id).Wait();
-    var r2 = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.First(a => a.Id == first.Id);
+    var auctionsR1 = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!;
+    var wonR1 = auctionsR1.First(a => a.Id == first.Id);
+    Check(wonR1.Status == "CLOSED" && wonR1.IdentityRevealed && (wonR1.Winner != null && wonR1.Winner.Amount >= first.MinBid!.Value),
+        $"each round gives its drivers away: the round-1 bid wins (or a bigger sealed bid does), and the driver is revealed ({auctionsR1.Count(a => a.Status == "CLOSED")} sold in round 1)");
+    var r2 = auctionsR1.First(a => a.Status == "OPEN");
     Check(r2.CurrentPhase == 2 && r2.PublicInfo.OverallState!.State == "range" && r2.Stats.Values.Count(s => s.State == "range") == 3
         && r2.PublicInfo.Country?.Code.Length > 0,
         "round 2 shows the nationality, the overall and three stats as ranges");
@@ -1182,8 +1186,9 @@ void OnlineChecks()
         .Select(x => LocalGameApi.SuggestedWeeklySalary(LocalGameApi.StaffOverall(role, x.BaseStats))).OrderByDescending(x => x).Take(LocalGameApi.MaxSlots(role)).Sum());
     long staffPay = LocalGameApi.StartingFinances("ferrari").StaffPayroll.Available;
     Check(staffPay >= topStaff * 1.25, $"the staff payroll ({staffPay:N0}/wk) can sign the six best even at their top asking price ({topStaff:N0})");
-    var target = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.OrderByDescending(a => a.BidCount).Last();
-    api.PlaceBid(league.Id, ferrari.Id, target.Id, 25_000_000).Wait();
+    var target = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.Where(a => a.Status == "OPEN").OrderByDescending(a => a.BidCount).Last();
+    var bigBid = api.PlaceBid(league.Id, ferrari.Id, target.Id, 20_000_000).Result;
+    Check(bigBid.IsSuccess || wonR1.Winner?.TeamId != ferrari.Id, $"a second bid fits the budget ({bigBid.Error?.Message})");
     api.AdvanceLeagueStage(league.Id).Wait(); // runs the remaining rounds
     var after = api.GetLeague(league.Id).Result.Value!;
     var finalTeams = api.GetLeagueTeams(league.Id).Result.Value!;

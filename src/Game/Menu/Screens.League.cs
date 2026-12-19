@@ -181,8 +181,23 @@ public partial class LeagueScreen : MenuScreen
                     Menu.Toast($"Nueva puja en Piloto #{code.GetString()}");
                 break;
             case "DriverAuctionRoundChanged":
-                if (message.Payload.TryGetProperty("round", out var round)) Menu.Toast($"Comienza la ronda {round.GetInt32()}");
+            {
+                // The round just closed gave its drivers away: yours first.
+                int sold = 0;
+                string? mineWon = null;
+                if (message.Payload.TryGetProperty("awarded", out var aw) && aw.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    foreach (var x in aw.EnumerateArray())
+                    {
+                        sold++;
+                        if (x.TryGetProperty("teamId", out var tid) && tid.GetString() == MyTeam?.Id && x.TryGetProperty("driver", out var dn))
+                            mineWon = mineWon == null ? dn.GetString() : $"{mineWon} y {dn.GetString()}";
+                    }
+                if (mineWon != null) Menu.Toast($"¡Has fichado a {mineWon}!", MainMenu.ToastKind.Success);
+                if (message.Payload.TryGetProperty("round", out var round))
+                    Menu.Toast(sold > 0 ? $"Comienza la ronda {round.GetInt32()} · {sold} piloto{(sold == 1 ? "" : "s")} adjudicado{(sold == 1 ? "" : "s")}" : $"Comienza la ronda {round.GetInt32()}");
+                _ = Refresh();
                 break;
+            }
             case "PartsBuilt":
                 if (message.Payload.TryGetProperty("leagueTeamId", out var lt) && lt.GetString() == MyTeam?.Id)
                     Menu.Toast("Piezas nuevas en el almacén: ve a Coches para montarlas", MainMenu.ToastKind.Success);
