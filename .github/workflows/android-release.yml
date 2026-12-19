@@ -101,7 +101,8 @@ jobs:
         working-directory: addons/google_sign_in/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Maven Central sometimes answers 429 (too many requests): retry after a pause.
+          for i in 1 2 3; do ./gradlew --no-daemon assembleRelease && break; [ "$i" = 3 ] && exit 1; echo "Reintento $i"; sleep 45; done
           ls -la ../bin
 
       - name: Gradle build template, version and build number
