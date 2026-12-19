@@ -216,6 +216,11 @@ public partial class RaceHud : CanvasLayer
         public Label[]? Sectors;
         /// <summary>Team orders (race): give this driver priority over his teammate.</summary>
         public Button? PriorityButton;
+        /// <summary>Race: the compact card (tyre and gaps, the three modes, box); the full card opens on a tap.</summary>
+        public Control? Quick;
+        public Label? QuickTyre, QuickAhead, QuickBehind;
+        public Button[]? QuickModes;
+        public Button? QuickBox;
         public Label? LastLapTime;
         public string PortraitKey = "";
         public bool Followed;
@@ -702,6 +707,7 @@ public partial class RaceHud : CanvasLayer
             EnergyRow = energyRow, Battery = battery, BatteryText = batteryText, EnergyButton = energyButton,
             QualiRow = qualiRow, SetButton = setButton, PrepButton = prepButton, TempRow = tempRow, TempBar = tempBar, TempText = tempText, Info = qualiInfo,
         };
+        BuildQuick(card, v);
         card.Sectors = sectorLabels;
         card.PriorityButton = priority;
         priority.Pressed += () => PrioritySelected?.Invoke(card.CarId, priority.ButtonPressed);
@@ -718,6 +724,8 @@ public partial class RaceHud : CanvasLayer
         setupButton.Pressed += () => ShowSetup(card.CarId);
         header.Pressed += () =>
         {
+            // Race: a tap opens this driver's full card (and closes it again); the other stays compact.
+            if (!Timed) _detailCarId = _detailCarId == card.CarId ? null : card.CarId;
             _expandedCarId = card.CarId;
             CarSelected?.Invoke(card.CarId);
             if (_last != null) UpdateCards(_last, _last.Cars.OrderBy(c => c.Position).ToList());
@@ -1307,6 +1315,8 @@ public partial class RaceHud : CanvasLayer
     /// </summary>
     private void FitCards(int count)
     {
+        if (!Timed) { FitRaceCards(count); return; }
+        foreach (var c in _cards) if (c.Quick is { Visible: true } q) q.Visible = false;
         float available = _cardsScroll.Size.Y;
         if (count == 0 || available <= 0) return;
         foreach (var c in _cards.Take(count))
@@ -1433,6 +1443,7 @@ public partial class RaceHud : CanvasLayer
         card.Box.Disabled = !active || car.PitLane;
         card.Box.SetPressedNoSignal(box);
         card.Box.Text = car.PitLane ? "EN BOXES" : box ? "BOX ESTA VUELTA" : "LLAMAR A BOX";
+        FillQuick(card, car, mode, active, box);
     }
 
     /// <summary>Battery bar and the energy-mode button (the button shows the order, the bar the charge).</summary>
