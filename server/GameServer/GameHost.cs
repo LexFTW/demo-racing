@@ -126,8 +126,9 @@ public sealed class LeagueClock : BackgroundService
     private readonly ILogger<LeagueClock> _log;
     private readonly TemplateSource? _templates;
     private readonly RosterSettings? _roster;
-    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null, RosterSettings? roster = null)
-    { _host = host; _log = log; _templates = templates; _roster = roster; }
+    private readonly StaffSource? _staff;
+    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null, RosterSettings? roster = null, StaffSource? staff = null)
+    { _host = host; _log = log; _templates = templates; _roster = roster; _staff = staff; }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -141,6 +142,12 @@ public sealed class LeagueClock : BackgroundService
                 // The message templates from Supabase, every five minutes.
                 if (_templates != null && tick % 5 == 1 && await _templates.Load() is { Count: > 0 } list)
                     await _host.Run(() => { _host.Api.Templates = list; return Task.FromResult(0); });
+                // The real staff from Supabase, every five minutes: edits reach the catalog, new people the leagues.
+                if (_staff != null && tick % 5 == 1 && await _staff.Load() is { Count: > 0 } staff)
+                {
+                    int joined = await _host.Run(() => { LocalGameApi.UseRealStaff(staff); return Task.FromResult(_host.Api.SyncStaffCatalog()); });
+                    if (joined > 0) _log.LogInformation("Staff: {Joined} new members joined the leagues", joined);
+                }
                 // The drivers: new ones join every league (at start, then whenever the hourly check fetches a new roster).
                 if (_roster != null && tick % 60 == 1)
                 {

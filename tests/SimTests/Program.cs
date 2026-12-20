@@ -977,6 +977,30 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
                 && oMarket.First(x => x.Id == held.Id).LeagueTeamId == null,
                 "a league saved with the old catalog gets the new members, and before the preseason the AI lets go of its starting staff");
         }
+        // The real people from the database (Supabase's staff_members): an edit and a new one reach the catalog
+        // and the leagues; the invented ones keep their ids.
+        {
+            var db = LocalGameApi.BuiltInRealStaff();
+            db.First(x => x.LastName == "Lambiase").BaseStats["setup"] = 99;
+            db.Add(new StaffMemberResponse { Id = "staff-db-test", FirstName = "Nueva", LastName = "Ingeniera", Role = StaffRole.RaceEngineer, Real = true,
+                Country = new Country { Code = "ES", Name = "España" }, DateOfBirth = "1990-01-01",
+                BaseStats = LocalGameApi.StatOrder[StaffRole.RaceEngineer].ToDictionary(k => k, _ => 80), PotentialBaseStats = new() });
+            var inventedBefore = cat.Where(x => !x.Real).Select(x => x.Id).ToList();
+            var dApi = new LocalGameApi(new MemoryStore()) { AiStaffBidding = false };
+            var dUser = dApi.RegisterUser("user-db", "Alexis");
+            var dl = dApi.CreateLeague(new CreateLeagueRequest { Name = "Liga db", MaxPlayers = 2, OwnerId = dUser.UserId }).Result.Value!;
+            dApi.AssignPlayer(dl.Id, dApi.GetLeagueTeams(dl.Id).Result.Value![0].Id, dUser.UserId).Wait();
+            dApi.FillWithBots(dl.Id).Wait();
+            dApi.StartLeague(dl.Id).Wait();
+            LocalGameApi.UseRealStaff(db);
+            int joined = dApi.SyncStaffCatalog();
+            var now2 = LocalGameApi.StaffCatalog();
+            Check(now2.First(x => x.LastName == "Lambiase").BaseStats["setup"] == 99 && now2.Any(x => x.Id == "staff-db-test")
+                && now2.Where(x => !x.Real).Select(x => x.Id).SequenceEqual(inventedBefore) && joined == 1
+                && dApi.GetStaffMarket(dl.Id).Result.Value!.Any(x => x.StaffId == "staff-db-test" && x.LeagueTeamId == null),
+                "the real staff from the database replaces the built-in list: edits show, a new one joins every league, the invented keep their ids");
+            LocalGameApi.UseRealStaff(null);
+        }
         var newey = chiefs.First(x => x.LastName == "Newey");
         var m = new LeagueStaffMarketItemResponse { StaffId = newey.Id, Role = StaffRole.DepartmentChief, Stats = new Dictionary<string, int>(newey.BaseStats) };
         var aero = LocalGameApi.ChiefStatsIn(m, Department.Aero);

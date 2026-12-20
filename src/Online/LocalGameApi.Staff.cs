@@ -32,28 +32,56 @@ public sealed partial class LocalGameApi
     /// How many of each role the market holds: enough for every team to fill all its seats with plenty left
     /// to choose from (the AI hires a chief for each of the three departments).
     /// </summary>
-    public static int CatalogSize(string role) => role switch
+    public static int CatalogSize(string role) => StaffCatalog().Count(m => m.Role == role);
+
+    /// <summary>
+    /// The invented members of each role: ids from a fixed index (after the 2026 grid's real ones) so they stay
+    /// the same whatever the real list holds. Enough for every computer-run team plus some to spare.
+    /// </summary>
+    private static readonly Dictionary<string, (int From, int Count)> Invented = new()
     {
-        // All the real people of the grid, plus enough invented ones for every computer-run team's starting staff
-        // (one engineer and three chiefs each) with some left over: the real ones all start free.
-        StaffRole.RaceEngineer => StaffRoster.RaceEngineers.Length + 14,
-        StaffRole.DepartmentChief => StaffRoster.DepartmentChiefs.Length + 36,
-        _ => StaffPerRole,
+        [StaffRole.RaceEngineer] = (24, 14),
+        [StaffRole.DepartmentChief] = (35, 36),
+        [StaffRole.PitCrew] = (0, StaffPerRole),
     };
 
     private static List<StaffMemberResponse>? _catalog;
+    /// <summary>The real people as kept in the database (Supabase's staff_members); null: the built-in list.</summary>
+    private static List<StaffMemberResponse>? _realStaff;
+
+    /// <summary>
+    /// The real people from the database (the server reads Supabase's staff_members): they replace the built-in
+    /// list; invented members still fill the market.
+    /// </summary>
+    public static void UseRealStaff(IReadOnlyList<StaffMemberResponse>? real)
+    {
+        _realStaff = real?.Where(m => m.Real).ToList();
+        _catalog = null;
+    }
+
+    /// <summary>The whole catalog as the server has it (the app online takes it from GET /staff).</summary>
+    public static void UseCatalog(IReadOnlyList<StaffMemberResponse> catalog)
+    {
+        if (catalog.Count > 0) _catalog = catalog.ToList();
+    }
+
+    /// <summary>The built-in real people (StaffRoster), with their catalog ids: what the database starts from.</summary>
+    public static List<StaffMemberResponse> BuiltInRealStaff() =>
+        StaffRole.All.SelectMany(role =>
+        {
+            var real = role == StaffRole.RaceEngineer ? StaffRoster.RaceEngineers : role == StaffRole.DepartmentChief ? StaffRoster.DepartmentChiefs : System.Array.Empty<StaffRoster.Person>();
+            return real.Select((p, i) => RealMember(role, i, p));
+        }).ToList();
 
     public static List<StaffMemberResponse> StaffCatalog()
     {
         if (_catalog != null) return _catalog;
-        var list = new List<StaffMemberResponse>();
+        // The real people first (the database's, else the built-in 2026 grid), then the invented ones.
+        var list = new List<StaffMemberResponse>(_realStaff ?? BuiltInRealStaff());
         foreach (var role in StaffRole.All)
         {
-            // The real people of the 2026 grid first, then invented ones up to the market's size.
-            var real = role == StaffRole.RaceEngineer ? StaffRoster.RaceEngineers : role == StaffRole.DepartmentChief ? StaffRoster.DepartmentChiefs : System.Array.Empty<StaffRoster.Person>();
-            for (int i = 0; i < real.Length && i < CatalogSize(role); i++)
-                list.Add(RealMember(role, i, real[i]));
-            for (int i = real.Length; i < CatalogSize(role); i++)
+            var (from, count) = Invented[role];
+            for (int i = from; i < from + count; i++)
             {
                 string key = $"{role}-{i}";
                 var c = StaffCountries[(int)(Roll(key + "c") * StaffCountries.Length)];
@@ -98,7 +126,7 @@ public sealed partial class LocalGameApi
     /// A real member: stats spread a few points around his rating; experience follows his age (a veteran
     /// knows more), and a young one still has room to grow.
     /// </summary>
-    private static StaffMemberResponse RealMember(string role, int i, StaffRoster.Person p)
+    public static StaffMemberResponse RealMember(string role, int i, StaffRoster.Person p)
     {
         string key = $"{role}-real-{p.Last}";
         int age = 2026 - p.Born;
@@ -194,19 +222,35 @@ public sealed partial class LocalGameApi
     /// where the staff market hasn't closed yet (driver auction or staff negotiations) the AI lets go of what
     /// the old rules gave it at the start, to win its staff at auction like everyone else (managers keep theirs).
     /// </summary>
-    private void UpdateLeagueStaff()
+    /// <summary>Members of the catalog a league doesn't have yet join its market (free). Returns how many.</summary>
+    public int SyncStaffCatalog()
     {
+        int added = 0;
         foreach (var league in _s.Leagues.Where(l => l.Status != LeagueStatus.Waiting).ToList())
         {
             var have = _s.Staff.Where(x => x.LeagueId == league.Id).Select(x => x.StaffId).ToHashSet();
             if (have.Count == 0) continue;
             foreach (var m in StaffCatalog().Where(m => !have.Contains(m.Id)))
+            {
                 _s.Staff.Add(new LeagueStaffMarketItemResponse
                 {
                     Id = NewId(), StaffId = m.Id, LeagueId = league.Id, Role = m.Role,
                     Stats = new Dictionary<string, int>(m.BaseStats), PotentialStats = new Dictionary<string, int>(m.PotentialBaseStats),
                     Form = m.BaseStats.Keys.ToDictionary(k => k, _ => 0),
                 });
+                added++;
+            }
+        }
+        if (added > 0) Commit();
+        return added;
+    }
+
+    private void UpdateLeagueStaff()
+    {
+        SyncStaffCatalog();
+        foreach (var league in _s.Leagues.Where(l => l.Status != LeagueStatus.Waiting).ToList())
+        {
+            if (!_s.Staff.Any(x => x.LeagueId == league.Id)) continue;
             if (league.Status is not (LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations)) continue;
             var ai = _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)).Select(t => t.Id).ToHashSet();
             foreach (var s in _s.Staff.Where(x => x.LeagueId == league.Id && x.LeagueTeamId != null && ai.Contains(x.LeagueTeamId)).ToList())

@@ -37,6 +37,13 @@ var zone = TimeZoneInfo.FindSystemTimeZoneById(Env("LEAGUE_TIME_ZONE") ?? "Europ
 builder.Services.AddSingleton(new GameHost(store, zone));
 builder.Services.AddSingleton(new RosterSettings(rosterCache, rosterUrl, bundledRoster));
 if (supabaseUrl != null && serviceKey != null) builder.Services.AddSingleton(new TemplateSource(supabaseUrl, serviceKey));
+// The real staff (Supabase's staff_members): read before the leagues load, then every five minutes.
+StaffSource? staffSource = supabaseUrl != null && serviceKey != null ? new StaffSource(supabaseUrl, serviceKey) : null;
+if (staffSource != null)
+{
+    builder.Services.AddSingleton(staffSource);
+    if (await staffSource.Load() is { Count: > 0 } realStaff) LocalGameApi.UseRealStaff(realStaff);
+}
 builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
 builder.Services.AddSingleton(sp => new Releases(Env("RELEASES_REPO") ?? "LexFTW/demo-racing", sp.GetRequiredService<ILoggerFactory>().CreateLogger("Releases")));
 builder.Services.AddHostedService<LeagueClock>();
@@ -54,11 +61,12 @@ if (store is SupabaseStore supabaseStore)
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
 // An app on another protocol can't play online: it is told to update (GET /version says where).
-// Sign-in, /health and /version stay open so it can get that far.
+// Sign-in, /health, /version and the staff admin API stay open.
 app.Use(async (ctx, next) =>
 {
     string path = ctx.Request.Path.Value ?? "";
-    bool open = path is "/health" or "/version" || path.StartsWith("/auth/");
+    // /staff/real is the admin API for the real staff (tools, not the game): no app version needed.
+    bool open = path is "/health" or "/version" || path.StartsWith("/auth/") || path.StartsWith("/staff/real");
     string sent = ctx.Request.Headers[GameVersion.Header].ToString();
     if (!open && (!int.TryParse(sent, out int protocol) || protocol != GameVersion.Protocol))
     {
@@ -180,6 +188,61 @@ app.MapPost("/league-teams/{id}/{teamId}/assign-player", (HttpContext ctx, strin
 app.MapGet("/leagues/{id}/staff", (HttpContext ctx, string id) => Signed(ctx, async _ => Reply(await api.GetStaffMarket(id))));
 app.MapPost("/leagues/{id}/staff/generate", (HttpContext ctx, string id) => AsOwner(ctx, id, async _ => Reply(await api.GenerateStaff(id))));
 app.MapGet("/staff", Task<IResult> (HttpContext ctx) => Signed(ctx, async _ => Reply(await api.GetStaffCatalog())));
+
+// The real staff in Supabase (staff_members), to read and edit without a release. Writes need the
+// X-Admin-Key header equal to the server's ADMIN_KEY; every change reaches the catalog and the leagues at once.
+string? adminKey = Env("ADMIN_KEY");
+IResult? NotAdmin(HttpContext ctx) =>
+    staffSource == null ? Fail("Unavailable", "El servidor no tiene Supabase configurado", 503)
+    : adminKey == null ? Fail("Unavailable", "Configura ADMIN_KEY en el servidor para editar el personal", 503)
+    : ctx.Request.Headers["X-Admin-Key"].ToString() != adminKey ? Fail("Forbidden", "Falta la clave de administración (X-Admin-Key)", 403)
+    : null;
+async Task ReloadStaff()
+{
+    if (staffSource != null && await staffSource.Load() is { } list)
+        await host.Run(() => { LocalGameApi.UseRealStaff(list); return Task.FromResult(api.SyncStaffCatalog()); });
+}
+app.MapGet("/staff/real", async (HttpContext ctx) =>
+{
+    if (staffSource == null) return Fail("Unavailable", "El servidor no tiene Supabase configurado", 503);
+    bool all = Q(ctx, "all") == "1";
+    return await staffSource.All(!all) is { } rows ? Results.Json(rows, Json.Options) : Fail("Unavailable", "No se ha podido leer staff_members", 502);
+});
+app.MapPost("/staff/real", async (HttpContext ctx) =>
+{
+    if (NotAdmin(ctx) is { } no) return no;
+    var row = await Body<StaffSource.Row>(ctx);
+    if (string.IsNullOrWhiteSpace(row.Identity.LastName) || !StaffRole.All.Contains(row.Role)) return Fail("Invalid", "Hacen falta identity.lastName y un role válido", 400);
+    StaffSource.CompleteStats(row);
+    if (row.BaseStats.Count == 0) return Fail("Invalid", "Da baseStats o un overall para generarlas", 400);
+    var (created, error) = await staffSource!.Create(row);
+    if (created == null) return Fail("Invalid", error ?? "No se ha podido crear", 400);
+    // New people keep their id for good: the leagues know them by it.
+    if (created.CatalogId == null) { created.CatalogId = $"staff-db-{created.Id}"; await staffSource.Update(created.Id!, created); }
+    await ReloadStaff();
+    return Results.Json(created, Json.Options, statusCode: 201);
+});
+app.MapPut("/staff/real/{id}", async (HttpContext ctx, string id) =>
+{
+    if (NotAdmin(ctx) is { } no) return no;
+    var row = await Body<StaffSource.Row>(ctx);
+    StaffSource.CompleteStats(row);
+    var current = (await staffSource!.All(false))?.FirstOrDefault(r => r.Id == id);
+    if (current == null) return Fail("NotFound", "No existe ese miembro", 404);
+    row.CatalogId ??= current.CatalogId;
+    var (updated, error) = await staffSource.Update(id, row);
+    if (updated == null) return Fail("Invalid", error ?? "No se ha podido guardar", 400);
+    await ReloadStaff();
+    return Results.Json(updated, Json.Options);
+});
+app.MapDelete("/staff/real/{id}", async (HttpContext ctx, string id) =>
+{
+    if (NotAdmin(ctx) is { } no) return no;
+    var (deleted, error) = await staffSource!.Delete(id);
+    if (deleted == null) return Fail("NotFound", error ?? "No existe ese miembro", 404);
+    await ReloadStaff();
+    return Results.Json(deleted, Json.Options);
+});
 app.MapDelete("/league-teams/{id}/{teamId}/staff/{staffId}", (HttpContext ctx, string id, string teamId, string staffId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.FireStaff(id, teamId, staffId))));
 app.MapPost("/league-teams/{id}/{teamId}/staff/{staffId}/negotiations", (HttpContext ctx, string id, string teamId, string staffId) =>

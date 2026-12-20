@@ -136,3 +136,113 @@ public sealed class FileStore : ILocalStore
         File.Move(_path + ".tmp", _path, true);
     }
 }
+
+/// <summary>
+/// The real staff of the grid as kept in Supabase (<c>public.staff_members</c>): the game's catalog takes the
+/// active rows (invented members still fill the market), read at start and every five minutes, so a change
+/// there reaches the leagues without a release. The admin endpoints write through here too.
+/// </summary>
+public sealed class StaffSource
+{
+    private readonly HttpClient _http;
+
+    public StaffSource(string supabaseUrl, string serviceKey)
+    {
+        _http = new HttpClient { BaseAddress = new Uri(supabaseUrl.TrimEnd('/') + "/rest/v1/"), Timeout = TimeSpan.FromSeconds(15) };
+        _http.DefaultRequestHeaders.Add("apikey", serviceKey);
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", serviceKey);
+    }
+
+    private static readonly JsonSerializerOptions Snake = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    /// <summary>A row of staff_members as the API shows and takes it.</summary>
+    public sealed class Row
+    {
+        public string? Id { get; set; }
+        /// <summary>The id the leagues use (staff-…): keep it when editing someone; new rows get one from their id.</summary>
+        public string? CatalogId { get; set; }
+        public Identity Identity { get; set; } = new();
+        public string Role { get; set; } = StaffRole.RaceEngineer;
+        public Dictionary<string, int> BaseStats { get; set; } = new();
+        public Dictionary<string, int> PotentialBaseStats { get; set; } = new();
+        public List<string> Specialties { get; set; } = new();
+        public bool Active { get; set; } = true;
+        public int Sort { get; set; }
+        public string? Notes { get; set; }
+        /// <summary>Only on writes: with no stats given, they are made around this rating (like the game does).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int? Overall { get; set; }
+    }
+
+    public sealed class Identity
+    {
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public Country Country { get; set; } = new();
+        public string DateOfBirth { get; set; } = "";
+    }
+
+    /// <summary>A row as a catalog member (its stats made from Overall if it has none).</summary>
+    public static StaffMemberResponse ToMember(Row r)
+    {
+        var m = new StaffMemberResponse
+        {
+            Id = r.CatalogId ?? $"staff-db-{r.Id}",
+            FirstName = r.Identity.FirstName, LastName = r.Identity.LastName, Country = r.Identity.Country,
+            DateOfBirth = r.Identity.DateOfBirth, Role = r.Role,
+            BaseStats = r.BaseStats, PotentialBaseStats = r.PotentialBaseStats.Count > 0 ? r.PotentialBaseStats : new Dictionary<string, int>(r.BaseStats),
+            Specialties = r.Role == StaffRole.DepartmentChief ? r.Specialties : new List<string>(),
+            Real = true,
+        };
+        return m;
+    }
+
+    /// <summary>Fills the stats of a row written without them, around its rating (the game's own rule).</summary>
+    public static void CompleteStats(Row r)
+    {
+        if (r.BaseStats.Count > 0 || r.Overall is not { } ovr) return;
+        int born = int.TryParse(r.Identity.DateOfBirth.Split('-')[0], out var y) ? y : 1980;
+        var gen = LocalGameApi.RealMember(r.Role, 0, new StaffRoster.Person(r.Identity.FirstName, r.Identity.LastName, r.Identity.Country.Code, born, ovr, r.Specialties.ToArray()));
+        r.BaseStats = gen.BaseStats;
+        r.PotentialBaseStats = gen.PotentialBaseStats;
+    }
+
+    public async Task<List<Row>?> All(bool activeOnly)
+    {
+        try
+        {
+            var res = await _http.GetAsync($"staff_members?select=id,catalog_id,identity,role,base_stats,potential_base_stats,specialties,active,sort,notes{(activeOnly ? "&active=eq.true" : "")}&order=sort.asc");
+            if (!res.IsSuccessStatusCode) return null;
+            return JsonSerializer.Deserialize<List<Row>>(await res.Content.ReadAsStringAsync(), Snake);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return null; }
+    }
+
+    /// <summary>The active rows as catalog members; null when they can't be read (the server keeps what it has).</summary>
+    public async Task<List<StaffMemberResponse>?> Load() => (await All(true))?.Select(ToMember).ToList();
+
+    private async Task<(Row? Row, string? Error)> Send(HttpMethod method, string path, Row? body)
+    {
+        using var req = new HttpRequestMessage(method, path);
+        req.Headers.Add("Prefer", "return=representation");
+        if (body != null)
+        {
+            var json = JsonSerializer.SerializeToNode(body, Snake)!.AsObject();
+            json.Remove("id"); json.Remove("overall");
+            req.Content = new StringContent(json.ToJsonString(), Encoding.UTF8, "application/json");
+        }
+        try
+        {
+            var res = await _http.SendAsync(req);
+            string text = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) return (null, text);
+            var rows = JsonSerializer.Deserialize<List<Row>>(text, Snake);
+            return (rows?.FirstOrDefault(), null);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return (null, e.Message); }
+    }
+
+    public Task<(Row? Row, string? Error)> Create(Row r) => Send(HttpMethod.Post, "staff_members", r);
+    public Task<(Row? Row, string? Error)> Update(string id, Row r) => Send(HttpMethod.Patch, $"staff_members?id=eq.{Uri.EscapeDataString(id)}", r);
+    public Task<(Row? Row, string? Error)> Delete(string id) => Send(HttpMethod.Delete, $"staff_members?id=eq.{Uri.EscapeDataString(id)}", null);
+}

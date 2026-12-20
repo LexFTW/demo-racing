@@ -95,11 +95,19 @@ public partial class LeagueScreen : MenuScreen
     /// Loads everything the league pages show, in two waves of parallel requests (the second needs your team):
     /// three round trips instead of one per request.
     /// </summary>
+    private static bool _serverCatalog;
+
     public override async Task Refresh()
     {
         int id = ++_refreshId;
         _stale = false;
         string? myId = MyTeam?.Id;
+        // Online: the staff catalog as the server has it (the real people are edited in Supabase), once a session.
+        if (!Menu.Api.IsLocal && !_serverCatalog && (await Menu.Api.GetStaffCatalog()).Value is { Count: > 0 } catalog)
+        {
+            LocalGameApi.UseCatalog(catalog);
+            _serverCatalog = true;
+        }
         var leagueT = Menu.Call(Menu.Api.GetLeague(_leagueId));
         var teamsT = Menu.Call(Menu.Api.GetLeagueTeams(_leagueId));
         var catalogT = _teamCatalog != null ? Task.FromResult<List<TeamResponse>?>(_teamCatalog) : Menu.Call(Menu.Api.GetTeams());
