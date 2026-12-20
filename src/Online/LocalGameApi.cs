@@ -58,7 +58,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     {
         public string TeamId { get; set; } = "";
         public long Amount { get; set; }
-        /// <summary>The round the dispute was declared (or last beaten) in.</summary>
+        /// <summary>The round the dispute was declared or its top bid last beaten in (live, as bids come).</summary>
         public int Round { get; set; }
     }
 

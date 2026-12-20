@@ -183,7 +183,14 @@ public partial class LeagueScreen : MenuScreen
             case "DriverBidPlaced":
                 if (message.Payload.TryGetProperty("bidderTeamId", out var bidder) && bidder.GetString() != MyTeam?.Id
                     && message.Payload.TryGetProperty("auction", out var a) && a.TryGetProperty("maskedCode", out var code))
-                    Menu.Toast($"Nueva puja en Piloto #{code.GetString()}");
+                {
+                    // Beaten in a dispute: say so, and reload so you can answer straight away.
+                    bool beatenMe = message.Payload.TryGetProperty("beatenTeamId", out var bt) && bt.ValueKind == System.Text.Json.JsonValueKind.String && bt.GetString() == MyTeam?.Id;
+                    bool disputed = a.TryGetProperty("disputed", out var dsp) && dsp.ValueKind == System.Text.Json.JsonValueKind.True;
+                    Menu.Toast(beatenMe ? $"Te han superado en la disputa por Piloto #{code.GetString()}: puedes volver a pujar" : $"Nueva puja en Piloto #{code.GetString()}",
+                        beatenMe ? MainMenu.ToastKind.Error : MainMenu.ToastKind.Info);
+                    if (disputed && AuctionPhase) _ = Refresh();
+                }
                 break;
             case "StaffBidPlaced":
                 if (message.Payload.TryGetProperty("leagueTeamId", out var sb) && sb.GetString() != MyTeam?.Id) Menu.Toast("Nueva puja por un miembro del personal");

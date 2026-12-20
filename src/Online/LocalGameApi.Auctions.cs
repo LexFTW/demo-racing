@@ -365,7 +365,17 @@ public sealed partial class LocalGameApi
             return Conflict<DriverAuctionResponse>("Tus pujas superarían el presupuesto de fichajes");
         var extra = Extra(leagueId);
         a.Bids.Add(new Bid { LeagueTeamId = leagueTeamId, Amount = amount, Seq = ++extra.BidSeq });
-        if (publish) Publish(leagueId, "DriverBidPlaced", new { auction = View(a, null), bidderTeamId = leagueTeamId });
+        // In a dispute the top bid is live: beating it makes it yours at once (the one beaten can answer this
+        // same round) and keeps the dispute open past this round's close.
+        string? beaten = null;
+        if (a.Dispute is { } live)
+        {
+            beaten = live.TeamId;
+            live.TeamId = leagueTeamId;
+            live.Amount = amount;
+            live.Round = round;
+        }
+        if (publish) Publish(leagueId, "DriverBidPlaced", new { auction = View(a, null), bidderTeamId = leagueTeamId, beatenTeamId = beaten });
         return ApiResult<DriverAuctionResponse>.Ok(View(a, leagueTeamId));
     }
 
@@ -494,7 +504,7 @@ public sealed partial class LocalGameApi
             }
             var top = best[0];
             // Several teams want him and the top bid is new (first dispute, or it was beaten this round): one more round.
-            bool settled = best.Count == 1 || a.Dispute is { } prev && prev.TeamId == top.LeagueTeamId && prev.Amount == top.Amount;
+            bool settled = best.Count == 1 || a.Dispute is { } prev && prev.Round < round && prev.TeamId == top.LeagueTeamId && prev.Amount == top.Amount;
             if (!settled)
             {
                 a.Dispute = new AuctionDispute { TeamId = top.LeagueTeamId, Amount = top.Amount, Round = round };

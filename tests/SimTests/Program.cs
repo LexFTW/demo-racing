@@ -1032,13 +1032,18 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         Check(dApi.PlaceBid(dl.Id, A, x.Id, 26_000_000).Result.IsFailure && dApi.PlaceBid(dl.Id, B, x.Id, 27_000_000).Result.IsFailure,
             "in a dispute only a bid above the top counts, and the top bidder can't bid against himself");
         Check(dApi.PlaceBid(dl.Id, A, x.Id, 26_500_000).Result.IsSuccess, "the other team can beat the top bid");
+        var live = View(B, x.Id);
+        Check(live.TopBid == 26_500_000 && live.TopTeamId == A && live.MinBid == 26_500_000 + LocalGameApi.MinRaise,
+            "the top bid of a dispute is live: beating it shows at once, for everyone");
+        Check(dApi.PlaceBid(dl.Id, B, x.Id, 27_000_000).Result.IsSuccess && View(A, x.Id).TopTeamId == B,
+            "the one beaten can answer in the same round");
         dApi.AdvanceAuctionRound(dl.Id).Wait();
         var v2 = View(B, x.Id);
-        Check(v2.Status == "OPEN" && v2.Disputed && v2.TopBid == 26_500_000 && v2.TopTeamId == A,
-            "a beaten top bid keeps the dispute open one more round, with the new top public");
+        Check(v2.Status == "OPEN" && v2.Disputed && v2.TopBid == 27_000_000 && v2.TopTeamId == B,
+            "a top bid beaten during the round keeps the dispute open one more round");
         dApi.AdvanceAuctionRound(dl.Id).Wait();
         var v3 = View(A, x.Id);
-        Check(v3.Status == "CLOSED" && v3.Winner?.TeamId == A && v3.Winner.Amount == 26_500_000 && !v3.Disputed,
+        Check(v3.Status == "CLOSED" && v3.Winner?.TeamId == B && v3.Winner.Amount == 27_000_000 && !v3.Disputed,
             "a round nobody beats the top bid: the driver goes to it");
     }
 }
