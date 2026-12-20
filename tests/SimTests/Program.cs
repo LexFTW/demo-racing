@@ -900,6 +900,32 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
+    // The real people of the 2026 grid in the staff catalog, and the chiefs' specialties.
+    {
+        var cat = LocalGameApi.StaffCatalog();
+        var eng = cat.Where(x => x.Role == StaffRole.RaceEngineer).ToList();
+        var chiefs = cat.Where(x => x.Role == StaffRole.DepartmentChief).ToList();
+        Check(eng.Count == LocalGameApi.CatalogSize(StaffRole.RaceEngineer) && eng.All(x => x.Real)
+            && eng.Any(x => x.LastName == "Lambiase") && eng.Any(x => x.LastName == "Bonnington"),
+            $"every race engineer is a real one of the 2026 grid ({eng.Count}: Lambiase, Bonnington…)");
+        Check(chiefs.Count(x => x.Real) == StaffRoster.DepartmentChiefs.Length && chiefs.Count == LocalGameApi.CatalogSize(StaffRole.DepartmentChief)
+            && chiefs.First(x => x.LastName == "Newey").BaseStats.Values.Average() > 90,
+            $"the {StaffRoster.DepartmentChiefs.Length} real technical heads come first (Newey on top), invented ones fill the market to {chiefs.Count}");
+        Check(chiefs.All(x => x.Specialties.Count is >= 1 and <= 3 && x.Specialties.All(d => Department.All.Contains(d)))
+            && cat.Where(x => x.Role != StaffRole.DepartmentChief).All(x => x.Specialties.Count == 0),
+            "every department chief has one or more specialties (aero, chassis, engine); other roles none");
+        var names = cat.Where(x => !x.Real).Select(x => x.LastName).ToHashSet();
+        Check(!StaffRoster.RaceEngineers.Concat(StaffRoster.DepartmentChiefs).Any(r => names.Contains(r.Last)),
+            "no invented member borrows a real one's surname");
+        var newey = chiefs.First(x => x.LastName == "Newey");
+        var m = new LeagueStaffMarketItemResponse { StaffId = newey.Id, Role = StaffRole.DepartmentChief, Stats = new Dictionary<string, int>(newey.BaseStats) };
+        var aero = LocalGameApi.ChiefStatsIn(m, Department.Aero);
+        var engine = LocalGameApi.ChiefStatsIn(m, Department.Powertrain);
+        Check(aero["design"] > engine["design"] && aero["innovation"] > engine["innovation"] && engine["design"] < newey.BaseStats["design"]
+            && LocalGameApi.StaffOverall(StaffRole.DepartmentChief, aero) > LocalGameApi.StaffOverall(StaffRole.DepartmentChief, engine),
+            $"a chief works better in his specialty: Newey in aero {LocalGameApi.StaffOverall(StaffRole.DepartmentChief, aero)}, in the engine {LocalGameApi.StaffOverall(StaffRole.DepartmentChief, engine)}");
+    }
+
     // Staff auctions (Top Eleven style) and the «Cronómetro a ciegas» that settles equal bids (feature flag on).
     FeatureFlags.BlindTimer = true;
     var now = new DateTime(2027, 3, 1, 9, 0, 0);

@@ -78,7 +78,7 @@ public sealed partial class LocalGameApi
     /// <summary>Department → the rating of the chief running it (0 = nobody).</summary>
     private Dictionary<string, int> Chiefs(LeagueTeamResponse team) => DemoRacing.Online.Department.All.ToDictionary(d => d, d =>
         _s.Staff.Where(s => s.LeagueTeamId == team.Id && s.Role == StaffRole.DepartmentChief && s.Assignment?.Department == d)
-            .Select(s => StaffOverall(s.Role, s.Stats)).DefaultIfEmpty(0).Max());
+            .Select(s => StaffOverall(s.Role, ChiefStatsIn(s, d))).DefaultIfEmpty(0).Max());
 
     /// <summary>The team's department chiefs as designers.</summary>
     private List<CarDevelopment.Designer> Designers(LeagueTeamResponse team)
@@ -89,8 +89,10 @@ public sealed partial class LocalGameApi
             .Select(s =>
             {
                 var c = catalog.FirstOrDefault(m => m.Id == s.StaffId);
+                // In his specialty he works better; out of it, worse (ChiefStatsIn).
+                var st = ChiefStatsIn(s, s.Assignment!.Department);
                 return new CarDevelopment.Designer(s.Id, c != null ? $"{c.FirstName} {c.LastName}" : "Jefe", s.Assignment!.Department!,
-                    s.Stats.GetValueOrDefault("design"), s.Stats.GetValueOrDefault("reliability"), s.Stats.GetValueOrDefault("innovation"), s.Stats.GetValueOrDefault("leadership"));
+                    st.GetValueOrDefault("design"), st.GetValueOrDefault("reliability"), st.GetValueOrDefault("innovation"), st.GetValueOrDefault("leadership"));
             }).ToList();
     }
 

@@ -33,6 +33,19 @@ public partial class LeagueScreen
         [Department.Aero] = "Aerodinámica", [Department.Chassis] = "Chasis", [Department.Powertrain] = "Motor",
     };
 
+    private static readonly Dictionary<string, string> SpecialtyShort = new()
+    {
+        [Department.Aero] = "Aero", [Department.Chassis] = "Chasis", [Department.Powertrain] = "Motor",
+    };
+
+    /// <summary>A chief's specialties, short ("Aero + Chasis"); null for other roles.</summary>
+    private string? Specialties(LeagueStaffMarketItemResponse s) =>
+        s.Role == StaffRole.DepartmentChief && Catalog(s)?.Specialties is { Count: > 0 } sp ? string.Join(" + ", sp.Select(d => SpecialtyShort.GetValueOrDefault(d, d))) : null;
+
+    /// <summary>The line under a member's name: role (for chiefs, their specialties) · country · age.</summary>
+    private string StaffSubtitle(LeagueStaffMarketItemResponse s) =>
+        $"{(Specialties(s) is { } sp ? "Jefe · " + sp : RoleLabels[s.Role])} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años";
+
     private static readonly (string Title, string Short, string Description, string Role)[] Departments =
     {
         ("Ingeniería de pista", "Ingeniería", "Uno por piloto: la puesta a punto acota antes el reglaje en libres, la estrategia acierta con la lluvia y la química con su piloto da ritmo.", StaffRole.RaceEngineer),
@@ -178,6 +191,11 @@ public partial class LeagueScreen
     {
         var v = Ui.VBox(12);
         v.AddChild(Ui.Label($"{RoleLabels[m.Role]} · {AssignmentLabel(m)}", 18, Ui.TextMuted));
+        if (Specialties(m) is { } sp)
+        {
+            v.AddChild(Ui.Label($"Especialidad: {sp}", 19, Ui.Secondary, Ui.Bold));
+            v.AddChild(Ui.Paragraph($"En su especialidad rinde más (+{LocalGameApi.SpecialtyBonus} en diseño, innovación y fiabilidad); en otro departamento, menos (−{LocalGameApi.OffSpecialtyPenalty} en diseño e innovación).", 15, Ui.TextMuted));
+        }
         foreach (var k in LocalGameApi.StatOrder[m.Role])
             v.AddChild(StatRow(StatLabels[k], m.Stats.GetValueOrDefault(k), m.Stats.GetValueOrDefault(k)));
         if (m.Role == StaffRole.RaceEngineer)
@@ -346,6 +364,9 @@ public partial class LeagueScreen
         double wear = (1.3 - 0.55 * m.Stats.GetValueOrDefault("reliability") / 100.0) * (m.Traits.Contains("CUIDADOSO") ? 0.85 : 1);
         string extra = m.Traits.Contains("AMBICIOSO") || m.Stats.GetValueOrDefault("leadership") >= 80 ? " · +1 diseño a la vez" : "";
         int pct = (int)Math.Round((wear - 1) * 100);
+        // Out of his specialty he designs worse: say so where you see the department.
+        if (m.Assignment?.Department is { } dept && !LocalGameApi.KnowsDepartment(m.StaffId, dept))
+            return ($"Fuera de su especialidad: diseña peor · desgaste {(pct > 0 ? "+" : "")}{pct} %", Ui.Danger);
         return ($"Desgaste de piezas {(pct > 0 ? "+" : "")}{pct} %{extra}", pct <= 0 ? Ui.Success : Ui.Warning);
     }
 
@@ -518,7 +539,7 @@ public partial class LeagueScreen
         info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         h.AddChild(info);
         info.AddChild(Fitted(Ui.Label(StaffName(s), 20, Ui.Text, Ui.Bold)));
-        info.AddChild(Fitted(Ui.Label($"{RoleLabels[s.Role]} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años", 14, Ui.TextMuted)));
+        info.AddChild(Fitted(Ui.Label(StaffSubtitle(s), 14, Ui.TextMuted)));
         var rv = Ui.VBox(0, h);
         rv.AddChild(Ui.Label(ovr.ToString(), 32, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
         rv.AddChild(Ui.Stars(ovr, 14));
@@ -552,7 +573,7 @@ public partial class LeagueScreen
         info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         h.AddChild(info);
         info.AddChild(Fitted(Ui.Label(StaffName(s), 19, Ui.Text, Ui.Bold)));
-        info.AddChild(Fitted(Ui.Label($"{RoleLabels[s.Role]} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años", 14, Ui.TextMuted)));
+        info.AddChild(Fitted(Ui.Label(StaffSubtitle(s), 14, Ui.TextMuted)));
         var (main, subline, color) = StaffStatus(s, mine);
         var st = Fitted(Ui.Label(subline != null ? $"{main} · {subline}" : main, 15, color, Ui.Bold, HorizontalAlignment.Right));
         st.SizeFlagsStretchRatio = 0.9f;
@@ -775,7 +796,8 @@ public partial class LeagueScreen
                 int yy = y;
                 seas.AddChild(Ui.Expand(Ui.Chip(y == 1 ? "1 TEMPORADA" : $"{y} TEMPORADAS", seasons == y, () => { seasons = yy; Render(); })));
             }
-            right.AddChild(Ui.Caption("Puesto", 16));
+            // A chief: where he works best (his specialty), and a warning when the chosen post isn't one.
+            right.AddChild(Ui.Caption(Specialties(item) is { } spec ? $"Puesto · su especialidad: {spec}" : "Puesto", 16));
             var slots = Ui.HBox(10, right);
             var options = item.Role == StaffRole.DepartmentChief
                 ? Department.All.Select(StaffAssignment.ForDepartment).ToList()
@@ -788,6 +810,8 @@ public partial class LeagueScreen
                 chip.Disabled = takenSlots.Any(t => t.SameSlot(o));
                 slots.AddChild(Ui.Expand(chip));
             }
+            if (item.Role == StaffRole.DepartmentChief && assignment.Department is { } chosen && !LocalGameApi.KnowsDepartment(item.StaffId, chosen))
+                right.AddChild(Ui.Label("Fuera de su especialidad: diseñará peor ahí.", 15, Ui.Danger, Ui.Bold));
 
             // Mood: patience and how close the last offer was.
             var mood = Ui.Card(Ui.Surface, null, 18, 12);

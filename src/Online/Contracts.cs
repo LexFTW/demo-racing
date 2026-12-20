@@ -313,6 +313,10 @@ public sealed class StaffMemberResponse
     public string Role { get; set; } = StaffRole.RaceEngineer;
     public Dictionary<string, int> BaseStats { get; set; } = new();
     public Dictionary<string, int> PotentialBaseStats { get; set; } = new();
+    /// <summary>Department chiefs: the departments (<see cref="Department"/>) they know best; empty for other roles.</summary>
+    public List<string> Specialties { get; set; } = new();
+    /// <summary>A real person of the 2026 grid (<see cref="StaffRoster"/>), not a generated one.</summary>
+    public bool Real { get; set; }
 }
 
 public sealed class LeagueStaffMarketItemResponse

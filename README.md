@@ -726,6 +726,11 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Personal real de la F1 2026 y especialidades
+
+- **Catálogo** (`StaffRoster.cs`, `StaffCatalog`): los 24 ingenieros de pista del mercado son los reales de 2026 (Lambiase, Bonnington, Joseph, Stallard…, incluidos los segundos ingenieros de Aston Martin) y los jefes de departamento empiezan por los 35 jefes técnicos reales de los 11 equipos (Newey, Allison, Marshall, Prodromou, Waché, Serra, Gualtieri, Key…); inventados rellenan hasta 48 jefes y todo el pit crew. La valoración de cada uno es una estimación del juego y los años de nacimiento son aproximados; la experiencia sigue a la edad. Todos empiezan libres y la IA ficha como siempre. Los apellidos inventados ya no coinciden con los reales.
+- **Especialidades** (`Specialties`): cada jefe de departamento domina uno o varios departamentos (aerodinámica, chasis, motor). En su especialidad rinde +5 en diseño, innovación y fiabilidad; fuera de ella, −10 en diseño e innovación (`ChiefStatsIn`, usado en el desarrollo y en la valoración del departamento). Se ve en las tarjetas («Jefe · Chasis + Aero»), en la ficha, al negociar (el puesto avisa si no es su especialidad) y en el organigrama. La IA pone a cada jefe en un departamento que conoce. La nómina de personal inicial sube a 700 K $/sem para poder fichar a los mejores.
+
 ## Minijuego «Cronómetro a ciegas» y subastas de personal
 
 > **Desactivado por feature flag** (`FeatureFlags.BlindTimer`, src/Online/FeatureFlags.cs, `false` por defecto): sin él se puja directamente, una puja igual la gana la más antigua y no sale la práctica del menú. Para activarlo: `true` en la app (y ligas offline) y `FEATURE_BLIND_TIMER=1` en el servidor (Render › Environment).

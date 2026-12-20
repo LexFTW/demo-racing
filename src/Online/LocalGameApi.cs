@@ -292,7 +292,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     {
         TransferBudget = 45_000_000,
         DriverPayroll = new Payroll { Available = 30_000_000 },
-        StaffPayroll = new Payroll { Available = 650_000 },
+        StaffPayroll = new Payroll { Available = 700_000 },
         DevelopmentBudget = 60_000_000,
         Balance = 15_000_000,
     };

@@ -16,8 +16,9 @@ public sealed partial class LocalGameApi
     };
     private static readonly string[] StaffLast =
     {
-        "Lambiase", "Schmitz", "Bonnington", "Collins", "Marcos", "Ruiz", "Resta", "Stevenson", "Buscombe", "Komatsu",
-        "Vidal", "Dunne", "Sáez", "Waché", "Clear", "Fontaine", "Marshall", "Bianchi", "Hodgkin", "Weber", "Castro", "Lund", "Brenner", "Sousa",
+        // Invented surnames only: the real people of the grid come from StaffRoster.
+        "Ferreira", "Schmitz", "Holt", "Collins", "Marcos", "Ruiz", "Brandt", "Okafor", "Lindqvist", "Moreau",
+        "Vidal", "Dunne", "Sáez", "Novak", "Keane", "Fontaine", "Ashby", "Rinaldi", "Hardwick", "Weber", "Castro", "Lund", "Brenner", "Sousa",
     };
     private static readonly (string Code, string Name)[] StaffCountries =
     {
@@ -41,7 +42,11 @@ public sealed partial class LocalGameApi
         var list = new List<StaffMemberResponse>();
         foreach (var role in StaffRole.All)
         {
-            for (int i = 0; i < CatalogSize(role); i++)
+            // The real people of the 2026 grid first, then invented ones up to the market's size.
+            var real = role == StaffRole.RaceEngineer ? StaffRoster.RaceEngineers : role == StaffRole.DepartmentChief ? StaffRoster.DepartmentChiefs : System.Array.Empty<StaffRoster.Person>();
+            for (int i = 0; i < real.Length && i < CatalogSize(role); i++)
+                list.Add(RealMember(role, i, real[i]));
+            for (int i = real.Length; i < CatalogSize(role); i++)
             {
                 string key = $"{role}-{i}";
                 var c = StaffCountries[(int)(Roll(key + "c") * StaffCountries.Length)];
@@ -67,10 +72,79 @@ public sealed partial class LocalGameApi
                     Role = role,
                     BaseStats = stats,
                     PotentialBaseStats = potential,
+                    Specialties = role == StaffRole.DepartmentChief ? InventedSpecialties(key) : new List<string>(),
                 });
             }
         }
         return _catalog = list;
+    }
+
+    /// <summary>One or two departments an invented chief knows best (a few know all three).</summary>
+    private static List<string> InventedSpecialties(string key)
+    {
+        var order = Department.All.OrderBy(d => Roll(key + "sp" + d)).ToList();
+        double r = Roll(key + "spn");
+        return order.Take(r < 0.55 ? 1 : r < 0.92 ? 2 : 3).ToList();
+    }
+
+    /// <summary>
+    /// A real member: stats spread a few points around his rating; experience follows his age (a veteran
+    /// knows more), and a young one still has room to grow.
+    /// </summary>
+    private static StaffMemberResponse RealMember(string role, int i, StaffRoster.Person p)
+    {
+        string key = $"{role}-real-{p.Last}";
+        int age = 2026 - p.Born;
+        var stats = new Dictionary<string, int>();
+        var potential = new Dictionary<string, int>();
+        foreach (var stat in StatOrder[role])
+        {
+            int v = p.Overall + (int)Math.Round((Roll(key + stat) - 0.5) * 10);
+            if (stat == "experience") v = Math.Max(v - 6, Math.Min(99, 40 + (age - 22) * 2));
+            v = Math.Clamp(v, 30, 99);
+            stats[stat] = v;
+            int room = age < 38 ? 8 : age < 50 ? 4 : 1;
+            potential[stat] = Math.Min(99, v + (int)(Roll(key + stat + "p") * room));
+        }
+        var c = StaffRoster.Countries.TryGetValue(p.Country, out var cc) ? cc : (Code: "GB", Name: "Reino Unido");
+        return new StaffMemberResponse
+        {
+            Id = $"staff-{role.ToLowerInvariant()}-{i:D2}",
+            FirstName = p.First,
+            LastName = p.Last,
+            Country = new Country { Code = c.Code, Name = c.Name },
+            DateOfBirth = $"{p.Born}-{1 + (int)(Roll(key + "m") * 12):D2}-{1 + (int)(Roll(key + "d") * 28):D2}",
+            Role = role,
+            BaseStats = stats,
+            PotentialBaseStats = potential,
+            Specialties = p.Specialties != null ? new List<string>(p.Specialties) : new List<string>(),
+            Real = true,
+        };
+    }
+
+    /// <summary>Does this chief know this department? (no specialties on record: every department counts.)</summary>
+    public static bool KnowsDepartment(string staffId, string? department)
+    {
+        if (department == null) return true;
+        var c = StaffCatalog().FirstOrDefault(m => m.Id == staffId);
+        return c == null || c.Specialties.Count == 0 || c.Specialties.Contains(department);
+    }
+
+    /// <summary>How much a chief's specialty moves his work: +5 in his field, −10 in design and innovation out of it.</summary>
+    public const int SpecialtyBonus = 5, OffSpecialtyPenalty = 10;
+
+    /// <summary>A department chief's stats as they count in the department he runs (his specialty or not).</summary>
+    public static Dictionary<string, int> ChiefStatsIn(LeagueStaffMarketItemResponse s, string? department)
+    {
+        var st = new Dictionary<string, int>(s.Stats);
+        if (s.Role != StaffRole.DepartmentChief || department == null) return st;
+        bool knows = KnowsDepartment(s.StaffId, department);
+        foreach (var k in new[] { "design", "innovation", "reliability" })
+        {
+            if (!st.TryGetValue(k, out var v)) continue;
+            st[k] = knows ? Math.Min(99, v + SpecialtyBonus) : k == "reliability" ? v : Math.Max(1, v - OffSpecialtyPenalty);
+        }
+        return st;
     }
 
     public Task<ApiResult<List<StaffMemberResponse>>> GetStaffCatalog() => Done(ApiResult<List<StaffMemberResponse>>.Ok(StaffCatalog()));
@@ -121,7 +195,8 @@ public sealed partial class LocalGameApi
                 {
                     // Better cars attract better staff: pick from the free pool by a team-specific roll.
                     var free = pool.Where(x => x.Role == role && x.LeagueTeamId == null)
-                        .OrderBy(x => Roll(team.Id + x.StaffId)).ToList();
+                        .OrderByDescending(x => job.Department == null || KnowsDepartment(x.StaffId, job.Department))
+                        .ThenBy(x => Roll(team.Id + x.StaffId)).ToList();
                     if (free.Count == 0) break;
                     var pick = free[0];
                     long salary = SuggestedWeeklySalary(StaffOverall(role, pick.Stats));
@@ -209,7 +284,7 @@ public sealed partial class LocalGameApi
                 BaseWeeklySalary = expected,
                 PreferredSeasons = 1 + (int)(Roll(key + "y") * 3),
                 PreferredAssignment = staff.Role == StaffRole.DepartmentChief
-                    ? StaffAssignment.ForDepartment(Department.All[(int)(Roll(key + "a") * 3)])
+                    ? StaffAssignment.ForDepartment(StaffCatalog().FirstOrDefault(c => c.Id == staff.StaffId)?.Specialties.FirstOrDefault() ?? Department.All[(int)(Roll(key + "a") * 3)])
                     : StaffAssignment.ForDriver(1 + (int)(Roll(key + "a") * 2)),
             },
         };
