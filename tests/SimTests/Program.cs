@@ -953,6 +953,30 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         Check(full, "by the preseason every AI team has its full staff (two engineers, a chief per department, a pit crew)");
         Check(staffNow.Count(x => x.Role == StaffRole.DepartmentChief && aiTeams.Contains(x.LeagueTeamId ?? "") && LocalGameApi.KnowsDepartment(x.StaffId, x.Assignment!.Department))
             >= aiTeams.Count * 2, "the AI puts its chiefs where they know best");
+        // A league saved with the old catalog (fewer members, the AI with staff from the start) is brought up to date.
+        {
+            var oStore = new MemoryStore();
+            var oApi = new LocalGameApi(oStore) { AiStaffBidding = false };
+            var oUser = oApi.RegisterUser("user-old", "Alexis");
+            var ol = oApi.CreateLeague(new CreateLeagueRequest { Name = "Liga vieja", MaxPlayers = 2, OwnerId = oUser.UserId }).Result.Value!;
+            var oMine = oApi.GetLeagueTeams(ol.Id).Result.Value![0];
+            oApi.AssignPlayer(ol.Id, oMine.Id, oUser.UserId).Wait();
+            oApi.FillWithBots(ol.Id).Wait();
+            oApi.StartLeague(ol.Id).Wait();
+            var oState = oApi.Snapshot;
+            var oAi = oState.LeagueTeams.First(t => t.LeagueId == ol.Id && oApi.IsAiTeam(t));
+            var dropped = oState.Staff.Where(x => x.LeagueId == ol.Id && x.Role == StaffRole.RaceEngineer && x.StaffId.EndsWith("-30")).ToList();
+            foreach (var x in dropped) oState.Staff.Remove(x);            // the old catalog didn't have him
+            var held = oState.Staff.First(x => x.LeagueId == ol.Id && x.LeagueTeamId == null && x.Role == StaffRole.RaceEngineer);
+            held.LeagueTeamId = oAi.Id; held.Contract = new StaffContract { Salary = 50_000, Seasons = 2 }; held.Assignment = StaffAssignment.ForDriver(1);
+            oAi.StaffIds.Add(held.Id); oAi.Finances.StaffPayroll.Committed += 50_000;
+            oStore.Save(System.Text.Json.JsonSerializer.Serialize(oApi.Snapshot, Json.Options));
+            var oReloaded = new LocalGameApi(oStore);
+            var oMarket = oReloaded.GetStaffMarket(ol.Id).Result.Value!;
+            Check(oMarket.Any(x => x.StaffId.EndsWith("-30") && x.Role == StaffRole.RaceEngineer) && oMarket.Count == StaffRole.All.Sum(LocalGameApi.CatalogSize)
+                && oMarket.First(x => x.Id == held.Id).LeagueTeamId == null,
+                "a league saved with the old catalog gets the new members, and before the preseason the AI lets go of its starting staff");
+        }
         var newey = chiefs.First(x => x.LastName == "Newey");
         var m = new LeagueStaffMarketItemResponse { StaffId = newey.Id, Role = StaffRole.DepartmentChief, Stats = new Dictionary<string, int>(newey.BaseStats) };
         var aero = LocalGameApi.ChiefStatsIn(m, Department.Aero);

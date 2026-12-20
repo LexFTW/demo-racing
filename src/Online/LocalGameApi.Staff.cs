@@ -189,6 +189,39 @@ public sealed partial class LocalGameApi
         // Nobody starts with staff: the computer-run teams win theirs at auction too (LocalGameApi.StaffAi).
     }
 
+    /// <summary>
+    /// Brings leagues saved with an older staff catalog up to date: the members they lack join the market, and
+    /// where the staff market hasn't closed yet (driver auction or staff negotiations) the AI lets go of what
+    /// the old rules gave it at the start, to win its staff at auction like everyone else (managers keep theirs).
+    /// </summary>
+    private void UpdateLeagueStaff()
+    {
+        foreach (var league in _s.Leagues.Where(l => l.Status != LeagueStatus.Waiting).ToList())
+        {
+            var have = _s.Staff.Where(x => x.LeagueId == league.Id).Select(x => x.StaffId).ToHashSet();
+            if (have.Count == 0) continue;
+            foreach (var m in StaffCatalog().Where(m => !have.Contains(m.Id)))
+                _s.Staff.Add(new LeagueStaffMarketItemResponse
+                {
+                    Id = NewId(), StaffId = m.Id, LeagueId = league.Id, Role = m.Role,
+                    Stats = new Dictionary<string, int>(m.BaseStats), PotentialStats = new Dictionary<string, int>(m.PotentialBaseStats),
+                    Form = m.BaseStats.Keys.ToDictionary(k => k, _ => 0),
+                });
+            if (league.Status is not (LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations)) continue;
+            var ai = _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)).Select(t => t.Id).ToHashSet();
+            foreach (var s in _s.Staff.Where(x => x.LeagueId == league.Id && x.LeagueTeamId != null && ai.Contains(x.LeagueTeamId)).ToList())
+            {
+                var team = _s.LeagueTeams.First(t => t.Id == s.LeagueTeamId);
+                if (s.Contract != null) team.Finances.StaffPayroll.Committed = Math.Max(0, team.Finances.StaffPayroll.Committed - s.Contract.Salary);
+                team.StaffIds.Remove(s.Id);
+                s.LeagueTeamId = null;
+                s.Assignment = null;
+                s.Contract = null;
+                s.Signings++; // a fresh auction for him
+            }
+        }
+    }
+
     private static void Sign(LeagueTeamResponse team, LeagueStaffMarketItemResponse staff, long salary, int seasons, StaffAssignment assignment)
     {
         staff.LeagueTeamId = team.Id;

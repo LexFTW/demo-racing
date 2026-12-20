@@ -160,6 +160,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         foreach (var t in _s.LeagueTeams)
             if (t.Finances.StaffPayroll.Available < StartingFinances(t.TeamId).StaffPayroll.Available)
                 t.Finances.StaffPayroll.Available = StartingFinances(t.TeamId).StaffPayroll.Available;
+        // Leagues saved with an older staff catalog: the members it now has (the real 2026 grid, more invented).
+        UpdateLeagueStaff();
     }
 
     private static State Read(string? json)
