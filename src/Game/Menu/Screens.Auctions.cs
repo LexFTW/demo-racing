@@ -155,12 +155,13 @@ public partial class LeagueScreen
             int n = _auctions.Count(a => Matches(a, f));
             if (n == 0 && f != AuctionFilter.Open && f != _auctionFilter) continue;
             var ff = f;
-            chips.AddChild(Ui.Chip($"{label}  {n}", f == _auctionFilter, () => { _auctionFilter = ff; _auctionSel = null; _ = Refresh(); }));
+            chips.AddChild(Ui.Chip($"{label}  {n}", f == _auctionFilter, () => { _auctionFilter = ff; _auctionSel = null; Build(); }));
         }
         // Cards or list, on the right of the filters: one icon button showing the other view, which it switches to.
+        // Filters and view only redraw what's already loaded (Build, not Refresh): instant, nothing to fetch.
         chips.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
         bool list = AuctionListMode;
-        var view = Ui.Button("", () => { AuctionListMode = !AuctionListMode; _ = Refresh(); }, Ui.Variant.Ghost, 68, 56);
+        var view = Ui.Button("", () => { AuctionListMode = !AuctionListMode; Build(); }, Ui.Variant.Ghost, 68, 56);
         view.Name = list ? "VerTarjetas" : "VerLista";
         view.TooltipText = list ? "Ver como tarjetas" : "Ver como lista";
         var icon = new TextureRect
