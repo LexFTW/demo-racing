@@ -515,7 +515,7 @@ public partial class LeagueScreen
         var a = (await Menu.Api.GetStaffAuctions(_leagueId, mine.Id)).Value?.FirstOrDefault(x => x.LeagueStaffId == item.Id);
         if (a == null) { Menu.Toast("No se ha podido cargar la subasta", MainMenu.ToastKind.Error); return; }
         if (a.Phase is not ("NONE" or "BIDDING")) { OpenNegotiation(item); return; }
-        if (!a.YouPlayed)
+        if (a.TimerRequired && !a.YouPlayed)
         {
             AskToPlay(item);
             return;
@@ -557,7 +557,8 @@ public partial class LeagueScreen
             stepper.AddChild(Ui.Button("−", () => { amount = Math.Max(a.MinNextBid, amount - step); Render(); }, Ui.Variant.Secondary, 80, 64));
             stepper.AddChild(Ui.Expand(Ui.Label(Ui.Money(amount), 34, Ui.Text, Ui.Black, HorizontalAlignment.Center)));
             stepper.AddChild(Ui.Button("+", () => { amount = Math.Min(Math.Max(a.MinNextBid, mine.Finances.Balance), amount + step); Render(); }, Ui.Variant.Secondary, 80, 64));
-            root.AddChild(Ui.Paragraph($"Mínimo {Ui.Money(a.MinNextBid)} · caja {Ui.Money(mine.Finances.Balance)}. Puedes igualar la puja más alta: el empate lo gana quien más se acercó a 10 s en el Cronómetro a ciegas. La puja se paga de la caja al fichar; si no ganas, no pagas nada. Al acabar, el que más pujó negocia el contrato primero.", 17, Ui.TextMuted));
+            string tie = a.TimerRequired ? "el empate lo gana quien más se acercó a 10 s en el Cronómetro a ciegas" : "en un empate gana la puja más antigua";
+            root.AddChild(Ui.Paragraph($"Mínimo {Ui.Money(a.MinNextBid)} · caja {Ui.Money(mine.Finances.Balance)}. Puedes igualar la puja más alta: {tie}. La puja se paga de la caja al fichar; si no ganas, no pagas nada. Al acabar, el que más pujó negocia el contrato primero.", 17, Ui.TextMuted));
             var row = Ui.HBox(16, root);
             if (a.TopBid is { } match && a.TopTeamId != mine.Id && match >= a.MinNextBid)
             {

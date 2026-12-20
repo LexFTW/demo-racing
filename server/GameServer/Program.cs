@@ -15,6 +15,8 @@ using DemoRacing.Server;
 
 var builder = WebApplication.CreateBuilder(args);
 string? Env(string k) => Environment.GetEnvironmentVariable(k) is { Length: > 0 } v ? v : null;
+// Features switched off by default (see FeatureFlags): FEATURE_BLIND_TIMER=1 turns the stopwatch on.
+DemoRacing.Online.FeatureFlags.BlindTimer = Env("FEATURE_BLIND_TIMER") is "1" or "true";
 
 string? supabaseUrl = Env("SUPABASE_URL");
 string? serviceKey = Env("SUPABASE_SERVICE_ROLE_KEY");

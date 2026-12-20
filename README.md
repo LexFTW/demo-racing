@@ -728,6 +728,8 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 
 ## Minijuego «Cronómetro a ciegas» y subastas de personal
 
+> **Desactivado por feature flag** (`FeatureFlags.BlindTimer`, src/Online/FeatureFlags.cs, `false` por defecto): sin él se puja directamente, una puja igual la gana la más antigua y no sale la práctica del menú. Para activarlo: `true` en la app (y ligas offline) y `FEATURE_BLIND_TIMER=1` en el servidor (Render › Environment).
+
 - **Componente** `BlindTimer` (src/Game/Menu/BlindTimer.cs): pantalla completa, zona de toque casi a pantalla entera. Primer toque arranca, segundo para (los toques de los primeros 0,3 s no cuentan); mientras corre solo "En marcha…" y una animación sin ritmo. Resultado con 3 decimales, diferencia y veredicto (<0,1 s ¡Clavado!, <0,5 s Muy bien, <1 s Aceptable, si no Toca mejorar). Tiempo con `Time.GetTicksUsec()` leído en el propio evento; cuenta el dedo al bajar (no al soltar), clic real y barra espaciadora; vibración corta en el móvil.
 - **Con el servidor** `BlindTimerFlow.Play(menu, liga, equipo, negociación)`: toma el objetivo de la negociación, guarda el intento y, si el equipo ya jugó, enseña su resultado. `BlindTimerFlow.Practice` juega sin guardar (Menú › Minijuegos).
 - **Datos** (`LocalGameApi.BlindTimer.cs`, en el mismo JSON de la liga): `BlindTimers` (objetivo por negociación, 10 s por defecto, 3–60 s, fijo en cuanto alguien juega) y `BlindTimerAttempts` (jugador, equipo, negociación, ms, diferencia absoluta en ms, fecha, orden). Un intento por equipo y jugador en cada negociación.

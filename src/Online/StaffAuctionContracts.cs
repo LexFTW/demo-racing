@@ -50,6 +50,8 @@ public sealed class StaffAuctionResponse
     public long? YourBid { get; set; }
     /// <summary>Has the team played this member's «Cronómetro a ciegas» (needed to bid)?</summary>
     public bool YouPlayed { get; set; }
+    /// <summary>Is the stopwatch on for the auctions (<see cref="FeatureFlags.BlindTimer"/> on the server)?</summary>
+    public bool TimerRequired { get; set; }
     public string? CurrentTeamId { get; set; }
     public long? TurnEndsInSeconds { get; set; }
     public int? YourPlace { get; set; }

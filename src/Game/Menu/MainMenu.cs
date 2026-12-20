@@ -268,8 +268,11 @@ public partial class MainMenu : Control
         v.AddChild(Toggle("Música", () => MenuAudio.MusicOn, MenuAudio.ToggleMusic));
         v.AddChild(Toggle("Sonidos", () => MenuAudio.SoundsOn, MenuAudio.ToggleSounds));
 
-        v.AddChild(Ui.Caption("Minijuegos", 16));
-        v.AddChild(Ui.Button("CRONÓMETRO A CIEGAS · PRÁCTICA", () => BlindTimerFlow.Practice(this), Ui.Variant.Secondary, 0, 68));
+        if (DemoRacing.Online.FeatureFlags.BlindTimer)
+        {
+            v.AddChild(Ui.Caption("Minijuegos", 16));
+            v.AddChild(Ui.Button("CRONÓMETRO A CIEGAS · PRÁCTICA", () => BlindTimerFlow.Practice(this), Ui.Variant.Secondary, 0, 68));
+        }
 
         if (User != null)
         {

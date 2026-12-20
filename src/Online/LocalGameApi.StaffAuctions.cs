@@ -45,7 +45,10 @@ public sealed partial class LocalGameApi
     private List<StaffBidResponse> StaffBidOrder(LeagueStaffMarketItemResponse staff, bool showTimer)
     {
         string id = staff.ContestId;
-        var timer = BlindTimerAttemptsOf(staff.LeagueId, id).ToDictionary(a => a.LeagueTeamId, a => a.DiffMs);
+        // Switched off, the stopwatch plays no part: equal bids go to the earlier one.
+        var timer = FeatureFlags.BlindTimer
+            ? BlindTimerAttemptsOf(staff.LeagueId, id).ToDictionary(a => a.LeagueTeamId, a => a.DiffMs)
+            : new Dictionary<string, int>();
         var list = _s.StaffBids.Where(b => b.LeagueId == staff.LeagueId && b.ContestId == id)
             .GroupBy(b => b.LeagueTeamId)
             .Select(g => g.OrderByDescending(b => b.Amount).ThenBy(b => b.Seq).First())
@@ -151,6 +154,7 @@ public sealed partial class LocalGameApi
         if (leagueTeamId != null)
         {
             r.YourBid = st.Order.FirstOrDefault(o => o.LeagueTeamId == leagueTeamId)?.Amount;
+            r.TimerRequired = FeatureFlags.BlindTimer;
             r.YouPlayed = BlindTimerAttemptsOf(staff.LeagueId, staff.ContestId).Any(a => a.LeagueTeamId == leagueTeamId);
             int i = st.Order.FindIndex(o => o.LeagueTeamId == leagueTeamId);
             if (i >= 0) r.YourPlace = i + 1;
@@ -188,7 +192,7 @@ public sealed partial class LocalGameApi
         if (st.Phase is not (ContestPhase.None or ContestPhase.Bidding)) return Done(Conflict<StaffAuctionResponse>("La subasta ya ha terminado"));
         if (_s.Staff.Count(x => x.LeagueTeamId == team.Id && x.Role == staff.Role) >= MaxSlots(staff.Role))
             return Done(Conflict<StaffAuctionResponse>("No te quedan plazas para ese puesto"));
-        if (!BlindTimerAttemptsOf(leagueId, staff.ContestId).Any(a => a.LeagueTeamId == team.Id))
+        if (FeatureFlags.BlindTimer && !BlindTimerAttemptsOf(leagueId, staff.ContestId).Any(a => a.LeagueTeamId == team.Id))
             return Done(ApiResult<StaffAuctionResponse>.Fail(BlindTimerRequired, "Antes de tu primera puja juega al Cronómetro a ciegas: desempata las pujas iguales.", 409));
         var view = StaffAuction(staff, team.Id);
         if (request.Amount < view.MinNextBid)

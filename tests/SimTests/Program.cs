@@ -900,7 +900,8 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
 }
 
 {
-    // Staff auctions (Top Eleven style) and the «Cronómetro a ciegas» that settles equal bids.
+    // Staff auctions (Top Eleven style) and the «Cronómetro a ciegas» that settles equal bids (feature flag on).
+    FeatureFlags.BlindTimer = true;
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var store = new MemoryStore();
     var api = new LocalGameApi(store) { Clock = () => now };
@@ -996,6 +997,16 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     var soloBid = solo.PlaceStaffBid(l2.Id, t2.Id, x2.Id, new StaffBidRequest { Amount = LocalGameApi.StaffMinBid(x2) }).Result;
     Check(soloBid.IsSuccess && soloBid.Value!.Phase == "TURNS" && solo.OpenNegotiation(l2.Id, t2.Id, x2.Id).Result.IsSuccess,
         "with a single manager his bid wins at once and he negotiates");
+    FeatureFlags.BlindTimer = false;
+
+    // Flag off (the default): no stopwatch, anyone bids straight away and equal bids go to the earlier one.
+    var x3 = api.GetStaffMarket(l.Id).Result.Value!.First(x => x.LeagueTeamId == null && x.Role == StaffRole.RaceEngineer && x.Id != s1.Id && x.Id != s2.Id);
+    long m3 = LocalGameApi.StaffMinBid(x3);
+    var b3 = Bid(2, x3, m3);
+    var b4 = Bid(3, x3, m3);
+    var a3 = Auction(ts[2].Id, x3);
+    Check(b3.Ok && b4.Ok && !a3.TimerRequired && a3.Order.Count == 2 && a3.Order[0].LeagueTeamId == ts[2].Id && a3.Order.All(o => o.TimerDiffMs == null),
+        $"with the stopwatch switched off anyone bids straight away and a tie goes to the earlier bid ({b3.Error ?? b4.Error})");
 }
 
 {
