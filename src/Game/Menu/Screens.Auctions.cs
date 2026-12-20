@@ -62,28 +62,48 @@ public partial class LeagueScreen
     private enum AuctionFilter { Open, Mine, Disputed, Sold }
     private AuctionFilter _auctionFilter = AuctionFilter.Open;
 
-    /// <summary>Cards or a compact list; the choice is kept on the device.</summary>
+    /// <summary>Cards or a compact list, per screen ("auction", "staff"); the choice is kept on the device.</summary>
     private const string UiPrefsPath = "user://ui_prefs.cfg";
-    private static bool? _auctionListMode;
-    private static bool AuctionListMode
+    private static readonly Dictionary<string, bool> _listMode = new();
+    private static bool ListMode(string screen)
     {
-        get
+        if (!_listMode.TryGetValue(screen, out var list))
         {
-            if (_auctionListMode == null)
-            {
-                var cfg = new ConfigFile();
-                _auctionListMode = cfg.Load(UiPrefsPath) == Error.Ok && (bool)cfg.GetValue("auction", "list", false);
-            }
-            return _auctionListMode.Value;
-        }
-        set
-        {
-            _auctionListMode = value;
             var cfg = new ConfigFile();
-            cfg.Load(UiPrefsPath);
-            cfg.SetValue("auction", "list", value);
-            cfg.Save(UiPrefsPath);
+            _listMode[screen] = list = cfg.Load(UiPrefsPath) == Error.Ok && (bool)cfg.GetValue(screen, "list", false);
         }
+        return list;
+    }
+    private static void SetListMode(string screen, bool value)
+    {
+        _listMode[screen] = value;
+        var cfg = new ConfigFile();
+        cfg.Load(UiPrefsPath);
+        cfg.SetValue(screen, "list", value);
+        cfg.Save(UiPrefsPath);
+    }
+    private static bool AuctionListMode { get => ListMode("auction"); set => SetListMode("auction", value); }
+
+    /// <summary>
+    /// The cards/list switch: one icon button showing the other view, which it switches to. It only redraws what
+    /// is already loaded (Build, not Refresh): instant, nothing to fetch.
+    /// </summary>
+    private Button ViewToggle(string screen)
+    {
+        bool list = ListMode(screen);
+        var view = Ui.Button("", () => { SetListMode(screen, !ListMode(screen)); Build(); }, Ui.Variant.Ghost, 68, 56);
+        view.Name = list ? "VerTarjetas" : "VerLista";
+        view.TooltipText = list ? "Ver como tarjetas" : "Ver como lista";
+        var icon = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>($"res://assets/ui/icons/{(list ? "grid" : "list")}.png"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        icon.SetAnchorsPreset(LayoutPreset.FullRect);
+        icon.OffsetLeft = 16; icon.OffsetRight = -16; icon.OffsetTop = 12; icon.OffsetBottom = -12;
+        view.AddChild(icon);
+        return view;
     }
 
     /// <summary>
@@ -157,23 +177,10 @@ public partial class LeagueScreen
             var ff = f;
             chips.AddChild(Ui.Chip($"{label}  {n}", f == _auctionFilter, () => { _auctionFilter = ff; _auctionSel = null; Build(); }));
         }
-        // Cards or list, on the right of the filters: one icon button showing the other view, which it switches to.
-        // Filters and view only redraw what's already loaded (Build, not Refresh): instant, nothing to fetch.
+        // Cards or list, on the right of the filters.
         chips.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
         bool list = AuctionListMode;
-        var view = Ui.Button("", () => { AuctionListMode = !AuctionListMode; Build(); }, Ui.Variant.Ghost, 68, 56);
-        view.Name = list ? "VerTarjetas" : "VerLista";
-        view.TooltipText = list ? "Ver como tarjetas" : "Ver como lista";
-        var icon = new TextureRect
-        {
-            Texture = GD.Load<Texture2D>($"res://assets/ui/icons/{(list ? "grid" : "list")}.png"),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        icon.SetAnchorsPreset(LayoutPreset.FullRect);
-        icon.OffsetLeft = 16; icon.OffsetRight = -16; icon.OffsetTop = 12; icon.OffsetBottom = -12;
-        view.AddChild(icon);
-        chips.AddChild(view);
+        chips.AddChild(ViewToggle("auction"));
 
         var ordered = _auctions.Where(a => Matches(a, _auctionFilter))
             .OrderByDescending(a => a.Disputed).ThenByDescending(a => a.YourBid ?? 0)

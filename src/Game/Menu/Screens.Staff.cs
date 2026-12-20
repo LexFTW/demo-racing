@@ -414,90 +414,174 @@ public partial class LeagueScreen
     // ---------- Mercado ----------
 
     private string _marketFilter = "ALL";
+    /// <summary>Only the members nobody has signed (default), or everyone (the rivals' staff dimmed).</summary>
+    private bool _marketFreeOnly = true;
 
+    /// <summary>
+    /// The staff market, like the driver auction: role filters with counts and «Solo libres», cards or list
+    /// (icon button), cards in as many ~420 px columns as fit. Each member shows one status line and one
+    /// button; tapping the card opens everything about him (stats, traits).
+    /// </summary>
     private void BuildMarket()
     {
         var mine = MyTeam;
-        var head = Ui.HBox(12, _body);
-        head.AddChild(Ui.Expand(Ui.Title("Mercado de personal", 32)));
+        bool list = ListMode("staff");
+        var head = Ui.HBox(10, _body);
+        bool Shown(LeagueStaffMarketItemResponse s) => !_marketFreeOnly || s.LeagueTeamId == null;
         foreach (var (id, label) in new[] { ("ALL", "Todos"), (StaffRole.RaceEngineer, "Ingenieros"), (StaffRole.DepartmentChief, "Jefes"), (StaffRole.PitCrew, "Pit crew") })
         {
             string f = id;
-            head.AddChild(Ui.Chip(label, _marketFilter == id, () => { _marketFilter = f; Build(); }, 140));
+            int n = _staff.Count(s => Shown(s) && (id == "ALL" || s.Role == id));
+            head.AddChild(Ui.Chip($"{label}  {n}", _marketFilter == id, () => { _marketFilter = f; Build(); }));
         }
+        head.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
+        head.AddChild(Ui.Chip("Solo libres", _marketFreeOnly, () => { _marketFreeOnly = !_marketFreeOnly; Build(); }));
+        head.AddChild(ViewToggle("staff"));
 
-        var visible = _staff.Where(s => _marketFilter == "ALL" || s.Role == _marketFilter).OrderByDescending(s => s.LeagueTeamId == null).ThenByDescending(Overall).ToList();
-        if (visible.Count == 0) _body.AddChild(Ui.Paragraph("No hay personal disponible en esta categoría."));
-        var grid = new GridContainer { Columns = 3 };
-        grid.AddThemeConstantOverride("h_separation", 14);
-        grid.AddThemeConstantOverride("v_separation", 14);
+        var visible = _staff.Where(s => Shown(s) && (_marketFilter == "ALL" || s.Role == _marketFilter))
+            .OrderByDescending(s => s.LeagueTeamId == null).ThenByDescending(Overall).ToList();
+        if (visible.Count == 0) { _body.AddChild(Ui.Paragraph("No hay personal disponible en esta categoría.", 20, Ui.TextMuted)); return; }
+        var grid = new GridContainer { Columns = list ? 1 : 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 10);
+        grid.AddThemeConstantOverride("v_separation", list ? 6 : 10);
         _body.AddChild(grid);
-        foreach (var s in visible) grid.AddChild(StaffCard(s, mine));
-        _body.AddChild(Ui.Paragraph("El salario sugerido se calcula a partir de la media del miembro. Puedes ajustarlo al negociar.", 17, Ui.TextMuted));
+        foreach (var s in visible) grid.AddChild(list ? StaffRow(s, mine) : StaffCard(s, mine));
+        if (!list)
+            grid.Resized += () =>
+            {
+                int cols = Math.Max(1, (int)((grid.Size.X + 10) / (420 + 10)));
+                if (grid.Columns != cols) grid.Columns = cols;
+            };
     }
 
-    /// <summary>A member of the market as a card: initials, name, role, rating and stars, salary, owner or NEGOCIAR.</summary>
-    private Control StaffCard(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine)
+    /// <summary>A member's status: his auction (top bid, whose turn), who has him, or what he asks; and a second short line.</summary>
+    private (string Main, string? Sub, Color Color) StaffStatus(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine)
+    {
+        if (mine != null && s.LeagueTeamId == mine.Id) return ("En tu equipo", AssignmentLabel(s), Ui.Secondary);
+        if (s.LeagueTeamId != null) return (TeamOfLeagueTeam(s.LeagueTeamId)?.Name ?? "Otro equipo", null, Ui.TextMuted);
+        var a = _staffAuctions.GetValueOrDefault(s.Id);
+        string asks = $"pide {Ui.Money(LocalGameApi.SuggestedWeeklySalary(Overall(s)))}/sem";
+        switch (a?.Phase)
+        {
+            case "BIDDING":
+                bool topMine = mine != null && a.TopTeamId == mine.Id;
+                return ($"{Ui.Money(a.TopBid ?? 0)} · {(topMine ? "TÚ" : TeamOfLeagueTeam(a.TopTeamId)?.Branding.Abbreviation ?? "—")}", $"acaba en {Lasts(a.EndsInSeconds ?? 0)}", topMine ? Ui.Success : Ui.Warning);
+            case "TURNS":
+                bool myTurn = mine != null && a.CurrentTeamId == mine.Id;
+                return (myTurn ? "Tu turno" : $"Negocia {TeamOfLeagueTeam(a.CurrentTeamId)?.Branding.Abbreviation ?? "—"}", asks, myTurn ? Ui.Success : Ui.TextSecondary);
+            case "OPEN":
+                return ("Libre", asks, Ui.TextSecondary);
+            default:
+                return ($"Desde {Ui.Money(a?.MinBid ?? LocalGameApi.StaffMinBid(s))}", asks, Ui.Text);
+        }
+    }
+
+    /// <summary>The one button of a free member: PUJAR, NEGOCIAR on your turn, TURNOS while others negotiate.</summary>
+    private Button? StaffAction(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine, float width, float height)
+    {
+        if (mine == null || s.LeagueTeamId != null) return null;
+        var a = _staffAuctions.GetValueOrDefault(s.Id);
+        bool negotiate = a?.Phase == "OPEN" || a?.Phase == "TURNS" && a.CurrentTeamId == mine.Id;
+        if (negotiate) return Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, width, height);
+        if (a?.Phase == "TURNS") return Ui.Button("TURNOS", () => _ = ShowContest(s, "La subasta ha terminado: negocian por orden de puja."), Ui.Variant.Secondary, width, height);
+        return Ui.Button("PUJAR", () => OpenStaffBid(s), Ui.Variant.Primary, width, height);
+    }
+
+    /// <summary>A tappable panel (opens the member's detail) with a border for yours and dimmed for the rivals'.</summary>
+    private Button StaffTile(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine, float height)
     {
         bool isMine = mine != null && s.LeagueTeamId == mine.Id;
-        bool free = s.LeagueTeamId == null;
-        int ovr = Overall(s);
-        var card = Ui.Card(isMine ? new Color(Ui.Secondary, 0.1f) : Ui.Panel, isMine ? new Color(Ui.Secondary, 0.6f) : free ? Ui.Border : new Color(1, 1, 1, 0.04f), 18, 12);
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        if (!free && !isMine) card.Modulate = new Color(1, 1, 1, 0.6f);
-        var v = Ui.VBox(8, card);
-        var h = Ui.HBox(12, v);
-        h.AddChild(Ui.Badge(Ui.Initials(StaffName(s)), Ui.Tone(ovr), 58));
-        var info = Ui.Expand(Ui.VBox(0));
-        h.AddChild(info);
-        info.AddChild(Ui.Label(StaffName(s), 21, Ui.Text, Ui.Bold));
-        info.AddChild(Ui.Label($"{RoleLabels[s.Role]} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años", 15, Ui.TextMuted));
-        var rv = Ui.VBox(0, h);
-        rv.AddChild(Ui.Label(ovr.ToString(), 34, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
-        rv.AddChild(Ui.Stars(ovr, 15));
-        var keys = LocalGameApi.StatOrder[s.Role].OrderByDescending(k => s.Stats.GetValueOrDefault(k)).Take(2);
-        v.AddChild(Ui.Label("Destaca en " + string.Join(" y ", keys.Select(k => $"{StatLabels[k].ToLowerInvariant()} ({s.Stats.GetValueOrDefault(k)})")), 15, Ui.TextSecondary));
-        if (TraitTags(s) is { } tags) v.AddChild(tags);
-        var foot = Ui.HBox(10, v);
-        var owner = TeamOfLeagueTeam(s.LeagueTeamId);
-        if (free)
-        {
-            var sv = Ui.Expand(Ui.VBox(0));
-            foot.AddChild(sv);
-            // The auction: top bid and time left, your turn to negotiate, or the opening bid.
-            var a = _staffAuctions.GetValueOrDefault(s.Id);
-            switch (a?.Phase)
-            {
-                case "BIDDING":
-                    var topTeam = TeamOfLeagueTeam(a.TopTeamId);
-                    bool topMine = mine != null && a.TopTeamId == mine.Id;
-                    sv.AddChild(Ui.Label($"Puja más alta · acaba en {Lasts(a.EndsInSeconds ?? 0)}", 13, Ui.Warning));
-                    sv.AddChild(Ui.Label($"{Ui.Money(a.TopBid ?? 0)} · {(topMine ? "TÚ" : topTeam?.Branding.Abbreviation ?? "—")}", 19, topMine ? Ui.Success : Ui.Text, Ui.Bold));
-                    break;
-                case "TURNS":
-                    var neg = TeamOfLeagueTeam(a.CurrentTeamId);
-                    sv.AddChild(Ui.Label("Subasta cerrada · negocia", 13, Ui.TextMuted));
-                    sv.AddChild(Ui.Label(mine != null && a.CurrentTeamId == mine.Id ? "TÚ (tu turno)" : neg?.Name ?? "—", 19, mine != null && a.CurrentTeamId == mine.Id ? Ui.Success : Ui.Text, Ui.Bold));
-                    break;
-                default:
-                    sv.AddChild(Ui.Label(a?.Phase == "OPEN" ? "Libre · pide unos" : $"Pide · subasta desde {Ui.Money(a?.MinBid ?? LocalGameApi.StaffMinBid(s))}", 13, Ui.TextMuted));
-                    sv.AddChild(Ui.Label($"{Ui.Money(LocalGameApi.SuggestedWeeklySalary(ovr))}/sem", 19, Ui.Text, Ui.Bold));
-                    break;
-            }
-            if (mine != null)
-            {
-                bool negotiate = a?.Phase == "OPEN" || a?.Phase == "TURNS" && a.CurrentTeamId == mine.Id;
-                bool waiting = a?.Phase == "TURNS" && !negotiate;
-                if (negotiate) foot.AddChild(Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, 170, 52));
-                else if (waiting) foot.AddChild(Ui.Button("TURNOS", () => _ = ShowContest(s, "La subasta ha terminado: negocian por orden de puja."), Ui.Variant.Secondary, 170, 52));
-                else foot.AddChild(Ui.Button("PUJAR", () => OpenStaffBid(s), Ui.Variant.Primary, 170, 52));
-            }
-        }
-        else if (isMine) foot.AddChild(Ui.Label($"EN TU EQUIPO · {AssignmentLabel(s)}", 16, Ui.Secondary, Ui.Bold));
-        else if (owner != null) foot.AddChild(Ui.TeamTag(owner.Branding.Abbreviation, owner.Branding.PrimaryColor, owner.Name, 17));
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, height), SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+            b.AddThemeStyleboxOverride(st, Ui.Box(isMine ? new Color(Ui.Secondary, 0.1f) : st == "hover" ? Ui.SurfaceHover : Ui.Panel, 10, 0, 0,
+                isMine ? new Color(Ui.Secondary, 0.6f) : Ui.Border, 2));
+        if (s.LeagueTeamId != null && !isMine) b.Modulate = new Color(1, 1, 1, 0.6f);
         var who = s;
-        foot.AddChild(Ui.Button("i", () => OpenStaffDetail(who), Ui.Variant.Ghost, 52, 52));
-        return card;
+        b.Pressed += () => OpenStaffDetail(who);
+        return b;
+    }
+
+    /// <summary>A member as a card: initials, name, role · country · age, rating and stars, the status and the button.</summary>
+    private Control StaffCard(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine)
+    {
+        int ovr = Overall(s);
+        var b = StaffTile(s, mine, 156);
+        var v = Ui.VBox(8);
+        v.SetAnchorsPreset(LayoutPreset.FullRect);
+        v.OffsetLeft = 16; v.OffsetRight = -16; v.OffsetTop = 12; v.OffsetBottom = -12;
+        v.MouseFilter = MouseFilterEnum.Ignore;
+        b.AddChild(v);
+        var h = Ui.HBox(12, v);
+        h.MouseFilter = MouseFilterEnum.Ignore;
+        h.AddChild(Ui.Badge(Ui.Initials(StaffName(s)), Ui.Tone(ovr), 54));
+        var info = Ui.VBox(0);
+        info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        h.AddChild(info);
+        info.AddChild(Fitted(Ui.Label(StaffName(s), 20, Ui.Text, Ui.Bold)));
+        info.AddChild(Fitted(Ui.Label($"{RoleLabels[s.Role]} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años", 14, Ui.TextMuted)));
+        var rv = Ui.VBox(0, h);
+        rv.AddChild(Ui.Label(ovr.ToString(), 32, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right));
+        rv.AddChild(Ui.Stars(ovr, 14));
+        var foot = Ui.HBox(10, v);
+        foot.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var (main, subline, color) = StaffStatus(s, mine);
+        var sv = Ui.VBox(0, foot);
+        sv.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        sv.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        sv.AddChild(Fitted(Ui.Label(main, 17, color, Ui.Black)));
+        if (subline != null) sv.AddChild(Fitted(Ui.Label(subline, 14, Ui.TextMuted)));
+        if (StaffAction(s, mine, 150, 50) is { } act) { act.SizeFlagsVertical = SizeFlags.ShrinkCenter; foot.AddChild(act); }
+        IgnoreMouse(v);
+        return b;
+    }
+
+    /// <summary>List mode: one slim row (initials, name over role · country · age, status, rating, button).</summary>
+    private Control StaffRow(LeagueStaffMarketItemResponse s, LeagueTeamResponse? mine)
+    {
+        int ovr = Overall(s);
+        var b = StaffTile(s, mine, 70);
+        var h = Ui.HBox(14);
+        h.SetAnchorsPreset(LayoutPreset.FullRect);
+        h.OffsetLeft = 10; h.OffsetRight = -10; h.OffsetTop = 6; h.OffsetBottom = -6;
+        b.AddChild(h);
+        var badge = Ui.Badge(Ui.Initials(StaffName(s)), Ui.Tone(ovr), 46);
+        badge.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(badge);
+        var info = Ui.VBox(0);
+        info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(info);
+        info.AddChild(Fitted(Ui.Label(StaffName(s), 19, Ui.Text, Ui.Bold)));
+        info.AddChild(Fitted(Ui.Label($"{RoleLabels[s.Role]} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años", 14, Ui.TextMuted)));
+        var (main, subline, color) = StaffStatus(s, mine);
+        var st = Fitted(Ui.Label(subline != null ? $"{main} · {subline}" : main, 15, color, Ui.Bold, HorizontalAlignment.Right));
+        st.SizeFlagsStretchRatio = 0.9f;
+        st.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        st.CustomMinimumSize = new Vector2(180, 0);
+        h.AddChild(st);
+        var ov = Ui.Label(ovr.ToString(), 28, Ui.Tone(ovr), Ui.Black, HorizontalAlignment.Right);
+        ov.CustomMinimumSize = new Vector2(56, 0);
+        ov.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(ov);
+        var slot = new Control { CustomMinimumSize = new Vector2(140, 0) };
+        h.AddChild(slot);
+        if (StaffAction(s, mine, 140, 50) is { } act)
+        {
+            act.SetAnchorsPreset(LayoutPreset.Center);
+            act.Position = new Vector2(0, 2);
+            act.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            h.RemoveChild(slot);
+            h.AddChild(act);
+        }
+        IgnoreMouse(h);
+        return b;
+    }
+
+    /// <summary>Lets taps reach the tile under a layout, but keeps its buttons tappable.</summary>
+    private static void IgnoreMouse(Control root)
+    {
+        if (root is not BaseButton) root.MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var c in root.GetChildren()) if (c is Control ctl && ctl is not BaseButton) IgnoreMouse(ctl);
     }
 
     // ---------- Negociación ----------
