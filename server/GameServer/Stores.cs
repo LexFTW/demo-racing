@@ -174,12 +174,13 @@ public sealed class StaffSource
         public int? Overall { get; set; }
     }
 
+    /// <summary>The identity JSON keeps the game's camelCase keys (like the drivers table), not snake_case.</summary>
     public sealed class Identity
     {
-        public string FirstName { get; set; } = "";
-        public string LastName { get; set; } = "";
-        public Country Country { get; set; } = new();
-        public string DateOfBirth { get; set; } = "";
+        [System.Text.Json.Serialization.JsonPropertyName("firstName")] public string FirstName { get; set; } = "";
+        [System.Text.Json.Serialization.JsonPropertyName("lastName")] public string LastName { get; set; } = "";
+        [System.Text.Json.Serialization.JsonPropertyName("country")] public Country Country { get; set; } = new();
+        [System.Text.Json.Serialization.JsonPropertyName("dateOfBirth")] public string DateOfBirth { get; set; } = "";
     }
 
     /// <summary>A row as a catalog member (its stats made from Overall if it has none).</summary>
@@ -219,7 +220,13 @@ public sealed class StaffSource
     }
 
     /// <summary>The active rows as catalog members; null when they can't be read (the server keeps what it has).</summary>
-    public async Task<List<StaffMemberResponse>?> Load() => (await All(true))?.Select(ToMember).ToList();
+    public async Task<List<StaffMemberResponse>?> Load()
+    {
+        var rows = await All(true);
+        // Rows that didn't read right (no name) are not trusted: the server keeps the list it has.
+        if (rows == null || rows.Any(r => string.IsNullOrWhiteSpace(r.Identity.LastName) || r.BaseStats.Count == 0)) return null;
+        return rows.Select(ToMember).ToList();
+    }
 
     private async Task<(Row? Row, string? Error)> Send(HttpMethod method, string path, Row? body)
     {
