@@ -62,6 +62,30 @@ public partial class LeagueScreen
     private enum AuctionFilter { Open, Mine, Disputed, Sold }
     private AuctionFilter _auctionFilter = AuctionFilter.Open;
 
+    /// <summary>Cards or a compact list; the choice is kept on the device.</summary>
+    private const string UiPrefsPath = "user://ui_prefs.cfg";
+    private static bool? _auctionListMode;
+    private static bool AuctionListMode
+    {
+        get
+        {
+            if (_auctionListMode == null)
+            {
+                var cfg = new ConfigFile();
+                _auctionListMode = cfg.Load(UiPrefsPath) == Error.Ok && (bool)cfg.GetValue("auction", "list", false);
+            }
+            return _auctionListMode.Value;
+        }
+        set
+        {
+            _auctionListMode = value;
+            var cfg = new ConfigFile();
+            cfg.Load(UiPrefsPath);
+            cfg.SetValue("auction", "list", value);
+            cfg.Save(UiPrefsPath);
+        }
+    }
+
     /// <summary>
     /// The driver auction, for any screen shape: one slim bar on top (round and countdown, free budget, help,
     /// close the round), filters, the drivers as a grid whose columns follow the width, and the chosen driver
@@ -133,6 +157,11 @@ public partial class LeagueScreen
             var ff = f;
             chips.AddChild(Ui.Chip($"{label}  {n}", f == _auctionFilter, () => { _auctionFilter = ff; _auctionSel = null; _ = Refresh(); }));
         }
+        // Cards or list, on the right of the filters.
+        chips.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
+        bool list = AuctionListMode;
+        chips.AddChild(Ui.Chip("TARJETAS", !list, () => { if (AuctionListMode) { AuctionListMode = false; _ = Refresh(); } }));
+        chips.AddChild(Ui.Chip("LISTA", list, () => { if (!AuctionListMode) { AuctionListMode = true; _ = Refresh(); } }));
 
         var ordered = _auctions.Where(a => Matches(a, _auctionFilter))
             .OrderByDescending(a => a.Disputed).ThenByDescending(a => a.YourBid ?? 0)
@@ -150,7 +179,8 @@ public partial class LeagueScreen
         scroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled;
         row.AddChild(scroll);
         _auctionCards.Clear();
-        foreach (var a in ordered) grid.AddChild(AuctionCard(a, mine));
+        if (list) grid.AddThemeConstantOverride("v_separation", 6);
+        foreach (var a in ordered) grid.AddChild(list ? AuctionRow(a, mine) : AuctionCard(a, mine));
 
         var detail = Ui.Card(Ui.Panel, Ui.Border, 22, 14);
         row.AddChild(detail);
@@ -165,7 +195,7 @@ public partial class LeagueScreen
             if (w <= 0) return;
             float panel = Mathf.Clamp(w * 0.4f, 560, 720);
             if (Math.Abs(detail.CustomMinimumSize.X - panel) > 1) detail.CustomMinimumSize = new Vector2(panel, 0);
-            int cols = Math.Max(1, (int)((w - panel - 12 + 10) / (320 + 10)));
+            int cols = list ? 1 : Math.Max(1, (int)((w - panel - 12 + 10) / (320 + 10)));
             if (grid.Columns != cols) grid.Columns = cols;
         }
         row.Resized += Fit;
@@ -228,8 +258,20 @@ public partial class LeagueScreen
         }
         v.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 38, Ui.Text, Ui.Black));
         v.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
+        if (AuctionStatus(a, mine) is { } st) v.AddChild(Fitted(Ui.Label(st.Text, 16, st.Color, Ui.Bold)));
+        foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var c in nh.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+        b.Pressed += () => SelectAuction(a.Id);
+        _auctionCards[a.Id] = b;
+        return b;
+    }
+
+    /// <summary>The one status line of a driver: signed / in dispute / your bid / how many bids (null: nobody bid).</summary>
+    private (string Text, Color Color)? AuctionStatus(DriverAuctionResponse a, LeagueTeamResponse? mine)
+    {
+        bool wonByMe = a.Winner != null && mine != null && a.Winner.TeamId == mine.Id;
         string? abbr(string? teamId) => teamId != null && mine != null && teamId == mine.Id ? "TÚ" : TeamOfLeagueTeam(teamId)?.Branding.Abbreviation;
-        (string text, Color color)? status = a switch
+        return a switch
         {
             { Winner: { } w } => ((wonByMe ? "¡TUYO! " : $"{abbr(w.TeamId)} · ") + (w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste"), wonByMe ? Ui.Success : Ui.TextMuted),
             { Disputed: true } => ($"DISPUTA {Ui.Money(a.TopBid ?? 0)} · {abbr(a.TopTeamId)}", mine != null && a.TopTeamId == mine.Id ? Ui.Success : Ui.Warning),
@@ -237,20 +279,72 @@ public partial class LeagueScreen
             { BidCount: > 0 } => ($"{a.BidCount} puja{(a.BidCount == 1 ? "" : "s")} · interés {InterestLabel(a.InterestLevel).ToLowerInvariant()}", InterestColor(a.InterestLevel)),
             _ => null,
         };
-        if (status is { } st) v.AddChild(Fitted(Ui.Label(st.text, 16, st.color, Ui.Bold)));
-        foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
-        foreach (var c in nh.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
-        b.Pressed += () =>
+    }
+
+    private void SelectAuction(string id)
+    {
+        var mine = MyTeam;
+        _auctionSel = id;
+        _bidAmount = 0;
+        foreach (var (cid, card) in _auctionCards)
         {
-            _auctionSel = a.Id;
-            _bidAmount = 0;
-            foreach (var (id, card) in _auctionCards)
-            {
-                var x = _auctions.First(y => y.Id == id);
-                StyleAuctionCard(card, id == a.Id, x.Winner != null && mine != null && x.Winner.TeamId == mine.Id, x.YourBid != null && x.Winner == null);
-            }
-            FillAuctionDetail();
-        };
+            var x = _auctions.First(y => y.Id == cid);
+            StyleAuctionCard(card, cid == id, x.Winner != null && mine != null && x.Winner.TeamId == mine.Id, x.YourBid != null && x.Winner == null);
+        }
+        FillAuctionDetail();
+    }
+
+    /// <summary>
+    /// List mode: one slim row per driver (small photo, name and flag over country · age, media, status), to scan
+    /// the whole auction at a glance.
+    /// </summary>
+    private Button AuctionRow(DriverAuctionResponse a, LeagueTeamResponse? mine)
+    {
+        bool wonByMe = a.Winner != null && mine != null && a.Winner.TeamId == mine.Id;
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 70), SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        StyleAuctionCard(b, a.Id == _auctionSel, wonByMe, a.YourBid != null && a.Winner == null);
+        var h = Ui.HBox(14);
+        h.SetAnchorsPreset(LayoutPreset.FullRect);
+        h.OffsetLeft = 4; h.OffsetRight = -16; h.OffsetTop = 4; h.OffsetBottom = -4;
+        b.AddChild(h);
+        var pic = new Control { CustomMinimumSize = new Vector2(62, 0) };
+        h.AddChild(pic);
+        var photo = new TextureRect { Texture = AuctionPhoto(a), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered };
+        photo.SetAnchorsPreset(LayoutPreset.FullRect);
+        if (!a.IdentityRevealed) photo.Modulate = new Color(0.25f, 0.27f, 0.32f);
+        pic.AddChild(photo);
+        if (!a.IdentityRevealed)
+        {
+            var q = Ui.Label("?", 32, new Color(1, 1, 1, 0.75f), Ui.Black, HorizontalAlignment.Center);
+            q.SetAnchorsPreset(LayoutPreset.FullRect);
+            q.VerticalAlignment = VerticalAlignment.Center;
+            pic.AddChild(q);
+        }
+        var who = Ui.VBox(0);
+        who.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        who.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(who);
+        var nh = Ui.HBox(8, who);
+        nh.AddChild(Fitted(Ui.Label(AuctionName(a), 19, Ui.Text, Ui.Black)));
+        who.AddChild(Fitted(Ui.Label($"{a.PublicInfo.Country?.Code ?? "??"} · {(a.PublicInfo.Age is { } age ? age + " años" : "edad oculta")}", 14, Ui.TextMuted)));
+        var status = AuctionStatus(a, mine);
+        var sl = Ui.Label(status?.Text ?? "Sin pujas", 15, status?.Color ?? Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right);
+        sl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        sl.ClipText = true;
+        sl.CustomMinimumSize = new Vector2(200, 0);
+        // Name and status share what's left: wide screens show the whole dispute line.
+        sl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        sl.SizeFlagsStretchRatio = 0.9f;
+        sl.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(sl);
+        var ov = Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 28, Ui.Text, Ui.Black, HorizontalAlignment.Right);
+        ov.CustomMinimumSize = new Vector2(104, 0);
+        ov.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(ov);
+        foreach (var n in new Node[] { h, pic, who, nh })
+            foreach (var c in n.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+        h.MouseFilter = MouseFilterEnum.Ignore;
+        b.Pressed += () => SelectAuction(a.Id);
         _auctionCards[a.Id] = b;
         return b;
     }
