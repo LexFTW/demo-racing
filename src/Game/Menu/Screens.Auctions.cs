@@ -180,8 +180,11 @@ public partial class LeagueScreen
         v.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 40, Ui.Text, Ui.Black));
         v.AddChild(Ui.Label(a.Winner is { } w
             ? (wonByMe ? "¡ES TUYO! " : $"→ {TeamOfLeagueTeam(w.TeamId)?.Name} ") + (w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")
-            : $"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 17, a.Winner != null ? (wonByMe ? Ui.Success : Ui.TextMuted) : InterestColor(a.InterestLevel), Ui.Bold));
-        if (a.YourBid is { } yb)
+            : a.Disputed ? $"DISPUTA {Ui.Money(a.TopBid ?? 0)}"
+            : $"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 17, a.Winner != null ? (wonByMe ? Ui.Success : Ui.TextMuted) : a.Disputed ? Ui.Warning : InterestColor(a.InterestLevel), Ui.Bold));
+        if (a.Disputed)
+            v.AddChild(mine != null && a.TopTeamId == mine.Id ? Ui.Label("La más alta es tuya", 17, Ui.Success, Ui.Bold) : Ui.Label($"Más alta: {TeamOfLeagueTeam(a.TopTeamId)?.Branding.Abbreviation ?? "—"}", 17, Ui.TextSecondary, Ui.Bold));
+        else if (a.YourBid is { } yb)
             v.AddChild(a.Winner != null && !wonByMe ? Ui.Label($"Tu puja {Ui.Money(yb)} · superada", 17, Ui.TextMuted) : Ui.Label($"Tu puja {Ui.Money(yb)}", 18, Ui.Secondary, Ui.Bold));
         foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
         b.Pressed += () =>
@@ -255,12 +258,28 @@ public partial class LeagueScreen
             v.AddChild(Ui.Label(won ? $"Fichado por tu equipo · {(w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")}" : $"Fichado por {TeamOfLeagueTeam(w.TeamId)?.Name} · {(w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")}", 22, won ? Ui.Success : Ui.TextSecondary, Ui.Bold));
             return;
         }
+        // In dispute: the top bid is public; it wins if nobody beats it this round.
+        if (a.Disputed)
+        {
+            bool topMine = mine != null && a.TopTeamId == mine.Id;
+            var dc = Ui.Card(new Color(Ui.Warning, 0.12f), Ui.Warning, 16, 10);
+            v.AddChild(dc);
+            var dv = Ui.VBox(2, dc);
+            var dh = Ui.HBox(10, dv);
+            dh.AddChild(Ui.Expand(Ui.Label("EN DISPUTA", 20, Ui.Warning, Ui.Black)));
+            dh.AddChild(Ui.Label($"{Ui.Money(a.TopBid ?? 0)} · {(topMine ? "TÚ" : TeamOfLeagueTeam(a.TopTeamId)?.Name ?? "—")}", 22, topMine ? Ui.Success : Ui.Text, Ui.Black));
+            dv.AddChild(Ui.Label(topMine
+                ? "Tienes la puja más alta: si nadie la supera en esta ronda, es tuyo."
+                : "Varios equipos lo quieren. Si nadie supera la puja más alta en esta ronda, se lo queda ese equipo.", 16, Ui.TextSecondary));
+            if (topMine) return;
+        }
         var demand = Ui.HBox(10, v);
         demand.AddChild(Ui.Expand(Ui.Label($"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 20, InterestColor(a.InterestLevel), Ui.Bold)));
         demand.AddChild(Ui.Label($"Mínima {Ui.Money(a.MinBid ?? 0)}", 20, Ui.TextSecondary, Ui.Bold));
         if (a.Status != "OPEN" || mine == null) return;
         if (mine.DriverIds.Count >= 2) { v.AddChild(Ui.Label("Ya tienes tus dos pilotos.", 20, Ui.TextMuted)); return; }
 
+        // MinBid already sits above a disputed driver's top bid.
         long min = a.YourBid is { } yb ? Math.Max(yb + LocalGameApi.MinRaise, a.MinBid ?? 0) : a.MinBid ?? 0;
         if (_bidAmount < min) _bidAmount = min;
         long room = mine.Finances.TransferBudget - _auctions.Where(x => x.Status == "OPEN" && x.Id != a.Id).Sum(x => x.YourBid ?? 0);
@@ -279,7 +298,7 @@ public partial class LeagueScreen
             chip.CustomMinimumSize = new Vector2(0, 58);
             quick.AddChild(Ui.Expand(chip));
         }
-        var go = Ui.Button(a.YourBid != null ? $"SUBIR A {Ui.Money(_bidAmount)}" : $"PUJAR {Ui.Money(_bidAmount)}", async () =>
+        var go = Ui.Button(a.Disputed ? $"SUPERAR CON {Ui.Money(_bidAmount)}" : a.YourBid != null ? $"SUBIR A {Ui.Money(_bidAmount)}" : $"PUJAR {Ui.Money(_bidAmount)}", async () =>
         {
             var r = await Menu.Call(Menu.Api.PlaceBid(_leagueId, mine.Id, a.Id, _bidAmount));
             if (r == null) return;

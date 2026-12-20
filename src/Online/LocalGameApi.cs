@@ -47,6 +47,19 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public string Status { get; set; } = "OPEN";
         public List<Bid> Bids { get; set; } = new();
         public AuctionWinner? Winner { get; set; }
+        /// <summary>
+        /// Two or more teams bid on him by the end of a round: he isn't awarded, his top bid goes public and
+        /// he goes to it at the end of a round in which nobody beat it.
+        /// </summary>
+        public AuctionDispute? Dispute { get; set; }
+    }
+
+    public sealed class AuctionDispute
+    {
+        public string TeamId { get; set; } = "";
+        public long Amount { get; set; }
+        /// <summary>The round the dispute was declared (or last beaten) in.</summary>
+        public int Round { get; set; }
     }
 
     public sealed class LeagueExtra

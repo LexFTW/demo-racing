@@ -766,6 +766,10 @@ public sealed class DriverAuctionResponse
     public string InterestLevel { get; set; } = "NONE";
     public long? YourBid { get; set; }
     public AuctionWinner? Winner { get; set; }
+    /// <summary>Two or more teams want him: the top bid is public; it wins at the end of a round nobody beats it.</summary>
+    public bool Disputed { get; set; }
+    public long? TopBid { get; set; }
+    public string? TopTeamId { get; set; }
 }
 
 public sealed class PlaceBidRequest

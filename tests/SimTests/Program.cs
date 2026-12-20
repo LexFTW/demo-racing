@@ -1007,6 +1007,40 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     var a3 = Auction(ts[2].Id, x3);
     Check(b3.Ok && b4.Ok && !a3.TimerRequired && a3.Order.Count == 2 && a3.Order[0].LeagueTeamId == ts[2].Id && a3.Order.All(o => o.TimerDiffMs == null),
         $"with the stopwatch switched off anyone bids straight away and a tie goes to the earlier bid ({b3.Error ?? b4.Error})");
+
+    // Driver auction disputes: two teams on the same driver in a round don't settle it; the top bid goes
+    // public and wins at the end of a round nobody beats it.
+    {
+        var dApi = new LocalGameApi(new MemoryStore());
+        var u0 = dApi.RegisterUser("user-dp0", "Alexis");
+        var dl = dApi.CreateLeague(new CreateLeagueRequest { Name = "Liga disputas", MaxPlayers = 2, OwnerId = u0.UserId }).Result.Value!;
+        var dts = dApi.GetLeagueTeams(dl.Id).Result.Value!;
+        dApi.AssignPlayer(dl.Id, dts[0].Id, u0.UserId).Wait();
+        var u1 = dApi.RegisterUser("user-dp1", "Rival");
+        dApi.AddParticipant(dl.Id, new AddParticipantRequest { PlayerId = u1.UserId, JoinCode = dl.JoinCode }).Wait();
+        dApi.AssignPlayer(dl.Id, dts[1].Id, u1.UserId).Wait();
+        dApi.FillWithBots(dl.Id).Wait();
+        dApi.StartLeague(dl.Id).Wait();
+        string A = dts[0].Id, B = dts[1].Id;
+        DriverAuctionResponse View(string team, string id) => dApi.GetDriverAuctions(dl.Id, team).Result.Value!.First(x => x.Id == id);
+        var x = dApi.GetDriverAuctions(dl.Id, A).Result.Value![0];
+        bool placed = dApi.PlaceBid(dl.Id, A, x.Id, 25_000_000).Result.IsSuccess & dApi.PlaceBid(dl.Id, B, x.Id, 26_000_000).Result.IsSuccess;
+        dApi.AdvanceAuctionRound(dl.Id).Wait();
+        var v1 = View(A, x.Id);
+        Check(placed && v1.Status == "OPEN" && v1.Winner == null && v1.Disputed && v1.TopBid == 26_000_000 && v1.TopTeamId == B && v1.MinBid == 26_000_000 + LocalGameApi.MinRaise,
+            "two teams bid on the same driver: nobody gets him that round, he is in dispute and the top bid (and whose) is public");
+        Check(dApi.PlaceBid(dl.Id, A, x.Id, 26_000_000).Result.IsFailure && dApi.PlaceBid(dl.Id, B, x.Id, 27_000_000).Result.IsFailure,
+            "in a dispute only a bid above the top counts, and the top bidder can't bid against himself");
+        Check(dApi.PlaceBid(dl.Id, A, x.Id, 26_500_000).Result.IsSuccess, "the other team can beat the top bid");
+        dApi.AdvanceAuctionRound(dl.Id).Wait();
+        var v2 = View(B, x.Id);
+        Check(v2.Status == "OPEN" && v2.Disputed && v2.TopBid == 26_500_000 && v2.TopTeamId == A,
+            "a beaten top bid keeps the dispute open one more round, with the new top public");
+        dApi.AdvanceAuctionRound(dl.Id).Wait();
+        var v3 = View(A, x.Id);
+        Check(v3.Status == "CLOSED" && v3.Winner?.TeamId == A && v3.Winner.Amount == 26_500_000 && !v3.Disputed,
+            "a round nobody beats the top bid: the driver goes to it");
+    }
 }
 
 {
@@ -1295,8 +1329,9 @@ void OnlineChecks()
     api.AdvanceAuctionRound(league.Id).Wait();
     var auctionsR1 = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!;
     var wonR1 = auctionsR1.First(a => a.Id == first.Id);
-    Check(wonR1.Status == "CLOSED" && wonR1.IdentityRevealed && (wonR1.Winner != null && wonR1.Winner.Amount >= first.MinBid!.Value),
-        $"each round gives its drivers away: the round-1 bid wins (or a bigger sealed bid does), and the driver is revealed ({auctionsR1.Count(a => a.Status == "CLOSED")} sold in round 1)");
+    Check(wonR1.Status == "CLOSED" && wonR1.IdentityRevealed && (wonR1.Winner != null && wonR1.Winner.Amount >= first.MinBid!.Value)
+        || wonR1.Status == "OPEN" && wonR1.Disputed && wonR1.TopBid >= first.MinBid!.Value,
+        $"each round gives away the drivers only one team bid on, revealed; the rest are in dispute ({auctionsR1.Count(a => a.Status == "CLOSED")} sold, {auctionsR1.Count(a => a.Disputed)} disputed in round 1)");
     var r2 = auctionsR1.First(a => a.Status == "OPEN");
     Check(r2.CurrentPhase == 2 && r2.PublicInfo.OverallState!.State == "range" && r2.Stats.Values.Count(s => s.State == "range") == 3
         && r2.PublicInfo.Country?.Code.Length > 0,

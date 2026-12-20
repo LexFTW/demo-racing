@@ -202,6 +202,8 @@ public partial class LeagueScreen : MenuScreen
                             mineWon = mineWon == null ? dn.GetString() : $"{mineWon} y {dn.GetString()}";
                     }
                 if (mineWon != null) Menu.Toast($"¡Has fichado a {mineWon}!", MainMenu.ToastKind.Success);
+                int disputes = message.Payload.TryGetProperty("disputed", out var dsp) && dsp.ValueKind == System.Text.Json.JsonValueKind.Array ? dsp.GetArrayLength() : 0;
+                if (disputes > 0) Menu.Toast($"{disputes} piloto{(disputes == 1 ? "" : "s")} en disputa: se ve la puja más alta, supérala o se la lleva", MainMenu.ToastKind.Info);
                 if (message.Payload.TryGetProperty("round", out var round))
                     Menu.Toast(sold > 0 ? $"Comienza la ronda {round.GetInt32()} · {sold} piloto{(sold == 1 ? "" : "s")} adjudicado{(sold == 1 ? "" : "s")}" : $"Comienza la ronda {round.GetInt32()}");
                 _ = Refresh();

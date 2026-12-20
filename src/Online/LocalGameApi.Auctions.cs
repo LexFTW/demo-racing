@@ -306,7 +306,7 @@ public sealed partial class LocalGameApi
             Status = a.Status,
             CurrentPhase = phase,
             PhaseName = PhaseNames[phase - 1],
-            MinBid = closed ? null : MinBid(a, phase),
+            MinBid = closed ? null : a.Dispute is { } dp ? Math.Max(MinBid(a, phase), dp.Amount + MinRaise) : MinBid(a, phase),
             MaskedCode = a.MaskedCode,
             PublicInfo = new AuctionPublicInfo
             {
@@ -322,6 +322,9 @@ public sealed partial class LocalGameApi
             InterestLevel = Interest(a.Bids.Count),
             YourBid = mine?.Amount,
             Winner = a.Winner,
+            Disputed = !closed && a.Dispute != null,
+            TopBid = closed ? null : a.Dispute?.Amount,
+            TopTeamId = closed ? null : a.Dispute?.TeamId,
         };
     }
 
@@ -352,6 +355,12 @@ public sealed partial class LocalGameApi
         long yours = a.Bids.Where(b => b.LeagueTeamId == leagueTeamId).Select(b => b.Amount).DefaultIfEmpty(0).Max();
         if (amount < min) return Invalid<DriverAuctionResponse>($"La puja mínima de esta ronda es {min:N0} $");
         if (yours > 0 && amount < yours + MinRaise) return Invalid<DriverAuctionResponse>($"Debes subir al menos {MinRaise:N0} $ tu puja anterior");
+        // A disputed driver: the top bid is public and only a better one changes anything.
+        if (a.Dispute is { } dispute)
+        {
+            if (dispute.TeamId == leagueTeamId) return Conflict<DriverAuctionResponse>("Ya tienes la puja más alta: si nadie la supera esta ronda, es tuyo");
+            if (amount < dispute.Amount + MinRaise) return Invalid<DriverAuctionResponse>($"Está en disputa: para superarla tienes que pujar al menos {dispute.Amount + MinRaise:N0} $");
+        }
         if (Pledged(leagueTeamId, leagueId, auctionId) + amount > team.Finances.TransferBudget)
             return Conflict<DriverAuctionResponse>("Tus pujas superarían el presupuesto de fichajes");
         var extra = Extra(leagueId);
@@ -380,12 +389,13 @@ public sealed partial class LocalGameApi
     {
         var extra = Extra(league.Id);
         BotBids(league, extra.AuctionRound);
-        var awarded = AwardBids(league);
+        var disputed = new List<object>();
+        var awarded = AwardBids(league, extra.AuctionRound, disputed);
         bool full = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).All(t => t.DriverIds.Count >= 2);
         if (extra.AuctionRound < 4 && !full)
         {
             extra.AuctionRound++;
-            Publish(league.Id, "DriverAuctionRoundChanged", new { round = extra.AuctionRound, awarded });
+            Publish(league.Id, "DriverAuctionRoundChanged", new { round = extra.AuctionRound, awarded, disputed });
             return;
         }
         Resolve(league);
@@ -408,6 +418,7 @@ public sealed partial class LocalGameApi
     /// </summary>
     private void BotBids(LeagueResponse league, int round)
     {
+        long amountFloor(Auction a) => a.Dispute is { } dp ? Math.Max(MinBid(a, round), dp.Amount + MinRaise) : MinBid(a, round);
         var open = _s.Auctions.Where(a => a.LeagueId == league.Id && a.Status == "OPEN").ToList();
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)))
         {
@@ -424,13 +435,26 @@ public sealed partial class LocalGameApi
             double chance = round switch { 1 => 0.12, 2 => 0.28, 3 => 0.45, _ => 0.8 };
             // Share of what the driver looks worth that the team would pay now (more as it knows more).
             double share = round switch { 1 => 0.35, 2 => 0.55, 3 => 0.8, _ => 1.0 };
+            // Disputes it is in and not on top of: it raises if he still looks worth it.
+            foreach (var a in open.Where(a => a.Dispute is { } dp && dp.TeamId != team.Id && a.Bids.Any(b => b.LeagueTeamId == team.Id)))
+            {
+                var d = _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId);
+                double looks = sees <= 1 ? 70 + Roll(team.Id + a.Id + "blind") * 20 : PublicOverall(a, d, sees);
+                long ceiling = (long)(MarketValue((int)Math.Round(looks)) * (0.9 + Roll(team.Id + a.Id + "ceil") * 0.4));
+                long raise = RoundTo(a.Dispute!.Amount + MinRaise + (long)(Roll(team.Id + a.Id + "r" + round) * 1_000_000), 100_000);
+                raise = Math.Max(raise, a.Dispute.Amount + MinRaise);
+                if (raise > ceiling || Pledged(team.Id, league.Id, a.Id) + raise > team.Finances.TransferBudget) continue;
+                PlaceBidCore(league.Id, team.Id, a.Id, raise, publish: false);
+            }
             foreach (var (a, d, looks) in targets)
             {
                 if (a.Bids.Any(b => b.LeagueTeamId == team.Id)) continue;
+                // A disputed driver: only a bid above the public top counts.
+                if (a.Dispute is { } top && amountFloor(a) is var floor && floor > MarketValue((int)Math.Round(looks)) * share * 1.3) continue;
                 if (Roll(team.Id + a.Id + "go" + round) > chance) continue;
                 long value = MarketValue((int)Math.Round(looks));
                 long amount = RoundTo((long)(value * share * (0.85 + Roll(team.Id + a.Id + "c" + round) * 0.5)), 100_000);
-                amount = Math.Max(amount, MinBid(a, round));
+                amount = Math.Max(amount, amountFloor(a));
                 if (Pledged(team.Id, league.Id, a.Id) + amount > team.Finances.TransferBudget) continue;
                 // AI bids land together at the end of the round: announced once, by the round change.
                 PlaceBidCore(league.Id, team.Id, a.Id, amount, publish: false);
@@ -439,11 +463,13 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>
-    /// End of a round: every open auction with bids goes to its best bid (highest first, the earlier of two
-    /// equal ones) from a team that still has a seat and the money. A driver none of his bidders could take
-    /// stays in the auction, his bids dropped. Returns what went where, for the round's news.
+    /// End of a round. A driver only one team bid on goes to it. Two or more teams: he is in dispute, not
+    /// awarded, and his top bid goes public for the next round; at the end of a round in which nobody beat
+    /// it, he goes to that bid (a raise reopens it for another round). Only bids from teams that still have
+    /// a seat and the money count; a driver none of his bidders could take stays, his bids dropped.
+    /// Returns what went where, for the round's news; disputes are announced too.
     /// </summary>
-    private List<object> AwardBids(LeagueResponse league)
+    private List<object> AwardBids(LeagueResponse league, int round, List<object> disputed)
     {
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToDictionary(t => t.Id);
         var awarded = new List<object>();
@@ -454,22 +480,35 @@ public sealed partial class LocalGameApi
             var best = a.Bids
                 .GroupBy(b => b.LeagueTeamId)
                 .Select(g => g.OrderByDescending(b => b.Amount).ThenBy(b => b.Seq).First())
-                .OrderByDescending(b => b.Amount).ThenBy(b => b.Seq);
-            foreach (var bid in best)
+                .Where(b => teams[b.LeagueTeamId].DriverIds.Count < 2 && teams[b.LeagueTeamId].Finances.TransferBudget >= b.Amount)
+                .OrderByDescending(b => b.Amount).ThenBy(b => b.Seq)
+                .ToList();
+            var d = _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId);
+            string name = $"{d.Identity.FirstName} {d.Identity.LastName}";
+            if (best.Count == 0)
             {
-                var team = teams[bid.LeagueTeamId];
-                if (team.DriverIds.Count >= 2 || team.Finances.TransferBudget < bid.Amount) continue;
-                team.Finances.TransferBudget -= bid.Amount;
-                // Starting contracts run one to three seasons (the league's dice).
-                Seat(team, a.DriverId, league.SeasonNumber + (int)(Roll(league.Id + a.DriverId + "contract") * 3));
-                a.Winner = new AuctionWinner { TeamId = team.Id, Amount = bid.Amount };
-                a.Status = "CLOSED";
-                var d = _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId);
-                awarded.Add(new { auctionId = a.Id, teamId = team.Id, driver = $"{d.Identity.FirstName} {d.Identity.LastName}", amount = bid.Amount });
-                break;
+                // Nobody who bid could take him: his bids are dropped and he stays in the auction.
+                a.Bids.Clear();
+                a.Dispute = null;
+                continue;
             }
-            // Nobody who bid could take him: his bids are dropped and he stays in the auction.
-            if (a.Status == "OPEN") a.Bids.Clear();
+            var top = best[0];
+            // Several teams want him and the top bid is new (first dispute, or it was beaten this round): one more round.
+            bool settled = best.Count == 1 || a.Dispute is { } prev && prev.TeamId == top.LeagueTeamId && prev.Amount == top.Amount;
+            if (!settled)
+            {
+                a.Dispute = new AuctionDispute { TeamId = top.LeagueTeamId, Amount = top.Amount, Round = round };
+                disputed.Add(new { auctionId = a.Id, teamId = top.LeagueTeamId, amount = top.Amount, bidders = best.Count });
+                continue;
+            }
+            var team = teams[top.LeagueTeamId];
+            team.Finances.TransferBudget -= top.Amount;
+            // Starting contracts run one to three seasons (the league's dice).
+            Seat(team, a.DriverId, league.SeasonNumber + (int)(Roll(league.Id + a.DriverId + "contract") * 3));
+            a.Winner = new AuctionWinner { TeamId = team.Id, Amount = top.Amount };
+            a.Status = "CLOSED";
+            a.Dispute = null;
+            awarded.Add(new { auctionId = a.Id, teamId = team.Id, driver = name, amount = top.Amount });
         }
         return awarded;
     }
