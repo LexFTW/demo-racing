@@ -132,6 +132,7 @@ public sealed partial class LocalGameApi
             });
         // Leagues saved before the prize moved to the last Grand Prix still get it here.
         if (league.PrizesPaidSeason < league.SeasonNumber) PayConstructorsPrizes(league, season);
+        JudgeObjectives(league, season);
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
 
         if (league.NextEraId is { } nextId)

@@ -120,6 +120,10 @@ public sealed class HttpGameApi : IGameApi
         Send<BlindTimerAttemptResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/blind-timer/{E(negotiationId)}", request);
     public Task<ApiResult<List<StaffAuctionResponse>>> GetStaffAuctions(string leagueId, string? leagueTeamId) =>
         Send<List<StaffAuctionResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/staff-auctions" + (leagueTeamId == null ? "" : $"?leagueTeamId={E(leagueTeamId)}"));
+    public Task<ApiResult<PreseasonResponse>> GetPreseason(string leagueId, string leagueTeamId) =>
+        Send<PreseasonResponse>(HttpMethod.Get, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/preseason");
+    public Task<ApiResult<PreseasonResponse>> SetPreseason(string leagueId, string leagueTeamId, PreseasonRequest request) =>
+        Send<PreseasonResponse>(HttpMethod.Put, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/preseason", request);
     public Task<ApiResult<StaffAuctionResponse>> PlaceStaffBid(string leagueId, string leagueTeamId, string leagueStaffId, StaffBidRequest request) =>
         Send<StaffAuctionResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/staff/{E(leagueStaffId)}/bid", request);
     public Task<ApiResult<List<BlindTimerAttemptResponse>>> GetNegotiationPriority(string leagueId, string negotiationId) =>

@@ -726,6 +726,15 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Pretemporada (`LocalGameApi.Preseason.cs`, `Screens.Preseason.cs`)
+
+Paddock › **Pretemporada**: cuatro decisiones antes del primer GP, que se pueden cambiar hasta que empieza la temporada (entonces se pagan y quedan fijas). La IA también decide.
+- **Presentación del coche**: sin presentación (gratis), online (300 K $, +10 %) o gran presentación (2 M $, +20 %): ese porcentaje es lo que pagan de más los patrocinadores toda la temporada (`HypeFactor`). Con botón a la decoración.
+- **Objetivo de la junta** (constructores): título, top 3, top 5 o top 8. La junta adelanta dinero de desarrollo al empezar (6/4/2/0 M $), paga un premio si se cumple (25/12/6/3 M $) y multa si no (10/6/3/0 M $) al final de la temporada, con un mensaje. Durante la temporada el Paddock avisa de cómo va («Objetivo: top 5 · vais 7.º»).
+- **Concepto del coche** (toda la temporada): equilibrado; mucha carga (curvas rápidas y lentas +1,5, punta −1,5, aceleración −0,5) o poca resistencia (punta +1,5, aceleración +1, curvas −1,25). Mueve puntos del coche en la carrera, la clasificación y los tiempos del test (`WithConcept`). El concepto se mantiene la temporada siguiente si no se cambia.
+- **Test de pretemporada en Baréin**: los últimos días de la pretemporada (hasta 3; la duración la elige el creador de la liga). Cada día un programa: **fiabilidad** (las piezas montadas +1 % de fiabilidad), **rendimiento** (los diseños en marcha llegan un día antes) o **simulación de carrera** (cada ingeniero gana química con su piloto). Cada día deja una tabla de tiempos pública (ritmo del coche en Baréin, con su concepto, más la gasolina del programa y algo de ruido); se puede **esconder el ritmo** (más gasolina). Los días ya rodados no se cambian y salen con tu tiempo y posición; un aviso cuenta cómo fue cada día.
+- API: `GET/PUT /league-teams/{id}/{teamId}/preseason`.
+
 ## Personal real de la F1 2026 y especialidades
 
 - **Dónde se edita** (`staff_members` en Supabase): los reales viven en la tabla `public.staff_members` (`catalog_id`, `identity` con nombre, país y nacimiento, `role`, `base_stats`, `potential_base_stats`, `specialties`, `active`, `sort`, `notes`). El servidor la lee al arrancar y cada 5 minutos (`StaffSource`): lo que cambies ahí llega al catálogo y a las ligas sin build nueva (un miembro nuevo entra libre en todas; `active = false` lo saca del catálogo). `catalog_id` es el id que usan las ligas: no lo cambies al editar. Si Supabase no responde, se usa la lista del código (`StaffRoster.cs`). Los inventados siguen generándose en el código, con ids fijos.

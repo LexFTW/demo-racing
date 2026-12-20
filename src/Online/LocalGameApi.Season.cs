@@ -147,6 +147,7 @@ public sealed partial class LocalGameApi
             // game celebrates both), then the contract window opens.
             var final = BuildSeason(league);
             PayConstructorsPrizes(league, final);
+            JudgeObjectives(league, final);
             AwardSeasonBonuses(league, final);
             league.Status = LeagueStatus.Offseason;
             OpenContractWindow(league);

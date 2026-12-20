@@ -34,7 +34,8 @@ public sealed partial class LocalGameApi
         var taken = ContractsOf(team.Id).ToList();
         int place = ConstructorsPlace(league, team);
         int maxPrestige = Sponsors.MaxPrestige(place);
-        double offices = Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId));
+        // The offices and the launch's hype (a big launch makes the season's sponsors pay more).
+        double offices = Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId)) * HypeFactor(HypeOf(team));
         // Brands already on this car, or already offering for another of its places, don't offer again;
         // brands on other cars may (it is a market).
         var usedBrands = new HashSet<string>(taken.Select(c => c.SponsorId)

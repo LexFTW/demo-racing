@@ -15,7 +15,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
+    public enum Page { Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
 
     /// <summary>
     /// The six sections of the bottom bar, each with its pages (the first one opens by default). The driver
@@ -23,7 +23,7 @@ public partial class LeagueScreen : MenuScreen
     /// </summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
     {
-        ("Paddock", "home", new[] { Page.Summary, Page.Messages }),
+        ("Paddock", "home", new[] { Page.Summary, Page.Messages, Page.Preseason }),
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid, Page.Livery }),
         ("Equipo", "users", new[] { Page.Drivers, Page.Personal }),
         ("Mercado", "market", new[] { Page.DriverMarket, Page.Market }),
@@ -49,6 +49,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Sponsors => "Patrocinios",
         Page.Livery => "Pintura",
         Page.Messages => "Mensajes",
+        Page.Preseason => "Pretemporada",
         _ => "Paddock",
     };
 
@@ -138,11 +139,15 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Auctions) _page = Page.DriverMarket;
         var mine = MyTeam;
         var devT = mine != null ? Menu.Call(Menu.Api.GetDevelopment(_leagueId, mine.Id), false) : Task.FromResult<DevelopmentResponse?>(null);
+        // The preseason (its decisions, the test; all season: the board's objective).
+        var preT = mine != null && _league is { Status: LeagueStatus.Preseason or LeagueStatus.Season }
+            ? Menu.Call(Menu.Api.GetPreseason(_leagueId, mine.Id), false) : Task.FromResult<PreseasonResponse?>(null);
         var eraT = Menu.Call(Menu.Api.GetEra(_leagueId, mine?.Id), false);
         var timelineT = Menu.Call(Menu.Api.GetTimeline(_leagueId, mine?.Id), false);
-        await Task.WhenAll(devT, eraT, timelineT, LoadMessages(), LoadPageData());
+        await Task.WhenAll(devT, preT, eraT, timelineT, LoadMessages(), LoadPageData());
         if (id != _refreshId) return;
         _dev = devT.Result;
+        _preseason = preT.Result;
         _era = eraT.Result;
         _timeline = timelineT.Result;
         _loadedAt = DateTime.UtcNow;
@@ -230,6 +235,10 @@ public partial class LeagueScreen : MenuScreen
                 _ = Refresh();
                 break;
             }
+            case "PreseasonTestDay":
+                if (message.Payload.TryGetProperty("day", out var testDay)) Menu.Toast($"Test de pretemporada: tiempos del día {testDay.GetInt32()}", MainMenu.ToastKind.Info);
+                if (_page == Page.Preseason) _ = Refresh();
+                break;
             case "PartsBuilt":
                 if (message.Payload.TryGetProperty("leagueTeamId", out var lt) && lt.GetString() == MyTeam?.Id)
                     Menu.Toast("Piezas nuevas en el almacén: ve a Coches para montarlas", MainMenu.ToastKind.Success);
@@ -319,6 +328,7 @@ public partial class LeagueScreen : MenuScreen
         {
             case Page.Factory: BuildFactoryPage(); break;
             case Page.Messages: BuildMessagesPage(); break;
+            case Page.Preseason: BuildPreseason(); break;
             case Page.Grid: BuildGridPage(); break;
             case Page.Facilities: break;
             case Page.Rules: BuildRules(); break;

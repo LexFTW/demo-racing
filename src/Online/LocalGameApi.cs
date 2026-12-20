@@ -96,6 +96,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<BlindTimerAttemptResponse> BlindTimerAttempts { get; set; } = new();
         /// <summary>Bids in the staff auctions.</summary>
         public List<StaffBidResponse> StaffBids { get; set; } = new();
+        public List<TestLapResponse> TestLaps { get; set; } = new();
     }
 
     /// <summary>A blind-timer contest's settings (one per negotiation).</summary>
@@ -534,6 +535,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s.BlindTimers.RemoveAll(x => x.LeagueId == leagueId);
         _s.BlindTimerAttempts.RemoveAll(x => x.LeagueId == leagueId);
         _s.StaffBids.RemoveAll(x => x.LeagueId == leagueId);
+        _s.TestLaps.RemoveAll(x => x.LeagueId == leagueId);
         _live.Remove(leagueId);
         Commit();
         return Done(ApiResult<bool>.Ok(true));

@@ -90,6 +90,8 @@ public sealed partial class LocalGameApi
     /// <summary>The season's racing part starts on <paramref name="day"/>: its race days from there.</summary>
     private void EnterSeason(LeagueResponse league, int day)
     {
+        // The preseason closes: the rest of the test runs; the launch and the board's advance are paid.
+        if (league.Status == LeagueStatus.Preseason) SettlePreseason(league);
         league.Status = LeagueStatus.Season;
         league.RaceDays = LeagueSchedule.RaceDays(StartOf(league), day, league.Calendar.Count, league.RaceWeekdays);
         Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
@@ -118,6 +120,8 @@ public sealed partial class LocalGameApi
                 if (rel >= league.AuctionDays + league.StaffDays) EnterPreseason(league);
                 break;
             case LeagueStatus.Preseason:
+                // The test: the preseason's last days, one programme a day.
+                RunTestDays(league, day);
                 if (day >= LeagueSchedule.Opening(league.SeasonStartDay, first, league.AuctionDays, league.StaffDays, league.PreseasonDays)) EnterSeason(league, day);
                 break;
             case LeagueStatus.Offseason:
@@ -212,7 +216,7 @@ public sealed partial class LocalGameApi
         {
             EnsureParts(t);
             foreach (int slot in new[] { 1, 2 })
-                cars.Add(($"{t.TeamId}-{slot}", CarDevelopment.CarStats(PartsOf(t.Id).Where(p => p.FittedTo == slot).Select(Fitted)), Level(t, Facility.Simulator)));
+                cars.Add(($"{t.TeamId}-{slot}", WithConcept(t, CarDevelopment.CarStats(PartsOf(t.Id).Where(p => p.FittedTo == slot).Select(Fitted))), Level(t, Facility.Simulator)));
         }
         var (prevCars, prevSkill, prevTraits, prevGrid) = (Teams.CarOverride, Drivers.SkillScale, Teams.Traits, Drivers.Save());
         List<RaceEntry> entries;

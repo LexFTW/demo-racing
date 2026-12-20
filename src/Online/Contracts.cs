@@ -187,6 +187,8 @@ public sealed class TeamFinances
 
 public sealed class LeagueTeamResponse
 {
+    /// <summary>The team's preseason (launch, board objective, car concept, test programmes).</summary>
+    public PreseasonPlan? Preseason { get; set; }
     public string Id { get; set; } = "";
     public string LeagueId { get; set; } = "";
     public string TeamId { get; set; } = "";

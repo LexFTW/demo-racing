@@ -23,6 +23,15 @@ public partial class LeagueScreen
         var mine = MyTeam;
         var league = _league;
         if (mine == null || league == null) return list;
+        // The preseason's decisions (and, all season, how the board's objective is going).
+        if (_preseason is { Open: true } pre)
+            list.Add(new("Paddock", pre.DaysToTest > 0 ? $"Pretemporada: presentación, objetivo, concepto y test (en {pre.DaysToTest} día{(pre.DaysToTest == 1 ? "" : "s")})" : $"Test de pretemporada: día {Math.Min(pre.TestDays, pre.TestDaysDone + 1)} de {pre.TestDays}", Ui.Warning, Page.Preseason));
+        else if (_preseason is { CurrentObjective: { } obj } season)
+        {
+            int target = LocalGameApi.ObjectiveTerms(obj).Place;
+            bool onTrack = season.CurrentPlace is { } at && at <= target;
+            list.Add(new("Junta", $"Objetivo: {LocalGameApi.ObjectiveName(obj).ToLowerInvariant()}" + (season.CurrentPlace is { } now ? $" · vais {now}.º" : ""), season.CurrentPlace == null ? Ui.TextSecondary : onTrack ? Ui.Success : Ui.Danger, Page.Preseason));
+        }
         if (PendingMessages.Count is var n and > 0)
             list.Add(new("Paddock", $"{n} mensaje{(n > 1 ? "s" : "")} por decidir", Ui.Warning, Page.Messages));
         if (UnreadNotices.Count is var news and > 0)
@@ -204,7 +213,7 @@ public partial class LeagueScreen
     {
         LeagueStatus.DriverAuction => $"Subasta de pilotos, ronda {Math.Min(4, 1 + ((_timeline?.Day ?? 0) - league.SeasonStartDay) * 4 / Math.Max(1, league.AuctionDays))} de 4.",
         LeagueStatus.StaffNegotiations => "Ficha a tu personal en Mercado › Personal.",
-        LeagueStatus.Preseason => $"Pretemporada: prepara el coche para el {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
+        LeagueStatus.Preseason => $"Pretemporada: presentación, objetivo, concepto y test antes del {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
         LeagueStatus.Offseason or LeagueStatus.Closed => ChampionText(),
         _ => "",
     };

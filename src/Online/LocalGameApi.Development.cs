@@ -152,7 +152,8 @@ public sealed partial class LocalGameApi
                     LeagueTeamId = team.Id, TeamId = team.TeamId, Slot = slot, CarId = $"{team.TeamId}-{slot}", Parts = parts,
                     SimulatorLevel = Level(team, Facility.Simulator),
                     Facilities = Levels(team),
-                    Stats = CarDevelopment.CarStats(parts.Select(Fitted)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
+                    // With the team's concept for the season (points moved between straights and corners).
+                    Stats = WithConcept(team, CarDevelopment.CarStats(parts.Select(Fitted))).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                     Sponsors = ContractsOf(team.Id).ToDictionary(c => c.Slot, c => c.SponsorId),
                     Livery = team.Livery,
                     Crew = CrewOf(team, slot),
