@@ -8,7 +8,7 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// Equipo › Contratos. During the season: your drivers' contracts and the free agents (signed at once, to the
+/// Mercado › Pilotos (contracts). During the season: your drivers' contracts and the free agents (signed at once, to the
 /// end of the season); drivers under contract elsewhere wait for the window. After the last Grand Prix, the
 /// contract window: renew yours, make offers to anyone (a release clause for those still under contract),
 /// and every midnight each driver takes the best offer he has, if it reaches what he wants.
@@ -61,7 +61,7 @@ public partial class LeagueScreen
         if (mine == null || c == null) { _body.AddChild(Ui.Paragraph("Los contratos no están disponibles.")); return; }
 
         var head = Ui.HBox(14, _body);
-        head.AddChild(Ui.Title("Contratos", 32));
+        head.AddChild(Ui.Title("Mercado de pilotos", 32));
         if (c.Window)
         {
             head.AddChild(Pill($"VENTANA DE CONTRATOS · CIERRA EN {Left(c.ClosesInSeconds)}", Ui.Warning));

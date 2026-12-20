@@ -34,7 +34,7 @@ public partial class LeagueScreen
         "cars" => ("IR A COCHES", Page.Cars),
         "facilities" => ("IR A LA SEDE", Page.Facilities),
         "sponsors" => ("IR A PATROCINADORES", Page.Sponsors),
-        "contracts" => ("IR A CONTRATOS", Page.DriverMarket),
+        "contracts" => ("IR AL MERCADO DE PILOTOS", Page.DriverMarket),
         _ => null,
     };
 

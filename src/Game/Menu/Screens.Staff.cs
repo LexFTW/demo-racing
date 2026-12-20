@@ -419,7 +419,7 @@ public partial class LeagueScreen
     {
         var mine = MyTeam;
         var head = Ui.HBox(12, _body);
-        head.AddChild(Ui.Expand(Ui.Title("Personal de la liga", 32)));
+        head.AddChild(Ui.Expand(Ui.Title("Mercado de personal", 32)));
         foreach (var (id, label) in new[] { ("ALL", "Todos"), (StaffRole.RaceEngineer, "Ingenieros"), (StaffRole.DepartmentChief, "Jefes"), (StaffRole.PitCrew, "Pit crew") })
         {
             string f = id;

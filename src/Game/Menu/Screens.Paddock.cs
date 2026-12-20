@@ -49,7 +49,7 @@ public partial class LeagueScreen
         if (league.Status == LeagueStatus.Offseason)
         {
             int ending = _drivers.Count(d => mine.DriverIds.Contains(d.DriverId) && (d.Leaving || d.ContractUntil <= league.SeasonNumber));
-            list.Add(new("Equipo", ending > 0 ? $"Ventana de contratos: {ending} piloto{(ending > 1 ? "s acaban" : " acaba")} contrato" : "Ventana de contratos abierta", Ui.Warning, Page.DriverMarket));
+            list.Add(new("Mercado", ending > 0 ? $"Ventana de contratos: {ending} piloto{(ending > 1 ? "s acaban" : " acaba")} contrato" : "Ventana de contratos abierta", Ui.Warning, Page.DriverMarket));
         }
         if (_era?.Vote is { Open: true, YourVote: null })
             list.Add(new("Campeonato", "Vota la próxima era", Ui.Secondary, Page.Rules));
@@ -57,7 +57,7 @@ public partial class LeagueScreen
             list.Add(new("Equipo", "Subasta de pilotos abierta", Ui.Secondary, Page.Auctions));
         int staff = _staff.Count(s => s.LeagueTeamId == mine.Id);
         if (staff < 6 && league.Status != LeagueStatus.DriverAuction)
-            list.Add(new("Equipo", $"Personal {staff}/6: hay puestos libres", staff == 0 ? Ui.Warning : Ui.TextSecondary, Page.Market));
+            list.Add(new("Mercado", $"Personal {staff}/6: hay puestos libres", staff == 0 ? Ui.Warning : Ui.TextSecondary, Page.Market));
         return list;
     }
 
@@ -203,7 +203,7 @@ public partial class LeagueScreen
     private string PhaseText(LeagueResponse league) => league.Status switch
     {
         LeagueStatus.DriverAuction => $"Subasta de pilotos, ronda {Math.Min(4, 1 + ((_timeline?.Day ?? 0) - league.SeasonStartDay) * 4 / Math.Max(1, league.AuctionDays))} de 4.",
-        LeagueStatus.StaffNegotiations => "Ficha a tu personal en Equipo › Mercado.",
+        LeagueStatus.StaffNegotiations => "Ficha a tu personal en Mercado › Personal.",
         LeagueStatus.Preseason => $"Pretemporada: prepara el coche para el {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
         LeagueStatus.Offseason or LeagueStatus.Closed => ChampionText(),
         _ => "",
@@ -391,8 +391,8 @@ public partial class LeagueScreen
         Page.Rules => "Campeonato › Reglamento",
         Page.Auctions => "Subasta de pilotos",
         Page.Messages => "Paddock › Mensajes",
-        Page.DriverMarket => "Equipo › Contratos",
-        Page.Market => "Equipo › Mercado",
+        Page.DriverMarket => "Mercado › Pilotos",
+        Page.Market => "Mercado › Personal",
         Page.Facilities => "Sede › Instalaciones",
         _ => "",
     };

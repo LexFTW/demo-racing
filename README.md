@@ -798,7 +798,7 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
 
 - Una cabecera fina con la caja y el presupuesto de desarrollo siempre a la vista.
 - **Scroll táctil** (`TouchScroll`): las listas se arrastran con el dedo desde cualquier sitio, también encima de botones y tarjetas, y siguen un poco por inercia al soltar. Escucha los eventos táctiles (en el ordenador, el ratón emulado como toque). Al empezar a arrastrar, el botón que había debajo se suelta sin pulsarse. Con un diálogo abierto, solo se arrastra lo que hay dentro del diálogo. Al reconstruir una página (tras tocar algo) se conserva la posición del scroll.
-- Una barra inferior con cinco iconos:
+- Una barra inferior con seis iconos:
   - **Paddock**: el inicio.
   - **Coche**: Piezas, Fábrica, Parrilla y Pintura.
     - **Parrilla** como la tabla de MM4: una fila por equipo con sus dos pilotos, sus dos ingenieros de pista y el coche, cada uno valorado de 0 a 100 con barra y nombre.
@@ -809,7 +809,7 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
     - Arriba a la izquierda se cambia entre el coche 1 y el 2, que muestran su piloto y su ritmo. Abajo a la izquierda están las estadísticas del coche frente a lo que pide el próximo circuito y el riesgo de avería.
     - Al tocar una pieza se desliza un panel a la derecha. Muestra qué estadísticas mejora, la pieza montada con su estado, su fiabilidad y el botón de reparar, la del otro coche, los repuestos del almacén con su diferencia y el botón **MONTAR**. Si esa pieza no se está diseñando, también hay un acceso directo a **NUEVO DISEÑO**, que abre la Fábrica con esa pieza elegida.
     - Sin ninguna pieza tocada, el panel resume las seis piezas montadas, el botón para reparar las gastadas, el almacén y los diseños en curso.
-  - **Equipo**: Pilotos, Fichajes, Personal y Mercado de personal. La subasta no está en la barra: mientras dura es la única pantalla de la liga y, al acabar, desaparece (ver Etapas de la liga).
+  - **Equipo**: Pilotos y Personal. La subasta no está en la barra: mientras dura es la única pantalla de la liga y, al acabar, desaparece (ver Etapas de la liga).
     - **Pilotos** (`Screens.Drivers.cs`), al estilo del Motorsport Manager pero pensado para el móvil:
       - A la izquierda, un selector con los dos pilotos sobre una foto grande con el mono del equipo (`DriverArt.Portrait`, la misma del HUD de carrera). Debajo van el nombre, el país, la edad, el equipo, la media y las estrellas.
       - A la derecha, un solo tema cada vez, elegido con pestañas y en letra grande:
@@ -822,8 +822,9 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
       - Arriba, las cuatro rondas (la actual resaltada) con lo que se descubre en ella, el presupuesto libre y, en ligas locales, el botón para cerrar la ronda.
       - A la izquierda, los pilotos en tarjetas grandes: una silueta con «?» hasta que se revela quién es y su foto después; la media o su horquilla, el país cuando se conoce, el interés, las pujas y tu puja; al cerrar, quién lo fichó y por cuánto.
       - A la derecha, el piloto elegido con sus habilidades en barras de segmentos (el tramo de la horquilla en contorno, «??» si aún están ocultas) y la puja ahí mismo, sin diálogo: botones − y + grandes, atajos de +1, +2,5 y +5 M $, y **PUJAR** o **SUBIR**, que se desactiva si no te llega el presupuesto.
-    - **Fichajes** (`Screens.DriverMarket.cs`): arriba, las ofertas recibidas (**ACEPTAR** / **RECHAZAR**) y las tuyas con su estado (**RETIRAR** mientras esperan). Debajo hay dos pestañas: **Agentes libres**, cada uno con su media, potencial, edad, fichaje y sueldo, y el botón **FICHAR**; y **Otros equipos**, con su precio (lo que pide la IA, o «equipo de un jugador») y el botón **OFERTA**, que abre un diálogo con − / + y atajos. Si tienes los dos asientos ocupados, un diálogo pregunta quién sale y cuánto cuesta su rescisión.
-    - **Mercado de personal:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, el salario que pide y el botón **NEGOCIAR**. Los agentes libres van primero.
+  - **Mercado** (icono de etiqueta): todo lo que se ficha, pilotos y personal.
+    - **Pilotos** (`Screens.DriverMarket.cs`): arriba, las ofertas recibidas (**ACEPTAR** / **RECHAZAR**) y las tuyas con su estado (**RETIRAR** mientras esperan). Debajo hay dos pestañas: **Agentes libres**, cada uno con su media, potencial, edad, fichaje y sueldo, y el botón **FICHAR**; y **Otros equipos**, con su precio (lo que pide la IA, o «equipo de un jugador») y el botón **OFERTA**, que abre un diálogo con − / + y atajos. Si tienes los dos asientos ocupados, un diálogo pregunta quién sale y cuánto cuesta su rescisión.
+    - **Personal:** el personal en tarjetas de tres en tres, con la media, las estrellas, sus dos mejores atributos, lo que pide y su subasta (puja más alta, de quién y cuánto falta) con **PUJAR**; al ganarla, **NEGOCIAR**. Los agentes libres van primero.
   - **Campeonato**: Calendario, Clasificación y Reglamento.
     - **Calendario:** una tira horizontal de Grandes Premios, centrada en el siguiente, con un punto de progreso por ronda. Cada tarjeta lleva la fecha de juego, el país, el trazado del circuito y el ganador con lo que sumó tu equipo, o **CORRER** cuando el GP está abierto.
     - **Clasificación:** el podio de los tres primeros con el color de su equipo y, debajo, la tabla completa con la diferencia con el líder.
@@ -885,7 +886,7 @@ Los pilotos reales salen de la API (`https://aaafastify.vercel.app/api/v1/driver
 
 ### Contratos de pilotos (ventana al acabar la temporada)
 
-Como en Motorsport Manager. Código: `src/Online/LocalGameApi.Contracts.cs` y `src/Game/Menu/Screens.DriverMarket.cs` (Equipo › Contratos).
+Como en Motorsport Manager. Código: `src/Online/LocalGameApi.Contracts.cs` y `src/Game/Menu/Screens.DriverMarket.cs` (Mercado › Pilotos).
 
 - **Contrato:** cada piloto con asiento tiene salario, hasta qué temporada (`ContractUntil`) y papel (`Role`: nº 1 o nº 2). Los de la subasta inicial salen con 1 a 3 temporadas; los agentes libres fichados en temporada, hasta final de esa temporada. Las ligas guardadas antes reciben uno (esta temporada o la siguiente) al cargar.
 - **Durante la temporada** solo se fichan agentes libres (al momento, con su fichaje). Los pilotos con contrato no se pueden comprar.

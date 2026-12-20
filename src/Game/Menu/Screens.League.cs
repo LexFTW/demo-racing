@@ -18,14 +18,15 @@ public partial class LeagueScreen : MenuScreen
     public enum Page { Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
 
     /// <summary>
-    /// The five sections of the bottom bar, each with its pages (the first one opens by default). The driver
+    /// The six sections of the bottom bar, each with its pages (the first one opens by default). The driver
     /// auction is not among them: while it runs it is the only screen of the league, and afterwards it is gone.
     /// </summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
     {
         ("Paddock", "home", new[] { Page.Summary, Page.Messages }),
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Grid, Page.Livery }),
-        ("Equipo", "users", new[] { Page.Drivers, Page.DriverMarket, Page.Personal, Page.Market }),
+        ("Equipo", "users", new[] { Page.Drivers, Page.Personal }),
+        ("Mercado", "market", new[] { Page.DriverMarket, Page.Market }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
         ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances }),
     };
@@ -37,8 +38,8 @@ public partial class LeagueScreen : MenuScreen
         Page.Grid => "Parrilla",
         Page.Drivers => "Pilotos",
         Page.Personal => "Personal",
-        Page.Market => "Mercado de personal",
-        Page.DriverMarket => "Contratos",
+        Page.Market => "Personal",
+        Page.DriverMarket => "Pilotos",
         Page.Auctions => "Subastas",
         Page.Calendar => "Calendario",
         Page.Standings => "Clasificación",
@@ -240,7 +241,7 @@ public partial class LeagueScreen : MenuScreen
             case "TransferOffered":
                 if (message.Payload.TryGetProperty("sellerTeamId", out var st) && st.GetString() == MyTeam?.Id)
                 {
-                    Menu.Toast("Te han hecho una oferta por un piloto: míralo en Equipo › Fichajes");
+                    Menu.Toast("Te han hecho una oferta por un piloto: míralo en Mercado › Pilotos");
                     if (_page == Page.DriverMarket) _ = Refresh();
                 }
                 break;
@@ -350,7 +351,7 @@ public partial class LeagueScreen : MenuScreen
         return card;
     }
 
-    /// <summary>The bottom bar: five big icon buttons.</summary>
+    /// <summary>The bottom bar: six big icon buttons.</summary>
     private Control BuildNav()
     {
         var bar = Ui.Card(new Color(0.05f, 0.07f, 0.1f, 0.98f), Ui.Border, 10, 4);
