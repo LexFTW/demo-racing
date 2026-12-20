@@ -2,10 +2,10 @@ using System.Collections.Generic;
 
 namespace DemoRacing.Online;
 
-// ---------- «Cronómetro a ciegas» (blind timer): the mini-game that decides negotiation priority ----------
+// ---------- «Cronómetro a ciegas» (blind timer): the mini-game that settles equal bids in a staff auction ----------
 //
-// Each manager counts a target time (10 s by default) without seeing a clock; whoever stops closest to it
-// negotiates first. One attempt per team and negotiation. The negotiation id is shared by every team: the
+// Each manager counts a target time (10 s by default) without seeing a clock; on equal bids, whoever stopped
+// closest to it goes first. One attempt per team and negotiation. The negotiation id is shared by every team: the
 // staff member's ContestId (StaffContest.Id), new each time he is free on the market.
 
 /// <summary>A blind-timer contest: its target and, for the team that asked, its own attempt.</summary>
@@ -19,21 +19,15 @@ public sealed class BlindTimerChallengeResponse
     /// <summary>The asking team's attempt, if it has played.</summary>
     public BlindTimerAttemptResponse? YourAttempt { get; set; }
 
-    // ---- The negotiation turns the contest decides (staff contests) ----
-    /// <summary>
-    /// NONE (nobody has played yet), PLAYING (the managers have until <see cref="PlayEndsInSeconds"/> to play),
-    /// TURNS (one team negotiates alone: <see cref="CurrentTeamId"/>), OPEN (the turns are over: anyone can
-    /// negotiate) or CLOSED (he has signed).
-    /// </summary>
+    // ---- The staff auction this contest belongs to (see StaffAuctionResponse for the bids) ----
+    /// <summary>The auction's phase: NONE, BIDDING (until <see cref="PlayEndsInSeconds"/>), TURNS, OPEN or CLOSED.</summary>
     public string Phase { get; set; } = "NONE";
     public long? PlayEndsInSeconds { get; set; }
-    /// <summary>Managed teams that haven't played yet (the window closes early when none are left).</summary>
-    public int Waiting { get; set; }
     public string? CurrentTeamId { get; set; }
     public long? TurnEndsInSeconds { get; set; }
-    /// <summary>The asking team's place in the order (1 = first), once the order is set.</summary>
+    /// <summary>The asking team's place among the bidders (1 = negotiates first).</summary>
     public int? YourPlace { get; set; }
-    /// <summary>The order (once the play window has closed; nobody sees the times before).</summary>
+    /// <summary>The stopwatch results, closest first (once the auction is over; nobody sees them before).</summary>
     public List<BlindTimerAttemptResponse> Order { get; set; } = new();
 }
 

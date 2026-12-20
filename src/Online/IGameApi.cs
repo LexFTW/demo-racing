@@ -70,6 +70,10 @@ public interface IGameApi
     Task<ApiResult<BlindTimerChallengeResponse>> SetBlindTimerTarget(string leagueId, string negotiationId, int targetMs); // PUT /leagues/{id}/blind-timer/{negotiationId} (creator)
     Task<ApiResult<BlindTimerAttemptResponse>> SubmitBlindTimer(string leagueId, string leagueTeamId, string negotiationId, BlindTimerAttemptRequest request); // POST /league-teams/{id}/{teamId}/blind-timer/{negotiationId}
     Task<ApiResult<List<BlindTimerAttemptResponse>>> GetNegotiationPriority(string leagueId, string negotiationId); // GET /leagues/{id}/blind-timer/{negotiationId}/priority
+
+    // Staff auctions (see LocalGameApi.StaffAuctions).
+    Task<ApiResult<List<StaffAuctionResponse>>> GetStaffAuctions(string leagueId, string? leagueTeamId); // GET /leagues/{id}/staff-auctions?leagueTeamId=
+    Task<ApiResult<StaffAuctionResponse>> PlaceStaffBid(string leagueId, string leagueTeamId, string leagueStaffId, StaffBidRequest request); // POST /league-teams/{id}/{teamId}/staff/{staffId}/bid
     Task<ApiResult<DriverMarketResponse>> GetDriverMarket(string leagueId, string leagueTeamId);              // GET  /leagues/{id}/teams/{teamId}/driver-market
     Task<ApiResult<DriverMarketResponse>> SignFreeAgent(string leagueId, string leagueTeamId, SignFreeAgentRequest req); // POST /leagues/{id}/teams/{teamId}/free-agents
     Task<ApiResult<DriverMarketResponse>> OfferForDriver(string leagueId, string leagueTeamId, TransferOfferRequest req); // POST /leagues/{id}/teams/{teamId}/transfers

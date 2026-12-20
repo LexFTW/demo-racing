@@ -464,9 +464,34 @@ public partial class LeagueScreen
         {
             var sv = Ui.Expand(Ui.VBox(0));
             foot.AddChild(sv);
-            sv.AddChild(Ui.Label("Pide unos", 13, Ui.TextMuted));
-            sv.AddChild(Ui.Label($"{Ui.Money(LocalGameApi.SuggestedWeeklySalary(ovr))}/sem", 19, Ui.Text, Ui.Bold));
-            if (mine != null) foot.AddChild(Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, 170, 52));
+            // The auction: top bid and time left, your turn to negotiate, or the opening bid.
+            var a = _staffAuctions.GetValueOrDefault(s.Id);
+            switch (a?.Phase)
+            {
+                case "BIDDING":
+                    var topTeam = TeamOfLeagueTeam(a.TopTeamId);
+                    bool topMine = mine != null && a.TopTeamId == mine.Id;
+                    sv.AddChild(Ui.Label($"Puja más alta · acaba en {Lasts(a.EndsInSeconds ?? 0)}", 13, Ui.Warning));
+                    sv.AddChild(Ui.Label($"{Ui.Money(a.TopBid ?? 0)} · {(topMine ? "TÚ" : topTeam?.Branding.Abbreviation ?? "—")}", 19, topMine ? Ui.Success : Ui.Text, Ui.Bold));
+                    break;
+                case "TURNS":
+                    var neg = TeamOfLeagueTeam(a.CurrentTeamId);
+                    sv.AddChild(Ui.Label("Subasta cerrada · negocia", 13, Ui.TextMuted));
+                    sv.AddChild(Ui.Label(mine != null && a.CurrentTeamId == mine.Id ? "TÚ (tu turno)" : neg?.Name ?? "—", 19, mine != null && a.CurrentTeamId == mine.Id ? Ui.Success : Ui.Text, Ui.Bold));
+                    break;
+                default:
+                    sv.AddChild(Ui.Label(a?.Phase == "OPEN" ? "Libre · pide unos" : $"Pide · subasta desde {Ui.Money(a?.MinBid ?? LocalGameApi.StaffMinBid(s))}", 13, Ui.TextMuted));
+                    sv.AddChild(Ui.Label($"{Ui.Money(LocalGameApi.SuggestedWeeklySalary(ovr))}/sem", 19, Ui.Text, Ui.Bold));
+                    break;
+            }
+            if (mine != null)
+            {
+                bool negotiate = a?.Phase == "OPEN" || a?.Phase == "TURNS" && a.CurrentTeamId == mine.Id;
+                bool waiting = a?.Phase == "TURNS" && !negotiate;
+                if (negotiate) foot.AddChild(Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, 170, 52));
+                else if (waiting) foot.AddChild(Ui.Button("TURNOS", () => _ = ShowContest(s, "La subasta ha terminado: negocian por orden de puja."), Ui.Variant.Secondary, 170, 52));
+                else foot.AddChild(Ui.Button("PUJAR", () => OpenStaffBid(s), Ui.Variant.Primary, 170, 52));
+            }
         }
         else if (isMine) foot.AddChild(Ui.Label($"EN TU EQUIPO · {AssignmentLabel(s)}", 16, Ui.Secondary, Ui.Bold));
         else if (owner != null) foot.AddChild(Ui.TeamTag(owner.Branding.Abbreviation, owner.Branding.PrimaryColor, owner.Name, 17));
@@ -477,13 +502,95 @@ public partial class LeagueScreen
 
     // ---------- Negociación ----------
 
-    /// <summary>Before negotiating with a free member: the «Cronómetro a ciegas» decides who goes first.</summary>
-    private void AskToPlay(LeagueStaffMarketItemResponse item, string why)
+    private static string Lasts(long seconds) =>
+        seconds >= 3600 ? $"{seconds / 3600} h {seconds % 3600 / 60:00} min" : seconds >= 60 ? $"{seconds / 60} min" : $"{Math.Max(0, seconds)} s";
+
+    /// <summary>
+    /// The auction of a free member (Top Eleven style): the top bid and whose it is, the time left, your bid,
+    /// and PUJAR / IGUALAR. The first bid needs the «Cronómetro a ciegas» (it settles equal bids).
+    /// </summary>
+    private async void OpenStaffBid(LeagueStaffMarketItemResponse item)
+    {
+        var mine = MyTeam!;
+        var a = (await Menu.Api.GetStaffAuctions(_leagueId, mine.Id)).Value?.FirstOrDefault(x => x.LeagueStaffId == item.Id);
+        if (a == null) { Menu.Toast("No se ha podido cargar la subasta", MainMenu.ToastKind.Error); return; }
+        if (a.Phase is not ("NONE" or "BIDDING")) { OpenNegotiation(item); return; }
+        if (!a.YouPlayed)
+        {
+            AskToPlay(item);
+            return;
+        }
+        long amount = a.MinNextBid;
+        long step = LocalGameApi.BidStep(Math.Max(a.MinNextBid, a.MinBid));
+        var root = Ui.VBox(16);
+        void Render()
+        {
+            Ui.Clear(root);
+            var info = Ui.HBox(14, root);
+            void Tile(string caption, string value, Color color)
+            {
+                var card = Ui.Expand(Ui.Card(Ui.Surface, null, 16, 10));
+                info.AddChild(card);
+                var v = Ui.VBox(0, card);
+                v.AddChild(Ui.Label(caption, 14, Ui.TextMuted, Ui.Bold));
+                v.AddChild(Ui.Label(value, 26, color, Ui.Black));
+            }
+            var top = TeamOfLeagueTeam(a.TopTeamId);
+            bool topMine = a.TopTeamId == mine.Id;
+            Tile("PUJA MÁS ALTA", a.TopBid is { } tb ? $"{Ui.Money(tb)} · {(topMine ? "TÚ" : top?.Branding.Abbreviation ?? "—")}" : "Sin pujas", topMine ? Ui.Success : Ui.Text);
+            Tile("TU PUJA", a.YourBid is { } yb ? Ui.Money(yb) : "—", Ui.Secondary);
+            Tile(a.Phase == "BIDDING" ? "ACABA EN" : "DURACIÓN", a.Phase == "BIDDING" ? Lasts(a.EndsInSeconds ?? 0) : $"{LocalGameApi.StaffAuctionHours:0} h desde la 1.ª puja", Ui.Warning);
+            if (a.Order.Count > 0)
+            {
+                var list = Ui.VBox(4, root);
+                foreach (var o in a.Order.Take(5))
+                {
+                    var team = TeamOfLeagueTeam(o.LeagueTeamId);
+                    var h = Ui.HBox(10, list);
+                    h.AddChild(Ui.Label($"{o.Priority}.º", 18, Ui.TextMuted, Ui.Bold));
+                    if (team != null) h.AddChild(Ui.TeamTag(team.Branding.Abbreviation, team.Branding.PrimaryColor, team.Name, 16));
+                    h.AddChild(Ui.Expand(Ui.Label("", 16, Ui.Text)));
+                    h.AddChild(Ui.Label(Ui.Money(o.Amount), 18, o.LeagueTeamId == mine.Id ? Ui.Secondary : Ui.Text, Ui.Bold));
+                }
+            }
+            var stepper = Ui.HBox(12, root);
+            stepper.AddChild(Ui.Button("−", () => { amount = Math.Max(a.MinNextBid, amount - step); Render(); }, Ui.Variant.Secondary, 80, 64));
+            stepper.AddChild(Ui.Expand(Ui.Label(Ui.Money(amount), 34, Ui.Text, Ui.Black, HorizontalAlignment.Center)));
+            stepper.AddChild(Ui.Button("+", () => { amount = Math.Min(Math.Max(a.MinNextBid, mine.Finances.Balance), amount + step); Render(); }, Ui.Variant.Secondary, 80, 64));
+            root.AddChild(Ui.Paragraph($"Mínimo {Ui.Money(a.MinNextBid)} · caja {Ui.Money(mine.Finances.Balance)}. Puedes igualar la puja más alta: el empate lo gana quien más se acercó a 10 s en el Cronómetro a ciegas. La puja se paga de la caja al fichar; si no ganas, no pagas nada. Al acabar, el que más pujó negocia el contrato primero.", 17, Ui.TextMuted));
+            var row = Ui.HBox(16, root);
+            if (a.TopBid is { } match && a.TopTeamId != mine.Id && match >= a.MinNextBid)
+            {
+                var same = Ui.Button($"IGUALAR {Ui.Money(match)}", () => Place(match), Ui.Variant.Secondary, 0, 70);
+                same.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                row.AddChild(same);
+            }
+            var bid = Ui.Button($"PUJAR {Ui.Money(amount)}", () => Place(amount), Ui.Variant.Primary, 0, 70);
+            bid.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(bid);
+        }
+        async void Place(long value)
+        {
+            var r = await Menu.Api.PlaceStaffBid(_leagueId, mine.Id, item.Id, new StaffBidRequest { Amount = value });
+            if (!r.IsSuccess) { Menu.Toast(r.Error?.Message ?? "No se ha podido pujar", MainMenu.ToastKind.Error); return; }
+            Menu.CloseDialog();
+            a = r.Value!;
+            _staffAuctions[item.Id] = a;
+            Menu.Toast(a.Phase == "TURNS" && a.CurrentTeamId == mine.Id ? "Subasta ganada: negocia el contrato" : $"Puja de {Ui.Money(value)} hecha", MainMenu.ToastKind.Success);
+            if (a.Phase == "TURNS" && a.CurrentTeamId == mine.Id) OpenNegotiation(item);
+            else await Refresh();
+        }
+        Render();
+        Menu.OpenDialog(root, 900, $"Subasta · {StaffName(item)}");
+    }
+
+    /// <summary>Before the first bid on a member: the «Cronómetro a ciegas», which settles equal bids.</summary>
+    private void AskToPlay(LeagueStaffMarketItemResponse item)
     {
         var mine = MyTeam!;
         var v = Ui.VBox(18);
-        v.AddChild(Ui.Paragraph(why));
-        v.AddChild(Ui.Paragraph("Cuenta 10 segundos sin mirar. Quien más se acerque negocia en exclusiva durante unas horas; después, el siguiente. Solo tienes un intento.", 19, Ui.TextSecondary));
+        v.AddChild(Ui.Paragraph("Antes de tu primera puja, juega al Cronómetro a ciegas: si dos equipos pujan lo mismo, gana quien más se acerque a 10 segundos."));
+        v.AddChild(Ui.Paragraph("Cuenta 10 segundos sin mirar. Solo tienes un intento por subasta y nadie ve tu tiempo hasta que acaba.", 19, Ui.TextSecondary));
         var row = Ui.HBox(16, v);
         var later = Ui.Button("AHORA NO", () => Menu.CloseDialog(), Ui.Variant.Secondary, 0, 70);
         later.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -492,52 +599,51 @@ public partial class LeagueScreen
         var play = Ui.Button("JUGAR", () =>
         {
             Menu.CloseDialog();
-            // Back from the game: straight to the negotiation if it's your turn, else where the order stands.
-            _ = BlindTimerFlow.PlayForStaff(Menu, _leagueId, mine.Id, item, _ => saved = true, () => { if (saved) OpenNegotiation(item); });
+            // Back from the game: on to the bid.
+            _ = BlindTimerFlow.PlayForStaff(Menu, _leagueId, mine.Id, item, _ => saved = true, () => { if (saved) OpenStaffBid(item); });
         }, Ui.Variant.Primary, 0, 70);
         play.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(play);
         Menu.OpenDialog(v, 760, $"Cronómetro a ciegas · {StaffName(item)}");
     }
 
-    /// <summary>Why you can't negotiate yet: the order of the turns and whose turn it is.</summary>
+    /// <summary>Why you can't negotiate yet: the bidders in order and whose turn it is.</summary>
     private async Task ShowContest(LeagueStaffMarketItemResponse item, string why)
     {
         var mine = MyTeam!;
-        var c = (await Menu.Api.GetBlindTimer(_leagueId, item.ContestId, mine.Id)).Value;
-        if (c == null || c.Phase is not ("PLAYING" or "TURNS"))
+        var a = (await Menu.Api.GetStaffAuctions(_leagueId, mine.Id)).Value?.FirstOrDefault(x => x.LeagueStaffId == item.Id);
+        if (a == null || a.Phase is not ("BIDDING" or "TURNS"))
         {
             Menu.Toast(why, MainMenu.ToastKind.Error);
             return;
         }
+        if (a.Phase == "BIDDING") { OpenStaffBid(item); return; }
         var v = Ui.VBox(14);
         v.AddChild(Ui.Paragraph(why));
-        if (c.YourAttempt is { } you)
-            v.AddChild(Ui.Label($"Tu intento: {BlindTimer.Seconds(you.ElapsedMs / 1000.0, 3)} s ({BlindTimer.Seconds(you.DiffMs / 1000.0, 3)} s de diferencia)", 20, Ui.TextSecondary, Ui.Bold));
-        foreach (var o in c.Order)
+        foreach (var o in a.Order)
         {
-            bool now = o.LeagueTeamId == c.CurrentTeamId, me = o.LeagueTeamId == mine.Id;
+            bool now = o.LeagueTeamId == a.CurrentTeamId, me = o.LeagueTeamId == mine.Id;
             var team = TeamOfLeagueTeam(o.LeagueTeamId);
             var card = Ui.Card(now ? new Color(Ui.Warning, 0.15f) : Ui.Surface, now ? Ui.Warning : me ? Ui.Secondary : null, 16, 8);
             var h = Ui.HBox(12, card);
             h.AddChild(Ui.Label($"{o.Priority}.º", 22, Ui.Text, Ui.Black));
             if (team != null) h.AddChild(Ui.TeamTag(team.Branding.Abbreviation, team.Branding.PrimaryColor, team.Name, 18));
-            h.AddChild(Ui.Expand(Ui.Label(now ? "NEGOCIANDO" : "", 16, Ui.Warning, Ui.Bold)));
-            h.AddChild(Ui.Label($"±{BlindTimer.Seconds(o.DiffMs / 1000.0, 3)} s", 20, me ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
+            h.AddChild(Ui.Expand(Ui.Label(now ? $"NEGOCIANDO · {Lasts(a.TurnEndsInSeconds ?? 0)}" : "", 16, Ui.Warning, Ui.Bold)));
+            h.AddChild(Ui.Label(Ui.Money(o.Amount) + (o.TimerDiffMs is { } d ? $" · ±{BlindTimer.Seconds(d / 1000.0, 3)} s" : ""), 20, me ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
             v.AddChild(card);
         }
         v.AddChild(Ui.Button("ENTENDIDO", () => Menu.CloseDialog(), Ui.Variant.Secondary, 0, 64));
-        Menu.OpenDialog(v, 760, $"Turnos · {StaffName(item)}");
+        Menu.OpenDialog(v, 820, $"Turnos · {StaffName(item)}");
     }
 
     private async void OpenNegotiation(LeagueStaffMarketItemResponse item)
     {
         var mine = MyTeam!;
-        // Who negotiates first is decided by the «Cronómetro a ciegas»: play it, or wait for your turn.
+        // A free member is won at auction first: bid, or wait for your turn.
         var opened = await Menu.Api.OpenNegotiation(_leagueId, mine.Id, item.Id);
         if (!opened.IsSuccess)
         {
-            if (opened.Error?.Name == LocalGameApi.BlindTimerRequired) AskToPlay(item, opened.Error.Message);
+            if (opened.Error?.Name == LocalGameApi.StaffAuctionRequired) OpenStaffBid(item);
             else await ShowContest(item, opened.Error?.Message ?? "No puedes negociar ahora");
             return;
         }

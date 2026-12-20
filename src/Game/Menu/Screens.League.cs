@@ -58,6 +58,8 @@ public partial class LeagueScreen : MenuScreen
     private List<TeamResponse> _teams = new();
     private List<ParticipantResponse> _participants = new();
     private List<LeagueStaffMarketItemResponse> _staff = new();
+    /// <summary>The staff auctions of the free members, by member id.</summary>
+    private Dictionary<string, StaffAuctionResponse> _staffAuctions = new();
     private List<LeagueDriverResponse> _drivers = new();
     private List<DriverAuctionResponse> _auctions = new();
     private SeasonResponse? _season;
@@ -105,7 +107,8 @@ public partial class LeagueScreen : MenuScreen
         var driversT = Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false);
         var seasonT = Menu.Call(Menu.Api.GetSeason(_leagueId), false);
         var carsT = Menu.Call(Menu.Api.GetLeagueCars(_leagueId), false);
-        await Task.WhenAll(leagueT, teamsT, catalogT, participantsT, staffT, driversT, seasonT, carsT);
+        var auctionsT = Menu.Call(Menu.Api.GetStaffAuctions(_leagueId, myId), false);
+        await Task.WhenAll(leagueT, teamsT, catalogT, participantsT, staffT, driversT, seasonT, carsT, auctionsT);
         if (id != _refreshId) return; // a newer load is under way
         _league = leagueT.Result;
         if (_league == null) { Menu.Go(new HomeScreen()); return; }
@@ -117,6 +120,7 @@ public partial class LeagueScreen : MenuScreen
         _staff = staffT.Result ?? new();
         if (_staff.Count == 0) _staff = await Menu.Call(Menu.Api.GenerateStaff(_leagueId), false) ?? new();
         _drivers = driversT.Result ?? new();
+        _staffAuctions = (auctionsT.Result ?? new()).ToDictionary(a => a.LeagueStaffId);
         _season = seasonT.Result;
         _cars = carsT.Result ?? new();
         CarDecals.UseLeague(_cars);
@@ -179,6 +183,10 @@ public partial class LeagueScreen : MenuScreen
                 if (message.Payload.TryGetProperty("bidderTeamId", out var bidder) && bidder.GetString() != MyTeam?.Id
                     && message.Payload.TryGetProperty("auction", out var a) && a.TryGetProperty("maskedCode", out var code))
                     Menu.Toast($"Nueva puja en Piloto #{code.GetString()}");
+                break;
+            case "StaffBidPlaced":
+                if (message.Payload.TryGetProperty("leagueTeamId", out var sb) && sb.GetString() != MyTeam?.Id) Menu.Toast("Nueva puja por un miembro del personal");
+                if (_page == Page.Market) _ = Refresh();
                 break;
             case "DriverAuctionRoundChanged":
             {

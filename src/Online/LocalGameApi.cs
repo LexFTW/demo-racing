@@ -81,6 +81,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         /// <summary>«Cronómetro a ciegas»: the target of each negotiation's contest, and every attempt.</summary>
         public List<BlindTimerChallenge> BlindTimers { get; set; } = new();
         public List<BlindTimerAttemptResponse> BlindTimerAttempts { get; set; } = new();
+        /// <summary>Bids in the staff auctions.</summary>
+        public List<StaffBidResponse> StaffBids { get; set; } = new();
     }
 
     /// <summary>A blind-timer contest's settings (one per negotiation).</summary>
@@ -90,7 +92,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public string NegotiationId { get; set; } = "";
         public int TargetMs { get; set; }
         public int Seq { get; set; }
-        /// <summary>When the first manager played (the contest opened) and when the play window closes (league clock, ISO).</summary>
+        /// <summary>When the first bid opened the staff auction and when it ends (league clock, ISO).</summary>
         public string? OpenedAt { get; set; }
         public string? PlayUntil { get; set; }
         /// <summary>Whose turn it is (index in the priority order) and since when.</summary>
@@ -516,6 +518,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s.DriverOffers.RemoveAll(x => x.LeagueId == leagueId);
         _s.BlindTimers.RemoveAll(x => x.LeagueId == leagueId);
         _s.BlindTimerAttempts.RemoveAll(x => x.LeagueId == leagueId);
+        _s.StaffBids.RemoveAll(x => x.LeagueId == leagueId);
         _live.Remove(leagueId);
         Commit();
         return Done(ApiResult<bool>.Ok(true));

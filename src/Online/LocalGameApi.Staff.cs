@@ -260,6 +260,8 @@ public sealed partial class LocalGameApi
         if (score >= AcceptanceScore)
         {
             n.Status = "ACCEPTED";
+            // The signing fee bid at auction is paid now.
+            ChargeStaffBid(team, staff);
             Sign(team, staff, request.Salary, request.Seasons, request.Assignment);
             outcome.Kind = "accepted";
             outcome.Staff = staff;

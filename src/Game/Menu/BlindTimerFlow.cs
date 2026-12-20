@@ -40,7 +40,7 @@ public static class BlindTimerFlow
                 game.SetFootnote(r.Error?.Message ?? "No se ha podido guardar el intento");
                 return;
             }
-            game.SetFootnote("Intento guardado · quien más se acerque negocia primero. Toca × para volver");
+            game.SetFootnote("Intento guardado · desempata las pujas iguales. Toca × para volver");
             done?.Invoke(r.Value!);
         };
         menu.OpenFullScreen(game);
@@ -53,7 +53,7 @@ public static class BlindTimerFlow
     /// <summary>The game alone, nothing saved, with OTRA VEZ to try again.</summary>
     public static void Practice(MainMenu menu, double targetSeconds = 10)
     {
-        var game = new BlindTimer { TargetSeconds = targetSeconds, Title = "Cronómetro a ciegas · práctica", Footnote = "Práctica: no cuenta para ninguna negociación. Toca × para salir." };
+        var game = new BlindTimer { TargetSeconds = targetSeconds, Title = "Cronómetro a ciegas · práctica", Footnote = "Práctica: no cuenta para ninguna subasta. Toca × para salir." };
         game.Closed += menu.CloseDialog;
         game.Finished += _ =>
         {
