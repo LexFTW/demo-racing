@@ -157,11 +157,22 @@ public partial class LeagueScreen
             var ff = f;
             chips.AddChild(Ui.Chip($"{label}  {n}", f == _auctionFilter, () => { _auctionFilter = ff; _auctionSel = null; _ = Refresh(); }));
         }
-        // Cards or list, on the right of the filters.
+        // Cards or list, on the right of the filters: one icon button showing the other view, which it switches to.
         chips.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
         bool list = AuctionListMode;
-        chips.AddChild(Ui.Chip("TARJETAS", !list, () => { if (AuctionListMode) { AuctionListMode = false; _ = Refresh(); } }));
-        chips.AddChild(Ui.Chip("LISTA", list, () => { if (!AuctionListMode) { AuctionListMode = true; _ = Refresh(); } }));
+        var view = Ui.Button("", () => { AuctionListMode = !AuctionListMode; _ = Refresh(); }, Ui.Variant.Ghost, 68, 56);
+        view.Name = list ? "VerTarjetas" : "VerLista";
+        view.TooltipText = list ? "Ver como tarjetas" : "Ver como lista";
+        var icon = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>($"res://assets/ui/icons/{(list ? "grid" : "list")}.png"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        icon.SetAnchorsPreset(LayoutPreset.FullRect);
+        icon.OffsetLeft = 16; icon.OffsetRight = -16; icon.OffsetTop = 12; icon.OffsetBottom = -12;
+        view.AddChild(icon);
+        chips.AddChild(view);
 
         var ordered = _auctions.Where(a => Matches(a, _auctionFilter))
             .OrderByDescending(a => a.Disputed).ThenByDescending(a => a.YourBid ?? 0)
