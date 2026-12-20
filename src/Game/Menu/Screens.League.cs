@@ -193,8 +193,14 @@ public partial class LeagueScreen : MenuScreen
                 }
                 break;
             case "StaffBidPlaced":
-                if (message.Payload.TryGetProperty("leagueTeamId", out var sb) && sb.GetString() != MyTeam?.Id) Menu.Toast("Nueva puja por un miembro del personal");
-                if (_page == Page.Market) _ = Refresh();
+                // Only when it outbids you: the AI bids often, and every refresh would make it move again.
+                if (message.Payload.TryGetProperty("leagueTeamId", out var sb) && sb.GetString() != MyTeam?.Id
+                    && message.Payload.TryGetProperty("leagueStaffId", out var sid) && _staffAuctions.TryGetValue(sid.GetString() ?? "", out var was) && was.TopTeamId == MyTeam?.Id)
+                {
+                    var who = _staff.FirstOrDefault(x => x.Id == sid.GetString());
+                    Menu.Toast($"Te han superado en la subasta de {(who != null ? StaffName(who) : "un miembro del personal")}", MainMenu.ToastKind.Error);
+                    if (_page == Page.Market) _ = Refresh();
+                }
                 break;
             case "DriverAuctionRoundChanged":
             {

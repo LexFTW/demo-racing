@@ -170,11 +170,7 @@ public sealed partial class LocalGameApi
         return GetStaffMarket(leagueId);
     }
 
-    /// <summary>
-    /// Instantiates the catalog in the league and gives each computer-run team a starting crew (one engineer,
-    /// a chief per department, one pit crew) from the invented members only: every real person of the grid
-    /// starts free in the market.
-    /// </summary>
+    /// <summary>Instantiates the catalog in the league: everyone starts free in the market.</summary>
     private void SeedLeagueStaff(LeagueResponse league)
     {
         if (_s.Staff.Any(x => x.LeagueId == league.Id)) return;
@@ -190,30 +186,7 @@ public sealed partial class LocalGameApi
                 Form = m.BaseStats.Keys.ToDictionary(k => k, _ => 0),
             });
 
-        var real = StaffCatalog().Where(c => c.Real).Select(c => c.Id).ToHashSet();
-        var pool = _s.Staff.Where(x => x.LeagueId == league.Id && !real.Contains(x.StaffId)).ToList();
-        foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)))
-        {
-            foreach (var role in StaffRole.All)
-            {
-                // A chief for each department (they design the parts together); one of each other role.
-                var jobs = role == StaffRole.DepartmentChief
-                    ? Department.All.Select(StaffAssignment.ForDepartment).ToList()
-                    : new List<StaffAssignment> { StaffAssignment.ForDriver(1) };
-                foreach (var job in jobs)
-                {
-                    // Better cars attract better staff: pick from the free pool by a team-specific roll.
-                    var free = pool.Where(x => x.Role == role && x.LeagueTeamId == null)
-                        .OrderByDescending(x => job.Department == null || KnowsDepartment(x.StaffId, job.Department))
-                        .ThenBy(x => Roll(team.Id + x.StaffId)).ToList();
-                    if (free.Count == 0) break;
-                    var pick = free[0];
-                    long salary = SuggestedWeeklySalary(StaffOverall(role, pick.Stats));
-                    if (team.Finances.StaffPayroll.Remaining < salary) break;
-                    Sign(team, pick, salary, 2, job);
-                }
-            }
-        }
+        // Nobody starts with staff: the computer-run teams win theirs at auction too (LocalGameApi.StaffAi).
     }
 
     private static void Sign(LeagueTeamResponse team, LeagueStaffMarketItemResponse staff, long salary, int seasons, StaffAssignment assignment)

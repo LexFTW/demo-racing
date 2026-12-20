@@ -123,8 +123,10 @@ public partial class LeagueScreen
         last.ClipText = true;
         nameCol.AddChild(last);
         var ovr = Ui.VBox(0, nameRow);
-        ovr.AddChild(Ui.Label(d.Overall.ToString(), 52, Ui.Tone((d.Overall - 60) * 3), Ui.Black, HorizontalAlignment.Right));
-        ovr.AddChild(Ui.Label("MEDIA", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        // The media he races with: bonus and form included (his base under it when they move it).
+        int race = LocalGameApi.RaceOverall(d);
+        ovr.AddChild(Ui.Label(race.ToString(), 52, Ui.Tone((race - 60) * 3), Ui.Black, HorizontalAlignment.Right));
+        ovr.AddChild(Ui.Label(race != d.Overall ? $"MEDIA · BASE {d.Overall}" : "MEDIA", 16, race > d.Overall ? Ui.Warning : race < d.Overall ? Ui.Danger : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
         iv.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años", 19, Ui.TextSecondary));
         var chips = Ui.HBox(6, iv);
         int form = d.Form.Values.Sum();
@@ -142,7 +144,7 @@ public partial class LeagueScreen
         {
             int seat = i + 1;
             var x = drivers[i];
-            var b = Ui.Button($"{x.Identity.LastName.ToUpperInvariant()} {x.Overall}", () => { _driverSeat = seat; Build(); }, seat == _driverSeat ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 50);
+            var b = Ui.Button($"{x.Identity.LastName.ToUpperInvariant()} {LocalGameApi.RaceOverall(x)}", () => { _driverSeat = seat; Build(); }, seat == _driverSeat ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 50);
             b.AddThemeFontSizeOverride("font_size", 20);
             b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             b.ClipText = true;
@@ -184,7 +186,7 @@ public partial class LeagueScreen
         bool own = mine != null && mine.DriverIds.Contains(d.DriverId);
         var head = Ui.HBox(12, v);
         head.AddChild(ColumnHead("HABILIDAD", 170));
-        head.AddChild(Ui.Expand(Ui.Label(d.SeasonBonus > 0 ? $"NIVEL  ·  media {d.Overall}  ·  +{d.SeasonBonus} toda la temporada ({d.SeasonBonusReason})" : $"NIVEL  ·  media {d.Overall}", 15, d.SeasonBonus > 0 ? Ui.Warning : Ui.TextMuted, Ui.Bold)));
+        head.AddChild(Ui.Expand(Ui.Label(d.SeasonBonus > 0 ? $"NIVEL  ·  media {LocalGameApi.RaceOverall(d)} (base {d.Overall})  ·  +{d.SeasonBonus} toda la temporada ({d.SeasonBonusReason})" : LocalGameApi.RaceOverall(d) != d.Overall ? $"NIVEL  ·  media {LocalGameApi.RaceOverall(d)} con la forma (base {d.Overall})" : $"NIVEL  ·  media {d.Overall}", 15, d.SeasonBonus > 0 ? Ui.Warning : Ui.TextMuted, Ui.Bold)));
         head.AddChild(ColumnHead("FORMA", 76, HorizontalAlignment.Center));
         head.AddChild(ColumnHead("VALOR", 56, HorizontalAlignment.Right));
         if (own) head.AddChild(ColumnHead("", 58));

@@ -60,6 +60,8 @@ public sealed partial class LocalGameApi
         }
         string date = league.CurrentDate;
         UpdateGameDate(league);
+        // The computer-run teams in the staff market: sign on their turn, answer bids, fill empty seats.
+        RunStaffAi(league);
         // Messages that ran out take their default option.
         int open = _s.Messages.Count(m => m.Message.LeagueId == league.Id && m.Message.AnsweredOptionId == null);
         if (open > 0) ExpireMessages(league);
@@ -144,6 +146,7 @@ public sealed partial class LocalGameApi
     private void EnterPreseason(LeagueResponse league)
     {
         league.Status = LeagueStatus.Preseason;
+        FinishAiStaff(league);
         foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)).ToList()) RunAiFactory(t, league.Id);
         Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
     }

@@ -509,7 +509,7 @@ public partial class LeagueScreen
         {
             if (lt.DriverIds.Count < slot) return new GridCell(null, "Sin piloto");
             var d = _drivers.FirstOrDefault(x => x.DriverId == lt.DriverIds[slot - 1]);
-            return d == null ? new GridCell(null, DriverName(lt.DriverIds[slot - 1])) : new GridCell(d.Overall, $"{d.Identity.FirstName[..1]}. {d.Identity.LastName}");
+            return d == null ? new GridCell(null, DriverName(lt.DriverIds[slot - 1])) : new GridCell(LocalGameApi.RaceOverall(d), $"{d.Identity.FirstName[..1]}. {d.Identity.LastName}");
         }
         GridCell Engineer(LeagueTeamResponse lt, int slot)
         {

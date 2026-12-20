@@ -278,7 +278,7 @@ public partial class LeagueScreen
         var last = Ui.Label(d != null ? d.Identity.LastName.ToUpperInvariant() : "SIN PILOTO", 28, Ui.Text, Ui.Black);
         last.ClipText = true;
         nameCol.AddChild(last);
-        if (d != null) top.AddChild(Ui.Label(d.Overall.ToString(), 34, Ui.Tone((d.Overall - 60) * 3), Ui.Black, HorizontalAlignment.Right));
+        if (d != null) top.AddChild(Ui.Label(LocalGameApi.RaceOverall(d).ToString(), 34, Ui.Tone((LocalGameApi.RaceOverall(d) - 60) * 3), Ui.Black, HorizontalAlignment.Right));
 
         var eng = myStaff.FirstOrDefault(m => m.Role == StaffRole.RaceEngineer && m.Assignment?.DriverSlot == slot);
         // The link between them: chemistry.
@@ -679,9 +679,18 @@ public partial class LeagueScreen
         {
             var r = await Menu.Api.PlaceStaffBid(_leagueId, mine.Id, item.Id, new StaffBidRequest { Amount = value });
             if (!r.IsSuccess) { Menu.Toast(r.Error?.Message ?? "No se ha podido pujar", MainMenu.ToastKind.Error); return; }
-            Menu.CloseDialog();
             a = r.Value!;
             _staffAuctions[item.Id] = a;
+            // Another team (the AI answers at once) went higher: say so and stay here to raise again.
+            if (a.Phase == "BIDDING" && a.TopTeamId != mine.Id)
+            {
+                Menu.Toast($"{TeamOfLeagueTeam(a.TopTeamId)?.Name ?? "Otro equipo"} ha pujado {Ui.Money(a.TopBid ?? 0)}: puedes subir", MainMenu.ToastKind.Error);
+                amount = a.MinNextBid;
+                step = LocalGameApi.BidStep(Math.Max(a.MinNextBid, a.MinBid));
+                Render();
+                return;
+            }
+            Menu.CloseDialog();
             Menu.Toast(a.Phase == "TURNS" && a.CurrentTeamId == mine.Id ? "Subasta ganada: negocia el contrato" : $"Puja de {Ui.Money(value)} hecha", MainMenu.ToastKind.Success);
             if (a.Phase == "TURNS" && a.CurrentTeamId == mine.Id) OpenNegotiation(item);
             else await Refresh();

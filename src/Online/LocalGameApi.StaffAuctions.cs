@@ -16,8 +16,9 @@ namespace DemoRacing.Online;
 /// auction ends the bidders negotiate the contract in that order, alone, <see cref="TurnHours"/> each; a turn
 /// passes early if that team's negotiation breaks, it has no room for him or can no longer pay its bid.
 /// After the last turn anyone can negotiate. The bid is a signing fee, paid from the transfer budget on
-/// signing; signing ends the auction (free again, he gets a new one). With a single manager in the league
-/// (offline) the auction ends with his bid: nobody else bids (the AI doesn't).
+/// signing; signing ends the auction (free again, he gets a new one). The computer-run teams bid too
+/// (<see cref="RunStaffAi"/>); with a single manager in the league (offline) they answer his bid at once and,
+/// if he is still on top, the auction ends there.
 /// </summary>
 public sealed partial class LocalGameApi
 {
@@ -194,31 +195,45 @@ public sealed partial class LocalGameApi
             return Done(Conflict<StaffAuctionResponse>("No te quedan plazas para ese puesto"));
         if (FeatureFlags.BlindTimer && !BlindTimerAttemptsOf(leagueId, staff.ContestId).Any(a => a.LeagueTeamId == team.Id))
             return Done(ApiResult<StaffAuctionResponse>.Fail(BlindTimerRequired, "Antes de tu primera puja juega al Cronómetro a ciegas: desempata las pujas iguales.", 409));
-        var view = StaffAuction(staff, team.Id);
-        if (request.Amount < view.MinNextBid)
-            return Done(Invalid<StaffAuctionResponse>(view.TopTeamId == team.Id
-                ? $"Ya vas primero; para subir, al menos {view.MinNextBid / 1000:0} k"
-                : $"La puja mínima es {view.MinNextBid / 1000:0} k"));
-        if (view.YourBid is { } yours && request.Amount <= yours) return Done(Invalid<StaffAuctionResponse>("Tienes que superar tu puja anterior"));
-        if (request.Amount > team.Finances.Balance) return Done(Invalid<StaffAuctionResponse>("No tienes caja para esa puja"));
+        if (PlaceStaffBidCore(team, staff, request.Amount) is { } error) return Done(Invalid<StaffAuctionResponse>(error));
+        var league = _s.Leagues.First(l => l.Id == leagueId);
+        // The computer-run teams answer at once; with a single manager (offline) the auction then ends if he is
+        // still on top (nobody else can bid), and goes on if the AI went higher.
+        RunStaffAi(league, staff);
+        if (_s.LeagueTeams.Count(x => x.LeagueId == leagueId && !IsAiTeam(x)) <= 1 && Contest(staff) is { Phase: ContestPhase.Bidding } now1
+            && now1.Order.FirstOrDefault()?.LeagueTeamId == team.Id && FindBlindTimer(leagueId, staff.ContestId) is { } ch)
+            ch.PlayUntil = Iso(Clock());
+        Commit();
+        return Done(ApiResult<StaffAuctionResponse>.Ok(StaffAuction(staff, team.Id)));
+    }
 
+    /// <summary>
+    /// The bid itself (managers and the AI): at least the next minimum, above your own last bid, within the cash.
+    /// Opens the auction or pushes a late one back, stores it and tells the league. Null if placed, else why not.
+    /// </summary>
+    private string? PlaceStaffBidCore(LeagueTeamResponse team, LeagueStaffMarketItemResponse staff, long amount)
+    {
+        string leagueId = staff.LeagueId;
+        var view = StaffAuction(staff, team.Id);
+        if (amount < view.MinNextBid)
+            return view.TopTeamId == team.Id ? $"Ya vas primero; para subir, al menos {view.MinNextBid / 1000:0} k" : $"La puja mínima es {view.MinNextBid / 1000:0} k";
+        if (view.YourBid is { } yours && amount <= yours) return "Tienes que superar tu puja anterior";
+        if (amount > team.Finances.Balance) return "No tienes caja para esa puja";
+        var request = new StaffBidRequest { Amount = amount };
         var now = Clock();
         var c = FindBlindTimer(leagueId, staff.ContestId);
         if (c == null) _s.BlindTimers.Add(c = new BlindTimerChallenge { LeagueId = leagueId, NegotiationId = staff.ContestId, TargetMs = DefaultBlindTimerTargetMs });
         // The first bid opens the auction; a late one pushes the end back.
         if (c.PlayUntil == null) { c.OpenedAt = Iso(now); c.PlayUntil = Iso(now.AddHours(StaffAuctionHours)); }
         else if (FromIso(c.PlayUntil) - now < TimeSpan.FromMinutes(SnipeMinutes)) c.PlayUntil = Iso(now.AddMinutes(SnipeMinutes));
-        // With a single manager in the league (offline) nobody can outbid him: the auction ends at once.
-        if (_s.LeagueTeams.Count(x => x.LeagueId == leagueId && !IsAiTeam(x)) <= 1) c.PlayUntil = Iso(now);
         _s.StaffBids.Add(new StaffBidResponse
         {
             Id = NewId(), LeagueId = leagueId, ContestId = staff.ContestId, LeagueStaffId = staff.Id, LeagueTeamId = team.Id,
             Amount = request.Amount, CreatedAt = Iso(now),
             Seq = _s.StaffBids.Where(b => b.ContestId == staff.ContestId).Select(b => b.Seq).DefaultIfEmpty(0).Max() + 1,
         });
-        Commit();
         Publish(leagueId, "StaffBidPlaced", new { leagueStaffId = staff.Id, leagueTeamId = team.Id, amount = request.Amount });
-        return Done(ApiResult<StaffAuctionResponse>.Ok(StaffAuction(staff, team.Id)));
+        return null;
     }
 
     /// <summary>Ends a member's auction now (tests and tools; the bids stand).</summary>

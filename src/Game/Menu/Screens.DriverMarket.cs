@@ -203,7 +203,7 @@ public partial class LeagueScreen
         name.AddChild(n);
         if (teamName != null) name.AddChild(Cell(teamName, 0, 15, Ui.TextSecondary));
         h.AddChild(name);
-        h.AddChild(Cell(d.Overall.ToString(), 70, 26, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        h.AddChild(Cell(LocalGameApi.RaceOverall(d).ToString(), 70, 26, Ui.Text, Ui.Black, HorizontalAlignment.Center));
         h.AddChild(Cell(AgeOf(d).ToString(), 60, 20, Ui.TextSecondary, null, HorizontalAlignment.Center));
     }
 
@@ -244,7 +244,7 @@ public partial class LeagueScreen
         var t = Ui.Expand(Ui.VBox(0));
         h.AddChild(t);
         t.AddChild(Ui.Label(ShortName(d).ToUpperInvariant(), 28, Ui.Text, Ui.Black));
-        t.AddChild(Ui.Label($"{AgeOf(d)} años · media {d.Overall} · {Ui.Money(cd.Salary)}/temp. · nº {Math.Max(1, cd.Role)}", 18, Ui.TextSecondary));
+        t.AddChild(Ui.Label($"{AgeOf(d)} años · media {LocalGameApi.RaceOverall(d)} · {Ui.Money(cd.Salary)}/temp. · nº {Math.Max(1, cd.Role)}", 18, Ui.TextSecondary));
         h.AddChild(cd.Leaving ? Pill("SE VA AL FINAL DE TEMPORADA", Ui.Warning)
             : cd.Expiring ? Pill(c.Window ? "ACABA CONTRATO" : "ACABA ESTA TEMPORADA", Ui.Warning)
             : Pill($"HASTA LA T{cd.ContractUntil}", Ui.TextSecondary));
@@ -297,7 +297,7 @@ public partial class LeagueScreen
         {
             if (LeagueDriverOf(id) is not { } d) continue;
             long rescission = LocalGameApi.ReleaseCost(d);
-            var b = Ui.Button($"{FullName(d)}  ·  {d.Overall}\nindemnización {Ui.Money(rescission)} · total {Ui.Money(cost + rescission)}", () => { Menu.CloseDialog(); then(id); }, Ui.Variant.Secondary, 0, 96);
+            var b = Ui.Button($"{FullName(d)}  ·  {LocalGameApi.RaceOverall(d)}\nindemnización {Ui.Money(rescission)} · total {Ui.Money(cost + rescission)}", () => { Menu.CloseDialog(); then(id); }, Ui.Variant.Secondary, 0, 96);
             b.Disabled = mine.Finances.Balance < cost + rescission;
             v.AddChild(b);
         }
@@ -336,7 +336,7 @@ public partial class LeagueScreen
             string state = cd.Free ? "AGENTE LIBRE" : renewal ? "RENOVACIÓN" : cd.Expiring ? $"{team?.Name?.ToUpperInvariant()} · ACABA CONTRATO EN LA T{c.Season}" : $"{team?.Name?.ToUpperInvariant()} · CONTRATO HASTA LA T{cd.ContractUntil}";
             ht.AddChild(Ui.Caption(state, 15));
             ht.AddChild(Ui.Label(FullName(d).ToUpperInvariant(), 40, Ui.Text, Ui.Black));
-            ht.AddChild(Ui.Label($"{d.Identity.Country.Name} · {AgeOf(d)} años · media {d.Overall}", 19, Ui.TextSecondary));
+            ht.AddChild(Ui.Label($"{d.Identity.Country.Name} · {AgeOf(d)} años · media {LocalGameApi.RaceOverall(d)}", 19, Ui.TextSecondary));
             var due = Ui.Card(new Color(Ui.Secondary, 0.14f), Ui.Secondary, 16, 8);
             due.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             var dv = Ui.VBox(0, due);

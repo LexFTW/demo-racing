@@ -54,6 +54,16 @@ public sealed partial class LocalGameApi
     /// What a league's drivers race with on top of their base: trained points plus form plus the season bonus (driver key → stat →
     /// points). The game's own race and the simulated ones both use it.
     /// </summary>
+    /// <summary>
+    /// The overall a driver races with: his overall (training included) plus the season bonus (every stat) and
+    /// his form, weighted like the overall (pace counts most).
+    /// </summary>
+    public static int RaceOverall(LeagueDriverResponse d)
+    {
+        double form = 0.4 * d.Form.GetValueOrDefault("pace") + 0.6 * DriverStatKeys.Sum(k => d.Form.GetValueOrDefault(k)) / DriverStatKeys.Length;
+        return Math.Clamp(d.Overall + d.SeasonBonus + (int)Math.Round(form), 1, 99);
+    }
+
     public static Dictionary<string, Dictionary<string, int>> RaceAdjustments(IEnumerable<LeagueDriverResponse> drivers) =>
         drivers.Where(d => d.Trained.Count > 0 || d.Form.Values.Any(v => v != 0) || d.SeasonBonus != 0).ToDictionary(d => d.DriverId, d =>
             DriverStatKeys.ToDictionary(k => k, k => d.Trained.GetValueOrDefault(k) + d.Form.GetValueOrDefault(k) + d.SeasonBonus));

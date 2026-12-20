@@ -925,11 +925,34 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         rApi.FillWithBots(rl.Id).Wait();
         rApi.StartLeague(rl.Id).Wait();
         var rMarket = rApi.GetStaffMarket(rl.Id).Result.Value!;
-        var realIds = cat.Where(x => x.Real).Select(x => x.Id).ToHashSet();
-        Check(rMarket.Where(x => realIds.Contains(x.StaffId)).All(x => x.LeagueTeamId == null)
-            && rMarket.Count(x => x.LeagueTeamId != null && x.Role == StaffRole.DepartmentChief) >= 3 * 9
-            && rMarket.Count(x => x.LeagueTeamId != null && x.Role == StaffRole.RaceEngineer) >= 9,
-            $"every real one starts free (Newey too); the AI teams start with invented staff ({rMarket.Count(x => x.LeagueTeamId != null)} signed)");
+        Check(rMarket.All(x => x.LeagueTeamId == null), "nobody starts with staff: everyone (Newey too) is in the market");
+
+        // The AI goes to the staff auctions like a manager: it bids for the seats it lacks and answers yours.
+        var rMine = rApi.GetLeagueTeams(rl.Id).Result.Value!.First(t => t.AssignedPlayerId == rUser.UserId);
+        rApi.AdvanceLeagueStage(rl.Id).Wait(); // the driver auction
+        rApi.GetLeague(rl.Id).Wait();          // a read: the AI's turn in the staff market
+        var rAuctions = rApi.GetStaffAuctions(rl.Id, rMine.Id).Result.Value!;
+        var aiTeams = rApi.GetLeagueTeams(rl.Id).Result.Value!.Where(t => rApi.IsAiTeam(t)).Select(t => t.Id).ToHashSet();
+        int aiBidding = rAuctions.Count(a => a.Phase == "BIDDING" && a.Order.Any(o => aiTeams.Contains(o.LeagueTeamId)));
+        Check(rApi.GetLeague(rl.Id).Result.Value!.Status == LeagueStatus.StaffNegotiations && aiBidding >= aiTeams.Count,
+            $"in the staff market the AI teams open auctions for the seats they lack ({aiBidding} auctions with AI bids)");
+        // Fresh: the AI moves with every read of the league.
+        rAuctions = rApi.GetStaffAuctions(rl.Id, rMine.Id).Result.Value!;
+        var hot = rAuctions.Where(a => a.Phase == "BIDDING").OrderByDescending(a => a.Bidders).First();
+        var hotStaff = rApi.GetStaffMarket(rl.Id).Result.Value!.First(x => x.Id == hot.LeagueStaffId);
+        long myBid = hot.MinNextBid + LocalGameApi.BidStep(hot.MinNextBid);
+        var placed = rApi.PlaceStaffBid(rl.Id, rMine.Id, hot.LeagueStaffId, new StaffBidRequest { Amount = myBid }).Result;
+        var answered = placed.Value ?? new StaffAuctionResponse();
+        if (placed.IsFailure) Console.WriteLine($"     bid refused: {placed.Error?.Message} (min {hot.MinNextBid}, bid {myBid})");
+        Check(placed.IsSuccess && (answered.TopTeamId == rMine.Id ? answered.Phase is "TURNS" or "OPEN" : answered.Phase == "BIDDING" && aiTeams.Contains(answered.TopTeamId!) && answered.TopBid > myBid),
+            $"offline the AI answers your bid at once: it goes higher (if he's worth it to it) or the auction is yours ({answered.Phase}, top {answered.TopBid:N0} by {(answered.TopTeamId == rMine.Id ? "you" : "the AI")})");
+        rApi.AdvanceLeagueStage(rl.Id).Wait(); // into the preseason
+        var staffNow = rApi.GetStaffMarket(rl.Id).Result.Value!;
+        bool full = aiTeams.All(t => StaffRole.All.All(r => staffNow.Count(x => x.LeagueTeamId == t && x.Role == r) == LocalGameApi.MaxSlots(r))
+            && staffNow.Where(x => x.LeagueTeamId == t && x.Role == StaffRole.DepartmentChief).Select(x => x.Assignment!.Department).Distinct().Count() == 3);
+        Check(full, "by the preseason every AI team has its full staff (two engineers, a chief per department, a pit crew)");
+        Check(staffNow.Count(x => x.Role == StaffRole.DepartmentChief && aiTeams.Contains(x.LeagueTeamId ?? "") && LocalGameApi.KnowsDepartment(x.StaffId, x.Assignment!.Department))
+            >= aiTeams.Count * 2, "the AI puts its chiefs where they know best");
         var newey = chiefs.First(x => x.LastName == "Newey");
         var m = new LeagueStaffMarketItemResponse { StaffId = newey.Id, Role = StaffRole.DepartmentChief, Stats = new Dictionary<string, int>(newey.BaseStats) };
         var aero = LocalGameApi.ChiefStatsIn(m, Department.Aero);
@@ -943,7 +966,8 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     FeatureFlags.BlindTimer = true;
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var store = new MemoryStore();
-    var api = new LocalGameApi(store) { Clock = () => now };
+    // The managers' rules alone: the AI stays out of these auctions.
+    var api = new LocalGameApi(store) { Clock = () => now, AiStaffBidding = false };
     var me = api.RegisterUser("user-bt", "Alexis");
     var l = api.CreateLeague(new CreateLeagueRequest { Name = "Liga subastas", MaxPlayers = 4, OwnerId = me.UserId }).Result.Value!;
     var ts = api.GetLeagueTeams(l.Id).Result.Value!;
@@ -1322,7 +1346,7 @@ void OnlineChecks()
 
     var market = api.GetStaffMarket(league.Id).Result.Value!;
     int aiStaff = market.Count(x => x.LeagueTeamId != null);
-    Check(market.Count == StaffRole.All.Sum(LocalGameApi.CatalogSize) && aiStaff > 0, $"staff market seeded ({market.Count}, {aiStaff} with AI teams)");
+    Check(market.Count == StaffRole.All.Sum(LocalGameApi.CatalogSize) && aiStaff == 0, $"staff market seeded ({market.Count}), everyone free: the AI wins its staff at auction too");
 
     // Negotiation: a lowball is countered, the asking price is accepted.
     var engineer = market.Where(x => x.Role == StaffRole.RaceEngineer && x.LeagueTeamId == null).OrderByDescending(x => LocalGameApi.StaffOverall(x.Role, x.Stats)).First();
@@ -1991,6 +2015,10 @@ void ContractChecks()
         && s.Drivers.Count(d => d.LeagueId == league.Id && d.SeasonBonus > 0) is >= 3 and <= 4, $"the champion gets +2 for next season, the podium and the best young driver +1 ({champ.SeasonBonusReason})");
     Check(LocalGameApi.RaceAdjustments(new[] { champ }).TryGetValue(champ.DriverId, out var adjc)
         && adjc["pace"] == champ.Trained.GetValueOrDefault("pace") + champ.Form.GetValueOrDefault("pace") + 2, "the season bonus counts on race day (on top of training and form)");
+    var shown = new LeagueDriverResponse { Overall = 80, SeasonBonus = 2, Form = LocalGameApi.DriverStatKeys.ToDictionary(k => k, _ => -1) };
+    Check(LocalGameApi.RaceOverall(champ) >= champ.Overall + 2 - 3 && LocalGameApi.RaceOverall(shown) == 81
+        && LocalGameApi.RaceOverall(new LeagueDriverResponse { Overall = 80 }) == 80,
+        $"the media shown is the one he races with: bonus and form on top of his overall ({champ.Overall} → {LocalGameApi.RaceOverall(champ)})");
     // An offer at what an out-of-contract driver asks: he signs at midnight (unless a better one comes).
     var target = c.Market.Where(x => x.Expiring && x.LeagueTeamId != null).OrderByDescending(x => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == x.DriverId).Overall).First();
     var committedMine = s.LeagueTeams.First(t => t.Id == team.Id).DriverIds.Select(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id)).Where(d => d.ContractUntil > L().SeasonNumber && !d.Leaving).ToList();
