@@ -65,8 +65,8 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.Use(async (ctx, next) =>
 {
     string path = ctx.Request.Path.Value ?? "";
-    // /staff/real is the admin API for the real staff (tools, not the game): no app version needed.
-    bool open = path is "/health" or "/version" || path.StartsWith("/auth/") || path.StartsWith("/staff/real");
+    // /staff/members is the admin API for the staff kept in Supabase (tools, not the game): no app version needed.
+    bool open = path is "/health" or "/version" || path.StartsWith("/auth/") || path.StartsWith("/staff/members");
     string sent = ctx.Request.Headers[GameVersion.Header].ToString();
     if (!open && (!int.TryParse(sent, out int protocol) || protocol != GameVersion.Protocol))
     {
@@ -202,13 +202,13 @@ async Task ReloadStaff()
     if (staffSource != null && await staffSource.Load() is { } list)
         await host.Run(() => { LocalGameApi.UseRealStaff(list); return Task.FromResult(api.SyncStaffCatalog()); });
 }
-app.MapGet("/staff/real", async (HttpContext ctx) =>
+app.MapGet("/staff/members", async (HttpContext ctx) =>
 {
     if (staffSource == null) return Fail("Unavailable", "El servidor no tiene Supabase configurado", 503);
     bool all = Q(ctx, "all") == "1";
     return await staffSource.All(!all) is { } rows ? Results.Json(rows, Json.Options) : Fail("Unavailable", "No se ha podido leer staff_members", 502);
 });
-app.MapPost("/staff/real", async (HttpContext ctx) =>
+app.MapPost("/staff/members", async (HttpContext ctx) =>
 {
     if (NotAdmin(ctx) is { } no) return no;
     var row = await Body<StaffSource.Row>(ctx);
@@ -222,7 +222,7 @@ app.MapPost("/staff/real", async (HttpContext ctx) =>
     await ReloadStaff();
     return Results.Json(created, Json.Options, statusCode: 201);
 });
-app.MapPut("/staff/real/{id}", async (HttpContext ctx, string id) =>
+app.MapPut("/staff/members/{id}", async (HttpContext ctx, string id) =>
 {
     if (NotAdmin(ctx) is { } no) return no;
     var row = await Body<StaffSource.Row>(ctx);
@@ -235,7 +235,7 @@ app.MapPut("/staff/real/{id}", async (HttpContext ctx, string id) =>
     await ReloadStaff();
     return Results.Json(updated, Json.Options);
 });
-app.MapDelete("/staff/real/{id}", async (HttpContext ctx, string id) =>
+app.MapDelete("/staff/members/{id}", async (HttpContext ctx, string id) =>
 {
     if (NotAdmin(ctx) is { } no) return no;
     var (deleted, error) = await staffSource!.Delete(id);
