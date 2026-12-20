@@ -32,7 +32,14 @@ public sealed partial class LocalGameApi
     /// How many of each role the market holds: enough for every team to fill all its seats with plenty left
     /// to choose from (the AI hires a chief for each of the three departments).
     /// </summary>
-    public static int CatalogSize(string role) => role == StaffRole.DepartmentChief ? StaffPerRole * 2 : StaffPerRole;
+    public static int CatalogSize(string role) => role switch
+    {
+        // All the real people of the grid, plus enough invented ones for every computer-run team's starting staff
+        // (one engineer and three chiefs each) with some left over: the real ones all start free.
+        StaffRole.RaceEngineer => StaffRoster.RaceEngineers.Length + 14,
+        StaffRole.DepartmentChief => StaffRoster.DepartmentChiefs.Length + 36,
+        _ => StaffPerRole,
+    };
 
     private static List<StaffMemberResponse>? _catalog;
 
@@ -164,8 +171,9 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>
-    /// Instantiates the catalog in the league and gives each computer-run team a starting crew
-    /// (one engineer, one department chief, one pit crew), so the market shows rivals' staff.
+    /// Instantiates the catalog in the league and gives each computer-run team a starting crew (one engineer,
+    /// a chief per department, one pit crew) from the invented members only: every real person of the grid
+    /// starts free in the market.
     /// </summary>
     private void SeedLeagueStaff(LeagueResponse league)
     {
@@ -182,7 +190,8 @@ public sealed partial class LocalGameApi
                 Form = m.BaseStats.Keys.ToDictionary(k => k, _ => 0),
             });
 
-        var pool = _s.Staff.Where(x => x.LeagueId == league.Id).ToList();
+        var real = StaffCatalog().Where(c => c.Real).Select(c => c.Id).ToHashSet();
+        var pool = _s.Staff.Where(x => x.LeagueId == league.Id && !real.Contains(x.StaffId)).ToList();
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)))
         {
             foreach (var role in StaffRole.All)

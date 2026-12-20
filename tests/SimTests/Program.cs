@@ -905,9 +905,9 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         var cat = LocalGameApi.StaffCatalog();
         var eng = cat.Where(x => x.Role == StaffRole.RaceEngineer).ToList();
         var chiefs = cat.Where(x => x.Role == StaffRole.DepartmentChief).ToList();
-        Check(eng.Count == LocalGameApi.CatalogSize(StaffRole.RaceEngineer) && eng.All(x => x.Real)
-            && eng.Any(x => x.LastName == "Lambiase") && eng.Any(x => x.LastName == "Bonnington"),
-            $"every race engineer is a real one of the 2026 grid ({eng.Count}: Lambiase, Bonnington…)");
+        Check(eng.Count == LocalGameApi.CatalogSize(StaffRole.RaceEngineer) && eng.Count(x => x.Real) == StaffRoster.RaceEngineers.Length
+            && eng.Take(StaffRoster.RaceEngineers.Length).All(x => x.Real) && eng.Any(x => x.LastName == "Lambiase") && eng.Any(x => x.LastName == "Bonnington"),
+            $"the {StaffRoster.RaceEngineers.Length} real race engineers of 2026 come first (Lambiase, Bonnington…), invented ones after ({eng.Count})");
         Check(chiefs.Count(x => x.Real) == StaffRoster.DepartmentChiefs.Length && chiefs.Count == LocalGameApi.CatalogSize(StaffRole.DepartmentChief)
             && chiefs.First(x => x.LastName == "Newey").BaseStats.Values.Average() > 90,
             $"the {StaffRoster.DepartmentChiefs.Length} real technical heads come first (Newey on top), invented ones fill the market to {chiefs.Count}");
@@ -917,6 +917,19 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         var names = cat.Where(x => !x.Real).Select(x => x.LastName).ToHashSet();
         Check(!StaffRoster.RaceEngineers.Concat(StaffRoster.DepartmentChiefs).Any(r => names.Contains(r.Last)),
             "no invented member borrows a real one's surname");
+        // Every real one starts free: the computer-run teams' starting staff comes from the invented ones.
+        var rApi = new LocalGameApi(new MemoryStore());
+        var rUser = rApi.RegisterUser("user-real", "Alexis");
+        var rl = rApi.CreateLeague(new CreateLeagueRequest { Name = "Liga real", MaxPlayers = 2, OwnerId = rUser.UserId }).Result.Value!;
+        rApi.AssignPlayer(rl.Id, rApi.GetLeagueTeams(rl.Id).Result.Value![0].Id, rUser.UserId).Wait();
+        rApi.FillWithBots(rl.Id).Wait();
+        rApi.StartLeague(rl.Id).Wait();
+        var rMarket = rApi.GetStaffMarket(rl.Id).Result.Value!;
+        var realIds = cat.Where(x => x.Real).Select(x => x.Id).ToHashSet();
+        Check(rMarket.Where(x => realIds.Contains(x.StaffId)).All(x => x.LeagueTeamId == null)
+            && rMarket.Count(x => x.LeagueTeamId != null && x.Role == StaffRole.DepartmentChief) >= 3 * 9
+            && rMarket.Count(x => x.LeagueTeamId != null && x.Role == StaffRole.RaceEngineer) >= 9,
+            $"every real one starts free (Newey too); the AI teams start with invented staff ({rMarket.Count(x => x.LeagueTeamId != null)} signed)");
         var newey = chiefs.First(x => x.LastName == "Newey");
         var m = new LeagueStaffMarketItemResponse { StaffId = newey.Id, Role = StaffRole.DepartmentChief, Stats = new Dictionary<string, int>(newey.BaseStats) };
         var aero = LocalGameApi.ChiefStatsIn(m, Department.Aero);
@@ -1378,7 +1391,10 @@ void OnlineChecks()
     long staffPay = LocalGameApi.StartingFinances("ferrari").StaffPayroll.Available;
     Check(staffPay >= topStaff * 1.25, $"the staff payroll ({staffPay:N0}/wk) can sign the six best even at their top asking price ({topStaff:N0})");
     var target = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.Where(a => a.Status == "OPEN").OrderByDescending(a => a.BidCount).Last();
-    var bigBid = api.PlaceBid(league.Id, ferrari.Id, target.Id, 20_000_000).Result;
+    // All the room left: a rival's raise in a dispute can't take him (the AI never bids that high).
+    var ferrNow = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == ferrari.Id);
+    long room = ferrNow.Finances.TransferBudget - api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.Where(a => a.Status == "OPEN").Sum(a => a.YourBid ?? 0);
+    var bigBid = api.PlaceBid(league.Id, ferrari.Id, target.Id, Math.Max(room, 20_000_000)).Result;
     Check(bigBid.IsSuccess || wonR1.Winner?.TeamId != ferrari.Id, $"a second bid fits the budget ({bigBid.Error?.Message})");
     api.AdvanceLeagueStage(league.Id).Wait(); // runs the remaining rounds
     var after = api.GetLeague(league.Id).Result.Value!;
@@ -1390,7 +1406,7 @@ void OnlineChecks()
     var won = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.First(a => a.Id == target.Id);
     long paid = api.GetDriverAuctions(league.Id, ferrari.Id).Result.Value!.Where(a => a.Winner?.TeamId == ferrari.Id).Sum(a => a.Winner!.Amount);
     Check(won.Winner?.TeamId == ferrari.Id && mine.Finances.TransferBudget == 0 && paid > 0,
-        $"the winning bid is paid from the transfer budget, and what is left goes into the cash ({won.DriverName}, {won.Winner?.Amount:N0})");
+        $"the winning bid is paid from the transfer budget, and what is left goes into the cash ({won.DriverName}, {won.Winner?.Amount:N0} by {won.Winner?.TeamId}, budget left {mine.Finances.TransferBudget:N0}, bigBid {bigBid.Error?.Message})");
     Check(won.IdentityRevealed && won.Overall > 0, "closed auctions reveal the driver");
 
     // Persistence and the race grid.
@@ -1973,7 +1989,8 @@ void ContractChecks()
     var second = s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == table1[1].Id);
     Check(champ.SeasonBonus == 2 && second.SeasonBonus == 1 && champ.SeasonBonusReason!.Contains("Campeón")
         && s.Drivers.Count(d => d.LeagueId == league.Id && d.SeasonBonus > 0) is >= 3 and <= 4, $"the champion gets +2 for next season, the podium and the best young driver +1 ({champ.SeasonBonusReason})");
-    Check(LocalGameApi.RaceAdjustments(new[] { champ }).TryGetValue(champ.DriverId, out var adjc) && adjc["pace"] >= 2, "the season bonus counts on race day");
+    Check(LocalGameApi.RaceAdjustments(new[] { champ }).TryGetValue(champ.DriverId, out var adjc)
+        && adjc["pace"] == champ.Trained.GetValueOrDefault("pace") + champ.Form.GetValueOrDefault("pace") + 2, "the season bonus counts on race day (on top of training and form)");
     // An offer at what an out-of-contract driver asks: he signs at midnight (unless a better one comes).
     var target = c.Market.Where(x => x.Expiring && x.LeagueTeamId != null).OrderByDescending(x => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == x.DriverId).Overall).First();
     var committedMine = s.LeagueTeams.First(t => t.Id == team.Id).DriverIds.Select(id => s.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id)).Where(d => d.ContractUntil > L().SeasonNumber && !d.Leaving).ToList();
