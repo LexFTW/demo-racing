@@ -32,11 +32,6 @@ public partial class LeagueScreen
     private VBoxContainer? _auctionDetail;
     private readonly Dictionary<string, Button> _auctionCards = new();
     /// <summary>
-    /// Subastas for the phone: the round and the budget on top; the drivers as big cards on the left (photo once
-    /// revealed, media or its range, demand, your bid); the chosen one on the right with everything known
-    /// about them and the bid right there, no dialog.
-    /// </summary>
-    /// <summary>
     /// "Cierra en …" for the current round, counting down every second from what the server said; when it
     /// reaches zero the auctions are read again (the next round has opened).
     /// </summary>
@@ -63,78 +58,118 @@ public partial class LeagueScreen
         : s >= 3600 ? $"{s / 3600} H {s % 3600 / 60:00} MIN"
         : $"{s / 60:00}:{s % 60:00}";
 
+    /// <summary>Which auctions the list shows.</summary>
+    private enum AuctionFilter { Open, Mine, Disputed, Sold }
+    private AuctionFilter _auctionFilter = AuctionFilter.Open;
+
+    /// <summary>
+    /// The driver auction, for any screen shape: one slim bar on top (round and countdown, free budget, help,
+    /// close the round), filters, the drivers as a grid whose columns follow the width, and the chosen driver
+    /// on the right with what is known and the bid.
+    /// </summary>
     private Control BuildAuctionStage()
     {
-        var stage = Ui.VBox(12);
+        var stage = Ui.VBox(10);
         stage.SizeFlagsVertical = SizeFlags.ExpandFill;
         var mine = MyTeam;
         var open = _auctions.FirstOrDefault(a => a.Status == "OPEN");
         int phase = open?.CurrentPhase ?? 4;
 
-        // Top: the four rounds, the budget, closing the round in local leagues.
-        var top = Ui.HBox(14, stage);
-        // The rounds as tall as the budget card and the buttons beside them.
-        var steps = Ui.Expand(Ui.HBox(8));
-        top.AddChild(steps);
+        // Top bar: round (4 segments) and countdown · free budget · ? · close the round.
+        var top = Ui.HBox(12, stage);
+        var round = Ui.Card(new Color(Ui.Warning, 0.12f), Ui.Warning, 18, 8);
+        round.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        top.AddChild(round);
+        var rh = Ui.HBox(16, round);
+        var rv = Ui.VBox(4, rh);
+        rv.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        rv.AddChild(Ui.Label(open == null ? "SUBASTA RESUELTA" : $"RONDA {phase}/4 · {LocalGameApi.PhaseNames[phase - 1].ToUpperInvariant()}", 18, Ui.Text, Ui.Black));
+        var segs = Ui.HBox(5, rv);
         for (int i = 1; i <= 4; i++)
+            segs.AddChild(new ColorRect { Color = open == null || i < phase ? Ui.TextSecondary : i == phase ? Ui.Warning : new Color(1, 1, 1, 0.12f), CustomMinimumSize = new Vector2(38, 6), MouseFilter = MouseFilterEnum.Ignore });
+        rh.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
+        if (open?.PhaseEndsInSeconds is long secs)
         {
-            bool cur = open != null && i == phase, done = open == null || i < phase;
-            var c = Ui.Card(cur ? new Color(Ui.Warning, 0.2f) : done ? new Color(1, 1, 1, 0.06f) : Ui.Panel, cur ? Ui.Warning : Ui.Border, 14, 8);
-            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            c.SizeFlagsVertical = SizeFlags.ExpandFill;
-            var cv = Ui.VBox(2, c);
-            cv.Alignment = BoxContainer.AlignmentMode.Center;
-            cv.AddChild(Ui.Label($"RONDA {i}", 14, cur ? Ui.Warning : Ui.TextMuted, Ui.Bold));
-            cv.AddChild(Ui.Label(LocalGameApi.PhaseNames[i - 1], 20, cur ? Ui.Text : done ? Ui.TextSecondary : Ui.TextMuted, Ui.Bold));
-            if (cur && open!.PhaseEndsInSeconds is long secs)
-            {
-                cv.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6), MouseFilter = MouseFilterEnum.Ignore });
-                cv.AddChild(RoundCountdown(secs));
-            }
-            steps.AddChild(c);
+            var cd = RoundCountdown(secs);
+            cd.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            cd.AddThemeFontSizeOverride("font_size", 18);
+            rh.AddChild(cd);
         }
         if (mine != null)
         {
             long pledged = _auctions.Where(a => a.Status == "OPEN").Sum(a => a.YourBid ?? 0);
-            var budget = Ui.Card(Ui.Surface, null, 20, 10);
-            budget.CustomMinimumSize = new Vector2(380, 0);
+            var budget = Ui.Card(Ui.Surface, null, 18, 8);
             var bv = Ui.VBox(0, budget);
-            bv.AddChild(Ui.Caption("Presupuesto de fichajes", 14));
-            bv.AddChild(Ui.Label(Ui.Money(mine.Finances.TransferBudget - pledged), 32, Ui.Success, Ui.Black));
-            bv.AddChild(Ui.Label($"libre · {Ui.Money(pledged)} en pujas · pilotos {mine.DriverIds.Count}/2", 16, Ui.TextMuted));
+            var bh = Ui.HBox(8, bv);
+            bh.AddChild(Ui.Label(Ui.Money(mine.Finances.TransferBudget - pledged), 26, Ui.Success, Ui.Black));
+            var free = Ui.Label("libres", 15, Ui.TextMuted, Ui.Bold);
+            free.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+            bh.AddChild(free);
+            bv.AddChild(Ui.Label(pledged > 0 ? $"{Ui.Money(pledged)} en pujas · {mine.DriverIds.Count}/2 pilotos" : $"{mine.DriverIds.Count}/2 pilotos", 14, Ui.TextMuted));
             top.AddChild(budget);
         }
-        top.AddChild(Ui.Button("?", () => Tutorial.Show(Menu, Tutorial.AuctionId, "Subasta de pilotos", Tutorial.Auction), Ui.Variant.Ghost, 74, 74));
+        top.AddChild(Ui.Button("?", () => Tutorial.Show(Menu, Tutorial.AuctionId, "Subasta de pilotos", Tutorial.Auction), Ui.Variant.Ghost, 68, 68));
         // Local leagues, and the creator of a test league online, can close the round by hand.
         if (open != null && (Menu.Api.IsLocal || _league is { TestMode: true } l && l.OwnerId == Menu.User?.UserId))
-            top.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA  ›" : "RESOLVER  ›", async () =>
+            top.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA ›" : "RESOLVER ›", async () =>
             {
                 var r = await Menu.Call(Menu.Api.CloseAuctionRound(_leagueId));
                 if (r != null) await Refresh();
-            }, Ui.Variant.Ghost, 260, 74));
+            }, Ui.Variant.Ghost, 0, 68));
 
-        var ordered = _auctions.OrderBy(a => a.Status == "OPEN" ? 0 : 1).ThenByDescending(a => a.YourBid ?? 0).ThenByDescending(a => a.Overall ?? a.PublicInfo.OverallState?.Max ?? 0).ThenByDescending(a => a.BidCount).ToList();
-        if (ordered.Count == 0) { stage.AddChild(Ui.Paragraph("No hay subastas todavía.", 22, Ui.TextMuted)); return stage; }
+        // Filters: what's still up (default), your bids, disputes, the ones already sold.
+        bool Matches(DriverAuctionResponse a, AuctionFilter f) => f switch
+        {
+            AuctionFilter.Open => a.Status == "OPEN",
+            AuctionFilter.Mine => a.YourBid != null || mine != null && a.Winner?.TeamId == mine.Id,
+            AuctionFilter.Disputed => a.Disputed,
+            _ => a.Status != "OPEN",
+        };
+        var chips = Ui.HBox(10, stage);
+        foreach (var (f, label) in new[] { (AuctionFilter.Open, "En subasta"), (AuctionFilter.Mine, "Mis pujas"), (AuctionFilter.Disputed, "En disputa"), (AuctionFilter.Sold, "Fichados") })
+        {
+            int n = _auctions.Count(a => Matches(a, f));
+            if (n == 0 && f != AuctionFilter.Open && f != _auctionFilter) continue;
+            var ff = f;
+            chips.AddChild(Ui.Chip($"{label}  {n}", f == _auctionFilter, () => { _auctionFilter = ff; _auctionSel = null; _ = Refresh(); }));
+        }
+
+        var ordered = _auctions.Where(a => Matches(a, _auctionFilter))
+            .OrderByDescending(a => a.Disputed).ThenByDescending(a => a.YourBid ?? 0)
+            .ThenByDescending(a => a.Overall ?? a.PublicInfo.OverallState?.Max ?? 0).ThenByDescending(a => a.BidCount).ToList();
+        if (ordered.Count == 0) { stage.AddChild(Ui.Paragraph(_auctions.Count == 0 ? "No hay subastas todavía." : "Nada en este filtro.", 22, Ui.TextMuted)); return stage; }
         if (_auctionSel == null || ordered.All(a => a.Id != _auctionSel)) { _auctionSel = ordered[0].Id; _bidAmount = 0; }
 
-        var row = Ui.HBox(14, stage);
+        var row = Ui.HBox(12, stage);
         row.SizeFlagsVertical = SizeFlags.ExpandFill;
         var grid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 12);
-        grid.AddThemeConstantOverride("v_separation", 12);
+        grid.AddThemeConstantOverride("h_separation", 10);
+        grid.AddThemeConstantOverride("v_separation", 10);
         var scroll = Ui.Scroll(grid);
         scroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        scroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled;
         row.AddChild(scroll);
         _auctionCards.Clear();
         foreach (var a in ordered) grid.AddChild(AuctionCard(a, mine));
 
-        var detail = Ui.Card(Ui.Panel, Ui.Border, 24, 14);
-        detail.CustomMinimumSize = new Vector2(760, 0);
+        var detail = Ui.Card(Ui.Panel, Ui.Border, 22, 14);
         row.AddChild(detail);
         _auctionDetail = Ui.VBox(10);
         var detailScroll = Ui.Scroll(_auctionDetail);
         detailScroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled;
         detail.AddChild(detailScroll);
+        // Responsive: the panel takes ~40 % of the width (560–720) and the cards as many ~320 px columns as fit.
+        void Fit()
+        {
+            float w = row.Size.X;
+            if (w <= 0) return;
+            float panel = Mathf.Clamp(w * 0.4f, 560, 720);
+            if (Math.Abs(detail.CustomMinimumSize.X - panel) > 1) detail.CustomMinimumSize = new Vector2(panel, 0);
+            int cols = Math.Max(1, (int)((w - panel - 12 + 10) / (320 + 10)));
+            if (grid.Columns != cols) grid.Columns = cols;
+        }
+        row.Resized += Fit;
+        detail.CustomMinimumSize = new Vector2(640, 0);
         FillAuctionDetail();
         return stage;
     }
@@ -144,49 +179,67 @@ public partial class LeagueScreen
     private static Texture2D? AuctionPhoto(DriverAuctionResponse a) =>
         (a.IdentityRevealed ? DriverArt.Portrait(a.DriverId, "", a.DriverName ?? "") : null) ?? DriverArt.Portrait("", "", "");
 
-    /// <summary>A driver up for auction: photo (a silhouette until revealed), name or code, media, demand and your bid.</summary>
+    /// <summary>A label that cuts with "…" instead of pushing its card wider.</summary>
+    private static Label Fitted(Label l)
+    {
+        l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        l.ClipText = true;
+        l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        return l;
+    }
+
+    /// <summary>
+    /// A driver up for auction: photo (a silhouette until revealed), name or code with the flag, media, and one
+    /// status line: signed / in dispute / your bid / how many bids (nothing when nobody has bid).
+    /// </summary>
     private Button AuctionCard(DriverAuctionResponse a, LeagueTeamResponse? mine)
     {
         bool sel = a.Id == _auctionSel;
         bool wonByMe = a.Winner != null && mine != null && a.Winner.TeamId == mine.Id;
-        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 190), SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        const float photoW = 104;
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 140), SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
         StyleAuctionCard(b, sel, wonByMe, a.YourBid != null && a.Winner == null);
         var photo = new TextureRect { Texture = AuctionPhoto(a), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
         photo.SetAnchorsPreset(LayoutPreset.LeftWide);
-        photo.OffsetRight = 140; photo.OffsetTop = 4; photo.OffsetBottom = -4; photo.OffsetLeft = 4;
+        photo.OffsetRight = photoW; photo.OffsetTop = 4; photo.OffsetBottom = -4; photo.OffsetLeft = 4;
         if (!a.IdentityRevealed) photo.Modulate = new Color(0.25f, 0.27f, 0.32f);
         b.AddChild(photo);
         if (!a.IdentityRevealed)
         {
-            var q = Ui.Label("?", 70, new Color(1, 1, 1, 0.75f), Ui.Black, HorizontalAlignment.Center);
+            var q = Ui.Label("?", 56, new Color(1, 1, 1, 0.75f), Ui.Black, HorizontalAlignment.Center);
             q.SetAnchorsPreset(LayoutPreset.LeftWide);
-            q.OffsetRight = 140;
+            q.OffsetRight = photoW;
             q.VerticalAlignment = VerticalAlignment.Center;
             b.AddChild(q);
         }
-        var v = Ui.VBox(2);
+        var v = Ui.VBox(0);
         v.MouseFilter = MouseFilterEnum.Ignore;
         v.SetAnchorsPreset(LayoutPreset.FullRect);
-        v.OffsetLeft = 156; v.OffsetRight = -14; v.OffsetTop = 10; v.OffsetBottom = -10;
+        v.OffsetLeft = photoW + 14; v.OffsetRight = -12; v.OffsetTop = 10; v.OffsetBottom = -10;
         b.AddChild(v);
         var nh = Ui.HBox(8, v);
-        nh.AddChild(Ui.Expand(Ui.Label(AuctionName(a), 21, Ui.Text, Ui.Black)));
+        nh.AddChild(Fitted(Ui.Label(AuctionName(a), 20, Ui.Text, Ui.Black)));
         if (a.PublicInfo.Country?.Code is { } code)
         {
             var flag = Ui.Card(new Color(1, 1, 1, 0.9f), new Color(1, 1, 1, 0.9f), 6, 1);
-            flag.AddChild(Ui.Label(code, 14, new Color(0.08f, 0.09f, 0.12f), Ui.Black));
+            flag.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            flag.AddChild(Ui.Label(code, 13, new Color(0.08f, 0.09f, 0.12f), Ui.Black));
             nh.AddChild(flag);
         }
-        v.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 40, Ui.Text, Ui.Black));
-        v.AddChild(Ui.Label(a.Winner is { } w
-            ? (wonByMe ? "¡ES TUYO! " : $"→ {TeamOfLeagueTeam(w.TeamId)?.Name} ") + (w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste")
-            : a.Disputed ? $"DISPUTA {Ui.Money(a.TopBid ?? 0)}"
-            : $"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 17, a.Winner != null ? (wonByMe ? Ui.Success : Ui.TextMuted) : a.Disputed ? Ui.Warning : InterestColor(a.InterestLevel), Ui.Bold));
-        if (a.Disputed)
-            v.AddChild(mine != null && a.TopTeamId == mine.Id ? Ui.Label("La más alta es tuya", 17, Ui.Success, Ui.Bold) : Ui.Label($"Más alta: {TeamOfLeagueTeam(a.TopTeamId)?.Branding.Abbreviation ?? "—"}", 17, Ui.TextSecondary, Ui.Bold));
-        else if (a.YourBid is { } yb)
-            v.AddChild(a.Winner != null && !wonByMe ? Ui.Label($"Tu puja {Ui.Money(yb)} · superada", 17, Ui.TextMuted) : Ui.Label($"Tu puja {Ui.Money(yb)}", 18, Ui.Secondary, Ui.Bold));
+        v.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 38, Ui.Text, Ui.Black));
+        v.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
+        string? abbr(string? teamId) => teamId != null && mine != null && teamId == mine.Id ? "TÚ" : TeamOfLeagueTeam(teamId)?.Branding.Abbreviation;
+        (string text, Color color)? status = a switch
+        {
+            { Winner: { } w } => ((wonByMe ? "¡TUYO! " : $"{abbr(w.TeamId)} · ") + (w.Amount > 0 ? Ui.Money(w.Amount) : "sin coste"), wonByMe ? Ui.Success : Ui.TextMuted),
+            { Disputed: true } => ($"DISPUTA {Ui.Money(a.TopBid ?? 0)} · {abbr(a.TopTeamId)}", mine != null && a.TopTeamId == mine.Id ? Ui.Success : Ui.Warning),
+            { YourBid: { } yb } => ($"Tu puja {Ui.Money(yb)}", Ui.Secondary),
+            { BidCount: > 0 } => ($"{a.BidCount} puja{(a.BidCount == 1 ? "" : "s")} · interés {InterestLabel(a.InterestLevel).ToLowerInvariant()}", InterestColor(a.InterestLevel)),
+            _ => null,
+        };
+        if (status is { } st) v.AddChild(Fitted(Ui.Label(st.text, 16, st.color, Ui.Bold)));
         foreach (var c in v.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var c in nh.GetChildren()) if (c is Control ctl) ctl.MouseFilter = MouseFilterEnum.Ignore;
         b.Pressed += () =>
         {
             _auctionSel = a.Id;
@@ -225,8 +278,8 @@ public partial class LeagueScreen
         var head = Ui.HBox(14, v);
         var hv = Ui.Expand(Ui.VBox(0));
         head.AddChild(hv);
-        hv.AddChild(Ui.Label(AuctionName(a), 32, Ui.Text, Ui.Black));
-        hv.AddChild(Ui.Label($"{a.PublicInfo.Country?.Name ?? "País oculto"} · {(a.PublicInfo.Age is { } age ? age + " años" : "edad oculta")}", 20, Ui.TextSecondary));
+        hv.AddChild(Fitted(Ui.Label(AuctionName(a), 30, Ui.Text, Ui.Black)));
+        hv.AddChild(Fitted(Ui.Label($"{a.PublicInfo.Country?.Name ?? "País oculto"} · {(a.PublicInfo.Age is { } age ? age + " años" : "edad oculta")}", 18, Ui.TextSecondary)));
         var ov = Ui.VBox(0, head);
         ov.AddChild(Ui.Label(a.Overall?.ToString() ?? Reveal(a.PublicInfo.OverallState), 48, Ui.Text, Ui.Black, HorizontalAlignment.Right));
         ov.AddChild(Ui.Label("MEDIA", 13, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
@@ -234,9 +287,9 @@ public partial class LeagueScreen
         foreach (var key in LocalGameApi.DriverStatKeys)
         {
             var reveal = a.Stats.GetValueOrDefault(key);
-            var h = Ui.HBox(12, v);
-            var l = Ui.Label(StatLabels[key], 20, Ui.TextSecondary);
-            l.CustomMinimumSize = new Vector2(170, 0);
+            var h = Ui.HBox(10, v);
+            var l = Ui.Label(StatLabels[key], 18, Ui.TextSecondary);
+            l.CustomMinimumSize = new Vector2(140, 0);
             h.AddChild(l);
             bool hidden = reveal == null || reveal.State == "hidden";
             int lo = reveal?.State == "exact" ? reveal.Value ?? 0 : reveal?.Min ?? 0;
@@ -245,10 +298,10 @@ public partial class LeagueScreen
             {
                 Value = hidden ? 0 : SkillScale(lo), Potential = hidden ? 0 : SkillScale(hi),
                 FillColor = reveal?.State == "exact" ? Ui.Success : Ui.Warning,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 16), SizeFlagsVertical = SizeFlags.ShrinkCenter,
             });
-            var val = Ui.Label(hidden ? "??" : Reveal(reveal), 22, hidden ? Ui.TextMuted : Ui.Text, Ui.Black, HorizontalAlignment.Right);
-            val.CustomMinimumSize = new Vector2(96, 0);
+            var val = Ui.Label(hidden ? "??" : Reveal(reveal), 20, hidden ? Ui.TextMuted : Ui.Text, Ui.Black, HorizontalAlignment.Right);
+            val.CustomMinimumSize = new Vector2(80, 0);
             h.AddChild(val);
         }
 
@@ -266,16 +319,15 @@ public partial class LeagueScreen
             v.AddChild(dc);
             var dv = Ui.VBox(2, dc);
             var dh = Ui.HBox(10, dv);
-            dh.AddChild(Ui.Expand(Ui.Label("EN DISPUTA", 20, Ui.Warning, Ui.Black)));
-            dh.AddChild(Ui.Label($"{Ui.Money(a.TopBid ?? 0)} · {(topMine ? "TÚ" : TeamOfLeagueTeam(a.TopTeamId)?.Name ?? "—")}", 22, topMine ? Ui.Success : Ui.Text, Ui.Black));
-            dv.AddChild(Ui.Label(topMine
-                ? "Tienes la puja más alta: si nadie la supera en esta ronda, es tuyo."
-                : "Varios equipos lo quieren. Si nadie supera la puja más alta en esta ronda, se lo queda ese equipo.", 16, Ui.TextSecondary));
+            dh.AddChild(Ui.Label("EN DISPUTA", 18, Ui.Warning, Ui.Black));
+            dh.AddChild(Fitted(Ui.Label($"{Ui.Money(a.TopBid ?? 0)} · {(topMine ? "TÚ" : TeamOfLeagueTeam(a.TopTeamId)?.Name ?? "—")}", 20, topMine ? Ui.Success : Ui.Text, Ui.Black, HorizontalAlignment.Right)));
+            var why = Ui.Paragraph(topMine ? "La más alta es tuya: si nadie la supera esta ronda, es tuyo." : "Si nadie la supera esta ronda, se lo queda ese equipo.", 15, Ui.TextSecondary);
+            dv.AddChild(why);
             if (topMine) return;
         }
         var demand = Ui.HBox(10, v);
-        demand.AddChild(Ui.Expand(Ui.Label($"Interés {InterestLabel(a.InterestLevel).ToLowerInvariant()} · {a.BidCount} puja{(a.BidCount == 1 ? "" : "s")}", 20, InterestColor(a.InterestLevel), Ui.Bold)));
-        demand.AddChild(Ui.Label($"Mínima {Ui.Money(a.MinBid ?? 0)}", 20, Ui.TextSecondary, Ui.Bold));
+        demand.AddChild(Fitted(Ui.Label(a.BidCount == 0 ? "Sin pujas" : $"{a.BidCount} puja{(a.BidCount == 1 ? "" : "s")} · interés {InterestLabel(a.InterestLevel).ToLowerInvariant()}", 18, a.BidCount == 0 ? Ui.TextMuted : InterestColor(a.InterestLevel), Ui.Bold)));
+        demand.AddChild(Ui.Label($"Mínima {Ui.Money(a.MinBid ?? 0)}", 18, Ui.TextSecondary, Ui.Bold));
         if (a.Status != "OPEN" || mine == null) return;
         if (mine.DriverIds.Count >= 2) { v.AddChild(Ui.Label("Ya tienes tus dos pilotos.", 20, Ui.TextMuted)); return; }
 
@@ -284,18 +336,18 @@ public partial class LeagueScreen
         if (_bidAmount < min) _bidAmount = min;
         long room = mine.Finances.TransferBudget - _auctions.Where(x => x.Status == "OPEN" && x.Id != a.Id).Sum(x => x.YourBid ?? 0);
         var stepper = Ui.HBox(10, v);
-        stepper.AddChild(Ui.Button("−", () => { _bidAmount = Math.Max(min, _bidAmount - 500_000); FillAuctionDetail(); }, Ui.Variant.Secondary, 84, 70));
+        stepper.AddChild(Ui.Button("−", () => { _bidAmount = Math.Max(min, _bidAmount - 500_000); FillAuctionDetail(); }, Ui.Variant.Secondary, 76, 64));
         var amount = Ui.Expand(Ui.VBox(0));
         stepper.AddChild(amount);
-        amount.AddChild(Ui.Label(Ui.Money(_bidAmount), 38, _bidAmount > room ? Ui.Danger : Ui.Text, Ui.Black, HorizontalAlignment.Center));
-        amount.AddChild(Ui.Label(a.YourBid is { } current ? $"tu puja actual {Ui.Money(current)}" : $"margen {Ui.Money(room)}", 15, Ui.TextMuted, null, HorizontalAlignment.Center));
-        stepper.AddChild(Ui.Button("+", () => { _bidAmount += 500_000; FillAuctionDetail(); }, Ui.Variant.Secondary, 84, 70));
-        var quick = Ui.HBox(10, v);
+        amount.AddChild(Ui.Label(Ui.Money(_bidAmount), 34, _bidAmount > room ? Ui.Danger : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        amount.AddChild(Ui.Label(a.YourBid is { } current ? $"tu puja {Ui.Money(current)}" : $"margen {Ui.Money(room)}", 14, Ui.TextMuted, null, HorizontalAlignment.Center));
+        stepper.AddChild(Ui.Button("+", () => { _bidAmount += 500_000; FillAuctionDetail(); }, Ui.Variant.Secondary, 76, 64));
+        var quick = Ui.HBox(8, v);
         foreach (var step in new[] { 1_000_000L, 2_500_000L, 5_000_000L })
         {
             long s2 = step;
             var chip = Ui.Chip("+" + Ui.Money(step), false, () => { _bidAmount += s2; FillAuctionDetail(); });
-            chip.CustomMinimumSize = new Vector2(0, 58);
+            chip.CustomMinimumSize = new Vector2(0, 52);
             quick.AddChild(Ui.Expand(chip));
         }
         var go = Ui.Button(a.Disputed ? $"SUPERAR CON {Ui.Money(_bidAmount)}" : a.YourBid != null ? $"SUBIR A {Ui.Money(_bidAmount)}" : $"PUJAR {Ui.Money(_bidAmount)}", async () =>
@@ -305,9 +357,9 @@ public partial class LeagueScreen
             Menu.Toast($"Puja de {Ui.Money(_bidAmount)} por {AuctionName(a)}", MainMenu.ToastKind.Success);
             _bidAmount = 0;
             await Refresh();
-        }, Ui.Variant.Primary, 0, 72);
+        }, Ui.Variant.Primary, 0, 68);
         go.Disabled = _bidAmount > room;
         v.AddChild(go);
-        v.AddChild(Ui.Paragraph("Si ganas, se descuenta del presupuesto al resolver. Si te superan, no pagas nada.", 16, Ui.TextMuted));
+        v.AddChild(Ui.Label("Solo pagas si lo ganas.", 14, Ui.TextMuted, null, HorizontalAlignment.Center));
     }
 }
