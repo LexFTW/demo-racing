@@ -163,6 +163,9 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
                 t.Finances.StaffPayroll.Available = StartingFinances(t.TeamId).StaffPayroll.Available;
         // Leagues saved with an older staff catalog: the members it now has (the real 2026 grid, more invented).
         UpdateLeagueStaff();
+        // A preseason not started yet always lasts its five days (it used to be chosen by the creator).
+        foreach (var l in _s.Leagues.Where(l => l.Status is LeagueStatus.Waiting or LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations))
+            l.PreseasonDays = LeagueSchedule.DefaultPreseasonDays;
     }
 
     private static State Read(string? json)
@@ -363,7 +366,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
             RaceHour = Math.Clamp(request.RaceHour, 0, 23),
             AuctionDays = Math.Clamp(request.AuctionDays, 1, 14),
             StaffDays = Math.Clamp(request.StaffDays, 1, 14),
-            PreseasonDays = Math.Clamp(request.PreseasonDays, 1, 21),
+            // The preseason has a fixed shape (test, launch, board): always five days.
+            PreseasonDays = LeagueSchedule.DefaultPreseasonDays,
             ContractDays = Math.Clamp(request.ContractDays, 2, 10),
             TestMode = request.TestMode && Online && AllowTestLeagues,
         };

@@ -15,6 +15,7 @@ public static class LeagueSchedule
     public const int DefaultRaceHour = 21;
     public const int DefaultAuctionDays = 4;
     public const int DefaultStaffDays = 3;
+    /// <summary>The preseason always lasts this: three test days, the car launch, the board meeting.</summary>
     public const int DefaultPreseasonDays = 5;
     public const int DefaultContractDays = 5;
 

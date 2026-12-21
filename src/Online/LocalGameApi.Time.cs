@@ -120,8 +120,8 @@ public sealed partial class LocalGameApi
                 if (rel >= league.AuctionDays + league.StaffDays) EnterPreseason(league);
                 break;
             case LeagueStatus.Preseason:
-                // The test: the preseason's last days, one programme a day.
-                RunTestDays(league, day);
+                // The preseason: three test days, the car launch, the board meeting.
+                AdvancePreseason(league, day);
                 if (day >= LeagueSchedule.Opening(league.SeasonStartDay, first, league.AuctionDays, league.StaffDays, league.PreseasonDays)) EnterSeason(league, day);
                 break;
             case LeagueStatus.Offseason:

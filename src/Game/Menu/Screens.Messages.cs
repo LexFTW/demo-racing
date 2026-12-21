@@ -37,6 +37,7 @@ public partial class LeagueScreen
         "contracts" => ("IR AL MERCADO DE PILOTOS", Page.DriverMarket),
         "preseason" => ("IR A LA PRETEMPORADA", Page.Preseason),
         "finances" => ("IR A FINANZAS", Page.Finances),
+        "board" => ("IR A LA JUNTA", Page.Board),
         _ => null,
     };
 

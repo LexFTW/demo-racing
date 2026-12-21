@@ -41,7 +41,11 @@ public sealed class PreseasonPlan
     public Dictionary<int, string> Programs { get; set; } = new();
     /// <summary>Lap times shown with fuel in the car: the rivals see a slower car.</summary>
     public bool HidePace { get; set; }
-    /// <summary>Set when the season starts: the launch and the board's advance were paid.</summary>
+    /// <summary>The launch was paid (end of the launch day).</summary>
+    public bool Launched { get; set; }
+    /// <summary>What the board proposed at its meeting (from the test).</summary>
+    public string? Proposed { get; set; }
+    /// <summary>Set when the season starts: the board's objective is fixed and its advance paid.</summary>
     public bool Settled { get; set; }
     /// <summary>The objective was judged at the end of the season.</summary>
     public bool Judged { get; set; }
@@ -72,9 +76,23 @@ public sealed class PreseasonOptionResponse
     public int Place { get; set; }
 }
 
+/// <summary>The five days of the preseason: three of test, the car launch, the board meeting.</summary>
+public static class PreseasonPhase
+{
+    public const string Test = "TEST", Launch = "LAUNCH", Board = "BOARD";
+}
+
 public sealed class PreseasonResponse
 {
     public bool Open { get; set; }
+    /// <summary>TEST (days 1–3), LAUNCH (day 4) or BOARD (day 5).</summary>
+    public string Phase { get; set; } = PreseasonPhase.Test;
+    /// <summary>Day of the preseason (1–5).</summary>
+    public int Day { get; set; }
+    /// <summary>The board's proposal (from the test), and the objectives it would accept (one bolder, one safer).</summary>
+    public string? Proposed { get; set; }
+    /// <summary>Where the test put the team (average of its daily places).</summary>
+    public double? TestPlace { get; set; }
     public int Season { get; set; }
     public int DaysLeft { get; set; }
     public int TestDays { get; set; }

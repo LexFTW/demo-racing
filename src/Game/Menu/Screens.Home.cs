@@ -379,7 +379,7 @@ public partial class CreateLeagueScreen : MenuScreen
     private int _raceHour = LeagueSchedule.DefaultRaceHour;
     private int _auctionDays = LeagueSchedule.DefaultAuctionDays;
     private int _staffDays = LeagueSchedule.DefaultStaffDays;
-    private int _preseasonDays = LeagueSchedule.DefaultPreseasonDays;
+    private const int _preseasonDays = LeagueSchedule.DefaultPreseasonDays;
 
     public override Task Refresh()
     {
@@ -489,7 +489,6 @@ public partial class CreateLeagueScreen : MenuScreen
                 RaceHour = _raceHour,
                 AuctionDays = _auctionDays,
                 StaffDays = _staffDays,
-                PreseasonDays = _preseasonDays,
                 TestMode = _testMode && !Menu.Api.IsLocal,
             }));
             create.Disabled = _calendar.Count == 0 || _raceWeekdays.Count == 0;
@@ -545,7 +544,6 @@ public partial class CreateLeagueScreen : MenuScreen
         Stepper("Hora de la carrera", () => _raceHour, v => _raceHour = v, 0, 23, v => $"{v:00}:00");
         Stepper("Subasta", () => _auctionDays, v => _auctionDays = v, 1, 14, v => $"{v} d");
         Stepper("Fichajes", () => _staffDays, v => _staffDays = v, 1, 14, v => $"{v} d");
-        Stepper("Pretemporada", () => _preseasonDays, v => _preseasonDays = v, 1, 21, v => $"{v} d");
         parent.AddChild(summary);
         Callable.From(Summary).CallDeferred();
     }

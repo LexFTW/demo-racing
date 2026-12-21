@@ -25,12 +25,17 @@ public partial class LeagueScreen
         if (mine == null || league == null) return list;
         // The preseason's decisions (and, all season, how the board's objective is going).
         if (_preseason is { Open: true } pre)
-            list.Add(new("Paddock", pre.DaysToTest > 0 ? $"Pretemporada: presentación, objetivo, concepto y test (en {pre.DaysToTest} día{(pre.DaysToTest == 1 ? "" : "s")})" : $"Test de pretemporada: día {Math.Min(pre.TestDays, pre.TestDaysDone + 1)} de {pre.TestDays}", Ui.Warning, Page.Preseason));
+            list.Add(new("Paddock", pre.Phase switch
+            {
+                PreseasonPhase.Test => $"Test de pretemporada: día {pre.Day} de {pre.TestDays}" + (pre.Day == 1 ? " · elige el concepto del coche" : ""),
+                PreseasonPhase.Launch => "Pretemporada: hoy es la presentación del coche",
+                _ => "Pretemporada: reunión con la junta, elige el objetivo",
+            }, Ui.Warning, Page.Preseason));
         else if (_preseason is { CurrentObjective: { } obj } season)
         {
             int target = LocalGameApi.ObjectiveTerms(obj).Place;
             bool onTrack = season.CurrentPlace is { } at && at <= target;
-            list.Add(new("Junta", $"Objetivo: {LocalGameApi.ObjectiveName(obj).ToLowerInvariant()}" + (season.CurrentPlace is { } now ? $" · vais {now}.º" : ""), season.CurrentPlace == null ? Ui.TextSecondary : onTrack ? Ui.Success : Ui.Danger, Page.Preseason));
+            list.Add(new("Junta", $"Objetivo: {LocalGameApi.ObjectiveName(obj).ToLowerInvariant()}" + (season.CurrentPlace is { } now ? $" · vais {now}.º" : ""), season.CurrentPlace == null ? Ui.TextSecondary : onTrack ? Ui.Success : Ui.Danger, Page.Board));
         }
         if (PendingMessages.Count is var n and > 0)
             list.Add(new("Paddock", $"{n} mensaje{(n > 1 ? "s" : "")} por decidir", Ui.Warning, Page.Messages));

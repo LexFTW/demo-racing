@@ -15,7 +15,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket }
+    public enum Page { Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Grid, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket, Board }
 
     /// <summary>
     /// The six sections of the bottom bar, each with its pages (the first one opens by default). The driver
@@ -28,7 +28,7 @@ public partial class LeagueScreen : MenuScreen
         ("Equipo", "users", new[] { Page.Drivers, Page.Personal }),
         ("Mercado", "market", new[] { Page.DriverMarket, Page.Market }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
-        ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances }),
+        ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances, Page.Board }),
     };
 
     private static string PageName(Page p) => p switch
@@ -50,6 +50,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Livery => "Pintura",
         Page.Messages => "Mensajes",
         Page.Preseason => "Pretemporada",
+        Page.Board => "Junta",
         _ => "Paddock",
     };
 
@@ -329,6 +330,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Factory: BuildFactoryPage(); break;
             case Page.Messages: BuildMessagesPage(); break;
             case Page.Preseason: BuildPreseason(); break;
+            case Page.Board: BuildBoard(); break;
             case Page.Grid: BuildGridPage(); break;
             case Page.Facilities: break;
             case Page.Rules: BuildRules(); break;
