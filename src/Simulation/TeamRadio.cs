@@ -8,7 +8,7 @@ namespace DemoRacing.Simulation;
 public enum RadioSpeaker { Driver, Engineer }
 
 /// <summary>What answering a radio message does on the pit wall.</summary>
-public enum RadioAction { None, BoxThisLap, StayOut, Push, Normal, Conserve, Harvest, GiveBack }
+public enum RadioAction { None, BoxThisLap, StayOut, Push, Normal, Conserve, Harvest, GiveBack, BoxForInters, BoxForDry }
 
 public sealed record RadioReply(string Label, RadioAction Action);
 
@@ -270,13 +270,13 @@ public sealed class TeamRadio
             {
                 s.WetCallSaid = true;
                 Say(car, now, RadioSpeaker.Engineer, "wetcall", "La pista ya está mojada. ¿Entramos a por intermedios?",
-                    urgent: true, R("BOX PARA INTERMEDIOS", RadioAction.BoxThisLap), R("SEGUIMOS FUERA", RadioAction.StayOut));
+                    urgent: true, R("BOX PARA INTERMEDIOS", RadioAction.BoxForInters), R("SEGUIMOS FUERA", RadioAction.StayOut));
             }
             if (!slicks && !s.DryCallSaid && _peakWet >= WeatherModel.InterLimit && wetness < WeatherModel.InterLimit * 0.8)
             {
                 s.DryCallSaid = true;
                 Say(car, now, RadioSpeaker.Driver, "drycall", "Se está formando línea seca, estas gomas se destruyen. ¿Secos?",
-                    urgent: true, R("BOX PARA SECOS", RadioAction.BoxThisLap), R("UNA VUELTA MÁS", RadioAction.StayOut));
+                    urgent: true, R("BOX PARA SECOS", RadioAction.BoxForDry), R("UNA VUELTA MÁS", RadioAction.StayOut));
             }
             if (wetness < WeatherModel.InterLimit * 0.3) s.RainSaid = false;
 

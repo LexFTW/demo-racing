@@ -726,6 +726,10 @@ En libres, clasificación y carrera cada tarjeta es compacta (`RaceHud.Quick.cs`
 - Una acción principal: LLAMAR A BOX / SALIR A PISTA / VOLVER AL GARAJE (en ámbar cuando está pedida).
 - La cabecera o "MÁS ÓRDENES" abre la tarjeta completa de ese piloto (pestañas, batería, sectores, prioridad, estrategia, coche); la otra se queda compacta.
 
+## Sin asistencia de lluvia para el jugador
+
+Los coches del jugador no entran solos por el tiempo ni cambian el neumático elegido: si el plan dice secos con la pista inundada, salen con secos (`PlayerDriverController`). Entran cuando lo pide él (botón, radio o su plan), por un neumático destrozado o por la parada obligatoria. Las respuestas de radio «BOX PARA INTERMEDIOS» y «BOX PARA SECOS» piden ese neumático (los secos: el siguiente seco de su plan, si no medio). La IA sigue con su asistencia.
+
 ## Pretemporada (`LocalGameApi.Preseason.cs`, `Screens.Preseason.cs`)
 
 Paddock › **Pretemporada**: cuatro decisiones antes del primer GP, que se pueden cambiar hasta que empieza la temporada (entonces se pagan y quedan fijas). La IA también decide.

@@ -72,6 +72,21 @@ MessagesChecks();
 NoticeChecks();
 ContractChecks();
 PreseasonChecks();
+{
+    // No weather assist for the player: slicks in a downpour if that's what he wants.
+    var ab = new DriverAbilities(80, 80, 80, 80, 80, 80, 50);
+    var soaked = new RaceCarState { CarId = "p", TeamId = "p", DriverId = "p", TyreCompound = TyreCompound.Medium, Lap = 10 };
+    var ctx = new DriverContext(soaked, ab, 2, 2, 30, 50, false) { Wetness = 0.85, WetnessSoon = 0.9, WetRace = true };
+    var player = new PlayerDriverController { Plan = new() { new(40, TyreCompound.Hard) } };
+    var ai = new AiDriverController();
+    var stays = player.Decide(ctx);
+    player.PitRequested = true; player.RequestedCompound = TyreCompound.Soft;
+    var slicks = player.Decide(ctx);
+    player.PitRequested = true; player.RequestedCompound = null;
+    var planned = player.Decide(ctx);
+    Check(!stays.Pit && slicks.Pit && slicks.NextCompound == TyreCompound.Soft && planned.NextCompound == TyreCompound.Hard && ai.Decide(ctx).Pit,
+        "the player's cars have no weather assist: on slicks in a downpour they stay out, and they get the tyre he asks for (the AI goes in for rain tyres)");
+}
 RosterSyncChecks();
 RaceLobbyChecks();
 LiveWeekendChecks();

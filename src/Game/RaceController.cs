@@ -165,6 +165,9 @@ public partial class RaceController : Node3D
             switch (action)
             {
                 case RadioAction.BoxThisLap: _engine.RequestPit(id, true); break;
+                // The radio calls for a tyre: that one (the engine fits exactly what is asked).
+                case RadioAction.BoxForInters: _engine.RequestPit(id, true, TyreCompound.Intermediate); break;
+                case RadioAction.BoxForDry: _engine.RequestPit(id, true, NextDryCompound(id)); break;
                 case RadioAction.StayOut: _engine.RequestPit(id, false); break;
                 case RadioAction.Push: _engine.SetDriverMode(id, DriverMode.Push); break;
                 case RadioAction.Normal: _engine.SetDriverMode(id, DriverMode.Normal); break;
@@ -854,6 +857,13 @@ public partial class RaceController : Node3D
         if (Live) return;
         TrackId = trackId;
         StartRace();
+    }
+
+    /// <summary>The dry tyre a player car would go onto from the rain: its plan's next dry one, else the medium.</summary>
+    private TyreCompound NextDryCompound(string carId)
+    {
+        int done = _engine.PlayerCars().FirstOrDefault(c => c.CarId == carId)?.PitStopCount ?? 0;
+        return _engine.Strategy(carId)?.Skip(done).Select(s => s.Compound).FirstOrDefault(c => !WeatherModel.IsWetTyre(c), TyreCompound.Medium) ?? TyreCompound.Medium;
     }
 
     private void TogglePause()

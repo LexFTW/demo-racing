@@ -130,9 +130,9 @@ public sealed class AiDriverController : IDriverController
 
 	/// <summary>Pit for the conditions; on wear; early for a cheap stop under caution; the mandatory stop before
 	/// the end (dry races only); never in the last two laps for tyres alone.</summary>
-	public static bool WantsPit(DriverContext c)
+	public static bool WantsPit(DriverContext c, bool weather = true)
 	{
-		if (WeatherStopDue(c, Boldness(c) * c.Crew.WeatherBoldness)) return true;
+		if (weather && WeatherStopDue(c, Boldness(c) * c.Crew.WeatherBoldness)) return true;
 		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
 		if (dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= MandatoryStopBy && c.LapsRemaining > 1) return true;
 		if (c.LapsRemaining <= 2) return false;
@@ -170,16 +170,15 @@ public sealed class PlayerDriverController : IDriverController
 		PlannedStop? planned = Plan != null && c.Car.PitStopCount < Plan.Count ? Plan[c.Car.PitStopCount] : null;
 		bool planDue = planned != null && c.Car.Lap >= planned.Lap && c.LapsRemaining > 1;
 		bool rescue = c.Car.TyreWear >= 0.93 && c.LapsRemaining > 2;
-		// The engineer calls the car in himself only when it is clearly on the wrong tyre for the conditions
-		// (twice the bar the AI uses); closer calls are the player's.
-		bool weather = AiDriverController.WeatherStopDue(c, 2.0 * c.Crew.WeatherBoldness);
+		// No weather assist for the player: the car comes in when he says (his call, his plan, a destroyed tyre,
+		// the mandatory stop), never because it rains, and it gets the tyre he chose, slicks in a downpour
+		// included. The radio and the weather panel tell him; the decision is his.
 		bool pit = Plan != null
-			? PitRequested || planDue || rescue || weather || (mandatory && planned == null)
-			: PitRequested || mandatory || weather || AiDriverController.WantsPit(c);
-		var compound = RequestedCompound ?? (planDue && planned != null ? planned.Compound : AiDriverController.NextCompound(c));
-		// A planned dry tyre on a wet track (or a rain tyre once it's dry) follows the conditions instead.
-		if (RequestedCompound == null && WeatherModel.IsWetTyre(compound) != (WeatherModel.WetCompoundFor(AiDriverController.PlanningWetness(c)) != null))
-			compound = AiDriverController.NextCompound(c);
+			? PitRequested || planDue || rescue || (mandatory && planned == null)
+			: PitRequested || mandatory || AiDriverController.WantsPit(c, weather: false);
+		// The tyre: the one he asked for, else the plan's next stop, else the engineer's suggestion.
+		PlannedStop? nextPlanned = Plan != null && c.Car.PitStopCount < Plan.Count ? Plan[c.Car.PitStopCount] : null;
+		var compound = RequestedCompound ?? nextPlanned?.Compound ?? AiDriverController.NextCompound(c);
 		if (dryRule && !WeatherModel.IsWetTyre(compound) && c.Car.PitStopCount == 0 && compound == c.Car.TyreCompound)
 			compound = compound == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
 		return new DriverDecision(c.Caution ? DriverMode.Normal : Mode, pit, compound, c.Caution ? EnergyMode.Harvest : Energy);
