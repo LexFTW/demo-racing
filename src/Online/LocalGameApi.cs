@@ -260,13 +260,16 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
 
     // ---------- Users (local auth) ----------
 
-    public UserSession RegisterUser(string userId, string fullName)
+    /// <summary>A manager signs in: his name and his profile photo (Google's) for the participant lists.</summary>
+    public UserSession RegisterUser(string userId, string fullName, string? avatar = null)
     {
         var u = _s.Users.FirstOrDefault(x => x.Id == userId);
+        bool changed = u == null || u.FullName != fullName || (avatar != null && u.Avatar != avatar);
         if (u == null) { u = new ParticipantResponse { Id = userId }; _s.Users.Add(u); }
         u.FullName = fullName;
-        Commit();
-        return new UserSession { UserId = userId, FullName = fullName };
+        if (avatar != null) u.Avatar = avatar;
+        if (changed) Commit();
+        return new UserSession { UserId = userId, FullName = fullName, Avatar = u.Avatar };
     }
 
     private ParticipantResponse User(string id) =>

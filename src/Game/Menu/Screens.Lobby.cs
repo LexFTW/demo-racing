@@ -125,7 +125,8 @@ public partial class LobbyScreen : MenuScreen
         {
             var r = Ui.Card(p.Id == Menu.User?.UserId ? new Color(Ui.Secondary, 0.1f) : Ui.Surface, null, 16, 10);
             var h = Ui.HBox(14, r);
-            h.AddChild(Ui.Badge(Ui.Initials(p.FullName), p.IsBot ? Ui.TextMuted : Ui.Secondary, 50));
+            // The manager's Google photo (initials until it loads, or when there's none).
+            h.AddChild(!p.IsBot && p.Avatar.Length > 0 ? new AvatarView(p.FullName, p.Avatar, 50) : Ui.Badge(Ui.Initials(p.FullName), p.IsBot ? Ui.TextMuted : Ui.Secondary, 50));
             var nameLabel = Ui.Expand(Ui.Label(p.FullName, 22, Ui.Text, Ui.Bold));
             nameLabel.ClipText = true;
             nameLabel.CustomMinimumSize = new Vector2(120, 0);

@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace DemoRacing.Server;
 
 /// <summary>The manager behind a request.</summary>
-public sealed record Caller(string UserId, string FullName, string Email);
+public sealed record Caller(string UserId, string FullName, string Email, string? Avatar = null);
 
 /// <summary>
 /// Checks a Supabase session token by asking Supabase Auth who it belongs to (<c>GET /auth/v1/user</c>),
@@ -50,10 +50,16 @@ public sealed class SupabaseAuth
         string id = root.GetProperty("id").GetString() ?? "";
         string email = root.TryGetProperty("email", out var e) ? e.GetString() ?? "" : "";
         string name = email;
+        string? avatar = null;
         if (root.TryGetProperty("user_metadata", out var meta))
+        {
             foreach (var k in new[] { "full_name", "name" })
                 if (meta.TryGetProperty(k, out var n) && n.GetString() is { Length: > 0 } s) { name = s; break; }
-        var caller = new Caller(id, name, email);
+            // The Google profile photo, for the other managers to see.
+            foreach (var k in new[] { "avatar_url", "picture" })
+                if (meta.TryGetProperty(k, out var a) && a.GetString() is { Length: > 0 } s && s.StartsWith("https://")) { avatar = s; break; }
+        }
+        var caller = new Caller(id, name, email, avatar);
         _cache[token] = (caller, DateTime.UtcNow.AddMinutes(5));
         if (_cache.Count > 5000)
             foreach (var old in _cache.Where(kv => kv.Value.Until < DateTime.UtcNow).ToList()) _cache.TryRemove(old.Key, out _);

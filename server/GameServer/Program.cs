@@ -101,7 +101,7 @@ async Task<IResult> Signed(HttpContext ctx, Func<Caller, Task<IResult>> run)
     if (caller == null) return Fail("Unauthorized", "Inicia sesión", 401);
     return await host.Run(async () =>
     {
-        api.RegisterUser(caller.UserId, caller.FullName);
+        api.RegisterUser(caller.UserId, caller.FullName, caller.Avatar);
         return await run(caller);
     });
 }
