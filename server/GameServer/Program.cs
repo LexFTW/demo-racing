@@ -66,7 +66,7 @@ app.Use(async (ctx, next) =>
 {
     string path = ctx.Request.Path.Value ?? "";
     // /staff/members is the admin API for the staff kept in Supabase (tools, not the game): no app version needed.
-    bool open = path is "/health" or "/version" || path.StartsWith("/auth/") || path.StartsWith("/staff/members");
+    bool open = path is "/health" or "/version" || path.StartsWith("/auth/") || path.StartsWith("/staff/members") || path.StartsWith("/admin/");
     string sent = ctx.Request.Headers[GameVersion.Header].ToString();
     if (!open && (!int.TryParse(sent, out int protocol) || protocol != GameVersion.Protocol))
     {
@@ -234,6 +234,29 @@ app.MapPut("/staff/members/{id}", async (HttpContext ctx, string id) =>
     if (updated == null) return Fail("Invalid", error ?? "No se ha podido guardar", 400);
     await ReloadStaff();
     return Results.Json(updated, Json.Options);
+});
+// Admin: delete online leagues with everything in them (teams, drivers, parts, messages, races, history…).
+// DELETE /admin/leagues deletes them all; DELETE /admin/leagues/{id}, one. Needs X-Admin-Key. No undo.
+IResult? NotAdminKey(HttpContext ctx) =>
+    adminKey == null ? Fail("Unavailable", "Configura ADMIN_KEY en el servidor", 503)
+    : ctx.Request.Headers["X-Admin-Key"].ToString() != adminKey ? Fail("Forbidden", "Falta la clave de administración (X-Admin-Key)", 403)
+    : null;
+app.MapDelete("/admin/leagues", async (HttpContext ctx) =>
+{
+    if (NotAdminKey(ctx) is { } no) return no;
+    var deleted = await host.Run(async () =>
+    {
+        var names = new List<string>();
+        foreach (var l in (await api.GetLeagues(null)).Value ?? new())
+            if ((await api.DeleteLeague(l.Id)).IsSuccess) names.Add(l.Name);
+        return names;
+    });
+    return Results.Json(new { deleted = deleted.Count, leagues = deleted }, Json.Options);
+});
+app.MapDelete("/admin/leagues/{id}", async (HttpContext ctx, string id) =>
+{
+    if (NotAdminKey(ctx) is { } no) return no;
+    return Reply(await host.Run(() => api.DeleteLeague(id)));
 });
 app.MapDelete("/staff/members/{id}", async (HttpContext ctx, string id) =>
 {
