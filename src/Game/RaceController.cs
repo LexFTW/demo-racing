@@ -748,8 +748,12 @@ public partial class RaceController : Node3D
         if (night != _nightShown) { _nightShown = night; _hud.SetTimeOfDay(night ? TimeOfDay.Night : TimeOfDay.Evening); }
     }
 
+    /// <summary>The result of a simulated session, held back until its panel has played.</summary>
+    private RaceSnapshot? _heldSnapshot;
+
     private void OnSnapshot(RaceSnapshot snapshot)
     {
+        if (_hud.Simulating) { _heldSnapshot = snapshot; return; }
         _curr = snapshot;
         _history.Add((snapshot, snapshot.Cars.ToDictionary(c => c.CarId)));
         if (_history.Count > 4) _history.RemoveAt(0);
@@ -831,11 +835,36 @@ public partial class RaceController : Node3D
     /// <summary>Public controls (for tests, debug tools or a future menu).</summary>
     public void GoToNextSession() => NextSession();
 
-    public void SimulateCurrentSession()
+    /// <summary>
+    /// "Simular": a race is worked out lap by lap (not run in the background) and played back on a panel in a
+    /// few seconds; practice and qualifying run their clock quickly behind a "simulating" panel.
+    /// </summary>
+    public async void SimulateCurrentSession()
     {
-        if (Live || _engine.IsFinished) return;
+        if (Live || _engine.IsFinished || _hud.Simulating) return;
         _hud.ConfirmStrategyPicker();
+        _engine.Pause();
+        if (_engine is RaceEngine race && !race.IsTimed)
+        {
+            var cars = (_curr?.Cars ?? System.Array.Empty<RaceCarState>()).ToDictionary(c => c.CarId, c => (c.DriverId, c.TeamId));
+            string team = _curr?.PlayerTeamId ?? "";
+            _hud.ShowSimulationBusy("SIMULANDO LA CARRERA");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var laps = race.SimulateCalculated();
+            _hud.PlaySimulation(laps, _curr?.TotalLaps ?? laps.Count, cars, team, ReleaseHeldSnapshot);
+            return;
+        }
+        _hud.ShowSimulationBusy(_stage == SessionType.Qualifying ? "SIMULANDO LA CLASIFICACIÓN" : "SIMULANDO LOS LIBRES");
+        // One frame for the panel to show before the work.
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         _engine.SimulateToEnd();
+        _hud.HideSimulation(ReleaseHeldSnapshot);
+    }
+
+    private void ReleaseHeldSnapshot()
+    {
+        if (_heldSnapshot is { } s) { _heldSnapshot = null; OnSnapshot(s); }
         _hud.SetRunning(false, true);
     }
 

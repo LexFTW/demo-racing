@@ -649,6 +649,23 @@ public sealed class CarSimulator
 	/// <summary>Street circuit: walls wherever there is no marked run-off (elsewhere there is at least grass).</summary>
 	public bool Street { get; set; }
 
+	/// <summary>For the calculated race: a car's base pace (car, driver, setup) and its driver's abilities.</summary>
+	public double BasePaceOf(string carId) => _basePaceByCarId.GetValueOrDefault(carId, 1);
+	public DriverAbilities AbilitiesOf(string carId) => _abilities.GetValueOrDefault(carId, DriverAbilities.Average);
+	public CarCrew CrewOf(string carId) => _crew(carId);
+
+	/// <summary>A lap at pace 1 takes this many times <see cref="RaceOrderCalculator.BaseLapSeconds"/> (slow corners stretch it).</summary>
+	public double LapScale
+	{
+		get
+		{
+			if (_cornerFactor.Length == 0) return 1;
+			double sum = 0;
+			foreach (var f in _cornerFactor) sum += 1 / Math.Max(0.05, f);
+			return sum / _cornerFactor.Length;
+		}
+	}
+
 	/// <summary>Room to go off: a marked run-off, or anywhere on a permanent circuit (grass, asphalt).</summary>
 	private bool InRunOff(double progress) =>
 		!Street || _escapeZones.Any(z => ProgressInRange(progress, z.EntryProgress - 0.01, z.ExitProgress + 0.01));

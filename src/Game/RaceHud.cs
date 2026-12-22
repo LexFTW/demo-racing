@@ -1256,6 +1256,8 @@ public partial class RaceHud : CanvasLayer
         {
             { Retired: true } => "",
             { Position: 1 } => s.Status == RaceStatus.Finished ? "Ganador" : "Líder",
+            // At the flag a lapped car shows its laps down (its distance gap is no time gap any more).
+            _ when s.Status == RaceStatus.Finished && LapsDown(s, car) > 0 => $"+{LapsDown(s, car)} V",
             _ when car.GapToLeader >= RaceOrderCalculator.BaseLapSeconds && _showLeaderGap => $"+{(int)(car.GapToLeader / RaceOrderCalculator.BaseLapSeconds)} V",
             _ => $"+{gap:0.000}",
         };
@@ -1287,6 +1289,12 @@ public partial class RaceHud : CanvasLayer
 
         var (_, delta, at) = _positionChanges.GetValueOrDefault(car.CarId, (car.Position, 0, -100.0));
         row.Change.Color = _time - at < PositionFlashSeconds ? (delta > 0 ? Gain : delta < 0 ? Loss : Colors.Transparent) : Colors.Transparent;
+    }
+
+    private static int LapsDown(RaceSnapshot s, RaceCarState car)
+    {
+        var leader = s.Cars.Where(c => !c.Retired).OrderBy(c => c.Position).FirstOrDefault();
+        return leader == null || car.Status != CarStatus.Finished ? 0 : Math.Max(0, leader.Lap - car.Lap);
     }
 
     // ---------- Pit-wall cards ----------

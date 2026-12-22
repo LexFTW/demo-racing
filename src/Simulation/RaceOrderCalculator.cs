@@ -40,6 +40,13 @@ public sealed class RaceOrderCalculator
             car.GapToLeader = (leaderDistance - distance) * BaseLapSeconds;
             var ahead = index > 0 ? sorted[index - 1] : null;
             car.GapToCarAhead = index == 0 || ahead!.Retired ? 0 : (RaceMath.RaceDistance(ahead) - distance) * BaseLapSeconds;
+            // Past the flag the distance stops counting (the car is parked on the line): the gaps are the
+            // times at which they took the flag, on the same lap.
+            var leader = sorted[0];
+            if (car.Status == CarStatus.Finished && leader.Status == CarStatus.Finished && car.Lap == leader.Lap)
+                car.GapToLeader = car.FinishTime + car.PenaltySeconds - (leader.FinishTime + leader.PenaltySeconds);
+            if (ahead != null && car.Status == CarStatus.Finished && ahead.Status == CarStatus.Finished && car.Lap == ahead.Lap)
+                car.GapToCarAhead = car.FinishTime + car.PenaltySeconds - (ahead.FinishTime + ahead.PenaltySeconds);
         }
     }
 }

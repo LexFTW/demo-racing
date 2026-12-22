@@ -12,7 +12,7 @@ namespace DemoRacing.Simulation;
 /// It has no timer and no Godot dependency: the host calls <see cref="Tick"/> at a fixed rate,
 /// so the same engine can run in a test, on a phone or on a server.
 /// </summary>
-public sealed class RaceEngine : IRaceSession
+public sealed partial class RaceEngine : IRaceSession
 {
 	public bool IsLive => false;
 

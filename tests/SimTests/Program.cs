@@ -66,6 +66,7 @@ if (args.Contains("gridfit"))
 }
 OnlineChecks();
 WeatherChecks();
+CalculatedRaceChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1792,6 +1793,59 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+// "Simular" in a race: the rest of it worked out lap by lap, not run in the background.
+void CalculatedRaceChecks()
+{
+    var track = TrackLibrary.Get("barcelona-circuit");
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    var e = new RaceEngine(new RaceSimulationConfig(77, track.Id, 40, "ferrari", Showers: Array.Empty<Shower>()), track);
+    RaceSnapshot? last = null;
+    e.SnapshotPublished += x => last = x;
+    var laps = e.SimulateCalculated();
+    double ms = sw.Elapsed.TotalMilliseconds;
+    var cars = last!.Cars.OrderBy(c => c.Position).ToList();
+    var fin = cars.Where(c => !c.Retired).ToList();
+    Check(e.IsFinished && last.Status == RaceStatus.Finished && laps.Count >= 40 && ms < 1500, $"a simulated race is calculated in an instant ({ms:0} ms, {laps.Count} laps to play back)");
+    Check(cars.Select(c => c.Position).Distinct().Count() == cars.Count && fin.All(c => c.Status == CarStatus.Finished && c.BestLap > 60 && c.Lap >= 2)
+        && fin[0].Lap == 41 && fin.Zip(fin.Skip(1)).All(p => p.First.Lap > p.Second.Lap || p.First.FinishTime + p.First.PenaltySeconds <= p.Second.FinishTime + p.Second.PenaltySeconds + 1e-6),
+        "the classification is sound: everyone classified once, in order of laps and time");
+    Check(fin.Count(c => c.PitStopCount >= 1) >= fin.Count - 2 && fin.Count(c => TyreAllocation.DryCount(c.DryCompoundsUsed) >= 2) >= fin.Count - 2 && cars.Sum(c => c.Overtakes) > 0,
+        $"in the dry they stop and run two compounds; there are overtakes ({cars.Sum(c => c.Overtakes)})");
+    Check(fin[1].GapToLeader > 0 && fin[1].GapToLeader < 120 && fin.Where(c => c.Lap == fin[0].Lap).All(c => c.GapToLeader >= 0 && c.GapToLeader < 200),
+        $"the gaps at the flag are real times (P2 +{fin[1].GapToLeader:0.0} s)");
+
+    // Rain: they go onto rain tyres when it comes, and back to slicks when it dries.
+    var wet = new RaceEngine(new RaceSimulationConfig(78, track.Id, 40, "ferrari", Showers: new[] { new Shower(900, 1900, 0.75) }), track);
+    RaceSnapshot? wl = null;
+    wet.SnapshotPublished += x => wl = x;
+    var wlaps = wet.SimulateCalculated();
+    var wcars = wl!.Cars.Where(c => !c.Retired).ToList();
+    Check(wlaps.Any(l => l.Wetness > WeatherModel.InterLimit) && wcars.Count(c => c.UsedWetTyres) >= wcars.Count - 2 && wcars.Count(c => !WeatherModel.IsWetTyre(c.TyreCompound)) >= wcars.Count - 3,
+        $"the simulation follows the weather: rain tyres for the shower ({wcars.Count(c => c.UsedWetTyres)} cars), slicks again once it dries");
+    // The player's cars too: the team calls them in for the weather.
+    var mine = wcars.Where(c => c.TeamId == "ferrari").ToList();
+    Check(mine.All(c => c.UsedWetTyres), "the player's cars are called in for the rain when the race is simulated");
+
+    // From the middle of a race: what has been run counts.
+    var mid = new RaceEngine(new RaceSimulationConfig(79, track.Id, 20, "ferrari"), track);
+    RaceSnapshot? ml = null;
+    mid.SnapshotPublished += x => ml = x;
+    mid.Start();
+    for (int i = 0; i < 4000 && (ml?.CurrentLap ?? 0) < 8; i++) mid.Tick();
+    var leaderBefore = ml!.Cars.OrderBy(c => c.Position).First().CarId;
+    mid.SimulateCalculated();
+    Check(mid.IsFinished && ml!.Cars.Where(c => !c.Retired).All(c => c.Lap >= 19), $"simulated from lap 8 to the end (leader before: {leaderBefore})");
+
+    // A league failure strikes at its distance.
+    var fail = new RaceEngine(new RaceSimulationConfig(80, track.Id, 20, "ferrari",
+        Failures: new Dictionary<string, MechanicalFailure> { ["mclaren-1"] = new(6.5, "Gearbox", "Caja de cambios") }), track);
+    RaceSnapshot? fl = null;
+    fail.SnapshotPublished += x => fl = x;
+    fail.SimulateCalculated();
+    var broken = fl!.Cars.First(c => c.CarId == "mclaren-1");
+    Check(broken.Retired && broken.FailedPart == "Gearbox", "a mechanical failure retires the car in the simulation too");
+}
+
 void WeatherChecks()
 {
     var spa = TrackLibrary.Get("spa-circuit").Weather;
