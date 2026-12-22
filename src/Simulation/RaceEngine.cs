@@ -158,9 +158,54 @@ public sealed partial class RaceEngine : IRaceSession
 			};
 			_session.Begin();
 		}
+		if (!IsTimed) LoadFuel(track);
 		_order.Recompute(_cars);
 		foreach (var car in _cars) _previousPositions[car.CarId] = car.Position;
 		_safetyCar = new SafetyCarController(_rng.Fork(), track.PitLane, track.CornerFactor);
+	}
+
+	/// <summary>
+	/// Race fuel: each car starts with its team's load (the AI teams choose theirs: most run normal, the bold
+	/// ones short, a few safe); the pace is measured at the race's average load.
+	/// </summary>
+	private void LoadFuel(TrackDefinition track)
+	{
+		double perLap = FuelModel.PerLap(track.SpeedKmh.Length > 0 ? track.SpeedKmh.Average() : 210);
+		double reference = FuelModel.Need(perLap, _config.TotalLaps) / 2;
+		foreach (var car in _cars)
+		{
+			car.FuelPerLap = perLap;
+			car.FuelReference = reference;
+			car.FuelEfficiency = _config.FuelEfficiency != null && _config.FuelEfficiency.TryGetValue(car.CarId, out var e) ? e : 1;
+			if (!_playerControllers.ContainsKey(car.CarId))
+			{
+				int h = 0;
+				foreach (char ch in car.TeamId + _config.Seed) h = h * 31 + ch;
+				int roll = Math.Abs(h) % 100;
+				car.FuelLoad = roll < 22 ? FuelLoad.Short : roll < 34 ? FuelLoad.Safe : FuelLoad.Normal;
+			}
+			FillTank(car);
+		}
+	}
+
+	private void FillTank(RaceCarState car)
+	{
+		car.Fuel = car.StartFuel = FuelModel.LoadFor(car.FuelLoad, car.FuelPerLap * car.FuelEfficiency, _config.TotalLaps);
+	}
+
+	/// <summary>The player's fuel load, before the start.</summary>
+	public bool SetFuelLoad(string carId, FuelLoad load)
+	{
+		if (IsTimed || _status.Status != RaceStatus.Formation || !_playerControllers.ContainsKey(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return false;
+		car.FuelLoad = load;
+		FillTank(car);
+		return true;
+	}
+
+	/// <summary>The player's order to save fuel (lift and coast) or to stop saving.</summary>
+	public void SetFuelSave(string carId, bool save)
+	{
+		if (_playerControllers.TryGetValue(carId, out var p)) p.FuelSave = save;
 	}
 
 	public event Action<RaceSnapshot>? SnapshotPublished;
@@ -302,6 +347,7 @@ public sealed partial class RaceEngine : IRaceSession
 	}
 
 	public EnergyMode? PlayerEnergy(string carId) => _playerControllers.TryGetValue(carId, out var p) ? p.Energy : null;
+	public bool? PlayerFuelSave(string carId) => _playerControllers.TryGetValue(carId, out var p) ? p.FuelSave : null;
 
 	/// <summary>Team orders: this car gets priority over its teammate (who lets it by), or loses it.</summary>
 	public void SetPriority(string carId, bool priority)
@@ -791,6 +837,7 @@ public sealed partial class RaceEngine : IRaceSession
 			var decision = _controllers[car.CarId].Decide(context);
 			car.Mode = decision.Mode;
 			car.Energy = decision.Energy;
+			car.FuelSave = decision.FuelSave;
 			if (!car.PitLane)
 			{
 				car.PitRequested = decision.Pit || car.Limping;
@@ -818,7 +865,15 @@ public sealed partial class RaceEngine : IRaceSession
 	/// </summary>
 	private void UpdateFailures()
 	{
-		if (_config.Failures == null || _config.Session != SessionType.Race) return;
+		if (_config.Session != SessionType.Race) return;
+		// Out of fuel: the car stops where it is.
+		foreach (var car in _cars)
+			if (car.FuelPerLap > 0 && car.Fuel <= 0 && !car.Retired && !car.OffTrack && car.Status == CarStatus.Racing && !car.PitLane)
+			{
+				Emit(RaceEventType.StatusChanged, $"¡{ShortName(car)} se queda sin gasolina y se para en la pista!", car.CarId);
+				_carSimulator.BreakDown(car);
+			}
+		if (_config.Failures == null) return;
 		foreach (var car in _cars)
 		{
 			if (car.Retired || car.Status == CarStatus.Finished || !_config.Failures.TryGetValue(car.CarId, out var f)) continue;

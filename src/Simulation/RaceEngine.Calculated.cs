@@ -47,6 +47,8 @@ public sealed partial class RaceEngine
 		public bool Pitted;
 		/// <summary>Where it was on the road when this lap began.</summary>
 		public double LapStartT;
+		/// <summary>Laps completed when it ran out of fuel.</summary>
+		public int? DryAfter;
 		public required SeededRandom Rng;
 	}
 
@@ -118,10 +120,14 @@ public sealed partial class RaceEngine
 					next = AiDriverController.WeatherTarget(ctx);
 				}
 				car.Mode = sc ? DriverMode.Normal : d.Mode;
+				car.Energy = d.Energy;
+				// Fuel: the driver's call, and the team's for the player's cars when it won't reach the flag.
+				car.FuelSave = d.FuelSave || _playerControllers.ContainsKey(car.CarId) && FuelModel.SaveNeeded(car, lapsLeft);
 
 				// The lap: tyres through the lap in steps, then the time.
 				double pace = _carSimulator.BasePaceOf(car.CarId) * crew.ChemistryPace * car.SetupFactor * _carSimulator.TrackGrip
-					* (car.Mode switch { DriverMode.Push => 1.007, DriverMode.Conserve => 0.991, _ => 1.0 });
+					* (car.Mode switch { DriverMode.Push => 1.007, DriverMode.Conserve => 0.991, _ => 1.0 })
+					* FuelModel.PaceFactor(car);
 				if (wet > 0.05) pace *= 1 + 0.01 * Math.Min(1, wet) * (ability.Adaptability - 50) / 50.0;
 				double lap = 0;
 				const int steps = 6;
@@ -130,7 +136,7 @@ public sealed partial class RaceEngine
 					double grip = TyreModel.Grip(car, wet);
 					double part = lapBase / Math.Max(0.6, pace * grip) / steps;
 					lap += part;
-					TyreModel.Update(car, part, car.Mode, 0, sc, 1.0 / steps, total, ability.TyreManagement, 1, wet, _tyres.WearFactor(car.TyreCompound, _trackTemp), _trackTemp);
+					TyreModel.Update(car, part, car.Mode, 0, sc, 1.0 / steps, total, ability.TyreManagement, 1, wet, _tyres.WearFactor(car.TyreCompound, _trackTemp) * FuelModel.WearFactor(car), _trackTemp);
 					_tyres.Drive(car.TeamId, car.TyreCompound, 1.0 / steps, false);
 				}
 				lap += s.Rng.Noise(lap * 0.0035 * (1.4 - ability.Consistency / 100.0));
@@ -151,6 +157,11 @@ public sealed partial class RaceEngine
 					crashed = true;
 					continue;
 				}
+				FuelModel.Burn(car, 1, sc);
+				// Dry: it stops out there (whether it would still have been racing is settled at the flag:
+				// a lapped car takes the flag a lap early).
+				if (car.FuelPerLap > 0 && car.Fuel <= 0 && s.DryAfter == null) s.DryAfter = s.Done;
+				if (s.DryAfter != null) lap += 600;
 				// The league's mechanical failures, at their distance.
 				if (_config.Failures != null && _config.Failures.TryGetValue(car.CarId, out var f) && s.Done + 1 >= f.AtDistance)
 				{
@@ -229,6 +240,17 @@ public sealed partial class RaceEngine
 
 		// The flag: the leader after the last lap, then everyone the next time they cross the line
 		// (a car more than a lap behind by then is a lap down).
+		// Out of fuel before taking the flag: it stopped on the circuit.
+		foreach (var s in field.Where(s => !s.Out && s.DryAfter != null && s.Cross.Count > 0))
+		{
+			double f0 = field.Where(x => !x.Out && x.Done >= total && x.DryAfter == null).Select(x => x.Cross[total - 1 - x.StartDone]).DefaultIfEmpty(double.MaxValue).Min();
+			int k0 = s.Cross.FindIndex(t => t >= f0 - 1e-9);
+			if (k0 < 0 || s.StartDone + k0 + 1 > s.DryAfter)
+			{
+				Retire(s, $"¡{ShortName(s.Car)} se queda sin gasolina y se para en la pista!", null);
+				frames.Add(new SimulatedLap(total, frames.Count > 0 ? frames[^1].Order : Array.Empty<string>(), _weather.Wetness, $"{ShortName(s.Car)} se queda sin gasolina"));
+			}
+		}
 		var classified = field.Where(s => !s.Out && s.Cross.Count > 0).ToList();
 		double flag = classified.Count == 0 ? 0 : classified.Where(s => s.Done >= total).Select(s => s.Cross[total - 1 - s.StartDone]).DefaultIfEmpty(classified.Min(s => s.T)).Min();
 		foreach (var s in classified)

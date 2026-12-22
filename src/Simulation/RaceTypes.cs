@@ -173,7 +173,19 @@ public sealed class RaceCarState
     public EnergyMode Energy { get; set; } = EnergyMode.Balanced;
     /// <summary>0..1 how deep in the wake of the car ahead (for HUD / effects).</summary>
     public double DirtyAir { get; set; }
-    public double Fuel { get; set; } = 100;
+    /// <summary>Race fuel on board (kg; see <see cref="FuelModel"/>).</summary>
+    public double Fuel { get; set; }
+    /// <summary>What it started the race with, and the load the team chose.</summary>
+    public double StartFuel { get; set; }
+    public FuelLoad FuelLoad { get; set; } = FuelLoad.Normal;
+    /// <summary>Kilos a lap at normal pace on this circuit (0 outside the race: no fuel effects).</summary>
+    public double FuelPerLap { get; set; }
+    /// <summary>The race's average load: the weight the car's pace is measured at.</summary>
+    public double FuelReference { get; set; }
+    /// <summary>The supplier's consumption (1 = average; 0.97 burns 3 % less).</summary>
+    public double FuelEfficiency { get; set; } = 1;
+    /// <summary>Lifting and coasting to save fuel.</summary>
+    public bool FuelSave { get; set; }
 
     public bool PitLane { get; set; }
     public int PitStopCount { get; set; }
@@ -254,7 +266,8 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     IReadOnlyDictionary<string, MechanicalFailure>? Failures = null,
     IReadOnlyCollection<string>? HumanTeamIds = null,
     IReadOnlyDictionary<string, CarCrew>? Crew = null,
-    TyreWeekend? Tyres = null)
+    TyreWeekend? Tyres = null,
+    IReadOnlyDictionary<string, double>? FuelEfficiency = null)
 {
     /// <summary>The people behind a car (the average crew when unknown).</summary>
     public CarCrew CrewOf(string carId) => Crew != null && Crew.TryGetValue(carId, out var c) ? c : CarCrew.Average;

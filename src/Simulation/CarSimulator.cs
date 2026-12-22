@@ -231,7 +231,8 @@ public sealed class CarSimulator
 			double noise = carRng.Noise(0.02 * (1.4 - ability.Consistency / 100.0)) * Teams.TraitsOf(car.CarId).Noise;
 			double refKmhHere = _speedKmh.Length > 0 ? SampleLoop(_speedKmh, car.Progress) : _maxKmh;
 			double performance = PerformanceFactor(car, ability, byPosition, refKmhHere, conditions, caution, dt);
-			double effectivePace = Clamp(basePace * performance + noise, 0.75, 1.3);
+			// Race fuel: the weight on board, and lifting to save it.
+			double effectivePace = Clamp(basePace * performance * FuelModel.PaceFactor(car) + noise, 0.75, 1.3);
 			if (car.Limping) effectivePace *= 0.72; // a broken part: crawling back to the pits
 			car.Pace = effectivePace;
 
@@ -245,7 +246,7 @@ public sealed class CarSimulator
 			{
 				double share = dt / RaceOrderCalculator.BaseLapSeconds * trackFactor;
 				TyreModel.Update(car, dt, car.Mode, car.DirtyAir, caution, share, totalLaps, ability.TyreManagement, TyreRelaxScale, TrackWetness,
-					TyreWearOf?.Invoke(car.TyreCompound) ?? 1, TrackTemp);
+					(TyreWearOf?.Invoke(car.TyreCompound) ?? 1) * FuelModel.WearFactor(car), TrackTemp);
 				Drove?.Invoke(car, share);
 			}
 
@@ -318,6 +319,7 @@ public sealed class CarSimulator
 		{
 			if (!desired.TryGetValue(car.CarId, out double want)) continue;
 			double got = applied[car.CarId];
+			if (!TimedSession && !car.InGarage && got > 0) FuelModel.Burn(car, got, safetyCar != null || conditions.Vsc);
 			// Real speed: the profile's reference speed scaled by how far the car actually moved
 			// (pace, safety car, being held up, pit limiter...). Corners now really mean braking.
 			var (refAdvance, refKmh) = reference[car.CarId];

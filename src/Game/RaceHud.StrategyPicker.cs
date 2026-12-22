@@ -15,7 +15,8 @@ namespace DemoRacing.Game;
 public partial class RaceHud
 {
     /// <summary>The player picked the strategies (car id → option) and wants to start.</summary>
-    public event Action<Dictionary<string, StrategyOption>>? StrategyConfirmed;
+    public event Action<Dictionary<string, StrategyOption>, Dictionary<string, FuelLoad>>? StrategyConfirmed;
+    private readonly Dictionary<string, FuelLoad> _pickedFuel = new();
 
     private Control? _picker;
     private Label? _pickerNote;
@@ -28,6 +29,7 @@ public partial class RaceHud
     {
         CloseStrategyPicker();
         _picked.Clear();
+        _pickedFuel.Clear();
         if (cars.Count == 0 || cars.Any(c => !optionsByCar.TryGetValue(c.CarId, out var o) || o.Count == 0)) return;
 
         var dim = new ColorRect { Color = new Color(0, 0, 0, 0.55f), MouseFilter = Control.MouseFilterEnum.Stop, Theme = _root.Theme };
@@ -85,6 +87,37 @@ public partial class RaceHud
                 col.AddChild(button);
             }
             _picked[carId] = options[0];
+
+            // The fuel load: how much it starts with (no refuelling).
+            if (states.TryGetValue(carId, out var st) && st.FuelPerLap > 0)
+            {
+                col.AddChild(Text("GASOLINA DE SALIDA", _bold, 12, Muted));
+                var fuelRow = Box(new HBoxContainer(), 6);
+                var fuelNote = Text(FuelModel.Describe(FuelLoad.Normal), _semi, 13, Muted);
+                fuelNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                fuelNote.CustomMinimumSize = new Vector2(400, 0);
+                var fuelGroup = new ButtonGroup();
+                foreach (var load in new[] { FuelLoad.Short, FuelLoad.Normal, FuelLoad.Safe })
+                {
+                    double kg = FuelModel.LoadFor(load, st.FuelPerLap * st.FuelEfficiency, totalLaps);
+                    var fb = new Button { Text = $"{FuelModel.Name(load).ToUpperInvariant()}\n{kg:0} kg", ToggleMode = true, ButtonGroup = fuelGroup, FocusMode = Control.FocusModeEnum.None,
+                        CustomMinimumSize = new Vector2(0, 54), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                    fb.AddThemeFontOverride("font", _black);
+                    fb.AddThemeFontSizeOverride("font_size", 14);
+                    fb.AddThemeStyleboxOverride("normal", Style(CarbonRow, 6, 0, 0));
+                    fb.AddThemeStyleboxOverride("hover", Style(CarbonRow.Lightened(0.06f), 6, 0, 0));
+                    fb.AddThemeStyleboxOverride("pressed", Style(CarbonRow.Lightened(0.04f), 6, 0, 0, F1Red));
+                    fb.AddThemeStyleboxOverride("hover_pressed", Style(CarbonRow.Lightened(0.08f), 6, 0, 0, F1Red));
+                    fb.ButtonPressed = load == FuelLoad.Normal;
+                    var l = load;
+                    fb.Toggled += on => { if (on) { _pickedFuel[carId] = l; fuelNote.Text = FuelModel.Describe(l); } };
+                    fuelRow.AddChild(fb);
+                }
+                _pickedFuel[carId] = FuelLoad.Normal;
+                col.AddChild(fuelRow);
+                col.AddChild(Text($"Consumo previsto: {st.FuelPerLap * st.FuelEfficiency:0.00} kg por vuelta", _semi, 13, Muted));
+                col.AddChild(fuelNote);
+            }
             columns.AddChild(col);
         }
         inner.AddChild(columns);
@@ -92,8 +125,9 @@ public partial class RaceHud
         var go = Pill("A LA PARRILLA", () =>
         {
             var chosen = new Dictionary<string, StrategyOption>(_picked);
+            var fuel = new Dictionary<string, FuelLoad>(_pickedFuel);
             CloseStrategyPicker();
-            StrategyConfirmed?.Invoke(chosen);
+            StrategyConfirmed?.Invoke(chosen, fuel);
         }, 340);
         go.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         inner.AddChild(go);
@@ -111,8 +145,9 @@ public partial class RaceHud
     {
         if (_picker == null) return;
         var chosen = new Dictionary<string, StrategyOption>(_picked);
+        var fuel = new Dictionary<string, FuelLoad>(_pickedFuel);
         CloseStrategyPicker();
-        StrategyConfirmed?.Invoke(chosen);
+        StrategyConfirmed?.Invoke(chosen, fuel);
     }
 
     private void CloseStrategyPicker()

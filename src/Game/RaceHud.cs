@@ -157,6 +157,8 @@ public partial class RaceHud : CanvasLayer
     public Func<string, EnergyMode?>? EnergyProvider { get; set; }
     /// <summary>The player changed how a car uses its battery.</summary>
     public event Action<string, EnergyMode>? EnergyModeSelected;
+    /// <summary>The player orders a car to save fuel (or to stop saving).</summary>
+    public event Action<string, bool>? FuelSaveSelected;
     /// <summary>Team orders: priority for this car over its teammate (true) or no orders (false).</summary>
     public event Action<string, bool>? PrioritySelected;
 
@@ -203,6 +205,9 @@ public partial class RaceHud : CanvasLayer
         public required ProgressBar Battery;
         public required Label BatteryText;
         public required Button EnergyButton;
+        public HBoxContainer? FuelRow;
+        public Label? FuelText;
+        public Button? FuelButton;
         public required HBoxContainer QualiRow;
         public required Button SetButton;
         public required Button PrepButton;
@@ -659,6 +664,20 @@ public partial class RaceHud : CanvasLayer
         energyRow.AddChild(energyButton);
         b.AddChild(energyRow);
 
+        // Race fuel: what's left against what the race needs, and the order to save it (lift and coast).
+        var fuelRow = Box(new HBoxContainer(), 8);
+        var fuelCaption = Text("GASOLINA", _bold, 15, Muted);
+        fuelCaption.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        fuelRow.AddChild(fuelCaption);
+        var fuelText = Text("", _bold, 15, Colors.White);
+        fuelText.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        fuelText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        fuelRow.AddChild(fuelText);
+        var fuelButton = new Button { Text = "AHORRAR", ToggleMode = true, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(132, 40) };
+        fuelButton.AddThemeFontSizeOverride("font_size", 14);
+        fuelRow.AddChild(fuelButton);
+        b.AddChild(fuelRow);
+
         // Qualifying: which set (new / used) and how to prepare it on the out-lap; tyre temperature on track.
         var qualiRow = Box(new HBoxContainer { Visible = false }, 8);
         Button QualiButton(string text)
@@ -712,6 +731,10 @@ public partial class RaceHud : CanvasLayer
             EnergyRow = energyRow, Battery = battery, BatteryText = batteryText, EnergyButton = energyButton,
             QualiRow = qualiRow, SetButton = setButton, PrepButton = prepButton, TempRow = tempRow, TempBar = tempBar, TempText = tempText, Info = qualiInfo,
         };
+        card.FuelRow = fuelRow;
+        card.FuelText = fuelText;
+        card.FuelButton = fuelButton;
+        fuelButton.Toggled += on => FuelSaveSelected?.Invoke(card.CarId, on);
         BuildQuick(card, v);
         card.Sectors = sectorLabels;
         card.PriorityButton = priority;
@@ -1429,6 +1452,7 @@ public partial class RaceHud : CanvasLayer
         card.ModeCaption.Text = "MODO";
         card.SetupButton.Visible = false;
         card.EnergyRow.Visible = true;
+        if (card.FuelRow != null && card.FuelRow.Visible != car.FuelPerLap > 0) card.FuelRow.Visible = car.FuelPerLap > 0;
         // The qualifying controls (set, out-lap, temperature, "no time for another lap") stay on the card
         // after qualifying when the race follows in the same weekend: hide them (only when shown, so a tap
         // in progress isn't cancelled by toggling them every frame).
@@ -1436,6 +1460,7 @@ public partial class RaceHud : CanvasLayer
         if (card.Info.Visible) card.Info.Visible = false;
         if (card.TempRow.Visible) card.TempRow.Visible = false;
         FillEnergy(card, car);
+        FillFuel(card, car);
         card.Ahead.Text = car.Position == 1 || car.Retired ? "-" : $"+{car.GapToCarAhead:0.0}";
         var behind = ordered.FirstOrDefault(c => c.Position == car.Position + 1);
         card.Behind.Text = behind == null || behind.Retired || car.Retired ? "-" : $"-{behind.GapToCarAhead:0.0}";
@@ -1483,10 +1508,25 @@ public partial class RaceHud : CanvasLayer
         card.EnergyButton.Disabled = !active;
     }
 
+    /// <summary>Fuel left, the margin in laps at the flag, and the "save fuel" order.</summary>
+    private void FillFuel(DriverCard card, RaceCarState car)
+    {
+        if (card.FuelText == null || card.FuelButton == null || car.FuelPerLap <= 0 || _last == null) return;
+        int left = Math.Max(0, _last.TotalLaps - car.Lap + 1);
+        double margin = FuelModel.MarginLaps(car, left);
+        card.FuelText.Text = $"{car.Fuel:0.0} kg · {(margin >= 0 ? "+" : "−")}{Math.Abs(margin):0.0} v";
+        card.FuelText.AddThemeColorOverride("font_color", margin < 0 ? Loss : margin < 0.4 ? Amber : Colors.White);
+        card.FuelButton.SetPressedNoSignal(car.FuelSave);
+        card.FuelButton.Text = car.FuelSave ? "AHORRANDO" : "AHORRAR";
+        bool active = !car.Retired && car.Status != CarStatus.Finished && _last.Status != RaceStatus.Finished;
+        card.FuelButton.Disabled = !active;
+    }
+
     /// <summary>Practice / qualifying: lap times, what the car is doing, tyre choice and garage in / out.</summary>
     private void FillTimedCard(DriverCard card, RaceCarState car, SessionInfo session)
     {
         card.EnergyRow.Visible = false;
+        if (card.FuelRow != null) card.FuelRow.Visible = false;
         bool practice = session.Type == SessionType.Practice;
         card.Title.Text = practice ? "ENTRENAMIENTOS LIBRES" : $"CLASIFICACIÓN · {session.Segment}";
         card.Position.Text = car.BestLap > 0 || car.Eliminated ? $"{car.Position}º" : "–";

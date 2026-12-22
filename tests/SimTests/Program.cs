@@ -67,6 +67,7 @@ if (args.Contains("gridfit"))
 OnlineChecks();
 WeatherChecks();
 CalculatedRaceChecks();
+FuelChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1793,6 +1794,68 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+void FuelChecks()
+{
+    // Race fuel: no refuelling; the load, the weight, the consumption and saving.
+    var bcn = TrackLibrary.Get("barcelona-circuit");
+    Check(FuelModel.PerLap(TrackLibrary.Get("monaco-circuit").SpeedKmh.Average()) < FuelModel.PerLap(bcn.SpeedKmh.Average())
+        && FuelModel.PerLap(bcn.SpeedKmh.Average()) < FuelModel.PerLap(TrackLibrary.Get("brasil-circuit").SpeedKmh.Average()),
+        "a fast circuit burns more fuel a lap than Monaco");
+    (RaceEngine E, Func<RaceSnapshot> Last) Race(uint seed, FuelLoad? load, bool save)
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(seed, bcn.Id, 30, "ferrari", Showers: Array.Empty<Shower>()), bcn);
+        RaceSnapshot? last = null;
+        e.SnapshotPublished += x => last = x;
+        if (load is { } l) { e.SetFuelLoad("ferrari-1", l); e.SetFuelLoad("ferrari-2", l); }
+        if (save) { e.SetFuelSave("ferrari-1", true); e.SetFuelSave("ferrari-2", true); }
+        e.PublishPreview();
+        return (e, () => last!);
+    }
+    var (pe, pl) = Race(11, null, false);
+    var grid = pl().Cars;
+    double need = FuelModel.Need(grid[0].FuelPerLap, 30);
+    var mine = grid.First(c => c.CarId == "ferrari-1");
+    Check(Math.Abs(mine.Fuel - need * 1.015) < 0.5 && grid.Any(c => c.FuelLoad != FuelLoad.Normal), $"each car starts with its team's load (ours {mine.Fuel:0.0} kg for a {need:0.0} kg race; the AI chooses too)");
+    bool setOk = pe.SetFuelLoad("ferrari-1", FuelLoad.Short);
+    pe.PublishPreview();
+    Check(setOk && pl().Cars.First(c => c.CarId == "ferrari-1").Fuel < mine.Fuel && !pe.SetFuelLoad("mercedes-1", FuelLoad.Safe),
+        "the player sets his own cars' load before the start (not the rivals')");
+    var heavy = new RaceCarState { CarId = "x", TeamId = "t", DriverId = "d", Fuel = 100, FuelReference = 50, FuelPerLap = 1.5 };
+    var light = new RaceCarState { CarId = "y", TeamId = "t", DriverId = "d", Fuel = 10, FuelReference = 50, FuelPerLap = 1.5 };
+    Check(FuelModel.PaceFactor(heavy) < 0.99 && FuelModel.PaceFactor(light) > 1.01 && FuelModel.WearFactor(heavy) > FuelModel.WearFactor(light),
+        "a full tank is slower (about 3 hundredths a kilo) and harder on the tyres");
+    var push = new RaceCarState { CarId = "z", TeamId = "t", DriverId = "d", Fuel = 50, FuelPerLap = 1.5, Mode = DriverMode.Push };
+    var saving = new RaceCarState { CarId = "z", TeamId = "t", DriverId = "d", Fuel = 50, FuelPerLap = 1.5, FuelSave = true };
+    FuelModel.Burn(push, 1, false); FuelModel.Burn(saving, 1, false);
+    Check(50 - push.Fuel > 1.55 && 50 - saving.Fuel < 1.35 && FuelModel.PaceFactor(saving) < FuelModel.PaceFactor(new RaceCarState { CarId = "z", TeamId = "t", DriverId = "d", Fuel = 50, FuelPerLap = 1.5 }),
+        "attacking burns more; saving burns less and costs pace");
+
+    // Short and attacking all race without saving: it runs dry. Short and saving: it gets there.
+    var (de, dl) = Race(12, FuelLoad.Short, false);
+    de.SetDriverMode("ferrari-1", DriverMode.Push);
+    de.SetDriverMode("ferrari-2", DriverMode.Push);
+    var radio = new List<string>();
+    de.EventRaised += ev => { if (ev.Type == RaceEventType.TeamRadio && ev.Message.Contains("gasolina")) radio.Add(ev.Message); };
+    de.Start(); de.SimulateToEnd();
+    var dry = dl().Cars.Where(c => c.TeamId == "ferrari").ToList();
+    Check(dry.Any(c => c.Retired && c.Fuel <= 0.01) && radio.Count > 0, $"starting short and attacking without saving, the car runs dry (the engineer warned: «{radio.FirstOrDefault()}»)");
+    var (se, sl) = Race(12, FuelLoad.Short, true);
+    se.Start(); se.SimulateToEnd();
+    Check(sl().Cars.Where(c => c.TeamId == "ferrari").All(c => !(c.Retired && c.Fuel <= 0.01)), "starting short and saving, it reaches the flag");
+    int aiDry = 0;
+    for (uint seed = 20; seed < 24; seed++)
+    {
+        var (ae, al) = Race(seed, null, false);
+        ae.Start(); ae.SimulateToEnd();
+        aiDry += al().Cars.Count(c => c.TeamId != "ferrari" && c.Retired && c.Fuel <= 0.01);
+    }
+    Check(aiDry == 0, "the AI manages its fuel: nobody runs dry");
+    // Simulated: the team looks after the player's fuel.
+    var (ce, cl) = Race(12, FuelLoad.Short, false);
+    ce.SimulateCalculated();
+    Check(cl().Cars.Where(c => c.TeamId == "ferrari").All(c => !(c.Retired && c.Fuel <= 0.01)), "in a simulated race the team saves the player's fuel when it's short");
+}
+
 // "Simular" in a race: the rest of it worked out lap by lap, not run in the background.
 void CalculatedRaceChecks()
 {

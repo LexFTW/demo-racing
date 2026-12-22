@@ -314,6 +314,7 @@ public sealed partial class LocalGameApi
                         CarId = c.CarId, Mode = orders?.Mode ?? DriverMode.Normal, PitRequested = orders?.PitRequested ?? false,
                         Energy = w.Engine.PlayerEnergy(c.CarId) ?? EnergyMode.Balanced, Plan = w.Engine.Strategy(c.CarId)?.ToList(),
                         TyreSets = w.Engine.TyreSets(c.CarId).ToList(), Prep = w.Engine.OutLapPrep(c.CarId),
+                        FuelLoad = c.FuelLoad, FuelSave = w.Engine.PlayerFuelSave(c.CarId) ?? false,
                     };
                 }).ToList(),
             }).ToList();
@@ -357,6 +358,8 @@ public sealed partial class LocalGameApi
                 case "mode" when cmd.Mode is { } m: e.SetDriverMode(cmd.CarId, m); break;
                 case "pit": e.RequestPit(cmd.CarId, cmd.Pit ?? true, cmd.Compound); break;
                 case "energy" when cmd.Energy is { } en: e.SetEnergyMode(cmd.CarId, en); break;
+                case "fuel-load" when cmd.Fuel is { } fl: ok = e.SetFuelLoad(cmd.CarId, fl); break;
+                case "fuel-save": e.SetFuelSave(cmd.CarId, cmd.Save ?? true); break;
                 case "priority": e.SetPriority(cmd.CarId, cmd.Priority ?? true); break;
                 case "giveback": e.GiveBackPosition(cmd.CarId); break;
                 case "strategy" when cmd.Stops != null: e.SetStrategy(cmd.CarId, cmd.Stops); break;

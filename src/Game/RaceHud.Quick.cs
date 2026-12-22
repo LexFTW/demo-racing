@@ -36,6 +36,8 @@ public partial class RaceHud
         public required Control BatteryRow;
         public required ProgressBar Battery;
         public required Label BatteryText;
+        public Label? FuelText;
+        public Button? FuelSave;
     }
 
     private readonly Dictionary<DriverCard, QuickParts> _quick = new();
@@ -130,6 +132,21 @@ public partial class RaceHud
         batteryText.HorizontalAlignment = HorizontalAlignment.Right;
         batteryRow.AddChild(batteryText);
         v.AddChild(batteryRow);
+        // Race fuel and the order to save it.
+        var fuelRow = Box(new HBoxContainer(), 8);
+        fuelRow.AddChild(Text("GASOLINA", _bold, 11, Muted));
+        var fuelText = Text("", _black, 13, Colors.White);
+        fuelText.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        fuelRow.AddChild(fuelText);
+        var fuelSave = Flat("AHORRAR", 12, 30);
+        fuelSave.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        fuelSave.CustomMinimumSize = new Vector2(110, 30);
+        fuelSave.Pressed += () =>
+        {
+            if (_last?.Cars.FirstOrDefault(c => c.CarId == card.CarId) is { } fc) FuelSaveSelected?.Invoke(card.CarId, !fc.FuelSave);
+        };
+        fuelRow.AddChild(fuelSave);
+        batteryRow.AddSibling(fuelRow);
 
         // Practice and qualifying, in the garage: the compound to fit, then the set and out-lap (qualifying)
         // or the set-up (practice).
@@ -200,6 +217,7 @@ public partial class RaceHud
             Panel = panel, Captions = captions, Values = values, Tyre = tyreChip, Modes = modesPanel, Garage = garage, SetRow = setRow, Track = track,
             ModeButtons = modeButtons, Compounds = compounds, Set = set, Prep = prep, Setup = setup, Main = main, More = more,
             TrackText = trackText, TrackBar = trackBar, BatteryRow = batteryRow, Battery = battery, BatteryText = batteryText,
+            FuelText = fuelText, FuelSave = fuelSave,
         };
     }
 
@@ -270,6 +288,20 @@ public partial class RaceHud
             q.Battery.AddThemeStyleboxOverride("fill", Style(energy == EnergyMode.Boost ? new Color("#ff8a00") : energy == EnergyMode.Harvest ? new Color("#2ecc71") : Cyan, 4, 0, 0));
             q.BatteryText.Text = $"{pct:0}%";
             q.BatteryText.AddThemeColorOverride("font_color", pct < 15 ? Loss : Colors.White);
+        }
+        if (q.FuelText != null && q.FuelSave != null)
+        {
+            bool fuel = !timed && car.FuelPerLap > 0;
+            Show(q.FuelText.GetParent<Control>(), fuel);
+            if (fuel && _last != null)
+            {
+                double margin = FuelModel.MarginLaps(car, Math.Max(0, _last.TotalLaps - car.Lap + 1));
+                q.FuelText.Text = $"{car.Fuel:0.0} kg · {(margin >= 0 ? "+" : "−")}{Math.Abs(margin):0.0} v";
+                q.FuelText.AddThemeColorOverride("font_color", margin < 0 ? Loss : margin < 0.4 ? Amber : Colors.White);
+                q.FuelSave.Text = car.FuelSave ? "AHORRANDO" : "AHORRAR";
+                Paint(q.FuelSave, car.FuelSave ? new Color("#2e7d4f") : Segment, Colors.White);
+                q.FuelSave.Disabled = car.Retired || car.Status == CarStatus.Finished || _last.Status == RaceStatus.Finished;
+            }
         }
         if (!timed)
         {

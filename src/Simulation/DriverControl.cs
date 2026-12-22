@@ -27,7 +27,7 @@ public sealed record DriverContext(
 }
 
 /// <summary>A driver's decisions for the next tick.</summary>
-public readonly record struct DriverDecision(DriverMode Mode, bool Pit, TyreCompound NextCompound, EnergyMode Energy = EnergyMode.Balanced);
+public readonly record struct DriverDecision(DriverMode Mode, bool Pit, TyreCompound NextCompound, EnergyMode Energy = EnergyMode.Balanced, bool FuelSave = false);
 
 /// <summary>
 /// The single seam between "who drives" and the simulation: rule-based AI, the player's orders, or later a
@@ -54,7 +54,10 @@ public sealed class AiDriverController : IDriverController
 		else if (c.GapAhead > 3 && c.GapBehind > 3 && c.Car.TyreWear > 0.35) mode = DriverMode.Conserve;
 		if (c.Caution) mode = DriverMode.Normal;
 
-		return new DriverDecision(mode, WantsPit(c), NextCompound(c), ChooseEnergy(c));
+		// Short of fuel: lift and coast until the numbers add up again (and no attacking meanwhile).
+		bool save = FuelModel.SaveNeeded(c.Car, c.LapsRemaining);
+		if (save && mode == DriverMode.Push) mode = DriverMode.Normal;
+		return new DriverDecision(mode, WantsPit(c), NextCompound(c), ChooseEnergy(c), save);
 	}
 
 	/// <summary>
@@ -156,6 +159,8 @@ public sealed class PlayerDriverController : IDriverController
 	public bool PitRequested { get; set; }
 	public TyreCompound? RequestedCompound { get; set; }
 	public EnergyMode Energy { get; set; } = EnergyMode.Balanced;
+	/// <summary>The player's order to save fuel (it stays on until he lifts it).</summary>
+	public bool FuelSave { get; set; }
 	/// <summary>
 	/// The player's strategy (stops in order). With a plan the car boxes on the planned laps for the planned
 	/// tyres instead of when the engineer thinks the tyres are done (except to save a destroyed tyre).
@@ -181,7 +186,7 @@ public sealed class PlayerDriverController : IDriverController
 		var compound = RequestedCompound ?? nextPlanned?.Compound ?? AiDriverController.NextCompound(c);
 		if (dryRule && !WeatherModel.IsWetTyre(compound) && c.Car.PitStopCount == 0 && compound == c.Car.TyreCompound)
 			compound = compound == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
-		return new DriverDecision(c.Caution ? DriverMode.Normal : Mode, pit, compound, c.Caution ? EnergyMode.Harvest : Energy);
+		return new DriverDecision(c.Caution ? DriverMode.Normal : Mode, pit, compound, c.Caution ? EnergyMode.Harvest : Energy, FuelSave);
 	}
 
 	/// <summary>Called by the simulation once the stop has happened.</summary>

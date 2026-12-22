@@ -8,7 +8,7 @@ namespace DemoRacing.Simulation;
 public enum RadioSpeaker { Driver, Engineer }
 
 /// <summary>What answering a radio message does on the pit wall.</summary>
-public enum RadioAction { None, BoxThisLap, StayOut, Push, Normal, Conserve, Harvest, GiveBack, BoxForInters, BoxForDry }
+public enum RadioAction { None, BoxThisLap, StayOut, Push, Normal, Conserve, Harvest, GiveBack, BoxForInters, BoxForDry, SaveFuel, StopSavingFuel }
 
 public sealed record RadioReply(string Label, RadioAction Action);
 
@@ -48,6 +48,7 @@ public sealed class TeamRadio
         public int Mistakes;
         public bool DamageSaid;
         public bool BatterySaid;
+        public bool FuelShortSaid, FuelOkSaid;
         public string? BlueFor;
         public string? YieldFor;
         public bool LastLapSaid, FinishSaid, RetiredSaid, FirstLapSaid;
@@ -345,6 +346,27 @@ public sealed class TeamRadio
                     s.BatterySaid = true;
             }
             if (car.Battery > 0.4) s.BatterySaid = false;
+
+            // Fuel: the engineer does the sums (the order is the player's; nobody saves for him).
+            if (car.FuelPerLap > 0 && car.Lap >= 2)
+            {
+                int left = Math.Max(0, _totalLaps - car.Lap + 1);
+                double margin = FuelModel.MarginLaps(car, left);
+                if (!s.FuelShortSaid && !car.FuelSave && margin < 0.1 && left > 1)
+                {
+                    if (Say(car, now, RadioSpeaker.Engineer, "fuel",
+                        margin < -0.5 ? $"Vamos cortos de gasolina: no llegamos a meta al ritmo de ahora. Hay que ahorrar ya." : "Vamos justos de gasolina. Empieza a levantar antes de frenar.",
+                        true, R("AHORRA GASOLINA", RadioAction.SaveFuel), R("SEGUIMOS", RadioAction.None)))
+                    { s.FuelShortSaid = true; s.FuelOkSaid = false; }
+                }
+                else if (car.FuelSave && !s.FuelOkSaid && margin > 0.8)
+                {
+                    if (Say(car, now, RadioSpeaker.Engineer, "fuel", "Ya tenemos margen de gasolina: puedes dejar de ahorrar.", true,
+                        R("A FONDO", RadioAction.StopSavingFuel), R("SIGUE AHORRANDO", RadioAction.None)))
+                    { s.FuelOkSaid = true; s.FuelShortSaid = false; }
+                }
+                if (margin > 0.6 && !car.FuelSave) s.FuelShortSaid = false;
+            }
 
             // Blue flags.
             if (car.BlueFlag && car.BlueFlagFor != null && car.BlueFlagFor != s.BlueFor && cars.FirstOrDefault(c => c.CarId == car.BlueFlagFor) is { } lapper)

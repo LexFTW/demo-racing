@@ -144,13 +144,14 @@ public partial class RaceController : Node3D
         _hud.PrioritySelected += (id, on) => _engine.SetPriority(id, on);
         _hud.StrategyProvider = id => _engine?.Strategy(id);
         _hud.StrategyChanged += (id, plan) => _engine.SetStrategy(id, plan);
-        _hud.StrategyConfirmed += picks =>
+        _hud.StrategyConfirmed += (picks, fuel) =>
         {
             foreach (var (id, option) in picks)
             {
                 _engine.SetStartingTyre(id, option.Start);
                 _engine.SetStrategy(id, option.Stops);
             }
+            foreach (var (id, load) in fuel) _engine.SetFuelLoad(id, load);
             _engine.Start();
             _hud.SetRunning(true, false);
         };
@@ -174,9 +175,12 @@ public partial class RaceController : Node3D
                 case RadioAction.Conserve: _engine.SetDriverMode(id, DriverMode.Conserve); break;
                 case RadioAction.Harvest: _engine.SetEnergyMode(id, EnergyMode.Harvest); break;
                 case RadioAction.GiveBack: _engine.GiveBackPosition(id); break;
+                case RadioAction.SaveFuel: _engine.SetFuelSave(id, true); break;
+                case RadioAction.StopSavingFuel: _engine.SetFuelSave(id, false); break;
             }
             _hud.SetOrders(_engine.PlayerOrders(id));
         };
+        _hud.FuelSaveSelected += (id, save) => _engine.SetFuelSave(id, save);
         _hud.PitToggled += id =>
         {
             if (_engine.PlayerOrders(id) is { } o) _engine.RequestPit(id, !o.PitRequested);

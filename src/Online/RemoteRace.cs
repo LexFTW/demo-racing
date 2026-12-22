@@ -280,6 +280,21 @@ public sealed class RemoteRace : IRaceSession
         Send(new LiveCommand { CarId = carId, Kind = "energy", Energy = mode });
     }
 
+    public bool SetFuelLoad(string carId, FuelLoad load)
+    {
+        if (!Mine(carId)) return false;
+        Edit(carId).FuelLoad = load;
+        Send(new LiveCommand { CarId = carId, Kind = "fuel-load", Fuel = load });
+        return true;
+    }
+
+    public void SetFuelSave(string carId, bool save)
+    {
+        if (!Mine(carId)) return;
+        Edit(carId).FuelSave = save;
+        Send(new LiveCommand { CarId = carId, Kind = "fuel-save", Save = save });
+    }
+
     public bool GiveBackPosition(string carId)
     {
         if (!Mine(carId)) return false;

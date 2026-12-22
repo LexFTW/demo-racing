@@ -44,6 +44,9 @@ public interface IRaceSession
     void SetDriverMode(string carId, DriverMode mode);
     void RequestPit(string carId, bool request, TyreCompound? compound = null);
     void SetEnergyMode(string carId, EnergyMode mode);
+    /// <summary>The fuel load (before the start) and the order to save fuel.</summary>
+    bool SetFuelLoad(string carId, FuelLoad load);
+    void SetFuelSave(string carId, bool save);
     /// <summary>Team orders: priority for this car over its teammate (false = no orders).</summary>
     void SetPriority(string carId, bool priority);
     /// <summary>A car under investigation gives the place back to the car it hit (the stewards then drop it).</summary>

@@ -84,6 +84,8 @@ public sealed class LiveCarOrders
     public List<PlannedStop>? Plan { get; set; }
     public List<TyreSet>? TyreSets { get; set; }
     public OutLapPrep Prep { get; set; } = OutLapPrep.Normal;
+    public FuelLoad FuelLoad { get; set; } = FuelLoad.Normal;
+    public bool FuelSave { get; set; }
 }
 
 /// <summary>An order from a manager to one of his cars in a live weekend.</summary>
@@ -91,13 +93,16 @@ public sealed class LiveCommand
 {
     public string LeagueTeamId { get; set; } = "";
     public string CarId { get; set; } = "";
-    /// <summary>mode, pit, energy, strategy, start-tyre, send-out, call-in, prep, setup, ping.</summary>
+    /// <summary>mode, pit, energy, fuel-load, fuel-save, strategy, start-tyre, send-out, call-in, prep, setup, ping.</summary>
     public string Kind { get; set; } = "";
     public DriverMode? Mode { get; set; }
     public bool? Pit { get; set; }
     public TyreCompound? Compound { get; set; }
     public bool? NewSet { get; set; }
     public EnergyMode? Energy { get; set; }
+    /// <summary>fuel-load: the load before the start; fuel-save: save fuel on/off.</summary>
+    public FuelLoad? Fuel { get; set; }
+    public bool? Save { get; set; }
     public bool? Priority { get; set; }
     public OutLapPrep? Prep { get; set; }
     public CarSetup? Setup { get; set; }
