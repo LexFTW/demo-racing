@@ -238,6 +238,9 @@ public partial class LeagueScreen
         return stage;
     }
 
+    /// <summary>Wind tunnel hours chosen for the design on screen (wings only).</summary>
+    private int _designTunnel;
+
     /// <summary>
     /// Fábrica, step 2 (after Motorsport Manager 4's build screen): give each department chief a job on the part
     /// (performance or reliability, with what each would bring); pick who leads the build (their boost and
@@ -253,7 +256,7 @@ public partial class LeagueScreen
             foreach (var p in _dev.Projects)
             {
                 var c = Ui.Card(new Color(Ui.Secondary, 0.1f), new Color(Ui.Secondary, 0.5f), 14, 6);
-                c.AddChild(Ui.Label($"⚙ {PartName(p.Type)}  +{p.MinGain}/+{p.MaxGain}  ·  {(p.DaysLeft <= 1 ? "llega mañana" : $"{p.DaysLeft} días")}{(p.LeadName != null ? $"  ·  {p.LeadName}" : "")}", 18, Ui.Text, Ui.Bold));
+                c.AddChild(Ui.Label($"⚙ {PartName(p.Type)}  +{p.MinGain}/+{p.MaxGain}  ·  {(p.DaysLeft <= 1 ? "llega mañana" : $"{p.DaysLeft} días")}{(p.LeadName != null ? $"  ·  {p.LeadName}" : "")}{(p.TunnelHours > 0 ? $"  ·  {p.TunnelHours} h túnel" : "")}", 18, Ui.Text, Ui.Bold));
                 works.AddChild(c);
             }
         }
@@ -292,7 +295,12 @@ public partial class LeagueScreen
         if (_designLead != null && team.All(d => d.Id != _designLead)) _designLead = team.FirstOrDefault()?.Id;
         string dept = CarDevelopment.Department(_designType);
         int facilityLevel = _dev.Facilities.GetValueOrDefault(Eras.For(dept).ToString(), 1);
-        var forecast = CarDevelopment.Forecast(_designType, _designApproach, team, _designFocus, _designLead, CurrentEra, facilityLevel);
+        // The wings can be validated in the wind tunnel first (hours from the team's bank).
+        bool tunnel = CarDevelopment.UsesTunnel(_designType);
+        int bank = (int)Math.Floor(_dev.TunnelHours);
+        if (!tunnel || _designTunnel > bank) _designTunnel = tunnel ? Math.Min(_designTunnel, bank / CarDevelopment.TunnelStep * CarDevelopment.TunnelStep) : 0;
+        var forecast = CarDevelopment.WithTunnel(CarDevelopment.Forecast(_designType, _designApproach, team, _designFocus, _designLead, CurrentEra, facilityLevel),
+            _designTunnel, _dev.Facilities.GetValueOrDefault(nameof(Facility.WindTunnel), 1));
 
         var row = Ui.HBox(16, _body);
         var left = Ui.Expand(Ui.VBox(12));
@@ -390,6 +398,22 @@ public partial class LeagueScreen
             chip.CustomMinimumSize = new Vector2(0, 50);
             units.AddChild(Ui.Expand(chip));
         }
+        if (tunnel)
+        {
+            var th = Ui.HBox(8, sv);
+            th.AddChild(Ui.Expand(Ui.Label($"TÚNEL DE VIENTO · {_dev.TunnelHours:0} h disponibles", 14, Ui.TextMuted, Ui.Bold)));
+            th.AddChild(Ui.Label($"+{_dev.TunnelNext:0} h tras el próximo GP", 14, Ui.TextMuted));
+            var hours = Ui.HBox(8, sv);
+            foreach (int h in new[] { 0, 5, 10, 15, 20, 30 })
+            {
+                int hh = h;
+                var chip = Ui.Chip(h == 0 ? "SIN TÚNEL" : $"{h} H", h == _designTunnel, () => { _designTunnel = hh; Build(); });
+                chip.Disabled = h > bank;
+                chip.CustomMinimumSize = new Vector2(0, 48);
+                hours.AddChild(Ui.Expand(chip));
+            }
+            sv.AddChild(Ui.Paragraph("Validar el alerón en el túnel acerca lo previsto a lo que dará en pista: sube el mínimo y baja el riesgo de que no correlacione. El reglamento da más horas cuanto peor vas en constructores.", 14, Ui.TextMuted));
+        }
         int bestNow = _dev.Parts.Where(p => p.Type == _designType.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
         var res = Ui.HBox(16, sv);
         var gv = Ui.Expand(Ui.VBox(0));
@@ -447,6 +471,7 @@ public partial class LeagueScreen
             {
                 Type = _designType.ToString(), Approach = _designApproach.ToString(), Units = _designUnits,
                 Focus = _designFocus.ToDictionary(x => x.Key, x => x.Value.ToString()), LeadId = _designLead,
+                TunnelHours = _designTunnel,
             });
             _factoryHow = false;
             DevAction(call, $"{CarDevelopment.Name(_designType)} en fábrica");

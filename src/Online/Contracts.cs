@@ -191,6 +191,8 @@ public sealed class LeagueTeamResponse
     public PreseasonPlan? Preseason { get; set; }
     /// <summary>The fuel company the team has signed with (null = the standard fuel, see <see cref="FuelSuppliers"/>).</summary>
     public string? FuelSupplier { get; set; }
+    /// <summary>Wind tunnel hours in the bank (granted each Grand Prix by the sliding scale).</summary>
+    public double TunnelHours { get; set; } = 16;
     public string Id { get; set; } = "";
     public string LeagueId { get; set; } = "";
     public string TeamId { get; set; } = "";
@@ -970,6 +972,8 @@ public sealed class DesignProjectResponse
     public double Worse { get; set; }
     /// <summary>Who led the build.</summary>
     public string? LeadName { get; set; }
+    /// <summary>Wind tunnel hours it used.</summary>
+    public int TunnelHours { get; set; }
 }
 
 /// <summary>One car of the grid as the race needs it: its stats and the parts that can break.</summary>
@@ -1016,6 +1020,9 @@ public sealed class DevelopmentResponse
     /// <summary>The era's budget cap (0 = none).</summary>
     public long BudgetCap { get; set; }
     public int MaxProjects { get; set; } = 2;
+    /// <summary>Wind tunnel hours in the bank, and what the next Grand Prix will add by the sliding scale.</summary>
+    public double TunnelHours { get; set; }
+    public double TunnelNext { get; set; }
     public long Cash { get; set; }
     public Dictionary<string, long> Prep { get; set; } = new();
     public string EraId { get; set; } = "";
@@ -1031,6 +1038,8 @@ public sealed class DesignRequest
     public Dictionary<string, string>? Focus { get; set; }
     /// <summary>The designer leading the build (league staff id); none = the team's best leader.</summary>
     public string? LeadId { get; set; }
+    /// <summary>Wind tunnel hours to validate it (wings only; up to <see cref="Domain.CarDevelopment.TunnelMaxPerDesign"/>).</summary>
+    public int TunnelHours { get; set; }
 }
 
 /// <summary>A department chief as a designer: the skills a design draws on.</summary>

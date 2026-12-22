@@ -111,6 +111,8 @@ public sealed partial class LocalGameApi
             SeasonSpent = team.SeasonSpent,
             BudgetCap = era.BudgetCap,
             MaxProjects = MaxProjectsOf(team),
+            TunnelHours = Math.Round(team.TunnelHours, 1),
+            TunnelNext = Math.Round(TunnelGrantOf(team), 1),
             Prep = new Dictionary<string, long>(team.Prep),
             EraId = era.Id,
             NextEraId = league.NextEraId,
@@ -192,7 +194,7 @@ public sealed partial class LocalGameApi
                 if (Enum.TryParse<CarDevelopment.DesignFocus>(f, out var df)) focus[id] = df;
                 else return Done(Invalid<DevelopmentResponse>("Enfoque de diseñador desconocido"));
         }
-        var r = Design(team!, type, approach, units, focus, req.LeadId);
+        var r = Design(team!, type, approach, units, focus, req.LeadId, req.TunnelHours);
         if (r != null) return Done(Conflict<DevelopmentResponse>(r));
         Commit();
         Publish(leagueId, "DesignStarted", new { leagueTeamId, type = req.Type });
@@ -201,8 +203,11 @@ public sealed partial class LocalGameApi
 
     /// <summary>Starts a design (error message, or null when started).</summary>
     private string? Design(LeagueTeamResponse team, CarPartType type, DesignApproach approach, int units,
-        IReadOnlyDictionary<string, CarDevelopment.DesignFocus>? focus = null, string? leadId = null)
+        IReadOnlyDictionary<string, CarDevelopment.DesignFocus>? focus = null, string? leadId = null, int tunnelHours = 0)
     {
+        if (tunnelHours < 0 || tunnelHours > CarDevelopment.TunnelMaxPerDesign) return $"Entre 0 y {CarDevelopment.TunnelMaxPerDesign} horas de túnel por diseño";
+        if (tunnelHours > 0 && !CarDevelopment.UsesTunnel(type)) return "El túnel de viento solo sirve para los alerones";
+        if (tunnelHours > team.TunnelHours + 1e-9) return $"Solo te quedan {team.TunnelHours:0} horas de túnel";
         EnsureParts(team);
         var mine = _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id).ToList();
         int maxProjects = MaxProjectsOf(team);
@@ -216,10 +221,12 @@ public sealed partial class LocalGameApi
         var plan = designers.ToDictionary(d => d.Id, d => focus != null && focus.TryGetValue(d.Id, out var f) ? f : auto.Focus[d.Id]);
         if (leadId != null && designers.All(d => d.Id != leadId)) return "Ese diseñador no está en tu equipo técnico";
         string? lead = leadId ?? auto.Lead;
-        var forecast = CarDevelopment.Forecast(type, approach, designers, plan, lead, era, Level(team, Eras.For(CarDevelopment.Department(type))));
+        var forecast = CarDevelopment.WithTunnel(CarDevelopment.Forecast(type, approach, designers, plan, lead, era, Level(team, Eras.For(CarDevelopment.Department(type)))),
+            tunnelHours, Level(team, Facility.WindTunnel));
         string id = NewId();
         var (gain, rel) = CarDevelopment.Outcome(forecast, Roll(id + "design"));
         Spend(team, cost);
+        team.TunnelHours -= tunnelHours;
         _s.Projects.Add(new StoredProject
         {
             Gain = gain,
@@ -230,9 +237,28 @@ public sealed partial class LocalGameApi
                 DaysLeft = CarDevelopment.Spec(approach).Days, MinGain = forecast.MinGain, MaxGain = forecast.MaxGain, Cost = cost,
                 Reliability = forecast.Reliability, Better = forecast.Better, Worse = forecast.Worse,
                 LeadName = designers.FirstOrDefault(d => d.Id == lead)?.Name,
+                TunnelHours = tunnelHours,
             },
         });
         return null;
+    }
+
+    /// <summary>The tunnel hours the next Grand Prix gives this team (by its place in the constructors').</summary>
+    private double TunnelGrantOf(LeagueTeamResponse team)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == team.LeagueId);
+        if (league == null) return CarDevelopment.TunnelBase;
+        var table = BuildSeason(league).Teams;
+        bool raced = RacesOf(league.Id).Any(r => r.Season == league.SeasonNumber);
+        int place = raced ? table.FirstOrDefault(t => t.Id == team.TeamId)?.Position ?? 0 : 0;
+        return CarDevelopment.TunnelGrant(place, table.Count);
+    }
+
+    /// <summary>After each Grand Prix every team gets its tunnel hours (the leaders fewer, the last more), up to the bank's limit.</summary>
+    private void GrantTunnelHours(LeagueResponse league)
+    {
+        foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
+            team.TunnelHours = Math.Min(CarDevelopment.TunnelBank, team.TunnelHours + TunnelGrantOf(team));
     }
 
     public Task<ApiResult<DevelopmentResponse>> FitPart(string leagueId, string leagueTeamId, string partId, int slot)
@@ -312,7 +338,11 @@ public sealed partial class LocalGameApi
         int done = _s.Races.Count(r => r.LeagueId == leagueId);
         long budget = Math.Min(Funds(team), CapLeft(team));
         if (CarDevelopment.AiPick(best, busy, budget, Roll(team.Id + "ai" + done + busy.Count), a => DesignCost(team, a, 2), risk) is { } pick)
-            Design(team, pick.Type, pick.Approach, pick.Units);
+        {
+            // The wings go through the tunnel with what the bank allows (in steps of five hours).
+            int hours = CarDevelopment.UsesTunnel(pick.Type) ? (int)Math.Min(20, team.TunnelHours) / CarDevelopment.TunnelStep * CarDevelopment.TunnelStep : 0;
+            Design(team, pick.Type, pick.Approach, pick.Units, tunnelHours: hours);
+        }
     }
 
     // ---------- Facilities ----------

@@ -69,6 +69,7 @@ WeatherChecks();
 CalculatedRaceChecks();
 FuelChecks();
 FuelSupplierChecks();
+TunnelChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1795,6 +1796,41 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+void TunnelChecks()
+{
+    // Wind tunnel hours: the sliding scale, what they do to a wing's forecast, and the correlation when it's built.
+    Check(CarDevelopment.TunnelGrant(1, 11) < CarDevelopment.TunnelGrant(6, 11) && CarDevelopment.TunnelGrant(6, 11) < CarDevelopment.TunnelGrant(11, 11)
+        && Math.Abs(CarDevelopment.TunnelGrant(1, 11) - 0.7 * CarDevelopment.TunnelBase) < 1e-9 && Math.Abs(CarDevelopment.TunnelGrant(11, 11) - 1.15 * CarDevelopment.TunnelBase) < 1e-9,
+        "the leader gets 70 % of the tunnel hours, the last 115 %");
+    var f = new CarDevelopment.DesignForecast(2, 8, 0.85, 0, 0.2, 0.3);
+    var t = CarDevelopment.WithTunnel(f, 30, 3);
+    Check(t.MinGain > f.MinGain && t.MaxGain == f.MaxGain && t.Worse < f.Worse && t.Better > f.Better && CarDevelopment.WithTunnel(f, 30, 5).MinGain >= t.MinGain,
+        $"tunnel hours tighten a wing's forecast (+{f.MinGain}..+{f.MaxGain}, {f.Worse:P0} worse → +{t.MinGain}..+{t.MaxGain}, {t.Worse:P0} worse); a better tunnel more");
+
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-tunnel", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Túnel", MaxPlayers = 2, OwnerId = me.UserId, AuctionDays = 2, StaffDays = 1 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    var dev = api.GetDevelopment(league.Id, team.Id).Result.Value!;
+    Check(dev.TunnelHours >= 16, $"every team starts with tunnel hours ({dev.TunnelHours:0} h)");
+    Check(api.StartDesign(league.Id, team.Id, new DesignRequest { Type = "Engine", Approach = "Balanced", Units = 1, TunnelHours = 10 }).Result.IsFailure
+        && api.StartDesign(league.Id, team.Id, new DesignRequest { Type = "FrontWing", Approach = "Balanced", Units = 1, TunnelHours = 60 }).Result.IsFailure,
+        "the tunnel is for the wings, and no more hours than the bank");
+    var started = api.StartDesign(league.Id, team.Id, new DesignRequest { Type = "FrontWing", Approach = "Balanced", Units = 1, TunnelHours = 10 }).Result;
+    Check(started.IsSuccess && Math.Abs(started.Value!.TunnelHours - (dev.TunnelHours - 10)) < 1e-6 && started.Value.Projects.Any(p => p.Type == "FrontWing" && p.TunnelHours == 10),
+        "a wing designed with tunnel hours spends them from the bank");
+    for (int i = 0; i < 40 && api.GetSeason(league.Id).Result.Value!.Races.Count(r => r.Season == 1) < 2; i++) now = now.AddDays(1);
+    var built = api.GetMessages(league.Id, team.Id).Result.Value!.FirstOrDefault(m => m.Subject.StartsWith("Pieza lista") && m.Body.Contains("Correlación túnel–pista"));
+    Check(built != null && built.Body.Contains("10 h de túnel"), $"when the wing is built the team hears how it correlated («{built?.Body}»)");
+    var teams = api.Snapshot.LeagueTeams.Where(x => x.LeagueId == league.Id).ToList();
+    var table = api.GetSeason(league.Id).Result.Value!;
+    Check(teams.All(x => x.TunnelHours <= CarDevelopment.TunnelBank) && teams.Any(x => x.TunnelHours > 16), "after each Grand Prix the teams get more hours (up to the bank's limit)");
+}
+
 void FuelSupplierChecks()
 {
     var now = new DateTime(2027, 3, 1, 9, 0, 0);

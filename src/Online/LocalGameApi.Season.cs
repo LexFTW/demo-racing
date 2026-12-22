@@ -136,6 +136,7 @@ public sealed partial class LocalGameApi
         _s.Races.Add(report);
         // The engineers analyse the car against the grid before the factories move on.
         AnalyseRace(league, next, req.TrackId, classification);
+        GrantTunnelHours(league);
         AwardExperience(league, classification);
         // Form eases back after every race; then the people in each team have their say about it.
         EaseForm(leagueId);

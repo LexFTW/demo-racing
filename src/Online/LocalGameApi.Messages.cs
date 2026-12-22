@@ -139,10 +139,22 @@ public sealed partial class LocalGameApi
         foreach (var old in notices.Take(Math.Max(0, notices.Count - MaxNotices))) _s.Messages.Remove(old);
     }
 
-    private void NotifyPartBuilt(LeagueTeamResponse team, string name, int units, int gain) =>
+    /// <summary>A part is built: what it gives against what was forecast (for the wings, how the tunnel correlated with the track).</summary>
+    private void NotifyPartBuilt(LeagueTeamResponse team, string name, int units, int gain, DesignProjectResponse? design = null)
+    {
+        string verdict = "";
+        if (design != null)
+        {
+            string how = CarDevelopment.Correlation(gain, design.MinGain, design.MaxGain);
+            bool aero = Enum.TryParse<CarPartType>(design.Type, out var t) && CarDevelopment.UsesTunnel(t);
+            verdict = aero
+                ? $" Correlación túnel–pista: {how} (esperábamos de +{design.MinGain} a +{design.MaxGain}{(design.TunnelHours > 0 ? $", con {design.TunnelHours} h de túnel" : ", sin horas de túnel")})."
+                : $" Ha salido {how} (de +{design.MinGain} a +{design.MaxGain}).";
+        }
         Notify(team, "chief", "Departamento de diseño", $"Pieza lista: {name}",
-            $"Ha salido de fábrica {(units == 1 ? "una unidad" : $"{units} unidades")} de {name}, con +{gain} de rendimiento sobre la mejor que tenías. Ya puedes montarla en el coche.",
+            $"Ha salido de fábrica {(units == 1 ? "una unidad" : $"{units} unidades")} de {name}, con +{gain} de rendimiento sobre la mejor que tenías.{verdict} Ya puedes montarla en el coche.",
             "cars");
+    }
 
     private void NotifyWorksDone(LeagueTeamResponse team, Facility facility, int level) =>
         Notify(team, "hq", "Obras de la sede", $"Obras terminadas: {Eras.Name(facility)}",

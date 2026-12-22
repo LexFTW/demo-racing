@@ -166,6 +166,42 @@ public static class CarDevelopment
         return (focus, lead?.Id);
     }
 
+    // ---------- Wind tunnel ----------
+
+    /// <summary>The most tunnel hours one design can use, and the most a team can bank.</summary>
+    public const int TunnelMaxPerDesign = 30, TunnelBank = 40, TunnelStep = 5;
+    /// <summary>Hours the rules give each team per Grand Prix before the sliding scale.</summary>
+    public const double TunnelBase = 8;
+
+    /// <summary>Only the aerodynamic parts (the wings) are tested in the wind tunnel.</summary>
+    public static bool UsesTunnel(CarPartType p) => Department(p) == "AERO";
+
+    /// <summary>
+    /// The sliding scale (as F1's aerodynamic testing restrictions): the leader of the constructors' gets 70 %
+    /// of the base hours each Grand Prix, the last 115 %, everyone in between in proportion (100 % with no
+    /// standings yet).
+    /// </summary>
+    public static double TunnelGrant(int place, int teams) =>
+        place <= 0 || teams <= 1 ? TunnelBase : TunnelBase * (0.70 + 0.45 * (place - 1) / (teams - 1.0));
+
+    /// <summary>
+    /// Tunnel hours on a design: the part is validated before it's built, so the forecast tightens (the bottom
+    /// of the range comes up, the odds of a part that doesn't correlate fall, of one that beats it rise). A better
+    /// tunnel gets more out of each hour (level 1: 90 %, level 5: 130 %).
+    /// </summary>
+    public static DesignForecast WithTunnel(DesignForecast f, int hours, int tunnelLevel)
+    {
+        if (hours <= 0) return f;
+        double q = Math.Clamp(hours / (double)TunnelMaxPerDesign, 0, 1) * (0.8 + 0.1 * Math.Clamp(tunnelLevel, 1, 5));
+        int min = Math.Min(f.MaxGain, f.MinGain + (int)Math.Round((f.MaxGain - f.MinGain) * 0.5 * q));
+        return f with { MinGain = min, Worse = f.Worse * Math.Max(0.2, 1 - 0.6 * q), Better = Math.Min(0.6, f.Better + 0.1 * q) };
+    }
+
+    /// <summary>How the built part compares with what was forecast (for the tunnel-to-track correlation).</summary>
+    public static string Correlation(int gain, int min, int max) =>
+        gain > max ? "por encima de lo previsto" : gain >= max && max > min ? "en lo más alto de lo previsto"
+        : gain < min ? "por debajo de lo previsto" : gain == min && max > min ? "en lo más bajo de lo previsto" : "dentro de lo previsto";
+
     /// <summary>
     /// The design's result, rolled when it starts (<paramref name="roll"/> 0..1) and revealed when it is built:
     /// better than expected (top of the range, maybe one more), as expected, or worse (bottom, maybe one less).

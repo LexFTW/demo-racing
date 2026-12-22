@@ -90,6 +90,8 @@ public sealed partial class LocalGameApi
     /// <summary>The season's racing part starts on <paramref name="day"/>: its race days from there.</summary>
     private void EnterSeason(LeagueResponse league, int day)
     {
+        // A new season: every team starts it with at least 16 tunnel hours.
+        foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == league.Id)) t.TunnelHours = Math.Max(t.TunnelHours, 16);
         // The preseason closes: the rest of the test runs; the launch and the board's advance are paid.
         if (league.Status == LeagueStatus.Preseason) SettlePreseason(league);
         league.Status = LeagueStatus.Season;
@@ -179,7 +181,7 @@ public sealed partial class LocalGameApi
                         Reliability = Math.Min(0.98, project.Reliability + Eras.TestTrackReliability(Level(team, Facility.TestTrack), Eras.Get(league.EraId))),
                     });
                 Publish(league.Id, "PartsBuilt", new { leagueTeamId = team.Id, parts = new[] { $"{partName} (+{project.Gain})" } });
-                NotifyPartBuilt(team, partName, project.Public.Units, project.Gain);
+                NotifyPartBuilt(team, partName, project.Public.Units, project.Gain, project.Public);
             }
             if (team.Works is { } works && --works.DaysLeft <= 0)
             {
