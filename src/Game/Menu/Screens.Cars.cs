@@ -25,10 +25,6 @@ public partial class LeagueScreen
 
     private Era CurrentEra => Eras.Get(_league?.EraId);
 
-    /// <summary>Every car's pace on the next circuit in this era (relative to the grid's average car).</summary>
-    private Dictionary<string, double> GridPace(Dictionary<CarStat, double> weights) =>
-        CarDevelopment.GridPace(_cars.Select(c => (c.CarId, (IReadOnlyDictionary<CarStat, double>)StatsOf(c), c.SimulatorLevel)).ToList(), weights, CurrentEra);
-
     private static Dictionary<CarStat, double> StatsOf(LeagueCarResponse car) =>
         CarDevelopment.Stats.ToDictionary(s => s, s => car.Stats.TryGetValue(s.ToString(), out var v) ? v : 0);
 

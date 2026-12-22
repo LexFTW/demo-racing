@@ -295,18 +295,16 @@ public partial class LeagueScreen
         v.AddChild(Ui.Paragraph("El salario sale de la nómina de pilotos, repartido entre las carreras. Los contratos se renuevan en la ventana de contratos, al acabar la temporada.", 18, Ui.TextMuted));
     }
 
-    /// <summary>The driver's car: pace against the grid, failure risk and the six parts, with a link to the garage.</summary>
+    /// <summary>The driver's car: condition, failure risk and the six parts, with a link to the garage.</summary>
     private void CarTab(VBoxContainer v, LeagueTeamResponse mine, int slot)
     {
         var car = _cars.FirstOrDefault(c => c.LeagueTeamId == mine.Id && c.Slot == slot);
         if (car == null || _dev == null) { v.AddChild(Ui.Paragraph("Sin coche asignado.", 22, Ui.TextMuted)); return; }
-        double delta = (GridPace(CarDevelopment.EraWeights(Domain.Track.TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra))[car.CarId] - 1) * 100;
         double fail = CarDevelopment.CarFailureChance(_dev.Parts.Where(p => p.FittedTo == slot)
             .Select(p => new CarDevelopment.FittedPart(Enum.Parse<CarPartType>(p.Type), p.Performance, p.Reliability, p.Condition)));
         var tiles = Ui.HBox(12, v);
         var fitted = _dev.Parts.Where(p => p.FittedTo == slot).ToList();
         tiles.AddChild(StatTile($"Estado medio · coche {slot}", fitted.Count == 0 ? "—" : $"{fitted.Average(p => p.Condition):P0}"));
-        tiles.AddChild(StatTile("Ritmo frente a la parrilla", $"{(delta >= 0 ? "+" : "")}{delta:0.00} %"));
         tiles.AddChild(StatTile("Riesgo de avería", $"{fail:P0}"));
         foreach (var t in CarDevelopment.Parts)
         {

@@ -64,7 +64,6 @@ public partial class LeagueScreen
 
         // Top left: the two cars.
         var weights = CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra);
-        var paces = GridPace(weights);
         var top = Ui.HBox(10);
         top.SetAnchorsPreset(LayoutPreset.TopLeft);
         top.Position = new Vector2(8, 8);
@@ -72,14 +71,14 @@ public partial class LeagueScreen
         foreach (var c in _cars.Where(c => c.LeagueTeamId == mine.Id).OrderBy(c => c.Slot))
         {
             string dn = mine.DriverIds.Count >= c.Slot ? DriverName(mine.DriverIds[c.Slot - 1]) : "sin piloto";
-            double delta = (paces[c.CarId] - 1) * 100;
-            var chip = Ui.Chip($"COCHE {c.Slot} · {dn.ToUpperInvariant()}   {(delta >= 0 ? "+" : "")}{delta:0.00} %", c.Slot == _carSlot, () => Rebuild(() => _carSlot = c.Slot));
+            var chip = Ui.Chip($"COCHE {c.Slot} · {dn.ToUpperInvariant()}", c.Slot == _carSlot, () => Rebuild(() => _carSlot = c.Slot));
             chip.CustomMinimumSize = new Vector2(0, 60);
             top.AddChild(chip);
         }
 
         // Bottom left: the car's stats against what the next circuit asks for, and its failure risk.
-        double statMax = Math.Max(15, _cars.SelectMany(c => c.Stats.Values).DefaultIfEmpty(0).Max());
+        // Scaled on our own cars: the rivals' numbers aren't known (they show in the test and the races).
+        double statMax = Math.Max(15, _cars.Where(c => c.LeagueTeamId == mine.Id).SelectMany(c => c.Stats.Values).DefaultIfEmpty(0).Max());
         var info = Ui.Card(new Color(0.06f, 0.07f, 0.1f, 0.9f), Ui.Border, 18, 12);
         info.SetAnchorsPreset(LayoutPreset.BottomLeft);
         info.GrowVertical = GrowDirection.Begin;

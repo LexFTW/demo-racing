@@ -838,7 +838,7 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
         - **Habilidades:** barras de 20 segmentos (`SegmentBar`) con el potencial en contorno, y los puntos fuertes y el mejorable.
         - **Temporada:** puesto en el Mundial, puntos, victorias, podios y abandonos, y el resultado de cada GP.
         - **Contrato:** salario por temporada (una quinta parte de su valor) y por carrera, valor de mercado, fichaje, duración e ingeniero de pista.
-        - **Coche:** estado medio, ritmo frente a la parrilla, riesgo de avería, las seis piezas y un acceso al garaje con ese coche.
+        - **Coche:** estado medio, riesgo de avería, las seis piezas y un acceso al garaje con ese coche.
     - **Personal:** un organigrama: cada piloto (foto con el color del equipo) con su ingeniero de pista y la química entre ellos y lo que aporta (zona de reglaje, lluvia, ritmo); debajo los tres jefes con su efecto en el desgaste y el pit crew con su parada limpia y su cansancio. Los puestos vacíos abren el Mercado filtrado por ese rol. Cada miembro enseña sus rasgos; el botón **i** abre su ficha (atributos, rasgos explicados, química o tiempo de parada). Debajo, las **decisiones del fin de semana** (ver Personal en pista).
     - **Subasta de pilotos** (`BuildAuctionStage`, solo en la etapa inicial, con un aviso arriba y sin barra inferior):
       - Arriba, una sola barra: la ronda (RONDA 3/4 · nombre, cuatro segmentos de progreso y la cuenta atrás), el presupuesto libre (y lo comprometido en pujas), la ayuda «?» y, en ligas locales, CERRAR RONDA. Debajo, filtros: **En subasta** (por defecto), **Mis pujas**, **En disputa** y **Fichados** (los que no tienen ninguno se ocultan). A la derecha de los filtros, un botón con icono que alterna entre tarjetas y lista (muestra el icono de la otra vista): la lista es una fila fina por piloto (foto pequeña, nombre o código, país · edad, estado y media) para ver toda la subasta de un vistazo; la elección se guarda en el dispositivo (`user://ui_prefs.cfg`).
@@ -1038,7 +1038,7 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
   - En carrera, el coche con la avería suele volver renqueando a su garaje y abandona, sin bandera amarilla; una de cada cuatro veces se para en la pista y dirección de carrera actúa como en un accidente (casi siempre VSC).
   - La pieza rota vuelve muy dañada. **REPARAR** la deja nueva por 400 K.
 - **IA**: los equipos de la IA diseñan desde la pretemporada (un diseño a la vez, normalmente equilibrado y para la pieza más atrasada), montan sus mejores piezas en los dos coches y reparan las muy gastadas.
-- En la página Coches ves lo que pide el próximo circuito, el ritmo previsto de cada coche frente a la media de la parrilla, el riesgo de avería y una tabla con los 22 coches.
+- En la página Coches ves lo que pide el próximo circuito frente a las estadísticas de tus coches y su riesgo de avería. El ritmo frente a los rivales no se muestra: se descubre en el test de pretemporada y en las carreras.
 - Endpoints: `GET /leagues/{id}/cars` y `GET|POST /league-teams/{leagueId}/{leagueTeamId}/development` (`/designs`, `/parts/{id}/fit` y `/parts/{id}/repair`).
 
 ### Progresión de los pilotos (como en Motorsport Manager)
