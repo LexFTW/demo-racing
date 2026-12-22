@@ -6,6 +6,7 @@ import json, pathlib
 def form(target, stat, amount): return {"type": "form", "target": target, "stat": stat, "amount": amount}
 def money(amount): return {"type": "money", "amount": amount}
 def repair(): return {"type": "repair"}
+def design(days): return {"type": "design", "amount": days}
 def opt(id, label, reply, effects, default=False): return {"id": id, "label": label, "reply": reply, "default": default, "effects": effects}
 
 T = [
@@ -87,6 +88,49 @@ T = [
          opt("braking", "Trabajar la frenada (200 k $)", "«Nos ponemos con ello.»", [money(-200000), form("both", "braking", 1)]),
          opt("tyres", "Trabajar los neumáticos (200 k $)", "«Nos ponemos con ello.»", [money(-200000), form("both", "tyreManagement", 1)]),
          opt("nothing", "Seguir como estamos", "«De acuerdo.»", [], default=True),
+       ]),
+]
+
+T += [
+  # ---------- After the Grand Prix, from the engineers' report ----------
+  dict(id="post_weak_stat", kind="post", sender="chief", trigger="weak_stat", weight=1.4, cooldown=3,
+       subject="Perdemos en {stat}",
+       body="«Los datos de {track} son claros: en {stat} estamos por detrás de la parrilla, y es justo lo que más contaba. Podemos meter horas extra en la fábrica para que los diseños lleguen antes.»",
+       options=[
+         opt("rush", "Horas extra en la fábrica (400 k $)", "«Nos ponemos ya. Los diseños llegarán antes.»", [money(-400000), design(2)]),
+         opt("drivers", "Que los pilotos lo compensen en el simulador (200 k $)", "«Les prepararemos un programa específico.»", [money(-200000), form("both", "pace", 1)]),
+         opt("plan", "Seguir con el plan de desarrollo", "«De acuerdo. Seguimos como estaba previsto.»", [], default=True),
+       ]),
+  dict(id="post_beaten_quali", kind="post", sender="driver", trigger="beaten_quali", weight=1.3, cooldown=3,
+       subject="«Quiero ver los datos de {teammate}»",
+       body="«Salir {position}.º en {track} mientras {teammate} va tan por delante no es normal. Quiero ver su telemetría y su reglaje de clasificación.»",
+       options=[
+         opt("share", "Compartirle los datos de {teammate}", "«Gracias. Ya veo dónde pierdo.»", [form("driver", "pace", 2), form("teammate", "consistency", -1)]),
+         opt("sim", "Sesión de clasificación en el simulador (150 k $)", "«Perfecto, la vuelta a una vuelta es lo que me falta.»", [money(-150000), form("driver", "pace", 1), form("driver", "consistency", 1)]),
+         opt("no", "«Cada uno trabaja lo suyo»", "«Vale. Lo sacaré yo solo.»", [form("driver", "consistency", -1)], default=True),
+       ]),
+  dict(id="post_mistakes", kind="post", sender="engineer", trigger="many_mistakes", weight=1.2, cooldown=2,
+       subject="{position} errores de {driver} en {track}",
+       body="«{driver} se ha salido de la trazada demasiadas veces ({position} errores). Nos ha costado tiempo y neumáticos. ¿Cómo lo enfocamos?»",
+       options=[
+         opt("coach", "Trabajo con el preparador mental (150 k $)", "«Le vendrá bien. Lo organizo.»", [money(-150000), form("driver", "consistency", 2)]),
+         opt("talk", "Hablar con él: «Menos riesgos»", "«Se lo transmito. Irá más conservador.»", [form("driver", "consistency", 1), form("driver", "pace", -1)]),
+         opt("nothing", "Dejarlo pasar", "«Como veas.»", [], default=True),
+       ]),
+  dict(id="post_comeback", kind="post", sender="driver", trigger="comeback", weight=1.2, cooldown=3,
+       subject="«¿Has visto esa remontada?»",
+       body="«¡{position} puestos ganados en {track}! Cada adelantamiento ha salido como lo planeamos. Así quiero correr siempre.»",
+       options=[
+         opt("praise", "Felicitarle delante del equipo", "«¡Gracias, jefe! Eso motiva.»", [form("driver", "racecraft", 1), form("driver", "consistency", 1)], default=True),
+         opt("quali", "«Ahora toca clasificar mejor»", "«Tienes razón. Si salgo delante, mejor.»", [form("driver", "pace", 1)]),
+       ]),
+  dict(id="post_pace_wasted", kind="post", sender="engineer", trigger="pace_wasted", weight=1.1, cooldown=3,
+       subject="El ritmo daba para más en {track}",
+       body="«Fuimos {position}.º en vuelta rápida entre los equipos, pero el resultado no lo refleja. Entre la estrategia, el tráfico y la clasificación nos dejamos puntos.»",
+       options=[
+         opt("review", "Revisar la estrategia con todo el equipo (100 k $)", "«Buena idea. Saldremos con un plan más claro.»", [money(-100000), form("both", "consistency", 1)]),
+         opt("starts", "Ensayar salidas para ganar puestos al principio (150 k $)", "«Los chicos y los pilotos se ponen con ello.»", [money(-150000), form("both", "starts", 2)]),
+         opt("nothing", "«Ya llegarán los resultados»", "«Ojalá. El coche está ahí.»", [], default=True),
        ]),
 ]
 

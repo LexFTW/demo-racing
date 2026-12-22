@@ -551,6 +551,287 @@ public static partial class EventTemplates
     "effects": []
    }
   ]
+ },
+ {
+  "id": "post_weak_stat",
+  "kind": "post",
+  "sender": "chief",
+  "trigger": "weak_stat",
+  "weight": 1.4,
+  "cooldown": 3,
+  "subject": "Perdemos en {stat}",
+  "body": "«Los datos de {track} son claros: en {stat} estamos por detrás de la parrilla, y es justo lo que más contaba. Podemos meter horas extra en la fábrica para que los diseños lleguen antes.»",
+  "options": [
+   {
+    "id": "rush",
+    "label": "Horas extra en la fábrica (400 k $)",
+    "reply": "«Nos ponemos ya. Los diseños llegarán antes.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "money",
+      "amount": -400000
+     },
+     {
+      "type": "design",
+      "amount": 2
+     }
+    ]
+   },
+   {
+    "id": "drivers",
+    "label": "Que los pilotos lo compensen en el simulador (200 k $)",
+    "reply": "«Les prepararemos un programa específico.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "money",
+      "amount": -200000
+     },
+     {
+      "type": "form",
+      "target": "both",
+      "stat": "pace",
+      "amount": 1
+     }
+    ]
+   },
+   {
+    "id": "plan",
+    "label": "Seguir con el plan de desarrollo",
+    "reply": "«De acuerdo. Seguimos como estaba previsto.»",
+    "default": true,
+    "effects": []
+   }
+  ]
+ },
+ {
+  "id": "post_beaten_quali",
+  "kind": "post",
+  "sender": "driver",
+  "trigger": "beaten_quali",
+  "weight": 1.3,
+  "cooldown": 3,
+  "subject": "«Quiero ver los datos de {teammate}»",
+  "body": "«Salir {position}.º en {track} mientras {teammate} va tan por delante no es normal. Quiero ver su telemetría y su reglaje de clasificación.»",
+  "options": [
+   {
+    "id": "share",
+    "label": "Compartirle los datos de {teammate}",
+    "reply": "«Gracias. Ya veo dónde pierdo.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "pace",
+      "amount": 2
+     },
+     {
+      "type": "form",
+      "target": "teammate",
+      "stat": "consistency",
+      "amount": -1
+     }
+    ]
+   },
+   {
+    "id": "sim",
+    "label": "Sesión de clasificación en el simulador (150 k $)",
+    "reply": "«Perfecto, la vuelta a una vuelta es lo que me falta.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "money",
+      "amount": -150000
+     },
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "pace",
+      "amount": 1
+     },
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "consistency",
+      "amount": 1
+     }
+    ]
+   },
+   {
+    "id": "no",
+    "label": "«Cada uno trabaja lo suyo»",
+    "reply": "«Vale. Lo sacaré yo solo.»",
+    "default": true,
+    "effects": [
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "consistency",
+      "amount": -1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "post_mistakes",
+  "kind": "post",
+  "sender": "engineer",
+  "trigger": "many_mistakes",
+  "weight": 1.2,
+  "cooldown": 2,
+  "subject": "{position} errores de {driver} en {track}",
+  "body": "«{driver} se ha salido de la trazada demasiadas veces ({position} errores). Nos ha costado tiempo y neumáticos. ¿Cómo lo enfocamos?»",
+  "options": [
+   {
+    "id": "coach",
+    "label": "Trabajo con el preparador mental (150 k $)",
+    "reply": "«Le vendrá bien. Lo organizo.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "money",
+      "amount": -150000
+     },
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "consistency",
+      "amount": 2
+     }
+    ]
+   },
+   {
+    "id": "talk",
+    "label": "Hablar con él: «Menos riesgos»",
+    "reply": "«Se lo transmito. Irá más conservador.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "consistency",
+      "amount": 1
+     },
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "pace",
+      "amount": -1
+     }
+    ]
+   },
+   {
+    "id": "nothing",
+    "label": "Dejarlo pasar",
+    "reply": "«Como veas.»",
+    "default": true,
+    "effects": []
+   }
+  ]
+ },
+ {
+  "id": "post_comeback",
+  "kind": "post",
+  "sender": "driver",
+  "trigger": "comeback",
+  "weight": 1.2,
+  "cooldown": 3,
+  "subject": "«¿Has visto esa remontada?»",
+  "body": "«¡{position} puestos ganados en {track}! Cada adelantamiento ha salido como lo planeamos. Así quiero correr siempre.»",
+  "options": [
+   {
+    "id": "praise",
+    "label": "Felicitarle delante del equipo",
+    "reply": "«¡Gracias, jefe! Eso motiva.»",
+    "default": true,
+    "effects": [
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "racecraft",
+      "amount": 1
+     },
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "consistency",
+      "amount": 1
+     }
+    ]
+   },
+   {
+    "id": "quali",
+    "label": "«Ahora toca clasificar mejor»",
+    "reply": "«Tienes razón. Si salgo delante, mejor.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "form",
+      "target": "driver",
+      "stat": "pace",
+      "amount": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "post_pace_wasted",
+  "kind": "post",
+  "sender": "engineer",
+  "trigger": "pace_wasted",
+  "weight": 1.1,
+  "cooldown": 3,
+  "subject": "El ritmo daba para más en {track}",
+  "body": "«Fuimos {position}.º en vuelta rápida entre los equipos, pero el resultado no lo refleja. Entre la estrategia, el tráfico y la clasificación nos dejamos puntos.»",
+  "options": [
+   {
+    "id": "review",
+    "label": "Revisar la estrategia con todo el equipo (100 k $)",
+    "reply": "«Buena idea. Saldremos con un plan más claro.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "money",
+      "amount": -100000
+     },
+     {
+      "type": "form",
+      "target": "both",
+      "stat": "consistency",
+      "amount": 1
+     }
+    ]
+   },
+   {
+    "id": "starts",
+    "label": "Ensayar salidas para ganar puestos al principio (150 k $)",
+    "reply": "«Los chicos y los pilotos se ponen con ello.»",
+    "default": false,
+    "effects": [
+     {
+      "type": "money",
+      "amount": -150000
+     },
+     {
+      "type": "form",
+      "target": "both",
+      "stat": "starts",
+      "amount": 2
+     }
+    ]
+   },
+   {
+    "id": "nothing",
+    "label": "«Ya llegarán los resultados»",
+    "reply": "«Ojalá. El coche está ahí.»",
+    "default": true,
+    "effects": []
+   }
+  ]
  }
 ]
 """;

@@ -221,7 +221,7 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>Who and what a message is about.</summary>
-    private sealed record Context(string Driver, string? Teammate, CarPartResponse? Part, string? Sponsor, int? Position);
+    private sealed record Context(string Driver, string? Teammate, CarPartResponse? Part, string? Sponsor, int? Position, string? Stat = null);
 
     /// <summary>Whether a template can come to this team now, and about whom.</summary>
     private Context? Trigger(LeagueResponse league, LeagueTeamResponse team, string trigger, int round, IReadOnlyList<RaceEntry>? race)
@@ -281,6 +281,48 @@ public sealed partial class LocalGameApi
                     var ahead = a.Position < b.Position ? drivers[0] : drivers[1];
                     return new(ahead, Mate(ahead), null, null, Math.Min(a.Position, b.Position));
                 }
+            // ----- From the post-race report: what the engineers saw in the race. -----
+            case "weak_stat":
+                {
+                    // The car's worst gap to the grid where this circuit asked for it most.
+                    var a = _s.Analyses.FirstOrDefault(x => x.LeagueId == league.Id && x.Season == league.SeasonNumber && x.Round == round && x.LeagueTeamId == team.Id);
+                    if (a == null) return null;
+                    var weak = CarDevelopment.Stats
+                        .Select(s => (S: s, L: LevelOf(a.Stats.GetValueOrDefault(s.ToString()), a.GridAverage.GetValueOrDefault(s.ToString()), a.GridSpread.GetValueOrDefault(s.ToString())), W: a.Weights.GetValueOrDefault(s.ToString())))
+                        .Where(x => x.L < 0 && x.W >= 0.2).OrderBy(x => x.L * x.W).FirstOrDefault();
+                    if (weak.W == 0) return null;
+                    var d = Pick("w");
+                    return new(d, Mate(d), null, null, null, CarDevelopment.Name(weak.S).ToLowerInvariant());
+                }
+            case "beaten_quali":
+                {
+                    // Out-qualified by five places or more by the teammate.
+                    if (drivers.Count < 2 || Entry(drivers[0]) is not { Grid: > 0 } a || Entry(drivers[1]) is not { Grid: > 0 } b || Math.Abs(a.Grid - b.Grid) < 5) return null;
+                    var slow = a.Grid > b.Grid ? drivers[0] : drivers[1];
+                    return new(slow, Mate(slow), null, null, Entry(slow)!.Grid);
+                }
+            case "many_mistakes":
+                {
+                    var d = drivers.Where(x => Entry(x) is { Mistakes: >= 3 }).OrderByDescending(x => Entry(x)!.Mistakes).FirstOrDefault();
+                    return d == null ? null : new(d, Mate(d), null, null, Entry(d)!.Mistakes);
+                }
+            case "comeback":
+                {
+                    // Five places or more won from the grid.
+                    var d = drivers.Where(x => Entry(x) is { Retired: false, Grid: > 0 } e && e.Grid - e.Position >= 5).OrderByDescending(x => Entry(x)!.Grid - Entry(x)!.Position).FirstOrDefault();
+                    return d == null ? null : new(d, Mate(d), null, null, Entry(d)!.Grid - Entry(d)!.Position);
+                }
+            case "pace_wasted":
+                {
+                    // The team's race pace was much better than its result.
+                    if (race == null || race.All(e => e.BestLapMs == 0)) return null;
+                    var teamBest = race.Where(e => e.BestLapMs > 0).GroupBy(e => e.TeamId).Select(g => (T: g.Key, Ms: g.Min(x => x.BestLapMs))).OrderBy(x => x.Ms).ToList();
+                    int pace = teamBest.FindIndex(x => x.T == team.TeamId) + 1;
+                    var fin = drivers.Select(Entry).Where(e => e is { Retired: false }).ToList();
+                    if (pace == 0 || fin.Count == 0 || fin.Min(e => e!.Position) < 2 * pace - 1 + 4) return null;
+                    var d = Pick("r");
+                    return new(d, Mate(d), null, null, pace);
+                }
             case "no_points":
                 {
                     if (race == null || drivers.Any(x => Entry(x) is { Points: > 0 })) return null;
@@ -318,7 +360,8 @@ public sealed partial class LocalGameApi
             .Replace("{part}", c.Part != null ? CarDevelopment.Name(TypeOf(c.Part)) : "")
             .Replace("{condition}", c.Part != null ? ((int)Math.Round(c.Part.Condition * 100)).ToString(CultureInfo.InvariantCulture) : "")
             .Replace("{sponsor}", c.Sponsor ?? "")
-            .Replace("{position}", c.Position?.ToString(CultureInfo.InvariantCulture) ?? "");
+            .Replace("{position}", c.Position?.ToString(CultureInfo.InvariantCulture) ?? "")
+            .Replace("{stat}", c.Stat ?? "");
         string sender = t.Sender switch
         {
             "driver" => FullName(league.Id, c.Driver),
@@ -362,6 +405,9 @@ public sealed partial class LocalGameApi
             case "repair":
                 yield return new TeamMessageEffect { Text = $"Pieza como nueva · −{Ui(CarDevelopment.RepairCost)}", Tone = "good" };
                 break;
+            case "design":
+                yield return new TeamMessageEffect { Text = $"Diseños en marcha −{(int)e.Amount} día{((int)e.Amount == 1 ? "" : "s")}", Tone = "good" };
+                break;
         }
     }
 
@@ -402,6 +448,11 @@ public sealed partial class LocalGameApi
                         Spend(team, CarDevelopment.RepairCost);
                         part.Condition = 1;
                     }
+                    break;
+                case "design":
+                    // The factory's designs in progress come sooner (never below a day).
+                    foreach (var p in _s.Projects.Where(p => p.Public.LeagueTeamId == team.Id && p.Public.DaysLeft > 1))
+                        p.Public.DaysLeft = Math.Max(1, p.Public.DaysLeft - (int)e.Amount);
                     break;
             }
         }

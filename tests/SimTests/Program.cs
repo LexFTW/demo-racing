@@ -2061,6 +2061,20 @@ void ReportChecks()
     var rival = api.GetLeagueTeams(league.Id).Result.Value!.Last();
     Check(api.GetRaceReport(league.Id, rival.Id).Result.IsSuccess && api.Snapshot.Analyses.Count(a => a.LeagueId == league.Id && a.Round == 2) == 11,
         "every team's car is analysed");
+
+    // What the report finds becomes messages: only the report's templates, a few more races.
+    var reportIds = new[] { "post_weak_stat", "post_beaten_quali", "post_mistakes", "post_comeback", "post_pace_wasted" };
+    api.Templates = EventTemplates.Default.Where(t => reportIds.Contains(t.Id)).ToList();
+    Check(api.Templates.Count == 5, "the five report messages ship with the game");
+    int raced = api.GetSeason(league.Id).Result.Value!.Races.Count;
+    for (int i = 0; i < 30 && api.GetSeason(league.Id).Result.Value!.Races.Count < raced + 4; i++) now = now.AddDays(1);
+    var got = api.Snapshot.Messages.Where(m => m.Message.LeagueId == league.Id && reportIds.Contains(m.Message.TemplateId ?? "")).ToList();
+    var kinds = got.Select(m => m.Message.TemplateId).Distinct().ToList();
+    Check(kinds.Count >= 3 && got.All(m => !m.Message.Subject.Contains('{') && !m.Message.Body.Contains('{')),
+        $"the report's findings start conversations ({string.Join(", ", kinds)}; e.g. «{got.FirstOrDefault()?.Message.Subject}»)");
+    var weakMsg = got.FirstOrDefault(m => m.Message.TemplateId == "post_weak_stat");
+    Check(weakMsg == null || weakMsg.Message.Options.Any(o => o.Effects.Any(e => e.Text.StartsWith("Diseños en marcha −2"))),
+        "factory overtime brings the designs two days closer");
 }
 
 void PreseasonChecks()
