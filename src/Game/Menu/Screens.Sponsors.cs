@@ -16,9 +16,61 @@ public partial class LeagueScreen
     private SponsorsResponse? _sponsors;
     private string? _sponsorSlot;
 
+    private FuelSuppliersResponse? _fuel;
+
     private async System.Threading.Tasks.Task LoadSponsors()
     {
-        if (MyTeam is { } mine) _sponsors = await Menu.Call(Menu.Api.GetSponsors(_leagueId, mine.Id), false);
+        if (MyTeam is not { } mine) return;
+        var s = Menu.Api.GetSponsors(_leagueId, mine.Id);
+        var f = Menu.Api.GetFuelSuppliers(_leagueId, mine.Id);
+        _sponsors = await Menu.Call(s, false);
+        _fuel = (await f).Value;
+    }
+
+    /// <summary>
+    /// The fuel supplier: the four companies (what each gives, its free places) and the standard fuel.
+    /// Free to change until the first race of the season; after that the break fee applies.
+    /// </summary>
+    private void BuildFuelSupplier(LeagueTeamResponse mine)
+    {
+        if (_fuel is not { } fuel) return;
+        var card = Ui.Card(Ui.Panel, Ui.Border, 20, 14);
+        _body.AddChild(card);
+        var v = Ui.VBox(10, card);
+        var h = Ui.HBox(12, v);
+        h.AddChild(Ui.Expand(Ui.Label("PROVEEDOR DE COMBUSTIBLE", 20, Ui.Text, Ui.Black)));
+        h.AddChild(Ui.Label(fuel.ChangeFee > 0 ? $"Cambiar cuesta {Ui.Money(fuel.ChangeFee)}" : "Cambio gratis hasta el primer GP", 15, fuel.ChangeFee > 0 ? Ui.Warning : Ui.Success, Ui.Bold));
+        v.AddChild(Ui.Paragraph("Potencia en recta, menos consumo (salidas más ligeras, menos ahorro), menos averías de motor o dinero en cada GP. Cada marca suministra a 3 equipos como mucho.", 15, Ui.TextMuted));
+        var grid = new GridContainer { Columns = 3 };
+        grid.AddThemeConstantOverride("h_separation", 10);
+        grid.AddThemeConstantOverride("v_separation", 10);
+        v.AddChild(grid);
+        foreach (var s in fuel.Suppliers)
+        {
+            bool full = s.MaxTeams > 0 && s.Teams >= s.MaxTeams && !s.Mine;
+            var c = Ui.Card(s.Mine ? Ui.Surface : Ui.Panel, s.Mine ? Ui.Secondary : Ui.Border, 14, 10);
+            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            c.CustomMinimumSize = new Vector2(300, 0);
+            grid.AddChild(c);
+            var cv = Ui.VBox(4, c);
+            var ch = Ui.HBox(8, cv);
+            ch.AddChild(Ui.Expand(Ui.Label(s.Name, 18, Ui.Text, Ui.Black)));
+            if (s.MaxTeams > 0) ch.AddChild(Ui.Label($"{s.Teams}/{s.MaxTeams}", 15, full ? Ui.Danger : Ui.TextMuted, Ui.Bold));
+            cv.AddChild(Ui.Paragraph(s.Tagline, 14, Ui.TextSecondary));
+            foreach (var e in s.Effects) cv.AddChild(Ui.Label("• " + e, 14, e.StartsWith("+") && e.Contains("consumo") || e.StartsWith("Cuesta") ? Ui.Warning : Ui.Success, Ui.Bold));
+            if (s.Mine) cv.AddChild(Ui.Label("TU PROVEEDOR", 14, Ui.Secondary, Ui.Black));
+            else
+            {
+                var id = s.Id;
+                var b = Ui.Button(full ? "SIN PLAZAS" : "FIRMAR", async () =>
+                {
+                    var r = await Menu.Call(Menu.Api.SetFuelSupplier(_leagueId, mine.Id, new FuelSupplierRequest { SupplierId = id }));
+                    if (r != null) { _fuel = r; Menu.Toast($"Combustible: {fuel.Suppliers.First(x => x.Id == id).Name}", MainMenu.ToastKind.Success); Build(); }
+                }, Ui.Variant.Ghost, 0, 44);
+                b.Disabled = full;
+                cv.AddChild(b);
+            }
+        }
     }
 
     private void BuildSponsorsPage()
@@ -41,6 +93,7 @@ public partial class LeagueScreen
         sum.AddChild(Stat("Bonus en juego", Ui.Money(bonus), Ui.Success));
         sum.AddChild(Stat("Huecos libres", $"{Sponsors.Slots.Length - sp.Contracts.Count}", sp.Contracts.Count < Sponsors.Slots.Length ? Ui.Warning : Ui.Text));
         _body.AddChild(sum);
+        BuildFuelSupplier(mine);
 
         foreach (var slot in Sponsors.Slots)
         {

@@ -44,6 +44,7 @@ public sealed partial class LocalGameApi
         public Dictionary<string, CarTraits>? Traits;
         public double SkillScale;
         public Dictionary<string, MechanicalFailure>? Failures;
+        public Dictionary<string, double>? FuelEfficiency;
         public Dictionary<string, CarCrew>? Crew;
         /// <summary>League team id → team id, of the teams with a manager.</summary>
         public required Dictionary<string, string> Managed;
@@ -129,6 +130,7 @@ public sealed partial class LocalGameApi
             SkillScale = era.DriverScale,
             Failures = LeagueRaceSetup.Failures(cars, seed, track.RaceLaps),
             Crew = LeagueRaceSetup.Crew(cars),
+            FuelEfficiency = LeagueRaceSetup.FuelEfficiency(cars),
             TyreSets = LeagueRaceSetup.WeekendSets(cars, track.TyreEnergy),
             Managed = managed,
             Seen = seen,
@@ -169,7 +171,7 @@ public sealed partial class LocalGameApi
         bool race = stage == SessionType.Race;
         w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, w.Track.RaceLaps, "", stage,
             race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, w.TyreSets, null, null,
-            race ? w.Failures : null, w.Humans, w.Crew, w.Tyres ??= new TyreWeekend(w.Seed, w.Track.TyreEnergy)), w.Track);
+            race ? w.Failures : null, w.Humans, w.Crew, w.Tyres ??= new TyreWeekend(w.Seed, w.Track.TyreEnergy), w.FuelEfficiency), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));
         w.Engine.SnapshotPublished += s => w.Last = s;
         w.Engine.EventRaised += e => w.Pending.Add(e);

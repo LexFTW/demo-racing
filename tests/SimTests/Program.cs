@@ -68,6 +68,7 @@ OnlineChecks();
 WeatherChecks();
 CalculatedRaceChecks();
 FuelChecks();
+FuelSupplierChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1794,6 +1795,49 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+void FuelSupplierChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-fuel", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Gasolina", MaxPlayers = 2, OwnerId = me.UserId, AuctionDays = 2, StaffDays = 1 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    var view = api.GetFuelSuppliers(league.Id, team.Id).Result.Value!;
+    Check(view.Current == FuelSuppliers.Standard && view.Suppliers.Count == 5 && view.ChangeFee == 0, "every team starts on the standard fuel; four companies to choose from");
+    var car0 = api.GetLeagueCars(league.Id).Result.Value!.First(c => c.LeagueTeamId == team.Id && c.Slot == 1);
+    Check(api.SetFuelSupplier(league.Id, team.Id, new FuelSupplierRequest { SupplierId = "VORTEX" }).Result.IsSuccess, "the manager signs with a fuel company");
+    var car1 = api.GetLeagueCars(league.Id).Result.Value!.First(c => c.LeagueTeamId == team.Id && c.Slot == 1);
+    Check(Math.Abs(car1.Stats["TopSpeed"] - car0.Stats["TopSpeed"] - 1.2) < 0.01 && car1.FuelEfficiency > 1, "the racing fuel adds power on the straights and burns more");
+    api.SetFuelSupplier(league.Id, team.Id, new FuelSupplierRequest { SupplierId = "VERDA" }).Wait();
+    var car2 = api.GetLeagueCars(league.Id).Result.Value!.First(c => c.LeagueTeamId == team.Id && c.Slot == 1);
+    var cfg = LeagueRaceSetup.FuelEfficiency(api.GetLeagueCars(league.Id).Result.Value!)!;
+    Check(car2.FuelEfficiency < 0.96 && cfg[car2.CarId] == car2.FuelEfficiency, "the green fuel burns less (the race gets each car's consumption)");
+    // At most three teams each.
+    var others = api.GetLeagueTeams(league.Id).Result.Value!.Where(t => t.Id != team.Id).Take(3).ToList();
+    foreach (var o in others.Take(2)) api.SetFuelSupplier(league.Id, o.Id, new FuelSupplierRequest { SupplierId = "VERDA" }).Wait();
+    var fourth = api.SetFuelSupplier(league.Id, others[2].Id, new FuelSupplierRequest { SupplierId = "VERDA" }).Result;
+    Check(fourth.IsFailure, "a company supplies three teams at most");
+    // Into the season: the AI signs, the money arrives each race, changing costs the fee.
+    for (int i = 0; i < 30 && api.GetSeason(league.Id).Result.Value!.Races.Count(r => r.Season == 1) < 1; i++) now = now.AddDays(1);
+    var teams = api.Snapshot.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
+    Check(teams.Count(t => t.FuelSupplier != null && t.FuelSupplier != FuelSuppliers.Standard) >= 10, $"the AI teams sign with the companies ({teams.Count(t => t.FuelSupplier is not null and not FuelSuppliers.Standard)} with a contract)");
+    var race = api.GetSeason(league.Id).Result.Value!.Races[0];
+    var mine = race.Finances.First(f => f.LeagueTeamId == team.Id);
+    Check(mine.Lines.Any(l => l.Label.StartsWith("Combustible") && l.Amount == 220_000), "the supplier pays each Grand Prix");
+    long before = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.Balance;
+    var change = api.GetFuelSuppliers(league.Id, team.Id).Result.Value!;
+    string free = change.Suppliers.First(s => s.Id != FuelSuppliers.Standard && s.Teams < s.MaxTeams && !s.Mine)?.Id ?? FuelSuppliers.Standard;
+    var changed = api.SetFuelSupplier(league.Id, team.Id, new FuelSupplierRequest { SupplierId = free }).Result;
+    Check(change.ChangeFee == FuelSuppliers.ChangeFee && changed.IsSuccess && api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.Balance == before - FuelSuppliers.ChangeFee,
+        "once the season is underway, changing supplier pays the break fee");
+    // Engine and gearbox failures: fewer with the gentle fuel.
+    var careful = new LeagueCarResponse { CarId = "x-1", PowerUnitCare = 0.0, Parts = new() { new CarPartResponse { Type = "Engine", Reliability = 0.5, Condition = 0.1 } } };
+    Check(LeagueRaceSetup.Failures(new[] { careful }, 1, 50)!.Count == 0, "a fuel that's gentle on the engine cuts its failures");
+}
+
 void FuelChecks()
 {
     // Race fuel: no refuelling; the load, the weight, the consumption and saving.

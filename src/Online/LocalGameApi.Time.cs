@@ -233,7 +233,8 @@ public sealed partial class LocalGameApi
             // The sets as they come out of a practice and qualifying nobody watched.
             var leagueCars = GetLeagueCars(league.Id).Result.Value ?? new();
             var sets = leagueCars.ToDictionary(c => c.CarId, c => (IReadOnlyList<TyreSet>)TyreAllocation.AfterQualifying(LeagueRaceSetup.TyreSplit(c, track.TyreEnergy)));
-            var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, track.RaceLaps, teams[0].TeamId, TyreSets: sets, Crew: crew, Tyres: WeekendNobodyWatched(round, track.TyreEnergy, teams.Select(t => t.TeamId))), track);
+            var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, track.RaceLaps, teams[0].TeamId, TyreSets: sets, Crew: crew, Tyres: WeekendNobodyWatched(round, track.TyreEnergy, teams.Select(t => t.TeamId)),
+                FuelEfficiency: LeagueRaceSetup.FuelEfficiency(leagueCars)), track);
             engine.SimulateToEnd();
             entries = engine.LastSnapshot!.Cars.OrderBy(c => c.Position).Select((c, i) =>
             {

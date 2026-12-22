@@ -49,6 +49,16 @@ public partial class LeagueScreen
             sv.AddChild(Ui.Label((past ? "✓ " : "") + names[k - 1], 17, now ? Ui.Text : past ? Ui.TextSecondary : Ui.TextMuted, Ui.Black));
         }
 
+        // The fuel company is signed before the season (after the first race, changing it costs).
+        if (open)
+        {
+            var fuelRow = Ui.HBox(12, _body);
+            fuelRow.AddChild(Ui.Expand(Ui.Label(mine.FuelSupplier is { } fs && fs != FuelSuppliers.Standard
+                ? $"Combustible: {FuelSuppliers.Get(fs).Name}" : "Aún no tienes proveedor de combustible: elige antes del primer GP (luego cambiar cuesta).", 17,
+                mine.FuelSupplier is null or FuelSuppliers.Standard ? Ui.Warning : Ui.TextSecondary, Ui.Bold)));
+            fuelRow.AddChild(Ui.Button("COMBUSTIBLE  ›", () => Go(Page.Sponsors), Ui.Variant.Ghost, 0, 48));
+        }
+
         VBoxContainer Card(string title, string? subtitle, bool active)
         {
             var card = Ui.Card(Ui.Panel, active ? Ui.Secondary : Ui.Border, 20, 14);

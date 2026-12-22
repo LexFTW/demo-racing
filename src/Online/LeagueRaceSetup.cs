@@ -52,6 +52,10 @@ public static class LeagueRaceSetup
         cars is not { Count: > 0 } ? null : cars.ToDictionary(c => c.CarId, c => (IReadOnlyList<TyreSet>)TyreAllocation.Build(TyreSplit(c, tyreEnergy)));
 
     /// <summary>Each car's race engineer and pit crew (null = the average crew for all).</summary>
+    /// <summary>Each car's consumption from its fuel supplier (null = all standard).</summary>
+    public static Dictionary<string, double>? FuelEfficiency(IReadOnlyList<LeagueCarResponse>? cars) =>
+        cars is not { Count: > 0 } ? null : cars.ToDictionary(c => c.CarId, c => c.FuelEfficiency);
+
     public static Dictionary<string, CarCrew>? Crew(IReadOnlyList<LeagueCarResponse>? cars) =>
         cars is not { Count: > 0 } ? null : cars.Where(c => c.Crew != null).ToDictionary(c => c.CarId, c => c.Crew!);
 
@@ -65,7 +69,9 @@ public static class LeagueRaceSetup
         var result = new Dictionary<string, MechanicalFailure>();
         foreach (var car in cars)
         {
-            var parts = car.Parts.Select(p => (Part: p, Chance: CarDevelopment.FailureChance(p.Reliability, p.Condition))).ToList();
+            // The fuel supplier's oil and fuel can be gentler on the engine and gearbox.
+            var parts = car.Parts.Select(p => (Part: p, Chance: CarDevelopment.FailureChance(p.Reliability, p.Condition)
+                * (p.Type is nameof(CarPartType.Engine) or nameof(CarPartType.Gearbox) ? car.PowerUnitCare : 1))).ToList();
             if (parts.Count == 0) continue;
             double chance = 1 - parts.Aggregate(1.0, (keep, p) => keep * (1 - p.Chance));
             if (LocalGameApi.Roll($"{seed}-{car.CarId}-fail") >= chance) continue;

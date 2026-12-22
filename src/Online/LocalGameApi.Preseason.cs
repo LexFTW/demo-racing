@@ -63,10 +63,15 @@ public sealed partial class LocalGameApi
         _ => 0,
     };
 
-    /// <summary>The car's points with the team's concept for this season.</summary>
+    /// <summary>The car's points with the team's concept for this season and its fuel supplier's power.</summary>
     private Dictionary<CarStat, double> WithConcept(LeagueTeamResponse team, IReadOnlyDictionary<CarStat, double> stats)
     {
         var s = new Dictionary<CarStat, double>(stats);
+        if (SupplierOf(team).Power is var power and > 0)
+        {
+            s[CarStat.TopSpeed] = s.GetValueOrDefault(CarStat.TopSpeed) + power;
+            s[CarStat.Acceleration] = s.GetValueOrDefault(CarStat.Acceleration) + power;
+        }
         var league = _s.Leagues.FirstOrDefault(l => l.Id == team.LeagueId);
         if (league == null || team.Preseason is not { } plan || plan.Season != league.SeasonNumber) return s;
         foreach (var (stat, d) in ConceptShift(plan.Concept)) s[stat] = s.GetValueOrDefault(stat) + d;
@@ -243,6 +248,7 @@ public sealed partial class LocalGameApi
     private void SettlePreseason(LeagueResponse league)
     {
         AdvancePreseason(league, int.MaxValue);
+        RunAiFuel(league, seasonStarts: true);
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
         {
             var plan = PlanOf(team, league);

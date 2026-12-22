@@ -158,6 +158,8 @@ public sealed partial class LocalGameApi
                     Livery = team.Livery,
                     Crew = CrewOf(team, slot),
                     TyreAllocation = team.TyreAllocation,
+                    FuelEfficiency = SupplierOf(team).Efficiency,
+                    PowerUnitCare = SupplierOf(team).Reliability,
                 });
             }
         }

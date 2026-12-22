@@ -189,6 +189,8 @@ public sealed class LeagueTeamResponse
 {
     /// <summary>The team's preseason (launch, board objective, car concept, test programmes).</summary>
     public PreseasonPlan? Preseason { get; set; }
+    /// <summary>The fuel company the team has signed with (null = the standard fuel, see <see cref="FuelSuppliers"/>).</summary>
+    public string? FuelSupplier { get; set; }
     public string Id { get; set; } = "";
     public string LeagueId { get; set; } = "";
     public string TeamId { get; set; } = "";
@@ -992,6 +994,9 @@ public sealed class LeagueCarResponse
     public Simulation.CarCrew? Crew { get; set; }
     /// <summary>The team's split of dry sets for this Grand Prix [soft, medium, hard] (null = the computer's).</summary>
     public int[]? TyreAllocation { get; set; }
+    /// <summary>From the fuel supplier: the consumption, and the engine and gearbox failure chance (1 = standard).</summary>
+    public double FuelEfficiency { get; set; } = 1;
+    public double PowerUnitCare { get; set; } = 1;
 }
 
 public sealed class DevelopmentResponse

@@ -415,7 +415,8 @@ public partial class RaceController : Node3D
         {
             var engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
                 _tyreSets, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null,
-                Crew: LeagueRaceSetup.Crew(Menu.GameSession.Cars), Tyres: _tyreWeekend), track);
+                Crew: LeagueRaceSetup.Crew(Menu.GameSession.Cars), Tyres: _tyreWeekend,
+                FuelEfficiency: LeagueRaceSetup.FuelEfficiency(Menu.GameSession.Cars)), track);
             engine.SnapshotPublished += OnSnapshot;
             engine.EventRaised += OnEvent;
             _engine = engine;
