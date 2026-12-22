@@ -154,6 +154,7 @@ public partial class LeagueScreen : MenuScreen
         _loadedAt = DateTime.UtcNow;
         ArmRaceClock();
         Build();
+        CheckReveals();
     }
 
     /// <summary>What only some pages need (sponsors, the transfer market, the auction).</summary>

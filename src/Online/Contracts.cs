@@ -1257,8 +1257,26 @@ public sealed class EventEffect
 }
 
 /// <summary>A message as the team sees it.</summary>
+/// <summary>A part just out of the factory, for the app's reveal screen.</summary>
+public sealed class PartRevealResponse
+{
+    public string Type { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Units { get; set; }
+    public int Gain { get; set; }
+    public int MinGain { get; set; }
+    public int MaxGain { get; set; }
+    public int TunnelHours { get; set; }
+    /// <summary>How it came out against the forecast ("dentro de lo previsto", "por encima de lo previsto"…).</summary>
+    public string Correlation { get; set; } = "";
+    /// <summary>A wing: the verdict is the wind tunnel's correlation with the track.</summary>
+    public bool Aero { get; set; }
+}
+
 public sealed class TeamMessageResponse
 {
+    /// <summary>A part just built (the app shows it on a screen of its own once).</summary>
+    public PartRevealResponse? PartReveal { get; set; }
     public string Id { get; set; } = "";
     public string LeagueId { get; set; } = "";
     public string LeagueTeamId { get; set; } = "";

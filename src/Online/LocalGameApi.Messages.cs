@@ -122,21 +122,19 @@ public sealed partial class LocalGameApi
     /// News for a manager's inbox, with nothing to decide (computer-run teams get none). Only the last
     /// <see cref="MaxNotices"/> of a team are kept.
     /// </summary>
-    private void Notify(LeagueTeamResponse team, string sender, string senderName, string subject, string body, string? link, string? partId = null)
+    private TeamMessageResponse? Notify(LeagueTeamResponse team, string sender, string senderName, string subject, string body, string? link, string? partId = null)
     {
-        if (IsAiTeam(team) || _s.Leagues.FirstOrDefault(l => l.Id == team.LeagueId) is not { } league) return;
-        _s.Messages.Add(new StoredMessage
+        if (IsAiTeam(team) || _s.Leagues.FirstOrDefault(l => l.Id == team.LeagueId) is not { } league) return null;
+        var message = new TeamMessageResponse
         {
-            Expires = Clock(),
-            Message = new TeamMessageResponse
-            {
-                Id = NewId(), LeagueId = league.Id, LeagueTeamId = team.Id, Kind = "notice", Notice = true,
-                Round = RacesOf(league.Id).Count, Sender = sender, SenderName = senderName, Subject = subject, Body = body,
-                Link = link, PartId = partId, Day = league.ProcessedDay, AnsweredOptionId = "",
-            },
-        });
+            Id = NewId(), LeagueId = league.Id, LeagueTeamId = team.Id, Kind = "notice", Notice = true,
+            Round = RacesOf(league.Id).Count, Sender = sender, SenderName = senderName, Subject = subject, Body = body,
+            Link = link, PartId = partId, Day = league.ProcessedDay, AnsweredOptionId = "",
+        };
+        _s.Messages.Add(new StoredMessage { Expires = Clock(), Message = message });
         var notices = _s.Messages.Where(m => m.Message.LeagueTeamId == team.Id && m.Message.Notice).ToList();
         foreach (var old in notices.Take(Math.Max(0, notices.Count - MaxNotices))) _s.Messages.Remove(old);
+        return message;
     }
 
     /// <summary>A part is built: what it gives against what was forecast (for the wings, how the tunnel correlated with the track).</summary>
@@ -151,9 +149,17 @@ public sealed partial class LocalGameApi
                 ? $" Correlación túnel–pista: {how} (esperábamos de +{design.MinGain} a +{design.MaxGain}{(design.TunnelHours > 0 ? $", con {design.TunnelHours} h de túnel" : ", sin horas de túnel")})."
                 : $" Ha salido {how} (de +{design.MinGain} a +{design.MaxGain}).";
         }
-        Notify(team, "chief", "Departamento de diseño", $"Pieza lista: {name}",
+        var m = Notify(team, "chief", "Departamento de diseño", $"Pieza lista: {name}",
             $"Ha salido de fábrica {(units == 1 ? "una unidad" : $"{units} unidades")} de {name}, con +{gain} de rendimiento sobre la mejor que tenías.{verdict} Ya puedes montarla en el coche.",
             "cars");
+        // What the app shows on its own screen when the part arrives.
+        if (m != null && design != null)
+            m.PartReveal = new PartRevealResponse
+            {
+                Type = design.Type, Name = name, Units = units, Gain = gain, MinGain = design.MinGain, MaxGain = design.MaxGain,
+                TunnelHours = design.TunnelHours, Correlation = CarDevelopment.Correlation(gain, design.MinGain, design.MaxGain),
+                Aero = Enum.TryParse<CarPartType>(design.Type, out var pt) && CarDevelopment.UsesTunnel(pt),
+            };
     }
 
     private void NotifyWorksDone(LeagueTeamResponse team, Facility facility, int level) =>

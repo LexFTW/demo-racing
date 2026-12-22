@@ -65,7 +65,12 @@ public partial class LeagueScreen
                 var b = Ui.Button(full ? "SIN PLAZAS" : "FIRMAR", async () =>
                 {
                     var r = await Menu.Call(Menu.Api.SetFuelSupplier(_leagueId, mine.Id, new FuelSupplierRequest { SupplierId = id }));
-                    if (r != null) { _fuel = r; Menu.Toast($"Combustible: {fuel.Suppliers.First(x => x.Id == id).Name}", MainMenu.ToastKind.Success); Build(); }
+                    if (r != null)
+                    {
+                        _fuel = r;
+                        Build();
+                        if (r.Suppliers.FirstOrDefault(x => x.Id == id) is { } signed) ShowSupplierReveal(signed, _league?.SeasonNumber ?? 1);
+                    }
                 }, Ui.Variant.Ghost, 0, 44);
                 b.Disabled = full;
                 cv.AddChild(b);
