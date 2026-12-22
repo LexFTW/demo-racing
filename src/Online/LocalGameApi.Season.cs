@@ -96,6 +96,8 @@ public sealed partial class LocalGameApi
             CarId = e.CarId, TeamId = e.TeamId, DriverId = e.DriverId, Position = e.Position,
             Retired = e.Retired, PitStops = Math.Max(0, e.PitStops), Points = ChampionshipPoints.For(e.Position, e.Retired),
             FailedPart = e.Retired && Enum.TryParse<CarPartType>(e.FailedPart, out _) ? e.FailedPart : null,
+            Grid = Math.Clamp(e.Grid, 0, entries.Count), BestLapMs = Math.Clamp(e.BestLapMs, 0, 600_000), Laps = Math.Max(0, e.Laps),
+            Overtakes = Math.Clamp(e.Overtakes, 0, 200), Mistakes = Math.Clamp(e.Mistakes, 0, 200), Penalties = Math.Clamp(e.Penalties, 0, 50),
         }).ToList();
 
         // Sponsors pay by their contracts (computer-run teams have filled their places by now).
@@ -130,6 +132,8 @@ public sealed partial class LocalGameApi
             Classification = classification, Finances = finances,
         };
         _s.Races.Add(report);
+        // The engineers analyse the car against the grid before the factories move on.
+        AnalyseRace(league, next, req.TrackId, classification);
         AwardExperience(league, classification);
         // Form eases back after every race; then the people in each team have their say about it.
         EaseForm(leagueId);

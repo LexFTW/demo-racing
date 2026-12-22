@@ -124,6 +124,8 @@ public sealed class HttpGameApi : IGameApi
         Send<PreseasonResponse>(HttpMethod.Get, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/preseason");
     public Task<ApiResult<PreseasonResponse>> SetPreseason(string leagueId, string leagueTeamId, PreseasonRequest request) =>
         Send<PreseasonResponse>(HttpMethod.Put, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/preseason", request);
+    public Task<ApiResult<RaceReportViewResponse>> GetRaceReport(string leagueId, string leagueTeamId, int? round = null) =>
+        Send<RaceReportViewResponse>(HttpMethod.Get, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/race-report" + (round is { } r ? $"?round={r}" : ""));
     public Task<ApiResult<StaffAuctionResponse>> PlaceStaffBid(string leagueId, string leagueTeamId, string leagueStaffId, StaffBidRequest request) =>
         Send<StaffAuctionResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/staff/{E(leagueStaffId)}/bid", request);
     public Task<ApiResult<List<BlindTimerAttemptResponse>>> GetNegotiationPriority(string leagueId, string negotiationId) =>

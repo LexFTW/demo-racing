@@ -241,7 +241,7 @@ public sealed partial class LocalGameApi
                 string team = string.Join('-', parts[..^1]);
                 int slot = int.TryParse(parts[^1], out var s) ? s : 1;
                 string key = lineup.TryGetValue(team, out var ds) && ds.Count >= slot ? ds[slot - 1] : Drivers.KeyOf(Drivers.Get(c.DriverId));
-                return new RaceEntry { CarId = c.CarId, TeamId = c.TeamId, DriverId = key, Position = i + 1, Retired = c.Retired, PitStops = c.PitStopCount };
+                return new RaceEntry { CarId = c.CarId, TeamId = c.TeamId, DriverId = key, Position = i + 1, Retired = c.Retired, PitStops = c.PitStopCount, FailedPart = c.Retired ? c.FailedPart : null }.WithStats(c);
             }).ToList();
         }
         finally

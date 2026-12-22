@@ -828,6 +828,27 @@ public sealed class RaceEntry
     public string? FailedPart { get; set; }
     /// <summary>Filled by the server.</summary>
     public int Points { get; set; }
+    /// <summary>Where the car started (0 = unknown, races recorded before the post-race report).</summary>
+    public int Grid { get; set; }
+    /// <summary>Its fastest lap in the race (ms; 0 = none).</summary>
+    public long BestLapMs { get; set; }
+    /// <summary>Laps completed.</summary>
+    public int Laps { get; set; }
+    public int Overtakes { get; set; }
+    public int Mistakes { get; set; }
+    public int Penalties { get; set; }
+
+    /// <summary>The race facts of a car at the flag (the same for the player's, the auto and the live races).</summary>
+    public RaceEntry WithStats(DemoRacing.Simulation.RaceCarState c)
+    {
+        Grid = c.GridPosition;
+        BestLapMs = c.BestLap > 0 ? (long)System.Math.Round(c.BestLap * 1000) : 0;
+        Laps = System.Math.Max(0, c.Lap - 1);
+        Overtakes = c.Overtakes;
+        Mistakes = c.Mistakes;
+        Penalties = c.Penalties;
+        return this;
+    }
 }
 
 public sealed class RaceResultRequest

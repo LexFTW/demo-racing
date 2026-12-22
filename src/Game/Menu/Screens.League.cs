@@ -15,7 +15,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket, Board }
+    public enum Page { Report, Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket, Board }
 
     /// <summary>
     /// The six sections of the bottom bar, each with its pages (the first one opens by default). The driver
@@ -23,7 +23,7 @@ public partial class LeagueScreen : MenuScreen
     /// </summary>
     private static readonly (string Name, string Icon, Page[] Pages)[] Sections =
     {
-        ("Paddock", "home", new[] { Page.Summary, Page.Messages, Page.Preseason }),
+        ("Paddock", "home", new[] { Page.Summary, Page.Messages, Page.Report, Page.Preseason }),
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Livery }),
         ("Equipo", "users", new[] { Page.Drivers, Page.Personal }),
         ("Mercado", "market", new[] { Page.DriverMarket, Page.Market }),
@@ -49,6 +49,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Livery => "Pintura",
         Page.Messages => "Mensajes",
         Page.Preseason => "Pretemporada",
+        Page.Report => "Informe",
         Page.Board => "Junta",
         _ => "Paddock",
     };
@@ -160,6 +161,7 @@ public partial class LeagueScreen : MenuScreen
     {
         if (_page == Page.Sponsors) await LoadSponsors();
         if (_page == Page.DriverMarket) await LoadMarket();
+        if (_page == Page.Report) await LoadReport();
         if (AuctionPhase) await LoadAuctions();
     }
 
@@ -169,7 +171,7 @@ public partial class LeagueScreen : MenuScreen
     {
         if (_league == null) { await Refresh(); return; }
         bool fresh = Fresh;
-        if (_page is Page.Sponsors or Page.DriverMarket) await LoadPageData();
+        if (_page is Page.Sponsors or Page.DriverMarket or Page.Report) await LoadPageData();
         Build();
         if (!fresh) await Refresh();
     }
@@ -264,7 +266,9 @@ public partial class LeagueScreen : MenuScreen
                 _ = Refresh();
                 break;
             case "RaceResultRecorded":
-                if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado", MainMenu.ToastKind.Success);
+                if (message.Payload.TryGetProperty("round", out var r)) Menu.Toast($"Resultado de la ronda {r.GetInt32()} guardado: el informe de los ingenieros está en Paddock › Informe", MainMenu.ToastKind.Success);
+                _report = null;
+                if (_page == Page.Report) _ = Refresh();
                 break;
             case "DriverAuctionsResolved":
                 Menu.Toast("Subasta resuelta: ya conoces a tus pilotos y se abre el mercado de fichajes", MainMenu.ToastKind.Success);
@@ -329,6 +333,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Factory: BuildFactoryPage(); break;
             case Page.Messages: BuildMessagesPage(); break;
             case Page.Preseason: BuildPreseason(); break;
+            case Page.Report: BuildReport(); break;
             case Page.Board: BuildBoard(); break;
             case Page.Facilities: break;
             case Page.Rules: BuildRules(); break;

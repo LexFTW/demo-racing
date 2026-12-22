@@ -38,6 +38,7 @@ public partial class LeagueScreen
         "preseason" => ("IR A LA PRETEMPORADA", Page.Preseason),
         "finances" => ("IR A FINANZAS", Page.Finances),
         "board" => ("IR A LA JUNTA", Page.Board),
+        "report" => ("VER EL INFORME", Page.Report),
         _ => null,
     };
 

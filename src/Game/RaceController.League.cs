@@ -47,7 +47,7 @@ public partial class RaceController
             Retired = c.Retired,
             PitStops = c.PitStopCount,
             FailedPart = c.Retired ? c.FailedPart : null,
-        }).ToList();
+        }.WithStats(c)).ToList();
         var result = await Menu.GameServices.Api.SubmitRaceResult(leagueId, new RaceResultRequest { Round = round, TrackId = TrackId, Entries = entries });
         _leagueReporting = false;
         if (!IsInsideTree()) return;

@@ -86,6 +86,7 @@ public sealed class RaceEngine : IRaceSession
 		var stewardsRng = new SeededRandom(config.Seed ^ 0x57e3a2d1u);
 		_stewards = new Stewards(stewardsRng.Next);
 		_cars = RaceGrid.Create(_rng, TrackLibrary.GridSlotUnits(track.Id) / track.Length, config.StartingGrid);
+		foreach (var c in _cars) c.GridPosition = c.Position;
 		var climate = config.Climate ?? track.Weather;
 		double length = config.Session switch
 		{
@@ -892,6 +893,8 @@ public sealed class RaceEngine : IRaceSession
 			double lastAt = _lastOvertakeAt.TryGetValue(key, out var t) ? t : double.NegativeInfinity;
 			if (_elapsed - lastAt < OvertakeCooldownSeconds) continue;
 			_lastOvertakeAt[key] = _elapsed;
+			// Lapping a backmarker isn't an overtake for the report.
+			if (winner.Lap <= loser.Lap) winner.Overtakes++;
 			Emit(RaceEventType.Overtake,
 				$"{ShortName(winner)} adelanta a {ShortName(loser)} por la P{winner.Position}",
 				winner.CarId, loser.CarId);

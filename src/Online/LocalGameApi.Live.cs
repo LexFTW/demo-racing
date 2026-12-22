@@ -267,7 +267,7 @@ public sealed partial class LocalGameApi
             {
                 CarId = c.CarId, TeamId = c.TeamId, DriverId = key, Position = i + 1, Retired = c.Retired,
                 PitStops = c.PitStopCount, FailedPart = c.Retired ? c.FailedPart : null,
-            };
+            }.WithStats(c);
         }).ToList();
         foreach (var dup in entries.GroupBy(e => e.DriverId).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1))) dup.DriverId = "car-" + dup.CarId;
         w.Result = entries;

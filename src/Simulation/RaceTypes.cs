@@ -53,6 +53,10 @@ public sealed class RaceCarState
     public required string TeamId { get; init; }
     public required string DriverId { get; init; }
 
+    /// <summary>Race only: where the car started (1 = pole).</summary>
+    public int GridPosition { get; set; }
+    /// <summary>Race only: overtakes made on track (not pit-stop shuffles).</summary>
+    public int Overtakes { get; set; }
     public int Position { get; set; }
     public int Lap { get; set; } = 1;
     /// <summary>Fraction (0..1) of the current lap completed.</summary>

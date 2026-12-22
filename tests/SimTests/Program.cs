@@ -72,6 +72,7 @@ MessagesChecks();
 NoticeChecks();
 ContractChecks();
 PreseasonChecks();
+ReportChecks();
 {
     // No weather assist for the player: slicks in a downpour if that's what he wants.
     var ab = new DriverAbilities(80, 80, 80, 80, 80, 80, 50);
@@ -2023,6 +2024,43 @@ void NoticeChecks()
     var n = notices[0];
     var read = api.AnswerMessage(league.Id, team.Id, n.Id, new AnswerMessageRequest { OptionId = "read" }).Result;
     Check(read.IsSuccess && read.Value!.Read && api.GetMessages(league.Id, team.Id).Result.Value!.First(m => m.Id == n.Id).Read, "opening a notice marks it read");
+}
+
+void ReportChecks()
+{
+    // The post-race report: real race facts and the car against the grid, after every Grand Prix.
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-rep", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Informe", MaxPlayers = 2, OwnerId = me.UserId, AuctionDays = 2, StaffDays = 1 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    Check(api.GetRaceReport(league.Id, team.Id).Result.IsFailure, "no report before the first Grand Prix");
+    for (int i = 0; i < 30 && api.GetSeason(league.Id).Result.Value!.Races.Count(r => r.Season == 1) < 2; i++) now = now.AddDays(1);
+    var races = api.GetSeason(league.Id).Result.Value!.Races;
+    var field = races[0].Classification;
+    Check(races.Count >= 2 && field.All(e => e.Grid is >= 1 and <= 22) && field.Select(e => e.Grid).Distinct().Count() == field.Count
+        && field.Count(e => e.BestLapMs > 60_000) >= field.Count - 2 && field.Sum(e => e.Overtakes) > 0 && field.All(e => e.Retired || e.Laps > 20),
+        $"each car's race facts are recorded: grid, fastest lap, laps, overtakes ({field.Sum(e => e.Overtakes)} in the race), mistakes");
+    var rep = api.GetRaceReport(league.Id, team.Id).Result.Value!;
+    Check(rep.Round == races.Count && rep.Rounds.Count == races.Count && rep.Cars.Count == 2 && rep.Cars.All(c => c.DriverName.Length > 2 && c.Grid > 0)
+        && rep.Teams == 11 && rep.PacePlace is >= 1 and <= 11 && rep.CarPlace is >= 1 and <= 11 && rep.Stats.Count == 5
+        && Math.Abs(rep.Stats.Sum(x => x.Weight) - 1) < 0.01 && rep.Stats.All(x => x.Level is >= -2 and <= 2) && rep.Conclusion.Length > 20 && rep.Findings.Count > 0,
+        $"the report: our cars, the pace and the car against the grid ({rep.VerdictName}: {rep.Conclusion} | {string.Join(" | ", rep.Findings)})");
+    Check(rep.NextTrackName != null && rep.NextAdvice != null, $"it tells what the next circuit asks for ({rep.NextAdvice})");
+    var first = api.GetRaceReport(league.Id, team.Id, 1).Result.Value!;
+    Check(first.Round == 1 && first.TrackId == races[0].TrackId && first.NextTrackName == null, "an earlier round's report can be read too");
+    Check(api.GetMessages(league.Id, team.Id).Result.Value!.Count(m => m.Notice && m.Link == "report") >= 2, "the manager hears that each report is ready");
+    // A race recorded before the report (no facts, no analysis) still makes a report.
+    foreach (var e in api.Snapshot.Races[0].Classification) { e.Grid = 0; e.BestLapMs = 0; e.Overtakes = 0; }
+    api.Snapshot.Analyses.RemoveAll(a => a.Round == 1);
+    var old = api.GetRaceReport(league.Id, team.Id, 1).Result.Value!;
+    Check(old.Stats.Count == 0 && old.PacePlace == 0 && old.Cars.Count == 2 && old.Conclusion.Length > 0, "an old race without facts still gets a short report");
+    var rival = api.GetLeagueTeams(league.Id).Result.Value!.Last();
+    Check(api.GetRaceReport(league.Id, rival.Id).Result.IsSuccess && api.Snapshot.Analyses.Count(a => a.LeagueId == league.Id && a.Round == 2) == 11,
+        "every team's car is analysed");
 }
 
 void PreseasonChecks()

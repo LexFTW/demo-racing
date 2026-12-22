@@ -326,6 +326,8 @@ app.MapGet("/league-teams/{id}/{teamId}/preseason", (HttpContext ctx, string id,
     AsTeam(ctx, id, teamId, async _ => Reply(await api.GetPreseason(id, teamId))));
 app.MapPut("/league-teams/{id}/{teamId}/preseason", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.SetPreseason(id, teamId, await Body<PreseasonRequest>(ctx)))));
+app.MapGet("/league-teams/{id}/{teamId}/race-report", (HttpContext ctx, string id, string teamId, int? round) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.GetRaceReport(id, teamId, round))));
 app.MapPost("/league-teams/{id}/{teamId}/staff/{staffId}/bid", (HttpContext ctx, string id, string teamId, string staffId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.PlaceStaffBid(id, teamId, staffId, await Body<StaffBidRequest>(ctx)))));
 app.MapGet("/leagues/{id}/blind-timer/{negotiationId}/priority", (HttpContext ctx, string id, string negotiationId) =>
