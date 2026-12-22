@@ -826,11 +826,7 @@ El juego ahora arranca en `scenes/Main.tscn` con las pantallas de la web: **Inic
 - **Scroll táctil** (`TouchScroll`): las listas se arrastran con el dedo desde cualquier sitio, también encima de botones y tarjetas, y siguen un poco por inercia al soltar. Escucha los eventos táctiles (en el ordenador, el ratón emulado como toque). Al empezar a arrastrar, el botón que había debajo se suelta sin pulsarse. Con un diálogo abierto, solo se arrastra lo que hay dentro del diálogo. Al reconstruir una página (tras tocar algo) se conserva la posición del scroll.
 - Una barra inferior con seis iconos:
   - **Paddock**: el inicio.
-  - **Coche**: Piezas, Fábrica, Parrilla y Pintura.
-    - **Parrilla** como la tabla de MM4: una fila por equipo con sus dos pilotos, sus dos ingenieros de pista y el coche, cada uno valorado de 0 a 100 con barra y nombre.
-      - El coche se valora por su ritmo en el próximo circuito, repartido entre la parrilla (de 40 el más lento a 95 el más rápido), y se muestra también la diferencia en %.
-      - El total pondera pilotos 40 %, ingenieros 20 % y coche 40 %. La tabla se ordena por total, pilotos, ingenieros o coche.
-      - Colores según el puesto en la parrilla: verde los mejores y rojo los peores. Tu equipo va resaltado.
+  - **Coche**: Piezas, Fábrica y Pintura. (La tabla Parrilla, con el ritmo exacto de cada rival, se quitó: el nivel de los demás se descubre en el test, las carreras y el informe post-GP.)
     - **Piezas como garaje** (`CarGarage`, `Screens.CarStage.cs`): el coche en 3D ocupa la pantalla y cada una de sus seis piezas lleva un marcador. El marcador muestra la ganancia y el estado de la pieza, con un color según el desgaste, y sigue a la pieza al girar el coche arrastrando.
     - Arriba a la izquierda se cambia entre el coche 1 y el 2, que muestran su piloto y su ritmo. Abajo a la izquierda están las estadísticas del coche frente a lo que pide el próximo circuito y el riesgo de avería.
     - Al tocar una pieza se desliza un panel a la derecha. Muestra qué estadísticas mejora, la pieza montada con su estado, su fiabilidad y el botón de reparar, la del otro coche, los repuestos del almacén con su diferencia y el botón **MONTAR**. Si esa pieza no se está diseñando, también hay un acceso directo a **NUEVO DISEÑO**, que abre la Fábrica con esa pieza elegida.
