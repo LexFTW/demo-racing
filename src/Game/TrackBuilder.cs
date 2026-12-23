@@ -89,6 +89,7 @@ public static partial class TrackBuilder
             else if (IsMelbourne(layout.Def)) BuildMelbourne(root, layout, structures);
             else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
             else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
+            else if (IsAustin(layout.Def)) BuildAustin(root, layout, structures);
             else AddScenery(root, layout, structures);
         });
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
@@ -1523,6 +1524,15 @@ public static partial class TrackBuilder
             new(AustriaLandmarks.T6 - 0.012, AustriaLandmarks.T6 + 0.008, StandSide.Outside, AustriaLandmarks.T6, Open, 5.0f),       // Rauch (T6)
             new(AustriaLandmarks.T9 - 0.010, AustriaLandmarks.T10 + 0.004, StandSide.Outside, AustriaLandmarks.T9, Covered, 5.5f),   // T9-T10, down to the main straight
         },
+        ["austin-circuit"] = new StandBlock[]
+        {
+            new(AustinLandmarks.LastCornerExit + 0.012, AustinLandmarks.T1 - 0.018, StandSide.OppositePits, 0, Covered, 6.5f),     // Main grandstand
+            new(AustinLandmarks.T1 - 0.014, AustinLandmarks.T1Exit + 0.004, StandSide.Outside, AustinLandmarks.T1, Open, 6.0f),    // Turn 1, on the hill
+            new(AustinLandmarks.T3 - 0.010, AustinLandmarks.T5 + 0.004, StandSide.Outside, AustinLandmarks.T4, Open, 5.0f),        // the esses
+            new(AustinLandmarks.T12 - 0.016, AustinLandmarks.T12Exit + 0.004, StandSide.Outside, AustinLandmarks.T12, Covered, 6.0f), // Turn 12, end of the back straight
+            new(AustinLandmarks.T13 - 0.006, AustinLandmarks.T15 + 0.004, StandSide.Outside, AustinLandmarks.T15, Open, 5.5f),     // the stadium section
+            new(AustinLandmarks.T19 - 0.010, AustinLandmarks.T20 + 0.002, StandSide.Outside, AustinLandmarks.T20, Open, 5.0f),     // Turns 19 and 20
+        },
         ["melbourne-circuit"] = new StandBlock[]
         {
             new(MelbourneLandmarks.T15Exit + 0.010, MelbourneLandmarks.T1 - 0.014, StandSide.OppositePits, 0, Covered, 6.5f),   // Fangio and Moss, the start straight
@@ -2210,6 +2220,17 @@ public static partial class TrackBuilder
                 new Prop(CityKit + "low-detail-building-e.glb", 7f, 2, 120),
             }, 40, false);
             yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 400, false);
+            yield break;
+        }
+        if (IsAustin(def))
+        {
+            // Texas prairie: tall grass and low scrub (the oaks and elms are placed in BuildAustin).
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushLarge.glb", 3.4f, 2),
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.0f, 3),
+            }, 160, true);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 500, false);
             yield break;
         }
         if (IsMelbourne(def))

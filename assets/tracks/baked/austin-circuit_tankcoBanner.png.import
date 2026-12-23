@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bh4ytj1w5dh2t"
-path="res://.godot/imported/summit-circuit_billboardLow_tankcoBanner.png-720e0d0796e8bfa0f9b94cb717100977.ctex"
+uid="uid://g13uue8pptnc"
+path="res://.godot/imported/austin-circuit_tankcoBanner.png-1d798b39a73e81ca70cfd76c43a7848d.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "e36bf4c7227ea8f8090a3963cc6043b6"
+"md5": "e1922f94e91748fbabd7a421a71ca99b"
 }
 
 [deps]
 
-source_file="res://assets/tracks/baked/summit-circuit_billboardLow_tankcoBanner.png"
-dest_files=["res://.godot/imported/summit-circuit_billboardLow_tankcoBanner.png-720e0d0796e8bfa0f9b94cb717100977.ctex"]
+source_file="res://assets/tracks/baked/austin-circuit_tankcoBanner.png"
+dest_files=["res://.godot/imported/austin-circuit_tankcoBanner.png-1d798b39a73e81ca70cfd76c43a7848d.ctex"]
 
 [params]
 

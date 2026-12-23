@@ -21,7 +21,7 @@ public static class TrackLibrary
         ["silverstone-circuit"] = 5891,
         ["spa-circuit"] = 7004,
         ["austria-circuit"] = 4318,
-        ["summit-circuit"] = 3500,
+        ["austin-circuit"] = 5513,
         ["monaco-circuit"] = 3337,
         ["melbourne-circuit"] = 5278,
     };
@@ -38,7 +38,7 @@ public static class TrackLibrary
     {
         ["melbourne-circuit"] = 58, ["bahrain-circuit"] = 57, ["monaco-circuit"] = 78, ["barcelona-circuit"] = 66,
         ["austria-circuit"] = 71, ["silverstone-circuit"] = 52, ["spa-circuit"] = 44, ["madring-circuit"] = 57,
-        ["brasil-circuit"] = 71, ["yasmarina-circuit"] = 58,
+        ["brasil-circuit"] = 71, ["yasmarina-circuit"] = 58, ["austin-circuit"] = 56,
     };
 
     /// <summary>Real lap length (km) of the circuit.</summary>
@@ -61,7 +61,7 @@ public static class TrackLibrary
         ["monaco-circuit"] = 0.95,       // the hardest on the calendar: qualifying decides the race
         ["barcelona-circuit"] = 0.70,    // dirty air through the long final sector
         ["madring-circuit"] = 0.55,
-        ["summit-circuit"] = 0.50,
+        ["austin-circuit"] = 0.35,      // the long back straight into Turn 12 and the climb to Turn 1
         ["silverstone-circuit"] = 0.40,
         ["austria-circuit"] = 0.35,
         ["melbourne-circuit"] = 0.45,    // the 2022 changes opened it up: four DRS zones, the lakeside run into T11
@@ -76,7 +76,7 @@ public static class TrackLibrary
     {
         ["monaco-circuit"] = -10,        // slow corners, smooth streets: hard to get the tyres working
         ["madring-circuit"] = -5,
-        ["summit-circuit"] = -2,
+        ["austin-circuit"] = 5,         // bumpy, with the fast esses loading the tyres
         ["brasil-circuit"] = 0,
         ["austria-circuit"] = 1,
         ["melbourne-circuit"] = -4,      // a public park road, green and smooth at the start of the year
@@ -144,6 +144,18 @@ public static class TrackLibrary
             Escape(MelbourneLandmarks.T13, 0.008, 0.006),
             Escape(MelbourneLandmarks.T15, 0.008, 0.006),
         },
+        // COTA: the huge run-offs of a modern circuit: Turn 1, the end of the esses, the Turn 11 and 12 hairpins,
+        // Turn 15, the triple-apex right and the last corner.
+        ["austin-circuit"] = new[]
+        {
+            Escape(AustinLandmarks.T1, 0.012, 0.010),
+            Escape(AustinLandmarks.T9, 0.008, 0.006),
+            Escape(AustinLandmarks.T11, 0.010, 0.008),
+            Escape(AustinLandmarks.T12, 0.014, 0.008),
+            Escape(AustinLandmarks.T15, 0.010, 0.006),
+            Escape(AustinLandmarks.T18, 0.010, 0.008),
+            Escape(AustinLandmarks.T20, 0.008, 0.006),
+        },
         // Yas Marina: run-offs at T1, the North Hairpin, the T6-T7 chicane, Turn 9 and the last two corners.
         ["yasmarina-circuit"] = new[]
         {
@@ -206,7 +218,7 @@ public static class TrackLibrary
         ["madring-circuit"] = new(0.10, 0.35, 0.35, 28),     // Madrid in September: dry, the odd storm
         ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
         ["monaco-circuit"] = new(0.15, 0.40, 0.40, 22),      // rare, but when it rains it pours (2016, 2024 qualifying)
-        ["summit-circuit"] = new(0.25, 0.30, 0.55, 18),      // mountain weather
+        ["austin-circuit"] = new(0.12, 0.40, 0.40, 26),      // Texas in October: warm, the odd thunderstorm
         ["austria-circuit"] = new(0.32, 0.50, 0.65, 23),
         ["melbourne-circuit"] = new(0.22, 0.35, 0.50, 22),   // early autumn in Melbourne: four seasons in a day     // afternoon thunderstorms in the Styrian hills
         ["silverstone-circuit"] = new(0.38, 0.30, 0.65, 19), // British summer: light rain that comes and goes
@@ -272,6 +284,15 @@ public static class TrackLibrary
                 new DrsZone(MelbourneLandmarks.LakesideStart + 0.006, MelbourneLandmarks.T9 - 0.010),
                 new DrsZone(MelbourneLandmarks.T10Exit + 0.010, MelbourneLandmarks.T11 - 0.016),
             }),
+        // COTA: pit lane on the infield of the start straight, in after Turn 20, out before Turn 1 (the real
+        // exit joins after it). Overtaking on the start straight up to Turn 1 and the long back straight into Turn 12.
+        ["austin-circuit"] = (
+            new PitLaneDefinition(AustinLandmarks.PitEntry, AustinLandmarks.PitExit, (AustinLandmarks.PitEntry + 1 + AustinLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(AustinLandmarks.LastCornerExit + 0.008, AustinLandmarks.T1 - 0.014),
+                new DrsZone(AustinLandmarks.BackStraightStart + 0.010, AustinLandmarks.BackStraightEnd - 0.010),
+            }),
         // Spa: pit lane on the infield of the start straight, out before La Source (the real exit loops inside
         // the hairpin, which an offset lane can't follow). In just after the Bus Stop: the real entry leaves at
         // the chicane, but an offset lane there wiggles with it and drags the pit building into the corner.
@@ -315,7 +336,7 @@ public static class TrackLibrary
             ["madring-circuit"] = new[] { (MadringLandmarks.MonumentalEntry - 0.006, MadringLandmarks.MonumentalExit + 0.004, 0.24) },
         };
 
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit", "austin-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
@@ -328,6 +349,7 @@ public static class TrackLibrary
         ["spa-circuit"] = 30,
         ["austria-circuit"] = 30,       // real GPS layout: Remus and Schlossgold are tight hairpins
         ["melbourne-circuit"] = 30,     // real GPS layout: Turns 1, 3 and 11 are tight
+        ["austin-circuit"] = 30,        // real GPS layout: the Turn 1, 11 and 12 hairpins are tight
         ["madring-circuit"] = 30,       // real GPS layout: T2, the T5-T6 chicane and T20 are tight           // real GPS layout: La Source and the Bus Stop are tight
     };
 

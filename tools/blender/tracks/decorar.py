@@ -473,7 +473,7 @@ def dress(track_id):
         wood = [("nature", "log", None, 2.2), ("nature", "log_stack", 1.0, None), ("nature", "stump_old", 0.7, None),
                 ("nature", "stump_round", 0.5, None), ("nature", "rock_tallA", 2.2, None), ("nature", "rock_largeB", 1.6, None)]
         counts["bosque"] = scatter(c, sub(root, "Bosque"), rng, wood, 70, 16, 70)
-    if track_id in ("silverstone-circuit", "austria-circuit", "spa-circuit"):
+    if track_id in ("silverstone-circuit", "austria-circuit", "spa-circuit", "austin-circuit"):
         farm = [("nature", "fence_simple", 0.9, None), ("nature", "fence_planks", 0.9, None)]
         counts["vallas"] = scatter(c, sub(root, "Vallas rurales"), rng, farm, 40, 30, 90, yaw_jitter=0.3)
 

@@ -23,7 +23,6 @@ public static class TrackElevation
     private static readonly Dictionary<string, double> Hilliness = new()
     {
         ["brasil-circuit"] = 3.5,
-        ["summit-circuit"] = 2.0,
     };
 
     /// <summary>Monaco: real metres to world metres. Its layout is drawn at a larger scale than the others
@@ -37,6 +36,7 @@ public static class TrackElevation
     private const double MelbourneRealToWorld = 0.22;
     private const double MadringRealToWorld = 0.22;
     private const double YasMarinaRealToWorld = 0.22;
+    private const double AustinRealToWorld = 0.2;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -65,6 +65,12 @@ public static class TrackElevation
         if (trackId == "yasmarina-circuit")
         {
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(YasMarinaLandmarks.Heights, (double)i / samples) * YasMarinaRealToWorld;
+            return heights;
+        }
+        if (trackId == "austin-circuit")
+        {
+            // Real profile: ~41 m from Turn 12 (lowest) up the steep start straight to the Turn 1 hairpin (~39 m).
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(AustinLandmarks.Heights, (double)i / samples) * AustinRealToWorld;
             return heights;
         }
         if (trackId == "madring-circuit")

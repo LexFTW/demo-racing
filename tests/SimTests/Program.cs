@@ -2363,7 +2363,7 @@ void ContractChecks()
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-contracts", "Alexis");
-    var cal = new List<string> { "bahrain-circuit", "monaco-circuit", "spa-circuit", "barcelona-circuit", "madring-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit", "yasmarina-circuit", "melbourne-circuit", "summit-circuit", "monza-circuit" }; // 8 rounds can bring a raise request
+    var cal = new List<string> { "bahrain-circuit", "monaco-circuit", "spa-circuit", "barcelona-circuit", "madring-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit", "yasmarina-circuit", "melbourne-circuit", "austin-circuit", "monza-circuit" }; // 8 rounds can bring a raise request
     var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Contratos", MaxPlayers = 4, OwnerId = me.UserId,
         Calendar = cal, RaceWeekdays = new() { 0, 3 }, RaceHour = 20, AuctionDays = 2, StaffDays = 1, PreseasonDays = 3, ContractDays = 3 }).Result.Value!;
     var team = api.GetLeagueTeams(league.Id).Result.Value!.First();

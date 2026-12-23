@@ -23,7 +23,7 @@ public static class LeagueCalendar
         new Event("silverstone-circuit", "GP de Gran Bretaña", "Reino Unido", "GB", false, 7, 5),
         new Event("spa-circuit", "GP de Bélgica", "Bélgica", "BE", false, 7, 26),
         new Event("madring-circuit", "GP de España", "España", "ES", false, 9, 13),
-        new Event("summit-circuit", "GP de Summit", "Estados Unidos", "US", true, 10, 25),
+        new Event("austin-circuit", "GP de Estados Unidos", "Estados Unidos", "US", true, 10, 25),
         new Event("brasil-circuit", "GP de São Paulo", "Brasil", "BR", true, 11, 8),
         new Event("yasmarina-circuit", "GP de Abu Dabi", "Emiratos Árabes Unidos", "AE", true, 12, 6),
     };

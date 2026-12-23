@@ -497,7 +497,7 @@ Los 11 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `too
   - detalle en el suelo (flores, arbustos y piedras; en Baréin y Yas Marina, rocas, cactus y plantas secas).
 - Según el circuito:
   - troncos, tocones y rocas en el bosque (Spa, Austria, Brasil);
-  - vallas de madera en los prados (Silverstone, Austria, Spa);
+  - vallas de madera en los prados (Silverstone, Austria, Spa, Austin);
   - barcas de remo y veleros en el lago de Albert Park;
   - lanchas y boyas en los puertos de Mónaco y Yas Marina;
   - sombrillas (Melbourne, Yas Marina, Mónaco);
@@ -629,6 +629,18 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
   - **St Kilda Road**, al este: bloques de apartamentos y oficinas más allá de los árboles.
   - Al norte, el **perfil del CBD y Southbank**, con una torre alta de corona dorada.
 
+## Circuit of the Americas (`austin-circuit`)
+
+Sustituye al circuito inventado Summit como GP de Estados Unidos (25 de octubre). Hecho con el mismo método que Albert Park (`tools/austin/make_austin.py`):
+
+- **Trazado**: línea central real de 5,513 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido antihorario, 1,3 unidades/m, radio mínimo de 30 m y pista algo más ancha que el resto (como la real). La meta está a 270 m de la curva 1, con la parrilla en la recta. Las 20 curvas están en `AustinLandmarks`. 56 vueltas.
+- **Altimetría real** (unos 41 m): la subida empinada de la recta de meta a la horquilla de la curva 1 (lo más alto), la bajada por las eses (3-9) y la 10 hasta la horquilla de la 11, la recta de atrás cayendo hasta la 12 (lo más bajo), y la vuelta subiendo suave por el estadio (12-15), la derecha de tres vértices (16-18), la 19 y la 20.
+- **Boxes**: pit lane en el interior de la recta de meta; entra tras la 20 y sale antes de la 1 (la salida real se incorpora después). DRS en la recta de meta y en la recta de atrás hasta la 12. Escapatorias en las curvas 1, 9, 11, 12, 15, 18 y 20. Gradas: la principal frente a los boxes, la 1 en la colina, las eses, la 12, el estadio (13-15) y la 19-20. Clima de Texas en octubre: cálido, alguna tormenta (12 % de lluvia por sesión, 26 °C).
+- **Escenario** (`TrackBuilder.Austin.cs`, modelos en `assets/props/austin`, generados con `tools/blender/make_austin.py`; `.blend` en `tools/blender/tracks/austin-circuit.blend` como el resto):
+  - El **edificio de boxes** en módulos: garajes grises con una franja roja, dos plantas acristaladas de hospitality, azotea y marquesina sobre el pit lane.
+  - La **torre de observación** dentro de la derecha de las curvas 16-18: núcleo de hormigón, mirador acristalado arriba y el "velo" de tubos rojos que se abre en la base como una carpa (forma simplificada propia). Al lado, el **anfiteatro** con su vela blanca y el césped en gradas.
+  - La **pradera de Texas**: encinas (`live_oak`) solas o de dos en dos, olmos en grupos, hierba alta y algún granero rojo en las fincas de alrededor.
+
 ## Red Bull Ring (`austria-circuit`)
 
 Rehecho desde cero con el trazado real (`tools/austria/make_austria.py`), con el mismo método que Spa, Bahrain, Barcelona y Silverstone:
@@ -709,7 +721,7 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 | Madring | 10 % | 35 % | media | 28 °C |
 | Barcelona | 15 % | 25 % | media | 24 °C |
 | Mónaco | 15 % | 40 % | media | 22 °C |
-| Summit | 25 % | 30 % | media | 18 °C |
+| Austin | 12 % | 40 % | media | 26 °C |
 | Austria | 32 % | 50 % | alta | 23 °C |
 | Silverstone | 38 % | 30 % | alta | 19 °C |
 | Interlagos | 45 % | 50 % | muy alta | 21 °C |
@@ -788,7 +800,7 @@ Paddock › **Pretemporada**: siempre **cinco días** (no se configura), en orde
 
 ## Vueltas de cada Gran Premio
 
-Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): las del GP real de F1 (305 km; Mónaco 260 km). Australia 58, Baréin 57, Mónaco 78, Barcelona 66, Austria 71, Silverstone 52, Spa 44, Madring 57, São Paulo 71, Abu Dabi 58; Summit, inventado, por la regla: 88. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
+Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): las del GP real de F1 (305 km; Mónaco 260 km). Australia 58, Baréin 57, Mónaco 78, Barcelona 66, Austria 71, Silverstone 52, Spa 44, Madring 57, São Paulo 71, Abu Dabi 58, Austin 56. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
 
 ## Neumáticos del fin de semana (como en Motorsport Manager)
 
@@ -1003,7 +1015,7 @@ acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y 
 
 ### Temporada: calendario, puntos y dinero por carrera
 
-- **Calendario**: al crear la liga eliges qué Grandes Premios se corren (todos marcados por defecto, mínimo uno). Las rondas siguen siempre el orden del campeonato real (`LeagueCalendar`): Baréin, Mónaco, Barcelona, Austria, Gran Bretaña, Bélgica, España (Madring), Summit, São Paulo y Abu Dabi. Las ligas guardadas antes de esto corren el calendario completo.
+- **Calendario**: al crear la liga eliges qué Grandes Premios se corren (todos marcados por defecto, mínimo uno). Las rondas siguen siempre el orden del campeonato real (`LeagueCalendar`): Baréin, Mónaco, Barcelona, Austria, Gran Bretaña, Bélgica, España (Madring), Estados Unidos (Austin), São Paulo y Abu Dabi. Las ligas guardadas antes de esto corren el calendario completo.
 - **Correr una ronda**: en temporada, el Resumen y el Calendario tienen **CORRER RONDA N**, que abre el fin de semana en el circuito de esa ronda. Al caer la bandera a cuadros el resultado se envía a la liga (`POST /leagues/{id}/races`) y el podio muestra tus puntos, ingresos, gastos y la caja; **VOLVER A LA LIGA** te devuelve al menú. En pretemporada hay un **TEST DE PRETEMPORADA** que no puntúa. La última ronda cierra la liga.
 - **Puntos**: 25-18-15-12-10-8-6-4-2-1 del 1º al 10º, como en la F1 actual (sin punto por vuelta rápida desde 2025). Los abandonos no puntúan. Empates en la clasificación: victorias, podios y mejor resultado. Las páginas **Calendario** y **Clasificación** (pilotos y constructores) ya están activas.
 - **Dinero por carrera** (`RaceEconomy`), para los 11 equipos, se suma a la nueva **Caja** de cada escudería:

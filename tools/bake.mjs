@@ -42,31 +42,6 @@ for (const t of svgTracks) {
   out.push({ ...meta, points: pts });
 }
 
-// Summit Circuit: Catmull-Rom spline through waypoints, resampled by arc length (buildTrack.ts).
-{
-  const wp = [[150,460],[520,460],[700,460],[820,400],[860,300],[820,200],[700,150],[560,170],[500,230],[540,290],[650,300],[700,230],[650,140],[480,100],[300,110],[180,160],[140,240],[190,300],[300,310],[340,380],[280,440]];
-  const cr = (p0, p1, p2, p3, t) => {
-    const t2 = t * t, t3 = t2 * t;
-    return [0, 1].map((k) => 0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3));
-  };
-  const n = wp.length, raw = [];
-  for (let i = 0; i < n; i++) for (let s = 0; s < 40; s++) raw.push(cr(wp[(i - 1 + n) % n], wp[i], wp[(i + 1) % n], wp[(i + 2) % n], s / 40));
-  const cum = [0];
-  for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]));
-  const totalLen = cum[cum.length - 1] + Math.hypot(raw[0][0] - raw[raw.length - 1][0], raw[0][1] - raw[raw.length - 1][1]);
-  const pts = [];
-  let ri = 0;
-  for (let s = 0; s < SAMPLES; s++) {
-    const target = (s / SAMPLES) * totalLen;
-    while (ri < cum.length - 1 && cum[ri + 1] < target) ri++;
-    const a = raw[ri], b = raw[Math.min(ri + 1, raw.length - 1)];
-    const segLen = (cum[Math.min(ri + 1, cum.length - 1)] - cum[ri]) || 1;
-    const tt = Math.min(1, Math.max(0, (target - cum[ri]) / segLen));
-    pts.push([round(a[0] + (b[0] - a[0]) * tt), round(a[1] + (b[1] - a[1]) * tt)]);
-  }
-  out.push({ id: "summit-circuit", name: "Summit Circuit", trackWidth: 26, biome: "temperate", timeOfDay: "day", points: pts });
-}
-
 writeFileSync(new URL("./tracks.json", import.meta.url), JSON.stringify(out));
 for (const t of out) {
   const xs = t.points.map((p) => p[0]), ys = t.points.map((p) => p[1]);

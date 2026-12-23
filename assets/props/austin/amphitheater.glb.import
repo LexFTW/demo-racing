@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://5xqdhqiyg5t1"
-path="res://.godot/imported/summit-circuit.glb-8db4f45acc10c9acb345e39ad3920ebe.scn"
+uid="uid://bcmfw0f5dc72v"
+path="res://.godot/imported/amphitheater.glb-61a016423ccdd950c97db76ef8607f5c.scn"
 
 [deps]
 
-source_file="res://assets/tracks/baked/summit-circuit.glb"
-dest_files=["res://.godot/imported/summit-circuit.glb-8db4f45acc10c9acb345e39ad3920ebe.scn"]
+source_file="res://assets/props/austin/amphitheater.glb"
+dest_files=["res://.godot/imported/amphitheater.glb-61a016423ccdd950c97db76ef8607f5c.scn"]
 
 [params]
 
