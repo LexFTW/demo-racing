@@ -797,10 +797,10 @@ public partial class RaceController : Node3D
             var orange = new Color("#ff7a00");
             var people = new List<(Vector3, float, string, Color)>
             {
-                (basis * new Vector3(0.95f, 0, -0.5f), yaw - Mathf.Pi / 2, "mechanic", orange),
-                (basis * new Vector3(-0.95f, 0, -0.3f), yaw + Mathf.Pi / 2, "mechanic", orange),
-                (basis * new Vector3(0.2f, 0, -1.6f), yaw, "mechanic", orange),
-                (basis * new Vector3(1.3f, 0, 0.6f), yaw - Mathf.Pi / 2, "mechanic_standing", orange),
+                (basis * new Vector3(0.95f, 0, -0.5f), yaw - Mathf.Pi / 2, "marshal_work", orange),
+                (basis * new Vector3(-0.95f, 0, -0.3f), yaw + Mathf.Pi / 2, "marshal_work", orange),
+                (basis * new Vector3(0.2f, 0, -1.6f), yaw, "marshal_work", orange),
+                (basis * new Vector3(1.3f, 0, 0.6f), yaw - Mathf.Pi / 2, "marshal_standing", orange),
             };
             var crew = CrowdBuilder.CreateGroup("Incident_" + car.CarId, people, car.CarId.GetHashCode());
             crew.Position = pos;

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dbqlo1w247fi1"
-path="res://.godot/imported/mechanic.glb-eeca2a9b98816d60ab1d705d36fdbc5c.scn"
+uid="uid://ccd3x0adsfvjo"
+path="res://.godot/imported/marshal_standing.glb-7327d8c7390d0a8181c1b004f5de18b9.scn"
 
 [deps]
 
-source_file="res://assets/people/mechanic.glb"
-dest_files=["res://.godot/imported/mechanic.glb-eeca2a9b98816d60ab1d705d36fdbc5c.scn"]
+source_file="res://assets/people/marshal_standing.glb"
+dest_files=["res://.godot/imported/marshal_standing.glb-7327d8c7390d0a8181c1b004f5de18b9.scn"]
 
 [params]
 

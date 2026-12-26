@@ -7,7 +7,7 @@ using Godot;
 namespace DemoRacing.Game;
 
 /// <summary>
-/// People at the circuit: fans in the grandstands, mechanics at the garages and marshals by the track.
+/// People at the circuit: fans in the grandstands and marshals by the track (the pit crews are in <see cref="PitCrews"/>).
 /// The models are low-poly people made in Blender (assets/people, see tools/blender/make_people.py): one
 /// mesh per pose whose UV.x marks the body part. A single shader colours shirt, skin, trousers and hair per
 /// instance, so a few MultiMeshes give thousands of different-looking people at almost no cost.
@@ -103,7 +103,7 @@ public sealed class CrowdBuilder
         if (soundCount > 0) GameAudio.AddCrowd(root, soundCentre / soundCount, grouped + 1);
 
         // Marshals: posts that can switch to waving a flag.
-        if (_marshals.Count > 0 && MeshOf("mechanic_standing") is { } standing && MeshOf("marshal_flag") is { } waving && MeshOf("flag") is { } flag)
+        if (_marshals.Count > 0 && MeshOf("marshal_standing") is { } standing && MeshOf("marshal_flag") is { } waving && MeshOf("flag") is { } flag)
         {
             var posts = new List<Transform3D>();
             foreach (var m in _marshals)
@@ -120,6 +120,7 @@ public sealed class CrowdBuilder
         if (!batches.TryGetValue(model, out var b)) batches[model] = b = new Batch();
         float s = PersonScale * (0.94f + (float)_rng.NextDouble() * 0.12f);
         b.Transforms.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw).Scaled(Vector3.One * s), position));
+        shirt = shirt.SrgbToLinear();                              // the shader works in linear colour
         b.Custom.Add(new Color(shirt.R, shirt.G, shirt.B, look));
     }
 
@@ -224,9 +225,10 @@ uniform float bob = 0.0;
 varying flat vec4 v_custom;
 varying flat float v_part;
 
-const vec3 SKIN[4] = vec3[](vec3(0.96, 0.80, 0.69), vec3(0.86, 0.66, 0.52), vec3(0.62, 0.43, 0.31), vec3(0.36, 0.24, 0.17));
-const vec3 PANTS[4] = vec3[](vec3(0.13, 0.17, 0.32), vec3(0.10, 0.10, 0.11), vec3(0.46, 0.40, 0.31), vec3(0.30, 0.36, 0.52));
-const vec3 HAIR[4] = vec3[](vec3(0.10, 0.07, 0.05), vec3(0.32, 0.20, 0.10), vec3(0.75, 0.62, 0.38), vec3(0.04, 0.04, 0.04));
+// Linear colours (the pit wall's engineers are the first skin tone).
+const vec3 SKIN[4] = vec3[](vec3(0.80, 0.62, 0.50), vec3(0.64, 0.42, 0.29), vec3(0.34, 0.18, 0.10), vec3(0.13, 0.07, 0.04));
+const vec3 PANTS[4] = vec3[](vec3(0.02, 0.03, 0.09), vec3(0.02, 0.02, 0.025), vec3(0.19, 0.14, 0.08), vec3(0.08, 0.12, 0.25));
+const vec3 HAIR[4] = vec3[](vec3(0.015, 0.010, 0.007), vec3(0.09, 0.035, 0.012), vec3(0.52, 0.34, 0.12), vec3(0.005, 0.005, 0.006));
 
 void vertex() {
     v_custom = INSTANCE_CUSTOM;
@@ -242,6 +244,7 @@ void fragment() {
     else if (v_part > 1.5 && v_part < 2.5) c = PANTS[(code >> 2) & 3];
     else if (v_part > 2.5 && v_part < 3.5) c = HAIR[(code >> 4) & 3];
     else if (v_part > 3.5 && v_part < 4.5) c = vec3(0.06);
+    else if (v_part > 6.5) c = vec3(0.80, 0.82, 0.78);      // reflective bands
     else if (v_part > 5.5) c = vec3(0.045, 0.045, 0.052);   // the pit crew's dark trousers and headset
     ALBEDO = c;
     ROUGHNESS = 0.9;

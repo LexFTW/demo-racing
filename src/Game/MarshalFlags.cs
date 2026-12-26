@@ -25,7 +25,7 @@ public partial class MarshalFlags : Node3D
     private readonly MultiMesh _standing, _waving, _flags;
     private readonly FlagKind[] _shown;
 
-    private static readonly Color Orange = new("#ff7a00");
+    private static readonly Color Orange = new Color("#ff7a00").SrgbToLinear();
     private static readonly Dictionary<FlagKind, Color> FlagColour = new()
     {
         [FlagKind.Yellow] = new Color("#ffd400"),

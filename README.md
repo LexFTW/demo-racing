@@ -162,6 +162,8 @@ Inspirados en el low-poly de Bahréin de Sketchfab (rickythunder), creados con u
 
 ## Público, mecánicos y comisarios (v29)
 
+> Todos los personajes comparten ahora el estilo de los ingenieros del muro (cuadrados, cabeza en cubo): público (`fan_*`), comisarios (`marshal_*`, mono naranja con bandas reflectantes) y mecánicos (`crew_*`, solo en las paradas: ver «Paradas en boxes»). Salen de `tools/blender/make_people.py`; los colores del shader van en lineal, como los del muro.
+
 Personas low-poly hechas en Blender con un script (`tools/blender/make_people.py`, se ejecuta con `blender --background --python make_people.py -- <carpeta>` o con el módulo `bpy`). Salen 5 modelos en `assets/people/` (~200 triángulos cada uno): `fan_standing`, `fan_cheering`, `fan_standing_wide`, `mechanic` (con los brazos hacia delante, como con la pistola de las ruedas) y `mechanic_standing`.
 
 - Cada modelo es una sola malla y su UV.x marca la parte del cuerpo (camiseta/mono, piel, pantalón, pelo, zapatillas, gorra). Un shader (`CrowdBuilder`) pinta cada persona con colores distintos, así que con unos pocos `MultiMesh` hay miles de personas diferentes casi sin coste.
