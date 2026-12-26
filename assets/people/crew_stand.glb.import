@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cksqkepn0lxgb"
-path="res://.godot/imported/mechanic_lollipop.glb-7d118f03cd0a6b66897f254c6720da2a.scn"
+uid="uid://bb5uq1rxhuybk"
+path="res://.godot/imported/crew_stand.glb-3101ecd6ae4810bcb8636d4235cc2fc8.scn"
 
 [deps]
 
-source_file="res://assets/people/mechanic_lollipop.glb"
-dest_files=["res://.godot/imported/mechanic_lollipop.glb-7d118f03cd0a6b66897f254c6720da2a.scn"]
+source_file="res://assets/people/crew_stand.glb"
+dest_files=["res://.godot/imported/crew_stand.glb-3101ecd6ae4810bcb8636d4235cc2fc8.scn"]
 
 [params]
 

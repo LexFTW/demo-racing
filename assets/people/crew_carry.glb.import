@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bk0tw24dag4qo"
-path="res://.godot/imported/mechanic_gun.glb-65dadd0aae06b7b1fb47954a9e125f99.scn"
+uid="uid://buppjqi5iw4b3"
+path="res://.godot/imported/crew_carry.glb-3420126db8e9ca5fc33db22c69ec48b3.scn"
 
 [deps]
 
-source_file="res://assets/people/mechanic_gun.glb"
-dest_files=["res://.godot/imported/mechanic_gun.glb-65dadd0aae06b7b1fb47954a9e125f99.scn"]
+source_file="res://assets/people/crew_carry.glb"
+dest_files=["res://.godot/imported/crew_carry.glb-3420126db8e9ca5fc33db22c69ec48b3.scn"]
 
 [params]
 

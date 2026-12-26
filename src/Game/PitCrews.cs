@@ -27,7 +27,7 @@ public sealed partial class PitCrews : Node3D
     private const float JacksUp = 0.10f, OldOff = 0.18f, OldAway = 0.42f, NewIn = 0.40f, NewOn = 0.68f, JacksDown = 0.90f;
     private const float JackHeight = 0.05f;
     private const float Run = 2.8f;            // m per simulated second
-    private const float PersonScale = 0.42f;
+    private const float PersonScale = 0.43f;
     private const float Ground = 0.05f;        // the lane's surface over the track's elevation
     private const float CallDistance = 34f;    // the crew comes out with the car this close to the box (m)
     private const float DoorSeconds = 0.9f;    // simulated seconds for the door to go up or down
@@ -51,6 +51,7 @@ public sealed partial class PitCrews : Node3D
         public required string TeamId;
         public required double Box;
         public required Color Kit;
+        public Color Paint;                    // the kit for the people shader, which works in linear colour
         public Vector3 Origin, Forward, Side;  // Side points to the garages
         public Basis Car;                      // a car standing at the box
         public readonly List<Member> Members = new();
@@ -64,7 +65,7 @@ public sealed partial class PitCrews : Node3D
         public Color NewStripe, OldStripe;
     }
 
-    private static readonly string[] Poses = { "mechanic_standing", "mechanic_gun", "mechanic_carry", "mechanic_lollipop", "mechanic" };
+    private static readonly string[] Poses = { "crew_stand", "crew_gun", "crew_carry", "crew_lollipop", "crew_work" };
 
     private readonly TrackLayout _layout;
     private readonly List<Crew> _crews = new();
@@ -162,6 +163,7 @@ public sealed partial class PitCrews : Node3D
                 Side = TrackLayout.SideOf(heading) * _layout.PitSign,
                 Car = new Basis(Vector3.Up, TrackLayout.YawOf(heading)),
             };
+            crew.Paint = crew.Kit.SrgbToLinear();
             _crews.Add(crew);
         }
         AssignDoors();
@@ -378,11 +380,11 @@ public sealed partial class PitCrews : Node3D
                 bool oldInHands = m.Role == Role.OldWheel && crew.HasOld;
                 string pose = m.Role switch
                 {
-                    Role.Gun => there ? "mechanic_gun" : "mechanic_standing",
-                    Role.NewWheel => newInHands ? "mechanic_carry" : "mechanic_standing",
-                    Role.OldWheel => oldInHands ? "mechanic_carry" : there ? "mechanic" : "mechanic_standing",
-                    Role.Lollipop => "mechanic_lollipop",
-                    _ => there ? "mechanic" : "mechanic_standing",
+                    Role.Gun => there ? "crew_gun" : "crew_stand",
+                    Role.NewWheel => newInHands ? "crew_carry" : "crew_stand",
+                    Role.OldWheel => oldInHands ? "crew_carry" : there ? "crew_work" : "crew_stand",
+                    Role.Lollipop => "crew_lollipop",
+                    _ => there ? "crew_work" : "crew_stand",
                 };
                 var at = crew.Origin + crew.Forward * m.At.X + crew.Side * m.At.Y + Vector3.Up * Ground;
                 var facing = crew.Forward * Mathf.Cos(m.Yaw) + crew.Side * Mathf.Sin(m.Yaw);
@@ -390,7 +392,7 @@ public sealed partial class PitCrews : Node3D
                 {
                     int i = used[pose]++;
                     mm.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, Mathf.Atan2(facing.X, facing.Z)).Scaled(Vector3.One * PersonScale), at));
-                    mm.SetInstanceCustomData(i, new Color(crew.Kit.R, crew.Kit.G, crew.Kit.B, m.Look));
+                    mm.SetInstanceCustomData(i, new Color(crew.Paint.R, crew.Paint.G, crew.Paint.B, m.Look));
                 }
                 // The wheels: in the man's hands, on their way to or from the hub, or on the car until it leaves.
                 if (m.Role == Role.OldWheel && crew.HasOld)

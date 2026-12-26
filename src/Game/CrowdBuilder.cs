@@ -242,6 +242,7 @@ void fragment() {
     else if (v_part > 1.5 && v_part < 2.5) c = PANTS[(code >> 2) & 3];
     else if (v_part > 2.5 && v_part < 3.5) c = HAIR[(code >> 4) & 3];
     else if (v_part > 3.5 && v_part < 4.5) c = vec3(0.06);
+    else if (v_part > 5.5) c = vec3(0.045, 0.045, 0.052);   // the pit crew's dark trousers and headset
     ALBEDO = c;
     ROUGHNESS = 0.9;
 }
