@@ -7,13 +7,15 @@ Each .blend has three collections:
             sub-collection per kind. Retouch it freely; it is only rebuilt when you ask (regenerar).
   Decorado  everything placed by hand (decorar.py adds the Kenney dressing here). Never rebuilt.
   Referencia  what the game keeps generating, shown for reference only (the water: the game draws it at
-            this level wherever the ground is lower). Not exported.
+            this level wherever the ground is lower; the ground of the paddock, where the game puts the teams'
+            trucks and motorhomes: leave it free). Not exported.
   Biblioteca  hidden: one copy of each Kenney model, which the Decorado pieces share. Not exported.
 
 Run with Blender in the background (python3 with the bpy module works too):
   blender -b -P track_blend.py -- crear <id> <baked.glb> <trazado.json>   new .blend from a game bake
   blender -b <id>.blend -P track_blend.py -- exportar <id>               scenery glb + trazado json
   blender -b <id>.blend -P track_blend.py -- regenerar <id> <baked.glb>  swap Generado for a new bake
+  blender -b <id>.blend -P track_blend.py -- despejar <id>               take what Decorado has on the paddock away
 The shell wrappers next to this file (exportar.sh, regenerar.sh) chain these with the game's tools.
 """
 import json
@@ -188,6 +190,25 @@ def remove_generated():
                 block.remove(item)
 
 
+def clear_paddock():
+    """Removes the Decorado objects standing on the paddock's ground (or right at its fence)."""
+    ground = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("SueloPaddock")), None)
+    dressing = bpy.data.collections.get(DECORADO)
+    if ground is None or dressing is None:
+        return
+    down = ground.matrix_world.inverted()
+    size = 1.5 * max(ground.scale)
+    n = 0
+    for o in list(dressing.all_objects):
+        p = o.matrix_world.translation
+        near = [p] + [p + Vector((dx, dy, 0)) for dx, dy in ((size, 0), (-size, 0), (0, size), (0, -size))]
+        if any(ground.ray_cast(down @ Vector((q.x, q.y, 500)), down.to_3x3() @ Vector((0, 0, -1)))[0] for q in near):
+            print(f"[track_blend] paddock: removed {o.name}")
+            bpy.data.objects.remove(o, do_unlink=True)
+            n += 1
+    print(f"[track_blend] paddock: {n} objects removed from {DECORADO}")
+
+
 # ---------- Export ----------
 
 def export_scenery(track_id, out_path=None):
@@ -259,6 +280,9 @@ def main(argv):
     elif cmd == "regenerar":
         remove_generated()
         import_generated(argv[2])
+        save(track_id)
+    elif cmd == "despejar":
+        clear_paddock()
         save(track_id)
     else:
         raise SystemExit(f"unknown command {cmd}")

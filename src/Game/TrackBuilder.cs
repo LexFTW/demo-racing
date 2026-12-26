@@ -67,9 +67,15 @@ public static partial class TrackBuilder
         if (manual != null) UseManualScene(root, manual, structures, crowd);
         Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
         Bakeable(root, "Gradas", () => AddGrandstands(root, layout, structures, crowd));
-        Bakeable(root, "Paddock", () => AddPaddock(root, layout, structures));
+        if (!Paddock.Has(layout.Def)) Bakeable(root, "Paddock", () => AddPaddock(root, layout, structures));
         Bakeable(root, "Monumentos", () => AddLandmarks(root, layout, structures));
         Bakeable(root, "Cimientos", () => root.AddChild(BuildFoundations(layout, structures)));
+        // The full paddock (trucks, motorhomes, press...) is built at runtime: it knows the teams (see Paddock).
+        if (Paddock.Create(layout) is { } paddock)
+        {
+            root.AddChild(paddock);
+            foreach (var (pos, size, height) in paddock.Occupied) structures.Add(new Structure(pos, 0, size, height, false));
+        }
         AddStartGantry(root, layout);
         Bakeable(root, "Vallas publicitarias", () => AddBillboards(root, layout, structures));
         // Every circuit has floodlights: on for night races, and switched on by the weather when it clouds over or rains.

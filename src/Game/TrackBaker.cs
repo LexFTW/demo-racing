@@ -85,6 +85,13 @@ public static class TrackBaker
                 MaterialOverride = new StandardMaterial3D { ResourceName = "Agua", AlbedoColor = new Color(0.2f, 0.45f, 0.75f) },
             });
         }
+        // And the ground of the paddock the game builds there (see Paddock), to dress around it.
+        if (world.FindChild("PaddockF1", true, false)?.FindChild("Pavement", true, false) is MeshInstance3D paddock)
+        {
+            var reference = scenery.GetNodeOrNull<Node3D>("Referencia") ?? new Node3D { Name = "Referencia" };
+            if (reference.GetParent() == null) scenery.AddChild(reference);
+            reference.AddChild(new MeshInstance3D { Name = "SueloPaddock", Mesh = paddock.Mesh, MaterialOverride = paddock.MaterialOverride });
+        }
         host.AddChild(scenery);
         var doc = new GltfDocument();
         var state = new GltfState();

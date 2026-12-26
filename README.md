@@ -631,6 +631,15 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
   - **St Kilda Road**, al este: bloques de apartamentos y oficinas más allá de los árboles.
   - Al norte, el **perfil del CBD y Southbank**, con una torre alta de corona dorada.
 
+## Paddock
+
+Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. De momento solo en Barcelona (`Paddock.Has`).
+
+- `src/Game/Paddock.cs` lo monta al cargar el circuito (no va en el glb horneado): los colores salen de `Teams` y el orden de `PitBoxes`. Todo se coloca en los ejes del edificio de boxes: `a` a lo largo, `d` alejándose de la pista.
+- Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock`. El material `Team` toma el color de cada equipo.
+- Rótulos: `tools/paddock/make_signs.py` junta en `team_signs.png` los escudos que ya usa el juego y los nombres. Hay que repetirlo si cambia un escudo, un nombre, un color o el orden de los equipos.
+- En el `.blend` del circuito, `Referencia/SueloPaddock` marca el terreno que ocupa: déjalo libre. `track_blend.py -- despejar <id>` quita lo que haya de `Decorado` encima.
+
 ## Paradas en boxes
 
 - **Un box por equipo** (`PitBoxes`, en el dominio): repartidos por la parte recta del pit lane, en el mismo orden que los puestos del muro. Los usan igual la simulación (servidor y cliente) y la vista 3D. Los dos coches de un equipo comparten box, como en la F1; si entran a la vez, el segundo espera detrás hasta que sale el primero (el oficio del equipo en paradas dobles sigue contando).
