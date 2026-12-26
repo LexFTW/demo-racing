@@ -142,6 +142,20 @@ El circuito no es idéntico al real, pero todas las piezas encajan. Las velocida
   - A partir de ahí iguala su ritmo y va cerrando el hueco poco a poco (τ ≈ 0,9 s), en vez de frenar en seco al llegar a la distancia mínima.
   - Esto evita los tapones en las frenadas.
 
+## Gradas con base propia (sin césped de relleno)
+
+Antes cada módulo de grada llevaba un montículo de hierba que subía hasta el 55 % de su altura por detrás, aunque el terreno estuviera a ras. Ahora la grada se adapta al terreno, y no al revés:
+
+- **Base de hormigón** (`AddStandBase`): las paredes bajan desde el suelo de la grada hasta el terreno y lo siguen punto a punto, con un pilar bajo cada columna de acero. Vale igual para llano, cuesta y curva. Los costados se cierran en los extremos y donde el módulo de al lado está a otra altura.
+- **Altura** (`StandBaseHeight`): cada módulo va a la altura de la pista, y sube solo si el terreno taparía el antepecho o asomaría entre los asientos. Una colina sí puede cubrir el muro de atrás.
+- **Trasera nueva** en `stand_open`, `stand_roof` y `stand_sails` (`make_circuit_props.py`): galería acristalada entre dos vigas y banda roja.
+- **Escaleras** (`stand_stairs.glb`, `AddStandStairs`): uno de cada tres módulos tiene escalera y puerta por detrás. La escalera se estira para que el primer escalón pise el terreno. No se pone si el desnivel es grande, si el terreno tapa el muro o si queda junto a la pista.
+- `BuildFoundations` se salta estas gradas (`Structure.OwnBase`); boxes, paddock y monumentos conservan su plataforma. Son unos 11.500 triángulos menos por circuito de media.
+- **En los `.blend`**: solo se han sustituido las colecciones Gradas y Cimientos, con la orden nueva `sustituir`, que deja intacto todo lo demás:
+  1. `godot --path . -- --bake-track=<id> --bake-out=/tmp/<id>.glb`
+  2. `blender -b tools/blender/tracks/<id>.blend -P tools/blender/tracks/track_blend.py -- sustituir <id> /tmp/<id>.glb Gradas Cimientos`
+  3. `tools/blender/tracks/exportar.sh <id>`
+
 ## Gradas modulares estilo F1 y entradas a boxes limpias (v33)
 
 - **Gradas por módulos** (`stand_open.glb`, `stand_roof.glb`, `stand_sails.glb`, ~300 triángulos cada uno, hechos con `make_circuit_props.py`): módulos de 8 m con antepecho elevado con banda roja, 12 filas de asientos azules en grada de hormigón, estructura de acero detrás y, según el tipo, sin techo, con tejado voladizo o con velas tipo jaima. Se encadenan uno al lado de otro a lo largo de todo el tramo de cada bloque de gradas, cada uno girado hacia la pista, así que forman tribunas tan largas como haga falta y siguen las curvas (`AddModularStand`). Los laterales van cerrados con el perfil de la grada. Tipos: `Open` → sin techo, `Covered`/`Awning` → tejado, `Sails` → velas. Si faltan los modelos se vuelve a las gradas de Kenney.
@@ -355,8 +369,7 @@ En todos los circuitos:
   - Las tribunas se colocan en bloques continuos, por fracción de vuelta, en el lado que toca (exterior o interior de la curva, o frente a boxes). Usan la grada abierta, la cubierta o la de toldo del kit.
   - Los demás circuitos siguen una regla genérica: recta principal más curvas lentas.
 - **Terreno bajo los edificios** (`BuildFoundations`):
-  - Cada grada y cada garaje se asienta sobre una plataforma con el material de hierba del kit.
-  - Detrás de las gradas hay un talud que sube por la parte trasera y tapa los bajos, como un estadio.
+  - Cada garaje y cada edificio se asienta sobre una plataforma con el material de hierba del kit. Las gradas modulares no: llevan su propia base (ver *Gradas con base propia*).
   - El borde baja suavemente hasta el terreno, así que nada flota.
   - Los árboles y rocas evitan esas zonas.
 

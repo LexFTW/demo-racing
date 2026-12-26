@@ -15,6 +15,8 @@ Run with Blender in the background (python3 with the bpy module works too):
   blender -b -P track_blend.py -- crear <id> <baked.glb> <trazado.json>   new .blend from a game bake
   blender -b <id>.blend -P track_blend.py -- exportar <id>               scenery glb + trazado json
   blender -b <id>.blend -P track_blend.py -- regenerar <id> <baked.glb>  swap Generado for a new bake
+  blender -b <id>.blend -P track_blend.py -- sustituir <id> <baked.glb> Gradas Cimientos
+                                                                         swap only those sub-collections of Generado
   blender -b <id>.blend -P track_blend.py -- despejar <id>               take what Decorado has on the paddock away
 The shell wrappers next to this file (exportar.sh, regenerar.sh) chain these with the game's tools.
 """
@@ -190,6 +192,53 @@ def remove_generated():
                 block.remove(item)
 
 
+def replace_groups(glb_path, names):
+    """Swaps some sub-collections of Generado (Gradas, Cimientos...) for those of a new game bake. Everything else,
+    hand changes included, is left as it is. Materials the file already has are kept and shared by name."""
+    for name in names:
+        col = bpy.data.collections.get(name)
+        for o in list(col.objects) if col else []:
+            mesh = o.data
+            bpy.data.objects.remove(o, do_unlink=True)
+            if mesh is not None and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+    blocks = (bpy.data.meshes, bpy.data.materials, bpy.data.images)
+    before = [set(b) for b in blocks]
+    objects = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    new = [o for o in bpy.data.objects if o not in objects]
+    keep = []
+    for group in [o for o in new if o.parent is not None and o.parent.parent is None and o.name.split(".")[0] in names]:
+        name = group.name.split(".")[0]
+        sub = collection(name, collection(GENERADO))
+        for child in list(group.children):
+            mw = child.matrix_world.copy()
+            child.parent = None
+            child.matrix_world = mw
+            for c in list(child.users_collection):
+                c.objects.unlink(child)
+            sub.objects.link(child)
+            child.name = re.sub(r"\.\d+$", "", child.name)
+            keep.append(child)
+        print(f"[track_blend] {name}: {len(sub.objects)} objects")
+    if not keep:
+        raise SystemExit(f"none of {names} in {glb_path}")
+    for o in new:
+        if o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    old = {m.name: m for m in before[1]}
+    for o in keep:
+        for slot in o.material_slots:
+            base = re.sub(r"\.\d+$", "", slot.material.name) if slot.material else None
+            if slot.material not in before[1] and base in old:
+                slot.material = old[base]
+    # Only what this import brought and nobody uses (the hidden library keeps its own).
+    for block, known in zip(blocks, before):
+        for item in list(block):
+            if item not in known and item.users == 0:
+                block.remove(item)
+
+
 def clear_paddock():
     """Removes the Decorado objects standing on the paddock's ground (or right at its fence)."""
     ground = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("SueloPaddock")), None)
@@ -280,6 +329,9 @@ def main(argv):
     elif cmd == "regenerar":
         remove_generated()
         import_generated(argv[2])
+        save(track_id)
+    elif cmd == "sustituir":
+        replace_groups(argv[2], argv[3:])
         save(track_id)
     elif cmd == "despejar":
         clear_paddock()

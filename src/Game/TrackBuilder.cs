@@ -1412,7 +1412,9 @@ public static partial class TrackBuilder
     public static readonly List<(Vector3 Centre, float Half, float Top)> CameraBlockers = new();
 
     /// <summary>A placed building: footprint is <c>Size x Size</c> centred on <c>Position</c>, its back (tallest side) at local -Z.</summary>
-    private sealed record Structure(Vector3 Position, float Yaw, float Size, float Height, bool Berm);
+    /// <param name="Berm">A grandstand (<see cref="AddStandLights"/>); a kit one gets a grass bank up its back.</param>
+    /// <param name="OwnBase">Stands on its own concrete base down to the ground: no grass under or around it.</param>
+    private sealed record Structure(Vector3 Position, float Yaw, float Size, float Height, bool Berm, bool OwnBase = false);
 
     private static void AddPitBuildings(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
     {
@@ -1724,7 +1726,9 @@ public static partial class TrackBuilder
     /// stand_sails) chained side by side along the block's stretch of track. Each module is bent onto the
     /// track (like the road pieces), so in a corner the front of the stand follows the bend as one continuous
     /// curved stand instead of a fan of straight boxes. Modules that would touch the circuit or another
-    /// building are left out. Returns whether any module was added to <paramref name="batch"/>.
+    /// building are left out. Every module stands on its own concrete base, which goes down to wherever the ground
+    /// is (<see cref="AddStandBase"/>), and every third one has stairs up to a door at the back. Returns whether
+    /// any module was added to <paramref name="batch"/>.
     /// </summary>
     private static bool AddModularStand(MeshBatch batch, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd,
         StandBlock block, float side, Func<Vector3, float> reach, Func<int, float, bool> inPitLane, Func<int, float, bool> inEscape)
@@ -1736,7 +1740,7 @@ public static partial class TrackBuilder
         var piece = PieceAt(PropsDir + model);
         float height = (block.Kind == Open ? 8.4f : 11.6f) * StandScale;
         int before = structures.Count;
-        bool added = false;
+        var placed = new List<(float A, float B, float Front, Vector3 Pos, float Yaw, float BaseY)>();
         float s0 = layout.ArcAt(layout.IndexOf(block.From));
         float s1 = layout.ArcAt(layout.IndexOf(block.To));
         if (s1 < s0) s1 += lap;
@@ -1780,9 +1784,14 @@ public static partial class TrackBuilder
                 blocked = structures[k].Position.DistanceTo(pos) < (structures[k].Size + StandModuleDepth) * 0.45f;
             if (blocked) continue;
 
+            placed.Add((a, b, front, pos, yaw, StandBaseHeight(layout, a, b, side, front, pos.Y)));
+        }
+
+        for (int m = 0; m < placed.Count; m++)
+        {
+            var (a, b, front, pos, yaw, baseY) = placed[m];
             // Model space (metres): X across the module -4..4, seats rising from the front (+Z 6) to the back
             // (-Z 6). Mapped onto the track: X along the bend between a and b, depth away from the circuit.
-            float baseY = pos.Y;
             Vector3 Map(Vector3 v)
             {
                 float u = (v.X + 4f) / 8f;
@@ -1792,17 +1801,125 @@ public static partial class TrackBuilder
             }
             batch.Add(piece, Map);
             crowd.AddBentModuleStand(Map);
-            structures.Add(new Structure(pos, yaw, StandModuleDepth, height, true));
-            added = true;
+            // The base's side walls: at the ends of the stand and wherever the next module is higher or lower.
+            bool Joined(int k) => k >= 0 && k < placed.Count && placed[k].Pos.DistanceTo(pos) < StandModuleWidth * 1.4f
+                && Mathf.Abs(placed[k].BaseY - baseY) < 0.01f;
+            AddStandBase(batch, layout, Map, !Joined(m - 1), !Joined(m + 1));
+            if (m % 3 == 1) AddStandStairs(batch, layout, Map, baseY, reach);
+            structures.Add(new Structure(pos with { Y = baseY }, yaw, StandModuleDepth, height, true, OwnBase: true));
         }
-        return added;
+        return placed.Count > 0;
+    }
+
+    /// <summary>
+    /// Height a stand module sits at: the track's beside it, or higher where the ground would otherwise bury the
+    /// front wall or come up through the seats. A hill may still cover the back wall, like a stand dug into it.
+    /// </summary>
+    private static float StandBaseHeight(TrackLayout layout, float a, float b, float side, float front, float trackY)
+    {
+        float lap = layout.LapLength, y = trackY;
+        for (int iz = 0; iz <= 6; iz++)
+            for (int ix = 0; ix <= 4; ix++)
+            {
+                float depthM = iz / 6f * 10.6f;                                    // from the front wall to the back one
+                var p = layout.PointAt((Mathf.Lerp(a, b, ix / 4f) % lap + lap) % lap, side * (front + depthM * StandScale), raw: true);
+                // The rows climb 0.42 m every 0.8 m, from 1.0 m behind the front wall (make_circuit_props.py).
+                float roomM = depthM < 1f ? 1.1f : 1.6f + (depthM - 1f) / 0.8f * 0.42f;
+                y = Mathf.Max(y, layout.TerrainHeight(p.X, p.Z) - roomM * StandScale);
+            }
+        return y;
+    }
+
+    private static StandardMaterial3D? _standBase;
+
+    /// <summary>
+    /// The concrete base of a stand module: walls from just above its floor down into the ground, which they follow
+    /// point by point, so the stand never floats on a slope and needs no grass piled up around it. Pilasters under
+    /// the steel columns at the back. <paramref name="map"/> takes the module's metres to the world.
+    /// </summary>
+    private static void AddStandBase(MeshBatch batch, TrackLayout layout, Func<Vector3, Vector3> map, bool startWall, bool endWall)
+    {
+        const float lip = 0.35f, frontZ = 6.08f, backZ = -5.4f, half = 4f, sink = 0.9f;
+        _standBase ??= new StandardMaterial3D { ResourceName = "StandBase", AlbedoColor = new Color(0.50f, 0.50f, 0.48f).LinearToSrgb(), Roughness = 0.9f };
+        var verts = new List<Vector3>();
+        var middle = map(Vector3.Zero);
+        Vector3 Ground(Vector3 top) => top with { Y = Mathf.Min(top.Y - 0.1f, layout.TerrainHeight(top.X, top.Z) - sink) };
+        void Tri(Vector3 p, Vector3 q, Vector3 r, Vector3 outward)
+        {
+            // MeshBatch takes faces clockwise seen from outside.
+            if ((r - p).Cross(q - p).Dot(outward) < 0) (q, r) = (r, q);
+            verts.Add(p); verts.Add(q); verts.Add(r);
+        }
+        void Quad(Vector3 p, Vector3 q, Vector3 r, Vector3 s, Vector3 outward) { Tri(p, q, r, outward); Tri(p, r, s, outward); }
+        void Wall(Vector3 from, Vector3 to, int pieces, Vector3 outwardM)
+        {
+            var outward = map(outwardM) - middle;
+            outward.Y = 0;
+            for (int k = 0; k < pieces; k++)
+            {
+                var p = map(from.Lerp(to, (float)k / pieces));
+                var q = map(from.Lerp(to, (k + 1f) / pieces));
+                Quad(p, q, Ground(q), Ground(p), outward);
+            }
+        }
+        var fl = new Vector3(-half, lip, frontZ);
+        var fr = new Vector3(half, lip, frontZ);
+        var bl = new Vector3(-half, lip, backZ);
+        var br = new Vector3(half, lip, backZ);
+        Wall(fl, fr, 4, Vector3.Back * 6);
+        Wall(bl, br, 4, Vector3.Forward * 6);
+        if (startWall) Wall(fl + Vector3.Left * 0.06f, bl + Vector3.Left * 0.06f, 5, Vector3.Left * 4);
+        if (endWall) Wall(fr + Vector3.Right * 0.06f, br + Vector3.Right * 0.06f, 5, Vector3.Right * 4);
+        // The ledge the columns stand on, and a pilaster under each of them.
+        Quad(map(bl), map(br), map(new Vector3(half, lip, -4.85f)), map(new Vector3(-half, lip, -4.85f)), Vector3.Up);
+        foreach (float x in new[] { -half + 0.2f, half - 0.2f })
+        {
+            const float w = 0.2f, o = 0.22f;
+            var a = new Vector3(x - w, lip, backZ);
+            var b = new Vector3(x + w, lip, backZ);
+            var c = b + Vector3.Forward * o;
+            var d = a + Vector3.Forward * o;
+            Wall(d, c, 1, Vector3.Forward * 6);
+            Wall(a, d, 1, Vector3.Left * 4);
+            Wall(b, c, 1, Vector3.Right * 4);
+            Quad(map(a), map(b), map(c), map(d), Vector3.Up);
+        }
+        batch.Add(new List<Surface> { new(verts.ToArray(), Enumerable.Range(0, verts.Count).ToArray(), _standBase) }, v => v);
+    }
+
+    /// <summary>
+    /// Stairs up to a door at the back of a module (stand_stairs.glb), stretched under the landing so the first
+    /// step is on the ground. Not where the ground is too far below or already covers the wall, nor by the track.
+    /// </summary>
+    private static void AddStandStairs(MeshBatch batch, TrackLayout layout, Func<Vector3, Vector3> map, float baseY, Func<Vector3, float> reach)
+    {
+        if (!ResourceLoader.Exists(PropsDir + "stand_stairs.glb")) return;
+        const float landing = 2.3f;                                                // metres: ROW0_Z
+        float low = float.MaxValue, high = float.MinValue;
+        foreach (float x in new[] { -3.1f, 0f, 2.7f })
+        {
+            var p = map(new Vector3(x, 0, -6.2f));
+            float need = reach(p) + 0.3f;
+            if (layout.DistanceSqToLine(p, 1) < need * need) return;
+            float ground = layout.TerrainHeight(p.X, p.Z);
+            low = Mathf.Min(low, ground);
+            high = Mathf.Max(high, ground);
+        }
+        if (low < baseY - 1.3f || high > baseY + 0.5f) return;
+        batch.Add(PieceAt(PropsDir + "stand_stairs.glb"), v =>
+        {
+            var p = map(v);
+            if (v.Y >= landing) return p;
+            float y = Mathf.Lerp(low, baseY + landing * StandScale, v.Y / landing);
+            return p with { Y = v.Y <= 0.001f ? low - 0.4f : y };
+        });
     }
 
     /// <summary>
     /// Ground under and around every building, so nothing floats where the land falls away: a flat pad at
-    /// the building's base, an embankment behind grandstands that climbs up the back of the seating (hiding
-    /// the open underside, like a stadium bowl), and a slope that blends into the terrain. Uses the kit's
-    /// grass material (sand in the desert).
+    /// the building's base and a slope that blends into the terrain. Kit grandstands (the fallback) also get an
+    /// embankment up the back of the seating, which is open underneath; the modular ones have a concrete base of
+    /// their own (<see cref="AddStandBase"/>) and are left out. Uses the kit's grass material (sand in the desert).
     /// </summary>
     private static MeshInstance3D BuildFoundations(TrackLayout layout, List<Structure> structures)
     {
@@ -1814,7 +1931,7 @@ public static partial class TrackBuilder
         st.Begin(Mesh.PrimitiveType.Triangles);
         const int grid = 14;
         var surfaces = SurfaceReach(layout);
-        foreach (var b in structures)
+        foreach (var b in structures.Where(o => !o.OwnBase))
         {
             float half = b.Size * 0.5f + 0.1f;
             float margin = b.Berm ? b.Size * 0.9f : b.Size * 0.6f;
