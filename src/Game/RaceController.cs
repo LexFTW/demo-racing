@@ -70,13 +70,10 @@ public partial class RaceController : Node3D
     private MarshalFlags? _marshalFlags;
 
     /// <summary>An accident being cleared: the marshals around the car, and when they take it away.</summary>
-    private sealed record Incident(Node3D Crew, double RemoveAt);
-    private readonly Dictionary<string, Incident> _incidents = new();
+    private readonly Dictionary<string, RecoveryCrew> _incidents = new();
     private readonly HashSet<string> _retiredSeen = new();
     private readonly Dictionary<string, double> _retiredAt = new();
     private Vector3? _lastIncident;
-    /// <summary>Seconds (real time, while the race runs) the marshals spend at a stopped car before it is taken away.</summary>
-    private const double RecoverySeconds = 12;
     /// <summary>Real seconds the session has been running (not paused): paces the recovery at any sim speed.</summary>
     private double _raceClock;
 
@@ -393,7 +390,7 @@ public partial class RaceController : Node3D
 
         // Car views and the safety car all live under _carsRoot, so freeing it clears them.
         _views.Clear();
-        foreach (var incident in _incidents.Values) incident.Crew.QueueFree();
+        foreach (var crew in _incidents.Values) crew.QueueFree();
         _incidents.Clear();
         _retiredSeen.Clear();
         _retiredAt.Clear();
@@ -687,6 +684,7 @@ public partial class RaceController : Node3D
                 alpha, frameSimSeconds, (float)delta);
         }
 
+        AnimateIncidents(_engine.IsRunning || _engine.IsFinished ? (float)delta : 0);
         _safetyCarView?.Update(h1.Snapshot.SafetyCar, h2.Snapshot.SafetyCar, alpha, (float)delta);
 
         var followed = _views[_followedCarId];
@@ -779,8 +777,8 @@ public partial class RaceController : Node3D
     }
 
     /// <summary>
-    /// A car that has just stopped on track gets three marshals around it (pushing it off the line); after
-    /// <see cref="RecoverySeconds"/> of race time the car and the marshals are gone.
+    /// A car that has just stopped by the track gets its marshals (<see cref="RecoveryCrew"/>), who push it out of
+    /// the way. Once they are gone, so is the car, as soon as nobody is looking.
     /// </summary>
     private void UpdateIncidents(RaceSnapshot snapshot)
     {
@@ -791,30 +789,29 @@ public partial class RaceController : Node3D
             if (!_retiredAt.TryGetValue(car.CarId, out double since)) { _retiredAt[car.CarId] = _raceClock; continue; }
             if (_raceClock - since < 1.5) continue;
             _retiredSeen.Add(car.CarId);
-            var pos = view.Position;
-            float yaw = view.Root.Rotation.Y;
-            var basis = Basis.Identity.Rotated(Vector3.Up, yaw);
-            var orange = new Color("#ff7a00");
-            var people = new List<(Vector3, float, string, Color)>
-            {
-                (basis * new Vector3(0.95f, 0, -0.5f), yaw - Mathf.Pi / 2, "marshal_work", orange),
-                (basis * new Vector3(-0.95f, 0, -0.3f), yaw + Mathf.Pi / 2, "marshal_work", orange),
-                (basis * new Vector3(0.2f, 0, -1.6f), yaw, "marshal_work", orange),
-                (basis * new Vector3(1.3f, 0, 0.6f), yaw - Mathf.Pi / 2, "marshal_standing", orange),
-            };
-            var crew = CrowdBuilder.CreateGroup("Incident_" + car.CarId, people, car.CarId.GetHashCode());
-            crew.Position = pos;
+            var crew = new RecoveryCrew(_layout!, view, car.CarId.GetHashCode());
             _world.AddChild(crew);
-            _incidents[car.CarId] = new Incident(crew, _raceClock + RecoverySeconds);
-            _lastIncident = pos;
+            _incidents[car.CarId] = crew;
+            _lastIncident = view.Position;
         }
-        foreach (var (id, incident) in _incidents.ToList())
+    }
+
+    private void AnimateIncidents(float delta)
+    {
+        foreach (var (id, crew) in _incidents.ToList())
         {
-            if (_raceClock < incident.RemoveAt && snapshot.Status != RaceStatus.Finished) continue;
-            incident.Crew.QueueFree();
-            if (_views.TryGetValue(id, out var view)) view.Removed = true;
+            crew.Update(delta);
+            if (!crew.Done) continue;
+            if (_views.TryGetValue(id, out var view))
+            {
+                _lastIncident = null;
+                var camera = GetViewport().GetCamera3D();
+                bool seen = camera != null && camera.GlobalPosition.DistanceTo(view.Position) < 90f && camera.IsPositionInFrustum(view.Position);
+                if (seen) continue;
+                view.Removed = true;
+            }
+            crew.QueueFree();
             _incidents.Remove(id);
-            if (_incidents.Count == 0) _lastIncident = null;
         }
     }
 

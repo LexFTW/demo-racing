@@ -186,6 +186,12 @@ public sealed class CrowdBuilder
     public static Mesh? PersonMesh(string pose) => MeshOf(pose);
     public static Material PeopleMaterial() => Material(false);
 
+    /// <summary>For people who run: like the crowd's, with legs and arms that swing (needs <see cref="Stride"/> as instance colour).</summary>
+    public static Material RunnerMaterial() => _runner ??= new ShaderMaterial { Shader = new Shader { Code = ShaderCode.Replace("//RUN", RunCode) } };
+
+    /// <summary>The instance colour that moves the legs: how far into the stride, how fast (0 still, 1 running).</summary>
+    public static Color Stride(float phase, float amount, bool swingArms) => new(0.5f + 0.5f * Mathf.Sin(phase) * amount, swingArms ? 1 : 0, 0, 1);
+
     private static Mesh? MeshOf(string model)
     {
         if (Meshes.TryGetValue(model, out var cached)) return cached;
@@ -205,7 +211,21 @@ public sealed class CrowdBuilder
         }
     }
 
-    private static ShaderMaterial? _still, _cheer;
+    private static ShaderMaterial? _still, _cheer, _runner;
+
+    // The legs swing from the hip, the arms from the shoulder, each side against the other.
+    private const string RunCode = @"
+    float swing = (COLOR.r - 0.5) * 2.0;
+    float hinge = -1.0, turn = 0.0;
+    if (abs(VERTEX.x) < 0.212 && VERTEX.y < 0.87) { hinge = 0.86; turn = swing * sign(VERTEX.x) * 0.75; }
+    else if (COLOR.g > 0.5 && abs(VERTEX.x) > 0.205 && VERTEX.y < 1.30) { hinge = 1.38; turn = -swing * sign(VERTEX.x) * 0.8; }
+    if (hinge > 0.0) {
+        float c = cos(turn), s = sin(turn), y = VERTEX.y - hinge, z = VERTEX.z;
+        VERTEX.y = hinge + c * y - s * z;
+        VERTEX.z = s * y + c * z;
+        NORMAL.yz = vec2(c * NORMAL.y - s * NORMAL.z, s * NORMAL.y + c * NORMAL.z);
+    }
+";
 
     private static ShaderMaterial Material(bool cheering)
     {
@@ -233,6 +253,7 @@ const vec3 HAIR[4] = vec3[](vec3(0.015, 0.010, 0.007), vec3(0.09, 0.035, 0.012),
 void vertex() {
     v_custom = INSTANCE_CUSTOM;
     v_part = floor(UV.x * 8.0);
+    //RUN
     // Cheering fans jump on the spot, each to its own rhythm.
     VERTEX.y += bob * max(0.0, sin(TIME * 7.0 + float(INSTANCE_ID) * 2.39));
 }

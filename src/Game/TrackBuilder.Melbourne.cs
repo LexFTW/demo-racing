@@ -23,7 +23,7 @@ public static partial class TrackBuilder
     private const float MelbourneScale = 0.38f;
 
     private static readonly PitBuildingSpec MelbournePits = new(MelbourneDir, MelbourneScale, 12f, 9f, 9f,
-        "melbourne_pits_bay.glb", "melbourne_pits_end_a.glb", "melbourne_pits_end_b.glb", 15f) { DoorM = 4.1f, LedgeM = 1.3f };
+        "melbourne_pits_bay.glb", "melbourne_pits_end_a.glb", "melbourne_pits_end_b.glb", 15f) { DoorM = 4.1f, LedgeM = 1.3f, EaveM = 14.8f, EaveHeightM = 11.35f };
 
     public static bool IsMelbourne(TrackDefinition def) => def.Id == "melbourne-circuit";
 

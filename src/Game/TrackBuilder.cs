@@ -1159,6 +1159,9 @@ public static partial class TrackBuilder
     /// <summary>Real metres to world units for the pit wall models (like the grandstands).</summary>
     private const float PitWallScale = 0.45f;
 
+    /// <summary>How far from the centre line the pit wall stands (where the pit lane runs beside the track).</summary>
+    public static float PitWallLateral(TrackLayout l) => RoadUnit(l) * 0.5f + 0.25f;
+
     /// <summary>
     /// The pit wall between the circuit and the pit lane along the pit straight: concrete wall and debris
     /// fence in 4 m segments, and behind it one stand per team with its engineers, in the team colour
@@ -1170,7 +1173,7 @@ public static partial class TrackBuilder
         float s0 = l.ArcAt(l.IndexOf(pit.EntryProgress)), s1 = l.ArcAt(l.IndexOf(pit.ExitProgress));
         if (s1 < s0) s1 += l.LapLength;
         float lap = l.LapLength;
-        float wallLateral = RoadUnit(l) * 0.5f + 0.25f;
+        float wallLateral = PitWallLateral(l);
         bool OnStraight(float s) => l.PitBlend(l.ProgressAtArc(((s % lap) + lap) % lap)) >= 0.98f;
         Vector3 At(float s, float lateral) => l.PointAt(((s % lap) + lap) % lap, lateral, raw: true);
 
@@ -1466,15 +1469,18 @@ public static partial class TrackBuilder
         if (FloodlightMaterial == null || PitFronts.Count == 0) return;
         var head = new BoxMesh { Size = new Vector3(0.55f, 0.32f, 0.12f), Material = FloodlightMaterial };
         var frame = new BoxMesh { Size = new Vector3(1.5f, 0.08f, 0.08f), Material = new StandardMaterial3D { AlbedoColor = new Color("#3a3d42"), Metallic = 0.6f, Roughness = 0.4f } };
+        var post = new BoxMesh { Size = new Vector3(0.06f, 0.16f, 0.06f), Material = frame.Material };
         foreach (var (front, facing, height) in PitFronts)
         {
             var dir = (facing with { Y = 0 }).Normalized();
             float yaw = Mathf.Atan2(dir.X, dir.Z);
-            var top = front + Vector3.Up * (height + 0.35f) + dir * 0.15f;
+            var top = front + Vector3.Up * (height + 0.12f) - dir * 0.05f;
             // A bar on two posts, with three lamp heads tilted down towards the pit lane.
             var bar = new Node3D { Position = top, Rotation = new Vector3(0, yaw, 0) };
             holder.AddChild(bar);
             bar.AddChild(new MeshInstance3D { Mesh = frame, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            foreach (float x in new[] { -0.6f, 0.6f })
+                bar.AddChild(new MeshInstance3D { Mesh = post, Position = new Vector3(x, -0.08f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             foreach (float x in new[] { -0.55f, 0f, 0.55f })
                 bar.AddChild(new MeshInstance3D
                 {
@@ -2163,6 +2169,7 @@ public static partial class TrackBuilder
     {
         if (FloodlightMaterial == null) return;
         var bar = new BoxMesh { Size = new Vector3(2.6f, 0.22f, 0.3f), Material = FloodlightMaterial };
+        var mast = new BoxMesh { Size = new Vector3(0.08f, 1f, 0.08f), Material = new StandardMaterial3D { AlbedoColor = new Color("#8a8f96"), Metallic = 0.5f, Roughness = 0.5f } };
         var placed = new List<Vector3>();
         foreach (var st in structures.Where(o => o.Berm))
         {
@@ -2177,8 +2184,22 @@ public static partial class TrackBuilder
                 if (d < best) { best = d; near = c; }
             }
             var towards = new Vector3(near.X - st.Position.X, 0, near.Z - st.Position.Z).Normalized();
+            // On the front edge of the roof; without one, on posts behind the top row.
+            bool module = Mathf.IsEqualApprox(st.Size, StandModuleDepth, 0.01f);
+            bool open = module ? st.Height < 9f * StandScale : st.Height < 0.95f * st.Size;
             float depth = Mathf.Min(st.Size, 8f);
-            var front = st.Position + towards * (depth * 0.35f) + Vector3.Up * (st.Height + 0.2f);
+            float roof = !module ? st.Height : open ? 8.34f * StandScale : (layout.Def.Id == "bahrain-circuit" ? 9.54f : 11.2f) * StandScale;
+            var front = open
+                ? st.Position - towards * (depth * 0.40f) + Vector3.Up * (roof + 0.9f)
+                : st.Position + towards * (depth * 0.47f) + Vector3.Up * (roof + 0.10f);
+            if (open)
+                foreach (float x in new[] { -1f, 1f })
+                    holder.AddChild(new MeshInstance3D
+                    {
+                        Mesh = mast,
+                        Position = front + new Vector3(towards.Z, 0, -towards.X) * x + Vector3.Down * 0.5f,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    });
             holder.AddChild(new MeshInstance3D
             {
                 Mesh = bar,

@@ -22,7 +22,7 @@ public static partial class TrackBuilder
     private const float AustriaScale = 0.38f;
 
     private static readonly PitBuildingSpec AustriaPits = new(AustriaDir, AustriaScale, 12f, 9f, 10f,
-        "austria_pits_bay.glb", "austria_pits_end_a.glb", "austria_pits_end_b.glb", 16f) { LedgeM = 0.75f };
+        "austria_pits_bay.glb", "austria_pits_end_a.glb", "austria_pits_end_b.glb", 16f) { LedgeM = 0.75f, EaveM = 15.8f, EaveHeightM = 15.25f };
 
     public static bool IsAustria(TrackDefinition def) => def.Id == "austria-circuit";
 

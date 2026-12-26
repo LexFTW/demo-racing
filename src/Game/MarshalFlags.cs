@@ -17,7 +17,7 @@ public enum FlagKind { None, Yellow, Red, Blue }
 public partial class MarshalFlags : Node3D
 {
     /// <summary>Where the flag pole sits in the marshal_flag pose (the raised right hand), in metres.</summary>
-    private static readonly Vector3 Hand = new(0.392f, 1.98f, 0.02f);
+    public static readonly Vector3 Hand = new(0.392f, 1.98f, 0.02f);
     private static readonly Transform3D Hidden = new(Basis.Identity.Scaled(Vector3.One * 1e-4f), new Vector3(0, -50, 0));
     private const float YellowRadius = 70f, BlueRadius = 30f;
 
@@ -40,7 +40,7 @@ public partial class MarshalFlags : Node3D
         _shown = new FlagKind[posts.Count];
         _standing = Make("Marshals_standing", standing, crowd);
         _waving = Make("Marshals_waving", waving, crowd);
-        _flags = Make("Marshals_flags", flag, new ShaderMaterial { Shader = new Shader { Code = FlagShader } });
+        _flags = Make("Marshals_flags", flag, FlagMaterial());
         for (int i = 0; i < posts.Count; i++)
         {
             var custom = new Color(Orange.R, Orange.G, Orange.B, look());
@@ -49,6 +49,12 @@ public partial class MarshalFlags : Node3D
             Apply(i, FlagKind.None, force: true);
         }
     }
+
+    private static ShaderMaterial? _cloth;
+    public static Material FlagMaterial() => _cloth ??= new ShaderMaterial { Shader = new Shader { Code = FlagShader } };
+
+    /// <summary>A marshal's instance colours for the people shader.</summary>
+    public static Color Overalls(float look) => new(Orange.R, Orange.G, Orange.B, look);
 
     private MultiMesh Make(string name, Mesh mesh, Material material)
     {

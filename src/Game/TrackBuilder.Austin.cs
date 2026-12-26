@@ -21,7 +21,7 @@ public static partial class TrackBuilder
     private const float AustinScale = 0.38f;
 
     private static readonly PitBuildingSpec AustinPits = new(AustinDir, AustinScale, 12f, 9f, 9f,
-        "austin_pits_bay.glb", "austin_pits_end_a.glb", "austin_pits_end_b.glb", 17f) { LedgeM = 0.2f };
+        "austin_pits_bay.glb", "austin_pits_end_a.glb", "austin_pits_end_b.glb", 17f) { LedgeM = 0.2f, EaveM = 15.8f, EaveHeightM = 14.65f };
 
     public static bool IsAustin(TrackDefinition def) => def.Id == "austin-circuit";
 

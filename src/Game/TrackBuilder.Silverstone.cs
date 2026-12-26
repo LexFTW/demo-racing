@@ -32,13 +32,16 @@ public static partial class TrackBuilder
     /// </summary>
     private sealed record PitBuildingSpec(string Dir, float Scale, float BayM, float FrontM, float BackM, string Bay, string EndA, string EndB, float HeightM)
     {
+        /// <summary>The front edge of the roof: how far forward it is and how high (the floodlights stand on it).</summary>
+        public float EaveM { get; init; } = 13.3f;
+        public float EaveHeightM { get; init; } = 10.25f;
         /// <summary>Height of the garage doors.</summary>
         public float DoorM { get; init; } = 4.3f;
         /// <summary>How far the floor above stands out over the doors.</summary>
         public float LedgeM { get; init; } = 1f;
     }
 
-    private static readonly PitBuildingSpec Wing = new(SilverstoneDir, SilverstoneScale, 12f, 13f, 15f, "wing_bay.glb", "wing_end_a.glb", "wing_end_b.glb", 20f) { DoorM = 4.8f, LedgeM = 1.3f };
+    private static readonly PitBuildingSpec Wing = new(SilverstoneDir, SilverstoneScale, 12f, 13f, 15f, "wing_bay.glb", "wing_end_a.glb", "wing_end_b.glb", 20f) { DoorM = 4.8f, LedgeM = 1.3f, EaveM = 18.7f, EaveHeightM = 18.6f };
 
     private static PitBuildingSpec? PitBuildingFor(TrackDefinition def)
     {
@@ -182,7 +185,7 @@ public static partial class TrackBuilder
             structures.Add(new Structure(core, TrackLayout.YawOf(l.Def.Headings[i]), fullDepth * depthScale, spec.HeightM * spec.Scale, false));
             // Floodlights on the roof edge over the garages, one bank per garage (see AddPitLights).
             foreach (float dx in new[] { -3f, 3f })
-                PitFronts.Add((origin + basis.X * (dx * spec.Scale), -away, spec.HeightM * spec.Scale));
+                PitFronts.Add((origin + basis.X * (dx * spec.Scale) + basis.Z * (spec.EaveM * spec.Scale), -away, spec.EaveHeightM * spec.Scale));
             // Its two doors, with room for a sign over each (hung from the edge of the floor above).
             foreach (float dx in new[] { -3f, 3f })
             {

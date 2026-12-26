@@ -331,6 +331,13 @@ void fragment() {
     /// <summary>The marshals have taken the car away (after an accident): no longer drawn.</summary>
     public bool Removed { get; set; }
 
+    /// <summary>How far the marshals have pushed the stopped car (m): along the track and sideways.</summary>
+    public Vector2 Pushed { get; set; }
+
+    /// <summary>Where the car is on screen: lap fraction (without the push) and metres from the centre line.</summary>
+    public double Progress { get; private set; }
+    public float Lateral => _lateral;
+
     public string CarId { get; }
     public Driver Driver { get; }
     public Team Team { get; }
@@ -399,7 +406,8 @@ void fragment() {
             _coolDownDistance += CoolDownLapsPerSimSecond * frameSimSeconds;
             distance = RaceMath.RaceDistance(curr) + _coolDownDistance;
         }
-        double progress = RaceMath.WrapProgress(distance);
+        Progress = RaceMath.WrapProgress(distance);
+        double progress = RaceMath.WrapProgress(distance + Pushed.X / _layout.LapLength);
 
         // Lane from the simulation (track units -> metres), interpolated like the position.
         var (latValue, _) = Smooth(before.Lateral, prev.Lateral, curr.Lateral, after.Lateral, alpha);
@@ -427,6 +435,7 @@ void fragment() {
             target = zone != null
                 ? _layout.EscapeSign(zone) * (_layout.HalfWidth + TrackLayout.KerbWidth + 2.2f)
                 : _layout.OutsideSign(progress) * (_layout.HalfWidth + TrackLayout.KerbWidth + 0.6f);
+            target += Pushed.Y;
             rate = 2.2f;
         }
 

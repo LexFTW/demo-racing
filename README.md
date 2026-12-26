@@ -637,6 +637,13 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
 - **La vista** (`PitCrews`): sobre las puertas de los garajes hay un cartel por piloto (dorsal y apellido, en el color del equipo). Donde caben, cada piloto tiene su puerta; en los pit lanes cortos los dos comparten la del equipo, con medio cartel cada uno (`AssignDoors`; las puertas las apunta `TrackBuilder.PitDoors` al montar el edificio). Fuera no hay nadie: cuando su coche va a entrar sube la puerta y salen los 15 mecánicos (tres por rueda: pistola, el que quita y el que pone; dos gatos y el de la piruleta). El coche sube en los gatos, salen las ruedas viejas y entran las nuevas, y al irse vuelven al garaje y se cierra. El ritmo sale de lo que dura esa parada (`RaceCarState.PitStopSeconds`).
 - Las **ruedas** son las del propio modelo del F1 (`CarView.WheelModels`), con la franja del compuesto que quitan y del que ponen. Los coches que solo pasan van por el carril rápido, separados de los boxes. Los mecánicos (`crew_*`, `tools/blender/make_people.py`) siguen el diseño de los ingenieros del muro: cabeza en cubo con cascos, torso del color del equipo y pantalón oscuro.
 
+## Coches parados y comisarios
+
+- Cuando un coche se queda parado junto a la pista salen cuatro comisarios (`RecoveryCrew`): saltan la barrera más cercana, corren hasta él, dos empujan por detrás y uno desde el lado de la pista, y el cuarto avisa con bandera amarilla unos metros antes. Lo arriman a la barrera (o lo adelantan en paralelo si no hay sitio), vuelven a saltarla y se van. El coche se retira cuando ninguna cámara lo está mirando.
+- Los sitios se calculan a lo largo de la pista (metros desde el coche, metros desde el centro) con la distancia real de la barrera (`TrackBuilder.WallBays`, `PitWallLateral`), así que nadie queda dentro de los neumáticos.
+- Las piernas y los brazos se mueven en el shader (`CrowdBuilder.RunnerMaterial`, con la zancada en el color de la instancia); lo usan también los mecánicos.
+- Los focos de boxes y gradas van apoyados en el borde del tejado (`EaveM` / `EaveHeightM` de cada edificio); en las gradas sin techo, en postes detrás de la última fila.
+
 ## Circuit of the Americas (`austin-circuit`)
 
 Sustituye al circuito inventado Summit como GP de Estados Unidos (25 de octubre). Hecho con el mismo método que Albert Park (`tools/austin/make_austin.py`):

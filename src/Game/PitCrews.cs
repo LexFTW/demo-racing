@@ -43,6 +43,7 @@ public sealed partial class PitCrews : Node3D
         public float WorkYaw;                  // 0 = facing along the car, +90° = facing the garages
         public Vector2 At;
         public float Yaw;
+        public float Stride, Moving;           // for the legs
         public float Look;
     }
 
@@ -185,8 +186,8 @@ public sealed partial class PitCrews : Node3D
         foreach (var pose in Poses)
         {
             if (CrowdBuilder.PersonMesh(pose) is not { } mesh) continue;
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = mesh, InstanceCount = people, VisibleInstanceCount = 0 };
-            AddChild(new MultiMeshInstance3D { Name = "Crew_" + pose, Multimesh = mm, MaterialOverride = CrowdBuilder.PeopleMaterial(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = people, VisibleInstanceCount = 0 };
+            AddChild(new MultiMeshInstance3D { Name = "Crew_" + pose, Multimesh = mm, MaterialOverride = CrowdBuilder.RunnerMaterial(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             _people[pose] = mm;
         }
         foreach (var wheel in _wheels)
@@ -349,6 +350,8 @@ public sealed partial class PitCrews : Node3D
                 var d = target - m.At;
                 float len = d.Length();
                 m.At = len <= step ? target : m.At + d / len * step;
+                m.Stride += Mathf.Min(len, step) * 6.5f;
+                m.Moving = Mathf.MoveToward(m.Moving, len > 0.12f ? 1 : 0, (float)simSeconds * 5);
                 float yaw = len > 0.2f ? Mathf.Atan2(d.Y, d.X) : called ? m.WorkYaw : -Mathf.Pi / 2;
                 m.Yaw = Mathf.LerpAngle(m.Yaw, yaw, 1 - Mathf.Exp(-(float)simSeconds * 7));
                 if (len > 0.05f) home = false;
@@ -392,6 +395,7 @@ public sealed partial class PitCrews : Node3D
                 {
                     int i = used[pose]++;
                     mm.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, Mathf.Atan2(facing.X, facing.Z)).Scaled(Vector3.One * PersonScale), at));
+                    mm.SetInstanceColor(i, CrowdBuilder.Stride(m.Stride, pose == "crew_gun" ? 0 : m.Moving, swingArms: pose == "crew_stand"));
                     mm.SetInstanceCustomData(i, new Color(crew.Paint.R, crew.Paint.G, crew.Paint.B, m.Look));
                 }
                 // The wheels: in the man's hands, on their way to or from the hub, or on the car until it leaves.
