@@ -142,6 +142,16 @@ El circuito no es idéntico al real, pero todas las piezas encajan. Las velocida
   - A partir de ahí iguala su ritmo y va cerrando el hueco poco a poco (τ ≈ 0,9 s), en vez de frenar en seco al llegar a la distancia mínima.
   - Esto evita los tapones en las frenadas.
 
+## Entrada y salida de boxes sin césped encima
+
+En la salida de boxes de Barcelona el césped tapaba el carril: el talud de la curva de al lado caía encima y el arcén de la recta lo cortaba en diagonal al incorporarse.
+
+- **Rampas del pit lane** (`AddPitTapers`, `PitTapers`): asfalto y una línea blanca a cada lado, del mismo ancho que en los garajes y a la altura de la pista, muestra a muestra. La línea de la pista sigue sin cortes y el carril termina en ella. El arcén de ese lado pasa a ser la cuña de césped entre los dos.
+- **Terraplenes** (`BuildEmbankments`): el talud de otro tramo se detiene antes del pit lane.
+- **Muro de boxes**: sigue más allá de los garajes mientras haya sitio junto a la línea del carril.
+- **Barrera** (`ClosePitTaper`): en la salida se une a la del tramo de al lado en vez de acabar suelta (solo en los circuitos con paddock completo, como Barcelona).
+- Mónaco no cambia. De los circuitos horneados, solo Barcelona lo lleva ya; en los demás entra al volver a hornear Pista, Terraplenes y Muro de boxes con `sustituir`.
+
 ## Gradas con base propia (sin césped de relleno)
 
 Antes cada módulo de grada llevaba un montículo de hierba que subía hasta el 55 % de su altura por detrás, aunque el terreno estuviera a ras. Ahora la grada se adapta al terreno, y no al revés:

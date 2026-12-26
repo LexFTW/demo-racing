@@ -755,6 +755,17 @@ public static partial class TrackBuilder
             return rel >= gridFrom - 0.01f && relNext <= startFrom + 2 * unit + 0.01f;
         }
 
+        // Where the pit lane peels away from the track (see PitTapers) the verge on its side becomes the wedge
+        // of grass between the two, up to the pit lane's own line: it used to run right across the pit lane.
+        var (pitBoxFrom, pitBoxTo) = PitBoxArcs(l);
+        bool[] taper = PitTapers(l, pitBoxFrom, pitBoxTo);
+        float VergeOnPitSide(int i, float lateral)
+        {
+            float line = (0.5f - Verge) * unit;
+            if (!taper[i] || lateral * l.PitSign < line + 0.01f) return lateral;
+            return l.PitSign * Mathf.Max(line, Mathf.Abs(l.PitLateral((double)i / n)) - PitLineOuter(l));
+        }
+
         // Asphalt: one roadStraight per centre-line segment.
         var road = Piece("roadStraight.glb");
         for (int i = 0; i < n; i++)
@@ -765,7 +776,7 @@ public static partial class TrackBuilder
             {
                 float lateral = (v.X - 0.5f) * unit;
                 float t = Mathf.Clamp(-v.Z, 0f, 1f);
-                return l.EdgePoint(i, lateral).Lerp(l.EdgePoint(j, lateral), t) + Vector3.Up * (v.Y * Thickness);
+                return l.EdgePoint(i, VergeOnPitSide(i, lateral)).Lerp(l.EdgePoint(j, VergeOnPitSide(j, lateral)), t) + Vector3.Up * (v.Y * Thickness);
             });
         }
 
@@ -802,11 +813,13 @@ public static partial class TrackBuilder
         float pitFrom = l.ArcAt(l.IndexOf(pit.EntryProgress));
         float pitTo = l.ArcAt(l.IndexOf(pit.ExitProgress));
         if (pitTo < pitFrom) pitTo += lap;
+        if (!_street) AddPitTapers(batch, l, Piece("roadStraight.glb"), taper, pitBoxFrom, pitBoxTo);
         var ribbon = PitRibbon(Piece("roadStraight.glb"));
         for (float s = pitFrom; s < pitTo; s += pitUnit)
         {
             float sStart = s;
             bool boxes = l.PitBlend(l.ProgressAtArc(s)) > 0.99f && l.PitBlend(l.ProgressAtArc(s + pitUnit)) > 0.99f;
+            if (!boxes && !_street) continue;                                  // AddPitTapers
             if (!boxes && ribbon != null)
             {
                 // Entry / exit taper: a smooth asphalt ribbon with white edge lines, laid just under the
@@ -961,6 +974,101 @@ public static partial class TrackBuilder
         };
     }
 
+    /// <summary>Arc length where the kit pieces of the garage straight start and end (the end may be past the lap's).</summary>
+    private static (float From, float To) PitBoxArcs(TrackLayout l)
+    {
+        var pit = l.Def.PitLane;
+        float unit = PitPieceWidth(l), from = float.NaN, to = float.NaN;
+        float s0 = l.ArcAt(l.IndexOf(pit.EntryProgress)), s1 = l.ArcAt(l.IndexOf(pit.ExitProgress));
+        if (s1 < s0) s1 += l.LapLength;
+        for (float s = s0; s < s1; s += unit)
+        {
+            if (l.PitBlend(l.ProgressAtArc(s)) <= 0.99f || l.PitBlend(l.ProgressAtArc(s + unit)) <= 0.99f) continue;
+            if (float.IsNaN(from)) from = s;
+            to = s + unit;
+        }
+        return float.IsNaN(from) ? (s1, s1) : (from, to);
+    }
+
+    /// <summary>Which samples are on the pit lane's way in or out: off the track's line but not yet at the garages.</summary>
+    private static bool[] PitTapers(TrackLayout l, float boxFrom, float boxTo)
+    {
+        var taper = new bool[l.N];
+        if (_street) return taper;
+        for (int i = 0; i < l.N; i++)
+        {
+            float s = l.ArcAt(i);
+            bool boxes = s > boxFrom && s < boxTo || s + l.LapLength > boxFrom && s + l.LapLength < boxTo;
+            taper[i] = !boxes && l.PitBlend((double)i / l.N) > 0.0005f;
+        }
+        return taper;
+    }
+
+    /// <summary>From the middle of the pit lane to the outside of its white lines (as wide as the track's).</summary>
+    private static float PitLineOuter(TrackLayout l) => (0.5f - Verge) * PitPieceWidth(l);
+
+    /// <summary>
+    /// The pit lane's way in and out: asphalt with a white line on each side, level with the road and as wide as
+    /// at the garages all along. The track's own line runs on unbroken; where the two meet the pit lane is cut off
+    /// at it, and the asphalt between them is continuous. The grass beside it starts at its line.
+    /// </summary>
+    private static void AddPitTapers(MeshBatch batch, TrackLayout l, List<Surface> road, bool[] taper, float boxFrom, float boxTo)
+    {
+        Material? Mat(string name) => road.FirstOrDefault(r => r.Material?.ResourceName?.StartsWith(name) == true)?.Material;
+        if (Mat("road") is not { } asphalt || Mat("grey") is not { } white || Mat("grass") is not { } grass) return;
+        float trackLine = (0.5f - Verge) * RoadUnit(l), verge = 0.5f * RoadUnit(l);
+        float lane = TrackLayout.PitLaneWidth * 0.5f, line = PitLineOuter(l), edge = 0.5f * PitPieceWidth(l);
+        const float low = 0.01f * Thickness, high = 0.02f * Thickness;
+        var verts = new Dictionary<Material, List<Vector3>> { [asphalt] = new(), [white] = new(), [grass] = new() };
+
+        // Across the lane at an arc length: from the track's side outwards, and what lies between each point and the next.
+        var between = new[] { white, white, white, asphalt, white, white, white, grass };
+        Vector3[] Across(float s)
+        {
+            float mid = Mathf.Abs(l.PitLateral(l.ProgressAtArc(Mathf.PosMod(s, l.LapLength))));
+            var points = new (float Lateral, float Y)[]
+            {
+                (mid - line, 0), (mid - line, high), (mid - lane, high), (mid - lane, low),
+                (mid + lane, low), (mid + lane, high), (mid + line, high), (mid + line, 0), (Mathf.Max(mid + edge, verge), 0),
+            };
+            return points.Select(q => l.PointAt(Mathf.PosMod(s, l.LapLength), l.PitSign * Mathf.Max(trackLine, q.Lateral), raw: true) + Vector3.Up * q.Y).ToArray();
+        }
+        void Tri(List<Vector3> to, Vector3 a, Vector3 b, Vector3 c)
+        {
+            var up = (c - a).Cross(b - a);                                          // MeshBatch's way round
+            if (up.LengthSquared() < 1e-10f) return;
+            if (up.Y < 0) (b, c) = (c, b);
+            to.Add(a); to.Add(b); to.Add(c);
+            if (Mathf.Abs(up.Normalized().Y) < 0.5f) { to.Add(a); to.Add(c); to.Add(b); }  // the lines' sides
+        }
+        void Piece(float from, float to)
+        {
+            var a = Across(from);
+            var b = Across(to);
+            for (int k = 0; k < between.Length; k++)
+            {
+                Tri(verts[between[k]], a[k], a[k + 1], b[k + 1]);
+                Tri(verts[between[k]], a[k], b[k + 1], b[k]);
+            }
+        }
+        // Sample by sample, like the road, so the two share their edge; up to the first and last garage piece.
+        for (int i = 0; i < l.N; i++)
+        {
+            int j = (i + 1) % l.N;
+            float s = l.ArcAt(i), e = s + l.SegmentLength(i);
+            if (!taper[i] && !taper[j]) continue;
+            foreach (float box in new[] { boxFrom, boxTo, boxFrom - l.LapLength, boxTo - l.LapLength })
+            {
+                if (box <= s || box >= e) continue;
+                // Lapping a little over the kit piece, which lies slightly lower: end to end the ground showed between.
+                if (taper[i]) e = box + 0.12f; else s = box - 0.12f;
+            }
+            if (e - s > 1e-3f) Piece(s, e);
+        }
+        batch.Add(verts.Where(v => v.Value.Count > 0)
+            .Select(v => new Surface(v.Value.ToArray(), Enumerable.Range(0, v.Value.Count).ToArray(), v.Key)).ToList(), v => v);
+    }
+
     /// <summary>
     /// <see cref="Bends"/> with bends of the same direction separated by a short gap joined into one run, so
     /// the kerb pieces don't end and restart (which left a seam across the road between them).
@@ -1041,6 +1149,16 @@ public static partial class TrackBuilder
             for (int i = 0; i < n; i++)
                 if (RaceMath.ProgressInRange((double)i / n, zone.EntryProgress - 0.004, zone.ExitProgress + 0.004)) escape[i] = sign;
         }
+        // The bank of another stretch of the circuit stops short of the pit lane (it lay across Barcelona's exit).
+        var pitLine = Enumerable.Range(0, n).Where(i => l.PitBlend((double)i / n) > 0).Select(i => (Index: i, At: l.Center[i] + l.Side[i] * l.PitLateral((double)i / n))).ToList();
+        bool OnPitLane(int i, Vector3 q) => pitLine.Any(o => Math.Min(((o.Index - i) % n + n) % n, ((i - o.Index) % n + n) % n) > 25
+            && new Vector2(o.At.X - q.X, o.At.Z - q.Z).Length() < pitHalf + 0.15f);
+        Vector3 ClearOfPitLane(int i, Vector3 from, Vector3 to)
+        {
+            for (float t = 1; t > 0.01f; t -= 0.1f)
+                if (!OnPitLane(i, from.Lerp(to, t))) return from.Lerp(to, t);
+            return from;
+        }
         float Outer(int i, float side)
         {
             double p = (double)i / n;
@@ -1062,8 +1180,9 @@ public static partial class TrackBuilder
                 var tj = l.EdgePoint(j, side * oj) - Vector3.Up * 0.03f;
                 var si = l.Center[i] + l.Side[i] * (side * wi); si.Y = ti.Y;
                 var sj = l.Center[j] + l.Side[j] * (side * wj); sj.Y = tj.Y;
-                var bi = l.Center[i] + l.Side[i] * (side * (wi + run));
-                var bj = l.Center[j] + l.Side[j] * (side * (wj + run));
+                if (OnPitLane(i, si) || OnPitLane(j, sj)) continue;
+                var bi = ClearOfPitLane(i, si, l.Center[i] + l.Side[i] * (side * (wi + run)));
+                var bj = ClearOfPitLane(j, sj, l.Center[j] + l.Side[j] * (side * (wj + run)));
                 bi.Y = l.TerrainHeight(bi.X, bi.Z) - 0.1f;
                 bj.Y = l.TerrainHeight(bj.X, bj.Z) - 0.1f;
                 float gi = Mathf.Max(ti.Y - l.TerrainHeight(ti.X, ti.Z), si.Y - l.TerrainHeight(si.X, si.Z));
@@ -1186,6 +1305,8 @@ public static partial class TrackBuilder
         float lap = l.LapLength;
         float wallLateral = PitWallLateral(l);
         bool OnStraight(float s) => l.PitBlend(l.ProgressAtArc(((s % lap) + lap) % lap)) >= 0.98f;
+        bool Room(float s) => OnStraight(s) || !_street
+            && Mathf.Abs(l.PitLateral(l.ProgressAtArc(((s % lap) + lap) % lap))) - PitLineOuter(l) > wallLateral + 0.15f;
         Vector3 At(float s, float lateral) => l.PointAt(((s % lap) + lap) % lap, lateral, raw: true);
 
         string segment = PropsDir + "pitwall_segment.glb", stand = PropsDir + "pitwall_stand.glb";
@@ -1220,9 +1341,13 @@ public static partial class TrackBuilder
         float first = float.NaN, last = float.NaN;
         for (float s = s0; s + segLength <= s1; s += segLength)
         {
-            if (!OnStraight(s) || !OnStraight(s + segLength)) continue;
-            if (float.IsNaN(first)) first = s;
-            last = s + segLength;
+            // The wall goes on beyond the garages for as long as there is room for it beside the pit lane's line.
+            if (!Room(s) || !Room(s + segLength)) continue;
+            if (OnStraight(s) && OnStraight(s + segLength))
+            {
+                if (float.IsNaN(first)) first = s;
+                last = s + segLength;
+            }
             float mid = s + segLength / 2;
             var basis = WallBasis(mid, segLength);
             var origin = At(mid, l.PitSign * wallLateral);
@@ -1336,7 +1461,7 @@ public static partial class TrackBuilder
         // breaks between runs. Its signs are placed at runtime, so it goes with a new bake of the circuit:
         // the ones baked before keep the old line.
         bool grounded = Paddock.Has(def);
-        var banks = structures.Where(o => o.Height > 0 && !_paddockSites.Contains(o)).ToList();
+        var banks = structures.Where(o => o.Height > 0 && !o.OwnBase && !_paddockSites.Contains(o)).ToList();
         foreach (float side in new[] { -1f, 1f })
         {
             Vector3? last = null;
@@ -1426,9 +1551,34 @@ public static partial class TrackBuilder
                 last = pos;
             }
         }
+        if (!_street && grounded) ClosePitTaper();
         AddMultiChunked(root, red, scale, bays);
         AddMultiChunked(root, white, scale, baysWhite);
         return true;
+
+        // Along the way out of the pits the barrier stops where the one of the next stretch of the circuit comes too
+        // close for both: a last piece joins them, instead of leaving its end standing in the grass.
+        void ClosePitTaper()
+        {
+            var own = WallBays.Where(b => b.Side == layout.PitSign && layout.PitBlend(layout.ProgressAtArc(b.Arc)) > 0
+                && RaceMath.ProgressInRange(layout.ProgressAtArc(b.Arc), pit.CenterProgress, pit.ExitProgress)).OrderBy(b => b.Arc).ToList();
+            if (own.Count < 2) return;
+            var back = (own[0].Frame.Origin - own[1].Frame.Origin).Normalized();
+            var start = own[0].Frame.Origin + back * (bay / 2);
+            float ArcGap(float a, float b) => Mathf.Min(Mathf.PosMod(a - b, layout.LapLength), Mathf.PosMod(b - a, layout.LapLength));
+            var other = WallBays.Where(b => ArcGap(b.Arc, own[0].Arc) > 40f).OrderBy(b => b.Frame.Origin.DistanceTo(start + back * bay)).FirstOrDefault();
+            float gap = other.Frame.Origin.DistanceTo(start);
+            if (other.Frame == default || gap < 0.5f || gap > 5f) return;
+            var x = (start - other.Frame.Origin).Normalized();
+            var z = x.Cross(Vector3.Up).Normalized();
+            if (z.Dot(own[0].Frame.Basis.Z) < 0) z = -z;
+            int pieces = Mathf.Max(1, Mathf.RoundToInt(gap / bay));
+            for (int k = 0; k < pieces; k++)
+            {
+                var at = other.Frame.Origin.Lerp(start, (k + 0.5f) / pieces);
+                (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(new Basis(Vector3.Up.Cross(z).Normalized() * (gap / pieces / bay), Vector3.Up, z), at));
+            }
+        }
     }
 
     /// <summary>How far out from the centre line the barrier stands at sample <paramref name="i"/> on a side.</summary>
