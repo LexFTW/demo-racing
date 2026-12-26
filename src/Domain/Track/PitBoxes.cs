@@ -20,7 +20,7 @@ public static class PitBoxes
     public static IReadOnlyDictionary<string, double> Layout(TrackDefinition track, IEnumerable<string> teamIds)
     {
         var pit = track.PitLane;
-        var teams = teamIds.Distinct().OrderBy(Order).ThenBy(t => t, StringComparer.Ordinal).ToList();
+        var teams = teamIds.Distinct().OrderBy(t => Order(track.Id, t)).ThenBy(t => t, StringComparer.Ordinal).ToList();
         var boxes = new Dictionary<string, double>();
         if (teams.Count == 0) return boxes;
         double span = Fwd(pit.EntryProgress, pit.ExitProgress);
@@ -36,8 +36,21 @@ public static class PitBoxes
         return boxes;
     }
 
-    private static int Order(string teamId)
+    /// <summary>
+    /// Circuits whose garages are known from the real race, from the start of the pit lane. Madring 2026: McLaren
+    /// and Mercedes in the open, three teams in each of two IFEMA halls, and three more in the open at the far end.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> RealOrders = new()
     {
+        ["madring-circuit"] = new[] { "mclaren", "mercedes", "redbull", "ferrari", "williams", "racingbulls", "astonmartin", "haas", "audi", "alpine", "cadillac" },
+    };
+
+    /// <summary>The teams in the order of their garages at a circuit.</summary>
+    public static IReadOnlyList<Team> TeamsInOrder(string trackId) => Teams.All.OrderBy(t => Order(trackId, t.Id)).ToList();
+
+    private static int Order(string trackId, string teamId)
+    {
+        if (RealOrders.TryGetValue(trackId, out var real) && Array.IndexOf(real, teamId) is >= 0 and var at) return at;
         for (int i = 0; i < Teams.All.Count; i++) if (Teams.All[i].Id == teamId) return i;
         return int.MaxValue;
     }

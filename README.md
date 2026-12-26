@@ -659,11 +659,13 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
 
 ## Paddock
 
-Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen Barcelona, Silverstone y Austria (`Paddock.Circuits`).
+Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen Barcelona, Silverstone, Austria y Madring (`Paddock.Circuits`).
 
 Para añadir otro circuito con sitio detrás de los boxes basta con ponerlo en esa lista y regenerar su `.blend`: `OpenSite` centra los motorhomes en el edificio y reparte los servicios por detrás. Si el edificio es corto, cada equipo lleva un camión en vez de dos. Barcelona tiene su propio reparto (`BarcelonaSite`).
 
 En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interior que en el trazado real: con los coches y la pista a escala grande, sus barreras se metían en la salida de boxes y en la escapatoria de la T2.
+
+**Madring** es como en el GP de 2026, dentro de IFEMA (`IfemaSite`): el paseo atraviesa dos pabellones. McLaren y Mercedes van al aire libre al principio; Red Bull, Ferrari y Williams en el primer pabellón; en medio, uno cerrado con la prensa; Racing Bulls, Aston Martin y Haas en el segundo; y Audi, Alpine y Cadillac fuera al final, con la pista de pádel detrás. Los garajes siguen ese mismo orden (`PitBoxes.RealOrders`, que usan también el simulador y el servidor). Los pabellones (`hall`) son acristalados para que se vea el interior; los reales son opacos. Fuentes: [OKDIARIO](https://okdiario.com/deportes/secreto-mejor-guardado-del-paddock-madring-seis-11-motorhomes-estan-dentro-pabellones-ifema-20263949) y [Kym Illman](https://www.kymillman.com/the-paddock-report/behind-the-lens/will-the-madrid-f1-track-be-ready-in-time/).
 
 - `src/Game/Paddock.cs` lo monta al cargar el circuito (no va en el glb horneado): los colores salen de `Teams` y el orden de `PitBoxes`. Todo se coloca en los ejes del edificio de boxes: `a` a lo largo, `d` alejándose de la pista.
 - Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock`. El material `Team` toma el color de cada equipo.

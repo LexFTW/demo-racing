@@ -80,7 +80,7 @@ public static partial class TrackBuilder
             {
                 var pos = l.Center[i] + l.Side[i] * (l.PitSign * d);
                 if (clearance(pos) < 3f) continue;
-                if (structures.Any(o => new Vector2(o.Position.X - pos.X, o.Position.Z - pos.Z).Length() < o.Size * 0.55f + 1.5f)) continue;
+                if (structures.Any(o => new Vector2(o.Position.X - pos.X, o.Position.Z - pos.Z).Length() < o.Size * 0.55f + (o.Height > 0 ? 1.5f : 4f))) continue;     // (height 0: the paddock's ground)
                 pos.Y = l.TerrainHeight(pos.X, pos.Z) - 0.05f;
                 var model = ModelLibrary.Instance(MadringDir + "spain_flag.glb", MadringScale);
                 model.Name = "SpainFlag";

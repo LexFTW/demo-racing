@@ -207,7 +207,7 @@ foreach (var track in TrackLibrary.All.Values)
     {
         var boxes = PitBoxes.Layout(t, teams);
         double span = RaceMath.ForwardProgressDistance(t.PitLane.EntryProgress, t.PitLane.ExitProgress);
-        var at = teams.Select(id => RaceMath.ForwardProgressDistance(t.PitLane.EntryProgress, boxes[id])).ToList();
+        var at = teams.Select(id => RaceMath.ForwardProgressDistance(t.PitLane.EntryProgress, boxes[id])).Order().ToList();
         double closest = at.Zip(at.Skip(1), (a, b) => (b - a) * t.Length).Min();
         Check(boxes.Count == teams.Count && closest > 25 && at.Min() > 0.25 * span && at.Max() < 0.75 * span, $"{t.Id}: a pit box per team ({closest:0} units apart)");
     }

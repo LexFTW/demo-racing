@@ -6,6 +6,8 @@ The paddock behind the pit building (src/Game/Paddock.cs places it), built proce
 - motorhome_a/b/c: three designs of team hospitality, two or three floors, with terraces.
 - media_centre, interview_pen, ob_truck, dish, mast : press and television.
 - gate, fence    : the turnstiles at the end of the walkway and the fence around it all.
+- hall, expo_hall, padel : Madring's: an IFEMA hall open to the motorhomes inside it (frames, glass and metal
+                   roof with a skylight), the closed one between them, and the padel court.
 - buggy, table, planter, medical_centre, ambulance, helipad, helicopter.
 
 Everything that takes the team's colour uses the material "Team" (white here): the game multiplies it by the
@@ -447,6 +449,97 @@ def fence():
     export("fence", [b.finish()])
 
 
+# ---------------------------------------------------------------- Madring: the paddock inside IFEMA
+
+HALL_W, HALL_D, HALL_H, HALL_RISE = 33.4, 32.0, 13.6, 5.2     # inside: three motorhomes, the walkway and the trucks
+GATE_Y0, GATE_Y1, GATE_H = -3.4, 5.6, 6.6                      # where the walkway goes through both gable ends (y)
+
+
+def hall_z(y):
+    return HALL_H + HALL_RISE * math.cos(math.pi * y / HALL_D)
+
+
+def hall():
+    """Three bays of an exhibition hall: blue frames across it, glazed walls and a metal roof with a wide skylight."""
+    b = Builder("hall")
+    white, blue = WHITE(), PAINT("IfemaBlue", (0.05, 0.16, 0.42))
+    roof = material("HallRoof", (0.74, 0.77, 0.81), 0.35, 0.5)
+    clear = material("ClearGlass", (0.55, 0.72, 0.82), 0.05, 0.1, alpha=0.16)
+    hw, hd, seg = HALL_W / 2, HALL_D / 2, 14
+    ys = [-hd + HALL_D * k / seg for k in range(seg + 1)]
+    # Roof: metal over the sides, glass along the middle.
+    for k in range(seg):
+        ya, yb = ys[k], ys[k + 1]
+        b.quad2([(-hw, ya, hall_z(ya)), (hw, ya, hall_z(ya)), (hw, yb, hall_z(yb)), (-hw, yb, hall_z(yb))], clear if 3 <= k <= 10 else roof)
+    # Frames: columns and an arched truss every 8 m or so, purlins along the hall.
+    for x in (-hw, -hw / 3, hw / 3, hw):
+        for y in (-hd, hd): b.box((x, y, (HALL_H - 2) / 2), (0.5, 0.5, HALL_H + 2), white)
+        for k in range(seg):
+            ya, yb = ys[k], ys[k + 1]
+            za, zb = hall_z(ya) - 0.35, hall_z(yb) - 0.35
+            v = Vector((0, yb - ya, zb - za))
+            b.box((x, (ya + yb) / 2, (za + zb) / 2), (0.35, v.length + 0.1, 0.6), blue, rot=v.to_track_quat("Y", "Z").to_matrix(), skip_bottom=False)
+    for k in (3, 7, 11): b.box((0, ys[k], hall_z(ys[k]) - 0.3), (HALL_W, 0.25, 0.3), blue)
+    b.box((0, -hd, HALL_H), (HALL_W + 0.4, 0.6, 0.7), white); b.box((0, hd, HALL_H), (HALL_W + 0.4, 0.6, 0.7), white)
+    # Back: glass between mullions. The front stands against the pit building: only a band under the eaves there.
+    b.quad2([(-hw, hd, 0), (hw, hd, 0), (hw, hd, HALL_H), (-hw, hd, HALL_H)], clear)
+    for k in range(1, 12): b.box((-hw + HALL_W * k / 12, hd, HALL_H / 2), (0.16, 0.3, HALL_H), blue)
+    b.box((0, hd, 5.2), (HALL_W, 0.3, 0.25), blue)
+    # Gable ends: glazed, with a wide doorway for the walkway.
+    for sx in (-1, 1):
+        x = sx * hw
+        cols = [-hd, -10.2, GATE_Y0, GATE_Y1, 10.8, hd]
+        for y0, y1 in zip(cols, cols[1:]):
+            low = GATE_H if y0 == GATE_Y0 else 0.0
+            n = 4
+            pts = [(x, y0, low), (x, y1, low)] + [(x, y1 + (y0 - y1) * j / n, hall_z(y1 + (y0 - y1) * j / n)) for j in range(n + 1)]
+            b.quad2(pts, clear)
+        for y in cols[1:-1]: b.box((x, y, hall_z(y) / 2), (0.3, 0.3, hall_z(y)), blue)
+        b.box((x, 0, HALL_H - 0.2), (0.3, HALL_D, 0.3), blue)
+        b.box((x, (GATE_Y0 + GATE_Y1) / 2, GATE_H + 0.9), (0.5, GATE_Y1 - GATE_Y0 + 0.6, 1.8), white)       # sign over the way in
+    # Lines of light over the walkway and the motorhomes.
+    for y in (-6.5, 1.1, 8.5): b.box((0, y, 13.4), (HALL_W - 4, 0.35, 0.14), LAMP(), skip_bottom=False)
+    export("hall", [b.finish()])
+
+
+def expo_hall():
+    """The closed pavilion between the two halls: the media centre is behind its glazed front."""
+    b = Builder("expo_hall")
+    white, glass, blue = WHITE(), GLASS(), PAINT("IfemaBlue", (0.05, 0.16, 0.42))
+    roof = material("HallRoof", (0.74, 0.77, 0.81), 0.35, 0.5)
+    W, D, H, seg = 26.0, 12.4, 12.0, 10
+    b.box((0, 0, (H - 2) / 2), (W, D, H + 2), white)
+    glazing(b, -W / 2 + 1, W / 2 - 1, -D / 2 - 0.02, 0.2, 7.4, blue, glass, 2.0)
+    glazing(b, -W / 2 + 1, W / 2 - 1, D / 2 + 0.02, 2.0, 7.0, blue, glass, 2.0)
+    b.quad2([(-W / 2 + 1, D / 2 + 0.03, 2.0), (W / 2 - 1, D / 2 + 0.03, 2.0), (W / 2 - 1, D / 2 + 0.03, 7.0), (-W / 2 + 1, D / 2 + 0.03, 7.0)], glass)
+    prof = [(-D / 2 + D * k / seg, H + 3.0 * math.sin(math.pi * k / seg)) for k in range(seg + 1)]
+    for (ya, za), (yb, zb) in zip(prof, prof[1:]): b.quad2([(-W / 2, ya, za), (W / 2, ya, za), (W / 2, yb, zb), (-W / 2, yb, zb)], roof)
+    for sx in (-1, 1): b.quad2([(sx * W / 2, y, z) for y, z in prof], white)
+    door(b, -D / 2 - 0.05)
+    export("expo_hall", [b.finish()])
+
+
+def padel():
+    """A padel court: blue carpet, glass at the ends and the fence in red and yellow."""
+    b = Builder("padel")
+    steel = STEEL()
+    clear = material("ClearGlass", (0.55, 0.72, 0.82), 0.05, 0.1, alpha=0.16)
+    red, yellow = PAINT("Red", (0.60, 0.01, 0.01)), PAINT("Yellow", (0.85, 0.60, 0.03))
+    b.box((0, 0, 0.02), (20.4, 10.4, 0.2), PAINT("Court", (0.03, 0.16, 0.48)))
+    for x in (-6.95, 6.95): b.box((x, 0, 0.125), (0.07, 10, 0.02), WHITE())
+    b.box((0, 0, 0.125), (13.9, 0.07, 0.02), WHITE())
+    b.box((0, 0, 0.58), (0.05, 10, 0.88), DARK())
+    for sx in (-1, 1):
+        b.quad2([(sx * 10, -5, 0.1), (sx * 10, 5, 0.1), (sx * 10, 5, 3.1), (sx * 10, -5, 3.1)], clear)
+        for sy in (-1, 1):
+            b.quad2([(sx * 10, sy * 5, 0.1), (sx * 8, sy * 5, 0.1), (sx * 8, sy * 5, 3.1), (sx * 10, sy * 5, 3.1)], clear)
+            for x in (10, 8, 2): b.box((sx * x, sy * 5, 2.0), (0.10, 0.10, 4.0), steel)
+            for z, m in ((0.5, red), (1.1, yellow), (1.7, red)): b.box((sx * 5, sy * 5, z), (6, 0.05, 0.42), m)
+        b.box((sx * 10, 0, 3.6), (0.05, 10, 0.9), red)
+        b.box((sx * 6, 5.1, 3.0), (0.1, 0.1, 6), steel); b.box((sx * 6, 4.8, 6.0), (0.9, 0.5, 0.18), LAMP(), skip_bottom=False)
+    export("padel", [b.finish()])
+
+
 # ---------------------------------------------------------------- dressing
 
 def buggy():
@@ -533,7 +626,7 @@ def helicopter():
     export("helicopter", [b.finish()])
 
 
-for make in (truck, tyre_rack, motorhome_a, motorhome_b, motorhome_c, media_centre, interview_pen, ob_truck, dish, mast, gate, fence,
+for make in (truck, tyre_rack, motorhome_a, motorhome_b, motorhome_c, media_centre, interview_pen, ob_truck, dish, mast, gate, fence, hall, expo_hall, padel,
              buggy, table_set, planter, medical_centre, ambulance, helipad, helicopter):
     reset()
     make()

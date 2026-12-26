@@ -15,7 +15,7 @@ ART = os.path.join(REPO, "assets/others/yvuiwcbjkczvamggskvt/teams")
 FONT = os.path.join(REPO, "assets/fonts/TitilliumWeb-Black.ttf")
 W, H, BADGE = 1024, 176, 288            # a row, and the width of its badge panel
 EXTRA = [("PADDOCK", "#15181b", "#ffffff"), ("MEDIA CENTRE", "#ffffff", "#15181b"), ("MEDICAL CENTRE", "#ffffff", "#0b8f4d"),
-         ("INTERVIEWS", "#e10600", "#ffffff")]
+         ("INTERVIEWS", "#e10600", "#ffffff"), ("IFEMA MADRID", "#ffffff", "#1a4794")]
 PANEL = {"mercedes": "#15181b", "racingbulls": "#ffffff"}   # white unless the badge needs a dark panel
 
 
