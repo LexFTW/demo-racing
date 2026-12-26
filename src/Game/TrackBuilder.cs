@@ -70,11 +70,13 @@ public static partial class TrackBuilder
         if (!Paddock.Has(layout.Def)) Bakeable(root, "Paddock", () => AddPaddock(root, layout, structures));
         Bakeable(root, "Monumentos", () => AddLandmarks(root, layout, structures));
         Bakeable(root, "Cimientos", () => root.AddChild(BuildFoundations(layout, structures)));
+        _paddockSites.Clear();
         // The full paddock (trucks, motorhomes, press...) is built at runtime: it knows the teams (see Paddock).
         if (Paddock.Create(layout) is { } paddock)
         {
             root.AddChild(paddock);
-            foreach (var (pos, size, height) in paddock.Occupied) structures.Add(new Structure(pos, 0, size, height, false));
+            foreach (var (pos, size, height) in paddock.Occupied) _paddockSites.Add(new Structure(pos, 0, size, height, false));
+            structures.AddRange(_paddockSites);
         }
         AddStartGantry(root, layout);
         Bakeable(root, "Vallas publicitarias", () => AddBillboards(root, layout, structures));
@@ -1027,6 +1029,8 @@ public static partial class TrackBuilder
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
         int n = l.N, quads = 0;
+        _shelf[0] = new bool[n];
+        _shelf[1] = new bool[n];
         float roadEdge = RoadUnit(l) * 0.5f, sand = SandOuter(l), pitHalf = PitPieceWidth(l) * 0.5f;
         const float run = 1.8f, minGap = 0.05f;
         var reach = SurfaceReach(l);
@@ -1082,6 +1086,7 @@ public static partial class TrackBuilder
                 }
                 Quad(ti, tj, si, sj);
                 Quad(si, sj, bi, bj);
+                _shelf[side < 0 ? 0 : 1][i] = _shelf[side < 0 ? 0 : 1][j] = true;
                 quads++;
             }
         if (quads == 0) return null;
@@ -1305,6 +1310,12 @@ public static partial class TrackBuilder
     /// <summary>Scale of the barrier models (modelled in metres).</summary>
     public const float WallScale = 0.42f;
 
+    /// <summary>What the paddock occupies: it stands on its own ground, without foundations.</summary>
+    private static readonly HashSet<Structure> _paddockSites = new();
+
+    /// <summary>Where <see cref="BuildEmbankments"/> laid a shelf for the barrier, level with the road (left, right side; by sample).</summary>
+    private static readonly bool[][] _shelf = { Array.Empty<bool>(), Array.Empty<bool>() };
+
     private static bool AddTrackWalls(Node3D root, TrackLayout layout, List<Structure> structures)
     {
         string red = PropsDir + "tyre_wall_red.glb", white = PropsDir + "tyre_wall_white.glb";
@@ -1321,10 +1332,67 @@ public static partial class TrackBuilder
         var baysWhite = new List<Transform3D>();
         WallBays.Clear();
         int count = 0;
+        // The barrier stands on the ground (not level with the road where that is lower) and closes the short
+        // breaks between runs. Its signs are placed at runtime, so it goes with a new bake of the circuit:
+        // the ones baked before keep the old line.
+        bool grounded = Paddock.Has(def);
+        var banks = structures.Where(o => o.Height > 0 && !_paddockSites.Contains(o)).ToList();
         foreach (float side in new[] { -1f, 1f })
         {
             Vector3? last = null;
             Vector3? lastDir = null;
+            Vector3? end = null;                   // where the last bay ended
+            // The foot of the barrier at a point beside sample i: the embankment's shelf if there is one, or the ground.
+            float Foot(int i, Vector3 at)
+            {
+                float y = layout.TerrainHeight(at.X, at.Z);
+                if (_shelf[side < 0 ? 0 : 1] is { Length: > 0 } shelf && shelf[i]) y = Mathf.Max(y, at.Y - 0.03f);
+                foreach (var o in banks)
+                    if (new Vector2(o.Position.X - at.X, o.Position.Z - at.Z).Length() < o.Size * 2.2f) y = Mathf.Max(y, FoundationHeight(layout, reach, o, at));
+                return y;
+            }
+            // Going from one to the other it sinks a little into the higher one rather than breaking off.
+            float Grounded(float s, Vector3 at)
+            {
+                float y = float.MaxValue;
+                for (int k = -6; k <= 6; k++)
+                {
+                    float ds = k * bay * 0.25f;
+                    var (j, _) = layout.AtArc(Mathf.PosMod(s + ds, layout.LapLength));
+                    float d = WallDistance(layout, reach, j, side);
+                    var q = k == 0 ? at : layout.Center[j] + layout.Side[j] * (side * d) + Vector3.Up * layout.BankLift(j, side * d);
+                    y = Mathf.Min(y, Foot(j, q) + Mathf.Abs(ds) * 0.6f);
+                }
+                return Mathf.Max(y, Foot(layout.AtArc(s % layout.LapLength).Item1, at) - 0.15f);
+            }
+            void Lay(Vector3 from, Vector3 to, int i, float s, float dist)
+            {
+                var mid = (from + to) / 2;
+                var along = (to - from).Normalized();
+                // Track side of the model is +Z: point it back towards the circuit.
+                var toward = (layout.Center[i] - to) with { Y = 0 };
+                var z = (toward - along * toward.Dot(along)).Normalized();
+                var x = Vector3.Up.Cross(z).Normalized();
+                var basis = new Basis(x * (from.DistanceTo(to) / bay), Vector3.Up, z);
+                // Tyre walls alternate every bay; the guardrail's advertising runs in blocks of three.
+                bool first = _street ? (count++ / 3) % 2 == 0 : count++ % 2 == 0;
+                (first ? bays : baysWhite).Add(new Transform3D(basis, mid));
+                WallBays.Add((s % layout.LapLength, side, dist, new Transform3D(new Basis(x, Vector3.Up, z), mid)));
+            }
+            void Close(Vector3 from, Vector3 to, int i, float s, float dist)
+            {
+                float gap = from.DistanceTo(to);
+                if (gap < 0.5f || gap > 5.5f) return;
+                if (side == layout.PitSign && layout.PitBlend((double)i / n) > 0) return;      // the way in and out of the pits
+                float keep = roadEdge + 0.35f;
+                for (float t = 0; t <= 1.001f; t += 0.1f)
+                {
+                    var q = from.Lerp(to, t);
+                    if (layout.DistanceSqToLine(q, 1) < keep * keep || structures.Any(o => o.Height > 0 && o.Position.DistanceTo(q) < o.Size * 0.5f)) return;
+                }
+                int pieces = Mathf.Max(1, Mathf.RoundToInt(gap / bay));
+                for (int k = 0; k < pieces; k++) Lay(from.Lerp(to, (float)k / pieces), from.Lerp(to, (k + 1f) / pieces), i, s, dist);
+            }
             for (float s = 0; s <= layout.LapLength + bay; s += bay * 0.25f)
             {
                 var (i, _) = layout.AtArc(s % layout.LapLength);
@@ -1339,9 +1407,9 @@ public static partial class TrackBuilder
                     dist = Mathf.Max(dist, Mathf.Abs(layout.PitLateral(p)) + PitPieceWidth(layout) * 0.5f + 0.32f);
                 var pos = layout.Center[i] + layout.Side[i] * (side * dist) + Vector3.Up * layout.BankLift(i, side * dist);
                 bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
-                    || structures.Any(o => o.Position.DistanceTo(pos) < o.Size * 0.5f);
+                    || structures.Any(o => o.Height > 0 && o.Position.DistanceTo(pos) < o.Size * 0.5f);   // (height 0: open ground, the paddock)
                 if (blocked) { last = null; lastDir = null; continue; }
-                pos.Y = Mathf.Max(pos.Y, layout.TerrainHeight(pos.X, pos.Z));
+                pos.Y = grounded ? Grounded(s, pos) : Mathf.Max(pos.Y, layout.TerrainHeight(pos.X, pos.Z));
                 if (last is not { } from) { last = pos; continue; }
                 float length = from.DistanceTo(pos);
                 if (length < bay) continue;
@@ -1350,19 +1418,11 @@ public static partial class TrackBuilder
                 // (around a building, the end of the pit wall): start a new run rather than a bay across the gap.
                 float rise = Mathf.Abs(pos.Y - from.Y);
                 var flat = new Vector3(pos.X - from.X, 0, pos.Z - from.Z).Normalized();
-                if (rise > length * 0.35f || (lastDir is { } ld && flat.Dot(ld) < 0.64f)) { last = pos; lastDir = null; continue; }
+                if (rise > length * (grounded ? 0.7f : 0.35f) || (lastDir is { } ld && flat.Dot(ld) < 0.64f)) { last = pos; lastDir = null; continue; }
+                if (grounded && lastDir == null && end is { } e) Close(e, from, i, s, dist);
                 lastDir = flat;
-                var mid = (from + pos) / 2;
-                var along = (pos - from).Normalized();
-                // Track side of the model is +Z: point it back towards the circuit.
-                var toward = (layout.Center[i] - pos) with { Y = 0 };
-                var z = (toward - along * toward.Dot(along)).Normalized();
-                var x = Vector3.Up.Cross(z).Normalized();
-                var basis = new Basis(x * (length / bay), Vector3.Up, z);
-                // Tyre walls alternate every bay; the guardrail's advertising runs in blocks of three.
-                bool first = _street ? (count++ / 3) % 2 == 0 : count++ % 2 == 0;
-                (first ? bays : baysWhite).Add(new Transform3D(basis, mid));
-                WallBays.Add((s % layout.LapLength, side, dist, new Transform3D(new Basis(x, Vector3.Up, z), mid)));
+                Lay(from, pos, i, s, dist);
+                end = pos;
                 last = pos;
             }
         }
@@ -1915,6 +1975,26 @@ public static partial class TrackBuilder
         });
     }
 
+    /// <summary>The height of the ground a building stands on (its platform and the bank down to the terrain) at a point.</summary>
+    private static float FoundationHeight(TrackLayout layout, Func<Vector3, float> surfaces, Structure b, Vector3 world)
+    {
+        float half = b.Size * 0.5f + 0.1f;
+        float margin = b.Berm ? b.Size * 0.9f : b.Size * 0.6f;
+        float baseY = b.Position.Y - 0.03f;
+        var local = Basis.Identity.Rotated(Vector3.Up, b.Yaw).Transposed() * (world - b.Position);
+        float terrain = layout.TerrainHeight(world.X, world.Z) - 0.05f;
+        // Distance outside the footprint and how far back the nearest footprint point is.
+        float cx = Mathf.Clamp(local.X, -half, half), cz = Mathf.Clamp(local.Z, -half, half);
+        float outside = new Vector2(local.X - cx, local.Z - cz).Length();
+        float rear = Mathf.Clamp((-cz + half) / (2 * half), 0, 1);
+        float top = baseY + (b.Berm ? 0.55f * b.Height * rear * rear : 0);
+        float y = outside <= 0 ? baseY : Mathf.Lerp(top, terrain, Mathf.SmoothStep(0, 1, outside / margin));
+        // Never over the circuit: near the road, kerbs, run-off or pit lane, sink under the ground.
+        float clearance = surfaces(world) - Mathf.Sqrt(DistanceSq(layout, world));
+        if (clearance > -1.5f) y = Mathf.Lerp(y, Mathf.Min(y, terrain - 0.1f), Mathf.Clamp((clearance + 1.5f) / 1.5f, 0, 1));
+        return y;
+    }
+
     /// <summary>
     /// Ground under and around every building, so nothing floats where the land falls away: a flat pad at
     /// the building's base and a slope that blends into the terrain. Kit grandstands (the fallback) also get an
@@ -1936,7 +2016,6 @@ public static partial class TrackBuilder
             float half = b.Size * 0.5f + 0.1f;
             float margin = b.Berm ? b.Size * 0.9f : b.Size * 0.6f;
             var basis = Basis.Identity.Rotated(Vector3.Up, b.Yaw);
-            float baseY = b.Position.Y - 0.03f;
             var verts = new Vector3[grid + 1, grid + 1];
             for (int gx = 0; gx <= grid; gx++)
             for (int gz = 0; gz <= grid; gz++)
@@ -1944,17 +2023,7 @@ public static partial class TrackBuilder
                 float lx = Mathf.Lerp(-half - margin, half + margin, (float)gx / grid);
                 float lz = Mathf.Lerp(-half - margin, half + margin, (float)gz / grid);
                 var world = b.Position + basis * new Vector3(lx, 0, lz);
-                float terrain = layout.TerrainHeight(world.X, world.Z) - 0.05f;
-                // Distance outside the footprint and how far back the nearest footprint point is.
-                float cx = Mathf.Clamp(lx, -half, half), cz = Mathf.Clamp(lz, -half, half);
-                float outside = new Vector2(lx - cx, lz - cz).Length();
-                float rear = Mathf.Clamp((-cz + half) / (2 * half), 0, 1);
-                float top = baseY + (b.Berm ? 0.55f * b.Height * rear * rear : 0);
-                float t = Mathf.SmoothStep(0, 1, outside / margin);
-                float y = outside <= 0 ? baseY : Mathf.Lerp(top, terrain, t);
-                // Never over the circuit: near the road, kerbs, run-off or pit lane, sink under the ground.
-                float clearance = surfaces(world) - Mathf.Sqrt(DistanceSq(layout, world));
-                if (clearance > -1.5f) y = Mathf.Lerp(y, Mathf.Min(y, terrain - 0.1f), Mathf.Clamp((clearance + 1.5f) / 1.5f, 0, 1));
+                float y = FoundationHeight(layout, surfaces, b, world);
                 verts[gx, gz] = new Vector3(world.X, y, world.Z);
             }
             for (int gx = 0; gx < grid; gx++)
