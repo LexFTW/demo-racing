@@ -743,11 +743,27 @@ public static partial class TrackBuilder
         float gridFrom = startFrom;
         // With the F1 gantry, only the road of the kit's start piece (its arch is replaced).
         var start = StartLightsGantry.FullGantry ? FlatOnly(Piece("roadStart.glb")) : Piece("roadStart.glb");
-        batch.Add(start, StraightByArc(l, startFrom, unit, xOffset: 0.13f));
+        // If the pit lane is coming in or out there, the road is laid like the rest and only the line is painted:
+        // the kit's piece brings its own verge, which would lie across the pit lane.
+        var (pitBoxFrom, pitBoxTo) = PitBoxArcs(l);
+        bool[] taper = PitTapers(l, pitBoxFrom, pitBoxTo);
+        bool plainStart = StartLightsGantry.FullGantry && Enumerable.Range(0, n).Any(i => taper[i] && Mathf.Min(l.ArcAt(i), lap - l.ArcAt(i)) < 1.1f * unit);
+        if (!plainStart) batch.Add(start, StraightByArc(l, startFrom, unit, xOffset: 0.13f));
+        else if (Piece("roadStraight.glb").FirstOrDefault(r => r.Material?.ResourceName == "grey")?.Material is { } paint)
+        {
+            float half = l.HalfWidth, y = 0.012f * Thickness;
+            var a = l.PointAt(0.05f * unit, -half, raw: true) + Vector3.Up * y;
+            var b = l.PointAt(0.05f * unit, half, raw: true) + Vector3.Up * y;
+            var c = l.PointAt(0.10f * unit, half, raw: true) + Vector3.Up * y;
+            var d = l.PointAt(0.10f * unit, -half, raw: true) + Vector3.Up * y;
+            var quad = (c - a).Cross(b - a).Y > 0 ? new[] { a, b, c, a, c, d } : new[] { a, c, b, a, d, c };
+            batch.Add(new List<Surface> { new(quad, new[] { 0, 1, 2, 3, 4, 5 }, paint) }, v => v);
+        }
         if (GridMarkings(l, Piece("roadStraight.glb")) is { } marks) batch.Add(marks, v => v);
 
         bool CoveredByStart(int i)
         {
+            if (plainStart) return false;
             float s = l.ArcAt(i);
             float rel = s > lap / 2 ? s - lap : s;
             // Measured from this sample (not re-wrapped), so the segment at half a lap isn't mistaken for one at the line.
@@ -757,8 +773,6 @@ public static partial class TrackBuilder
 
         // Where the pit lane peels away from the track (see PitTapers) the verge on its side becomes the wedge
         // of grass between the two, up to the pit lane's own line: it used to run right across the pit lane.
-        var (pitBoxFrom, pitBoxTo) = PitBoxArcs(l);
-        bool[] taper = PitTapers(l, pitBoxFrom, pitBoxTo);
         float VergeOnPitSide(int i, float lateral)
         {
             float line = (0.5f - Verge) * unit;
@@ -2405,6 +2419,20 @@ public static partial class TrackBuilder
             gantry.Position = layout.PointAt(s, 0) + Vector3.Up * 0.02f;
             var (gi, _) = layout.AtArc(s);
             gantry.Rotation = new Vector3(0, TrackLayout.YawOf(layout.Def.Headings[gi]), 0);
+            // Where the pit lane runs in or out beside the line, its pylon goes between the two if it fits there, or
+            // to the far side of the pit lane: it stood in the middle of it.
+            if (!_street && layout.PitBlend(0) > 0)
+            {
+                float mid = Mathf.Abs(layout.PitLateral(0)), inner = mid - PitLineOuter(layout), outer = mid + PitLineOuter(layout);
+                float track = (0.5f - Verge) * RoadUnit(layout), at = span / 2;
+                const float foot = 0.33f;
+                if (inner < at + foot && outer > at - foot)
+                {
+                    float to = inner - track > foot * 1.5f ? (inner + track) / 2 : outer + foot + 0.1f;
+                    float pylon = Mathf.Sign(gantry.Basis.X.Dot(layout.Side[gi] * layout.PitSign));
+                    gantry.MovePylon(pylon, (to - at) / gantry.Scale.X);
+                }
+            }
             root.AddChild(gantry);
         }
         else if (StartLightsGantry.Available)
