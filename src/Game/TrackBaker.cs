@@ -212,6 +212,8 @@ public static class TrackBaker
                 {
                     // Built over the road on purpose: the hotel above Monaco's tunnel.
                     if (name.StartsWith("hotel_tunnel")) continue;
+                    // One merged surface on the ground (the pads under the buildings), not an object.
+                    if (name.StartsWith("Foundations")) continue;
                     // Standing on the ground beside the road and reaching car height (overhead structures such as
                     // the hotel over the tunnel start higher up).
                     if (world.Position.Y > at.Y + 0.6f || world.End.Y < at.Y + 0.2f) continue;

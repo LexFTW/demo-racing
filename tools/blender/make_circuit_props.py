@@ -356,6 +356,17 @@ def stand_module(name, roof):
         b.box((0, back_y + 0.6, (peak + 0.6) / 2), (0.22, 0.22, peak + 0.6), steel)
         for x in (-W + 0.2, W - 0.2):
             b.box((x, back_y + 0.6, low / 2), (0.2, 0.2, low), steel)
+    # the back, seen from behind the stand (nothing hides it: the game carries the walls down to the ground with
+    # a concrete base): a glazed concourse between two beams, a red band along the top and ribs down the wall
+    wall = back_y + 0.3
+    b.box((0, wall + 0.03, 5.35), (STAND_W - 1.0, 0.06, 1.3), material("StandGlass", (0.07, 0.13, 0.19), 0.2, 0.3))
+    for x in (-1.2, 1.2):
+        b.box((x, wall + 0.07, 5.35), (0.14, 0.14, 1.3), steel)
+    b.box((0, wall + 0.03, top_z + 0.45), (STAND_W, 0.06, 0.6), band)
+    for z in (4.55, 6.15):
+        b.box((0, back_y + 0.6, z), (STAND_W - 0.4, 0.16, 0.18), steel)
+    for x in (-W + 0.2, W - 0.2):          # ties from the columns to the wall
+        b.box((x, wall + 0.12, 6.15), (0.16, 0.24, 0.18), steel)
     # side walls (the terrace profile), so the ends of a stand are closed; hidden between modules
     # (kept just under the line of the steps, so between modules it never pokes through the terrace)
     profile = [Vector((0, -6.0, 0)), Vector((0, back_y + 0.3, 0)), Vector((0, back_y + 0.3, top_z - 0.05)),
@@ -366,6 +377,41 @@ def stand_module(name, roof):
     # keep the footprint exactly X -4..4, Y -6..6 so modules line up (an invisible-thin edge marker)
     b.box((0, 5.98, 0.02), (STAND_W, 0.04, 0.04), concrete)
     export(name, [b.finish()])
+
+def stand_stairs():
+    """
+    Way in at the back of a grandstand module: a concrete flight along the wall up to a landing and a door, at the
+    height of the first row (ROW0_Z). Same axes as the module. The game stretches everything under the landing so
+    the first step always stands on the ground, however far below the stand it is (TrackBuilder.AddStandStairs).
+    """
+    reset()
+    concrete, steel = material("StandBase", (0.50, 0.50, 0.48), 0.9), STEEL()
+    b = Builder("StandStairs")
+    y0, y1, steps = 4.92, 6.2, 7           # from the wall outwards
+    ym, depth = (y0 + y1) / 2, y1 - y0
+    x0, x1, x2 = -3.1, 0.7, 2.7            # foot of the flight, landing
+    run = (x1 - x0) / steps
+    for k in range(steps):
+        h = ROW0_Z * (k + 1) / (steps + 1)
+        b.box((x0 + run * (k + 0.5), ym, h / 2), (run, depth, h), concrete)
+    b.box(((x1 + x2) / 2, ym, ROW0_Z / 2), (x2 - x1, depth, ROW0_Z), concrete)
+    b.box(((x1 + x2) / 2, y0 + 0.05, ROW0_Z + 1.05), (1.4, 0.1, 2.1), material("StandDoor", (0.05, 0.06, 0.08), 0.5))
+    # handrail: along the flight and round the landing
+    def rail(p, q):
+        for d in (Vector((0, 0, 0)), Vector((0, 0, -0.08))):
+            pts = [p + d, q + d, q + d + Vector((0, 0.06, 0)), p + d + Vector((0, 0.06, 0))]
+            b.face(pts, steel)
+        for d in (0, 0.06):
+            o = Vector((0, d, 0))
+            b.face([p + o, q + o, q + o + Vector((0, 0, -0.08)), p + o + Vector((0, 0, -0.08))], steel)
+    foot, top, end = Vector((x0, y1 - 0.1, 1.05)), Vector((x1, y1 - 0.1, ROW0_Z + 1.0)), Vector((x2, y1 - 0.1, ROW0_Z + 1.0))
+    rail(foot, top)
+    rail(top, end)
+    b.box((x2 - 0.04, ym, ROW0_Z + 0.96), (0.06, depth, 0.08), steel)
+    b.box((x0 + 0.05, y1 - 0.07, 0.65), (0.06, 0.06, 0.8), steel)
+    for x in (x1, x2 - 0.04):
+        b.box((x, y1 - 0.07, ROW0_Z + 0.5), (0.06, 0.06, 1.0), steel)
+    export("stand_stairs", [b.finish()])
 
 # ---------------------------------------------------------------- driver's helmet (for the F1 car's cockpit)
 
@@ -399,6 +445,7 @@ driver_helmet()
 stand_module("stand_open", None)
 stand_module("stand_roof", "flat")
 stand_module("stand_sails", "sails")
+stand_stairs()
 tyre_wall("tyre_wall_red", (0.78, 0.07, 0.06))
 tyre_wall("tyre_wall_white", (0.92, 0.92, 0.90))
 track_wall()

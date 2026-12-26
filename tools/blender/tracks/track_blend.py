@@ -15,6 +15,8 @@ Run with Blender in the background (python3 with the bpy module works too):
   blender -b -P track_blend.py -- crear <id> <baked.glb> <trazado.json>   new .blend from a game bake
   blender -b <id>.blend -P track_blend.py -- exportar <id>               scenery glb + trazado json
   blender -b <id>.blend -P track_blend.py -- regenerar <id> <baked.glb>  swap Generado for a new bake
+  blender -b <id>.blend -P track_blend.py -- sustituir <id> <baked.glb> Gradas Cimientos
+                                                                         swap only those sub-collections of Generado
   blender -b <id>.blend -P track_blend.py -- despejar <id>               take what Decorado has on the paddock away
 The shell wrappers next to this file (exportar.sh, regenerar.sh) chain these with the game's tools.
 """
@@ -137,6 +139,16 @@ def trazado_points(obj):
 
 # ---------- Generado ----------
 
+def tidy_name(o):
+    # Kit pieces arrive as "noExport" or numbered nodes: name them after their mesh.
+    # Godot names instanced copies "<mesh>_Mesh <piece><n>": keep the piece.
+    if " " in o.name:
+        o.name = re.sub(r"\d+$", "", o.name.split(" ")[-1]) or o.name
+    o.name = o.name.replace("(Clone)", "")
+    if o.type == "MESH" and (o.name.startswith("noExport") or re.match(r"^\d+(\.\d+)?$", o.name) or o.name.startswith("_")):
+        o.name = re.sub(r"_Mesh$", "", o.data.name.split(" ")[0])
+
+
 def import_generated(glb_path):
     """Imports a game bake into Generado/<group>: one sub-collection per group node of the bake."""
     gen = collection(GENERADO)
@@ -162,15 +174,8 @@ def import_generated(glb_path):
             bpy.data.objects.remove(group, do_unlink=True)
         bpy.data.objects.remove(root, do_unlink=True)
     for o in bpy.data.objects:
-        if o in before:
-            continue
-        # Kit pieces arrive as "noExport" or numbered nodes: name them after their mesh.
-        # Godot names instanced copies "<mesh>_Mesh <piece><n>": keep the piece.
-        if " " in o.name:
-            o.name = re.sub(r"\d+$", "", o.name.split(" ")[-1]) or o.name
-        o.name = o.name.replace("(Clone)", "")
-        if o.type == "MESH" and (o.name.startswith("noExport") or re.match(r"^\d+(\.\d+)?$", o.name) or o.name.startswith("_")):
-            o.name = re.sub(r"_Mesh$", "", o.data.name.split(" ")[0])
+        if o not in before:
+            tidy_name(o)
     return gen
 
 
@@ -187,6 +192,68 @@ def remove_generated():
     for block in (bpy.data.meshes, bpy.data.materials, bpy.data.images):
         for item in list(block):
             if item.users == 0:
+                block.remove(item)
+
+
+def look(material):
+    """What a material looks like: the Kenney kits repeat names (road, grey, grass) with different colours."""
+    node = next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if material.node_tree else None
+    if node is None:
+        return None
+    values = [tuple(round(v, 3) for v in node.inputs[k].default_value) for k in ("Base Color",)]
+    values += [round(node.inputs[k].default_value, 3) for k in ("Roughness", "Metallic", "Alpha")]
+    return values, any(n.type == "TEX_IMAGE" for n in material.node_tree.nodes), material.use_backface_culling
+
+
+def replace_groups(glb_path, names):
+    """Swaps some sub-collections of Generado (Gradas, Cimientos...) for those of a new game bake. Everything else,
+    hand changes included, is left as it is. Materials the file already has are kept and shared by name."""
+    for name in names:
+        col = bpy.data.collections.get(name)
+        for o in list(col.objects) if col else []:
+            mesh = o.data
+            bpy.data.objects.remove(o, do_unlink=True)
+            if mesh is not None and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+    blocks = (bpy.data.meshes, bpy.data.materials, bpy.data.images)
+    before = [set(b) for b in blocks]
+    objects = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    new = [o for o in bpy.data.objects if o not in objects]
+    keep = []
+    for group in [o for o in new if o.parent is not None and o.parent.parent is None and o.name.split(".")[0] in names]:
+        name = group.name.split(".")[0]
+        sub = collection(name, collection(GENERADO))
+        for o in list(group.children_recursive):
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            sub.objects.link(o)
+            keep.append(o)
+        for child in list(group.children):
+            mw = child.matrix_world.copy()
+            child.parent = None
+            child.matrix_world = mw
+        for o in sub.objects:
+            o.name = re.sub(r"\.\d+$", "", o.name)
+            tidy_name(o)
+        print(f"[track_blend] {name}: {len(sub.objects)} objects")
+    if not keep:
+        raise SystemExit(f"none of {names} in {glb_path}")
+    for o in new:
+        if o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    old = {m.name: m for m in before[1]}
+    for o in keep:
+        for slot in o.material_slots:
+            base = re.sub(r"\.\d+$", "", slot.material.name) if slot.material else None
+            if slot.material and slot.material not in before[1]:
+                same = [m for m in old if re.sub(r"\.\d+$", "", m) == base and look(old[m]) == look(slot.material)]
+                if same:
+                    slot.material = old[min(same, key=len)]
+    # Only what this import brought and nobody uses (the hidden library keeps its own).
+    for block, known in zip(blocks, before):
+        for item in list(block):
+            if item not in known and item.users == 0:
                 block.remove(item)
 
 
@@ -280,6 +347,9 @@ def main(argv):
     elif cmd == "regenerar":
         remove_generated()
         import_generated(argv[2])
+        save(track_id)
+    elif cmd == "sustituir":
+        replace_groups(argv[2], argv[3:])
         save(track_id)
     elif cmd == "despejar":
         clear_paddock()
