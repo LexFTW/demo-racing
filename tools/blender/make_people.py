@@ -3,6 +3,8 @@ Low-poly race-day people for the game, built procedurally in Blender (bpy).
 Each model is ONE mesh whose UV.x encodes the body part (0 shirt/overalls, 1 skin, 2 trousers,
 3 hair, 4 shoes, 5 cap); the game's shader colours each part per instance, so a single mesh per
 pose gives thousands of different-looking people in a MultiMesh.
+Pit crew poses: mechanic_gun (kneeling at the wheel with the gun), mechanic_carry (holding a wheel, which the game takes from the F1 model),
+mechanic_lollipop (the lollipop sign held out in front of the car).
 Units: metres, Z up in Blender (exported +Y up), feet at Z=0, facing -Y in Blender (= +Z in glTF/Godot).
 """
 import bpy, bmesh, math, sys, os
@@ -86,26 +88,46 @@ def person(name, arms="down", mechanic=False, build=1.0):
     uv = bm.loops.layers.uv.new("UVMap")
     w = build
     leg_part = SHIRT if mechanic else PANTS
-    # legs + shoes
-    for sx in (-0.095, 0.095):
-        add_box(bm, uv, (sx * w, 0, 0.47), (0.15 * w, 0.17, 0.82), leg_part, taper=1.08)
-        add_box(bm, uv, (sx * w, -0.03, 0.04), (0.15 * w, 0.27, 0.09), SHOES)
+    kneel = arms == "gun"
+    drop = 0.40 if kneel else 0.0          # kneeling at the wheel: the body comes down this much
+    if kneel:
+        # right knee on the ground (shin back along it), left foot planted ahead
+        add_limb(bm, uv, (0.095 * w, 0, 0.55), (0.095 * w, -0.18, 0.10), 0.15 * w, 0.17, leg_part)
+        add_limb(bm, uv, (0.095 * w, -0.18, 0.08), (0.095 * w, 0.28, 0.06), 0.14 * w, 0.15, leg_part)
+        add_box(bm, uv, (0.095 * w, 0.36, 0.05), (0.14 * w, 0.12, 0.09), SHOES)
+        add_limb(bm, uv, (-0.095 * w, 0, 0.55), (-0.095 * w, -0.40, 0.50), 0.15 * w, 0.17, leg_part)
+        add_limb(bm, uv, (-0.095 * w, -0.40, 0.52), (-0.095 * w, -0.42, 0.06), 0.14 * w, 0.15, leg_part)
+        add_box(bm, uv, (-0.095 * w, -0.45, 0.04), (0.15 * w, 0.27, 0.09), SHOES)
+    else:
+        # legs + shoes
+        for sx in (-0.095, 0.095):
+            add_box(bm, uv, (sx * w, 0, 0.47), (0.15 * w, 0.17, 0.82), leg_part, taper=1.08)
+            add_box(bm, uv, (sx * w, -0.03, 0.04), (0.15 * w, 0.27, 0.09), SHOES)
     # hips + torso
-    add_box(bm, uv, (0, 0, 0.93), (0.36 * w, 0.21, 0.16), leg_part)
-    add_box(bm, uv, (0, 0, 1.24), (0.40 * w, 0.23, 0.48), SHIRT, taper=1.12)
-    # neck + head
-    add_box(bm, uv, (0, 0, 1.52), (0.10, 0.10, 0.08), SKIN)
-    add_head(bm, uv, (0, -0.01, 1.66), 0.115, cap=mechanic)
+    add_box(bm, uv, (0, 0, 0.93 - drop), (0.36 * w, 0.21, 0.16), leg_part)
+    add_box(bm, uv, (0, -0.04 if kneel else 0, 1.24 - drop), (0.40 * w, 0.23, 0.48), SHIRT, taper=1.12)
+    # neck + head (a helmet-like cap for the crew)
+    add_box(bm, uv, (0, -0.04 if kneel else 0, 1.52 - drop), (0.10, 0.10, 0.08), SKIN)
+    add_head(bm, uv, (0, -0.06 if kneel else -0.01, 1.66 - drop), 0.115, cap=mechanic)
     # arms: upper (sleeve) + forearm (skin for fans in T-shirts, overalls for mechanics)
     fore = SHIRT if mechanic else SKIN
     for side in (-1, 1):
-        sh = Vector((side * 0.24 * w, 0, 1.44))
+        sh = Vector((side * 0.24 * w, -0.04 if kneel else 0, 1.44 - drop))
         if arms == "up":          # cheering: both arms up in a V
             elbow = sh + Vector((side * 0.12, 0, 0.26))
             hand = elbow + Vector((side * 0.06, -0.02, 0.27))
         elif arms == "flag" and side > 0:   # marshal: right arm raised, holding the flag pole up
             elbow = sh + Vector((0.10, 0, 0.27))
             hand = elbow + Vector((0.04, -0.02, 0.27))
+        elif arms == "gun":       # kneeling, both hands on the wheel gun at hub height
+            elbow = sh + Vector((side * 0.04, -0.18, -0.22))
+            hand = Vector((side * 0.06, -0.50, 0.62))
+        elif arms == "carry":     # holding a wheel flat against the body (the game puts the car's own wheel there)
+            elbow = sh + Vector((side * 0.17, -0.06, -0.22))
+            hand = Vector((side * 0.44, -0.36, 1.00))
+        elif arms == "lollipop" and side > 0:   # the lollipop held out in front of the car
+            elbow = sh + Vector((0.06, -0.20, -0.12))
+            hand = elbow + Vector((0.0, -0.26, 0.05))
         elif arms == "work":      # forearms forward, holding a wheel gun / tyre
             elbow = sh + Vector((side * 0.03, 0, -0.29))
             hand = elbow + Vector((-side * 0.02, -0.27, 0.04))
@@ -114,6 +136,12 @@ def person(name, arms="down", mechanic=False, build=1.0):
             hand = elbow + Vector((side * 0.02, -0.03, -0.27))
         add_limb(bm, uv, sh + Vector((0, 0, 0.04)), elbow, 0.11, 0.12, SHIRT)
         add_limb(bm, uv, elbow, hand, 0.095, 0.10, fore)
+    if arms == "gun":           # the wheel gun: a short body and the socket towards the wheel
+        add_box(bm, uv, (0, -0.58, 0.64), (0.10, 0.22, 0.12), SHOES)
+        add_box(bm, uv, (0, -0.72, 0.64), (0.06, 0.10, 0.06), SHOES)
+    elif arms == "lollipop":    # pole and sign (the cap's colour: the team's)
+        add_limb(bm, uv, (0.30 * w, -0.70, 1.05), (0.30 * w, -1.30, 1.25), 0.03, 0.03, SHOES)
+        add_box(bm, uv, (0.30 * w, -1.34, 1.40), (0.05, 0.36, 0.36), CAP)
     bm.normal_update()
     bm.to_mesh(mesh)
     bm.free()
@@ -168,6 +196,9 @@ for name, arms, mech, build in [
     ("mechanic", "work", True, 1.05),
     ("mechanic_standing", "down", True, 1.05),
     ("marshal_flag", "flag", True, 1.05),
+    ("mechanic_gun", "gun", True, 1.05),
+    ("mechanic_carry", "carry", True, 1.05),
+    ("mechanic_lollipop", "lollipop", True, 1.05),
 ]:
     p, n = person(name, arms, mech, build)
     stats[name] = n

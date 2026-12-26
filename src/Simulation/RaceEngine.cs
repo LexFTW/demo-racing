@@ -135,7 +135,7 @@ public sealed partial class RaceEngine : IRaceSession
 		_tyres = config.Tyres ?? new TyreWeekend(config.Seed, track.TyreEnergy, config.Session == SessionType.Race ? 0.6 : 0);
 		_trackTemp = _weather.TrackTemp(track.TimeOfDay);
 		bool practice = config.Session == SessionType.Practice;
-		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones, config.CrewOf)
+		_carSimulator = new CarSimulator(_cars, _rng, track.CornerFactor, track.SpeedKmh, track.PitLane, track.EscapeZones, Traffic, track.DrsZones, config.CrewOf, track)
 		{
 			FitTyres = FitFromPool,
 			Street = track.Id == "monaco-circuit",

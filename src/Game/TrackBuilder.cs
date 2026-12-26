@@ -64,6 +64,10 @@ public static partial class TrackBuilder
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
         var crowd = new CrowdBuilder(layout.Def.Id);
+        // Each garage's mechanics wear the kit of the team whose box is in front of it.
+        var boxes = PitBoxes.Layout(layout.Def, Teams.All.Select(t => t.Id))
+            .Select(b => (Team: Teams.Get(b.Key), At: layout.Pose(b.Value, layout.PitLateral(b.Value)).Position)).ToList();
+        crowd.TeamAt = p => boxes.MinBy(b => b.At.DistanceSquaredTo(p)).Team;
         if (manual != null) UseManualScene(root, manual, structures, crowd);
         Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
         Bakeable(root, "Gradas", () => AddGrandstands(root, layout, structures, crowd));

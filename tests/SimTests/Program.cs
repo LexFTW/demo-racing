@@ -201,6 +201,44 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Pit boxes: one per team, a car's length apart, on the straight part of the lane; every stop is at the car's own.
+    var teams = Teams.All.Select(t => t.Id).ToList();
+    foreach (var t in TrackLibrary.All.Values)
+    {
+        var boxes = PitBoxes.Layout(t, teams);
+        double span = RaceMath.ForwardProgressDistance(t.PitLane.EntryProgress, t.PitLane.ExitProgress);
+        var at = teams.Select(id => RaceMath.ForwardProgressDistance(t.PitLane.EntryProgress, boxes[id])).ToList();
+        double closest = at.Zip(at.Skip(1), (a, b) => (b - a) * t.Length).Min();
+        Check(boxes.Count == teams.Count && closest > 25 && at.Min() > 0.25 * span && at.Max() < 0.75 * span, $"{t.Id}: a pit box per team ({closest:0} units apart)");
+    }
+    foreach (double speed in new[] { 1.0, 8.0 })
+    {
+        var track = TrackLibrary.Get("spa-circuit");
+        var boxes = PitBoxes.Layout(track, teams);
+        var race = new RaceEngine(new RaceSimulationConfig(11, track.Id, 4, "ferrari"), track);
+        RaceSnapshot? last = null;
+        race.SnapshotPublished += s => last = s;
+        race.Start();
+        race.SetSpeed((int)speed);
+        double worst = 0; bool shared = false; var stopped = new HashSet<string>();
+        for (int i = 0; i < 60000 && !race.IsFinished; i++)
+        {
+            race.Tick();
+            foreach (var c in last!.Cars.Where(c => c.TeamId == "ferrari" && c.Lap == 1 && !c.PitRequested && c.PitStopCount == 0)) race.RequestPit(c.CarId, true, TyreCompound.Medium);
+            var inBox = last.Cars.Where(c => c.PitStopSeconds > 0).ToList();
+            foreach (var c in inBox)
+            {
+                stopped.Add(c.CarId);
+                double off = Math.Abs(c.Progress - boxes[c.TeamId]);
+                worst = Math.Max(worst, Math.Min(off, 1 - off) * track.Length);
+            }
+            shared |= inBox.GroupBy(c => c.TeamId).Any(g => g.Count() > 1);
+        }
+        Check(race.IsFinished && stopped.Count(id => id.StartsWith("ferrari")) == 2 && worst < 1.5 && !shared, $"x{speed}: {stopped.Count} cars stop at their own team's box, one at a time ({worst:0.0} units off)");
+    }
+}
+
+{
     // Height profiles: no kinks (a sudden change of slope makes the cars pitch and hop over it).
     var worst = TrackLibrary.All.Values.Select(t =>
     {

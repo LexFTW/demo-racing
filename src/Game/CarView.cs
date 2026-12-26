@@ -271,6 +271,63 @@ void fragment() {
         }
     }
 
+    /// <summary>Lap fraction of the team's box in the pit lane (see <see cref="PitCrews"/>).</summary>
+    public double? BoxProgress { get; set; }
+    /// <summary>From how far (m) a car turns into its box.</summary>
+    private const float BoxApproach = 4.2f;
+    private float _jacks;
+    private bool _wheelsOff;
+
+    /// <summary>The crew at work: how high the car is on the jacks, and whether its wheels are off (the crew has them).</summary>
+    public void SetPitService(float lift, bool wheelsOff)
+    {
+        _jacks = lift;
+        if (_wheelsOff == wheelsOff) return;
+        _wheelsOff = wheelsOff;
+        foreach (var w in _wheels) w.Visible = !wheelsOff;
+    }
+
+    public static Color CompoundColor(TyreCompound compound) => compound switch
+    {
+        TyreCompound.Soft => new Color("#ff3b30"),
+        TyreCompound.Medium => new Color("#ffd400"),
+        TyreCompound.Hard => new Color("#f2f2f2"),
+        TyreCompound.Intermediate => new Color("#3cc13b"),
+        _ => new Color("#3d8bff"),
+    };
+
+    /// <param name="Transform">In the car's frame, at the car's size.</param>
+    /// <param name="Stripe">The sidewall stripe (coloured by compound).</param>
+    public sealed record WheelPart(Mesh Mesh, Transform3D Transform, bool Stripe);
+    /// <summary>One of the F1 model's wheels on its own, for the pit crews.</summary>
+    public sealed record WheelModel(string Name, Vector3 Hub, float Radius, IReadOnlyList<WheelPart> Parts);
+
+    /// <summary>The four wheels of the F1 model (none without it).</summary>
+    public static IReadOnlyList<WheelModel> WheelModels()
+    {
+        var wheels = new List<WheelModel>();
+        if (!ResourceLoader.Exists(F1Model)) return wheels;
+        var holder = ModelLibrary.Instance(F1Model, 1f);
+        var model = (Node3D)holder.GetChild(0);
+        var box = ModelLibrary.ComputeAabb(model, Transform3D.Identity) ?? new Aabb(Vector3.Zero, Vector3.One);
+        float scale = F1Length / Mathf.Max(box.Size.Z, 0.01f);
+        var size = new Transform3D(Basis.Identity.Scaled(Vector3.One * scale), Vector3.Zero);
+        void Walk(Node node)
+        {
+            foreach (var child in node.GetChildren())
+            {
+                if (child is Node3D n3 && n3 is not MeshInstance3D && n3.Name.ToString().EndsWith("_Tire"))
+                    wheels.Add(new WheelModel(n3.Name, (size * RelativeTo(n3, holder)).Origin, 0.9f * scale,
+                        n3.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
+                            .Select(mi => new WheelPart(mi.Mesh, size * RelativeTo(mi, holder), mi.Mesh.SurfaceGetMaterial(0)?.ResourceName == "Bloody_Red")).ToList()));
+                else Walk(child);
+            }
+        }
+        Walk(holder);
+        holder.Free();
+        return wheels;
+    }
+
     /// <summary>The marshals have taken the car away (after an accident): no longer drawn.</summary>
     public bool Removed { get; set; }
 
@@ -319,14 +376,7 @@ void fragment() {
         if (_tyreStripe != null && _shownCompound != curr.TyreCompound)
         {
             _shownCompound = curr.TyreCompound;
-            _tyreStripe.AlbedoColor = curr.TyreCompound switch
-            {
-                TyreCompound.Soft => new Color("#ff3b30"),
-                TyreCompound.Medium => new Color("#ffd400"),
-                TyreCompound.Hard => new Color("#f2f2f2"),
-                TyreCompound.Intermediate => new Color("#3cc13b"),
-                _ => new Color("#3d8bff"),
-            };
+            _tyreStripe.AlbedoColor = CompoundColor(curr.TyreCompound);
         }
         // Practice / qualifying: a car in its garage is not on the circuit; a recovered wreck is gone.
         Root.Visible = !curr.InGarage && !Removed;
@@ -336,7 +386,7 @@ void fragment() {
             // Keep the (hidden) car at its pit box, so a camera following it looks at the pits, not at the map origin.
             if (curr.InGarage)
             {
-                double box = _layout.Def.PitLane.CenterProgress;
+                double box = BoxProgress ?? _layout.Def.PitLane.CenterProgress;
                 var (garagePos, garageHeading, _) = _layout.Pose(box, _layout.PitLateral(box), Lift);
                 Root.Position = garagePos;
                 Heading = garageHeading;
@@ -359,6 +409,14 @@ void fragment() {
         if (curr.PitLane)
         {
             target = _layout.PitLateral(progress);
+            if (BoxProgress is { } own)
+            {
+                // Along the fast lane, then across into its own box and out again.
+                double ahead = RaceMath.ForwardProgressDistance(progress, own);
+                float away = (float)(Math.Min(ahead, 1 - ahead) * _layout.LapLength);
+                float into = 1 - Mathf.SmoothStep(0.15f, BoxApproach, away);
+                target += _layout.PitSign * _layout.PitBlend(progress) * Mathf.Lerp(PitCrews.FastLaneShift, PitCrews.BoxShift, into);
+            }
             rate = 10f;
         }
         else if (curr.OffTrack)
@@ -419,7 +477,7 @@ void fragment() {
             foreach (var wheel in _wheels) wheel.RotateObjectLocal(Vector3.Right, travelled / _wheelRadius);
         _lastPosition = pos;
 
-        Root.Position = pos;
+        Root.Position = pos + Vector3.Up * _jacks;
         Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset, 0);
         // On banking, roll the car with the road surface.
         float bankGrade = _layout.BankGradientAt(progress, _lateral);

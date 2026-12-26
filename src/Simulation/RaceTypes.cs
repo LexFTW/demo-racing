@@ -189,6 +189,8 @@ public sealed class RaceCarState
 
     public bool PitLane { get; set; }
     public int PitStopCount { get; set; }
+    /// <summary>Stationary in its box for a race stop: how long the whole stop takes (simulated seconds); 0 otherwise.</summary>
+    public double PitStopSeconds { get; set; }
     public CarStatus Status { get; set; } = CarStatus.Racing;
 
     /// <summary>Seconds behind the leader (infinity when retired).</summary>

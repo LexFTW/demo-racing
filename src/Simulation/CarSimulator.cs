@@ -41,7 +41,12 @@ public sealed class CarSimulator
 		public double DwellRemaining;
 		/// <summary>Leaving the garage: tyres were already fitted (warm, from the blankets).</summary>
 		public bool FromGarage;
+		/// <summary>Had to wait behind its teammate for the box.</summary>
+		public bool Queued;
 	}
+
+	/// <summary>How far behind the box (track units) the second car of a double stack waits.</summary>
+	private const double DoubleStackGap = 27;
 
 	/// <summary>Water on the track (0 dry .. 1 soaked), from the session's weather.</summary>
 	public double TrackWetness { get; set; }
@@ -59,6 +64,29 @@ public sealed class CarSimulator
 	/// <summary>Practice / qualifying: no crashes, cars may pit on their out lap.</summary>
 	public bool TimedSession { get; set; }
 
+	private readonly TrackDefinition? _track;
+	private readonly IReadOnlyDictionary<string, double> _boxByTeam = new Dictionary<string, double>();
+
+	private readonly IReadOnlyList<RaceCarState> _all;
+
+	/// <summary>The teammate is also coming in for a stop and is nearer the box (or as near, and first in the list).</summary>
+	private bool TeammateFirst(RaceCarState car, double toBox)
+	{
+		bool before = true;
+		foreach (var other in _all)
+		{
+			if (other == car) { before = false; continue; }
+			if (other.TeamId != car.TeamId || other.Retired || other.ReturnToGarage || _pitStates[other.CarId].Phase != PitPhase.Entering) continue;
+			double theirs = ForwardProgressDistance(other.Progress, BoxOf(other));
+			if (theirs > 0.5) theirs = 0;
+			if (theirs < toBox || theirs == toBox && before) return true;
+		}
+		return false;
+	}
+
+	/// <summary>Where this car's team box is (see <see cref="PitBoxes"/>); the lane's centre without a layout.</summary>
+	public double BoxOf(RaceCarState car) => _boxByTeam.TryGetValue(car.TeamId, out var p) ? p : _pitZone?.CenterProgress ?? 0;
+
 	/// <summary>Puts a car in its garage (in the pit lane at the box, stationary, not drawn).</summary>
 	public void PlaceInGarage(RaceCarState car)
 	{
@@ -66,7 +94,7 @@ public sealed class CarSimulator
 		var state = _pitStates[car.CarId];
 		state.Phase = PitPhase.Dwelling;
 		state.DwellRemaining = 0;
-		car.Progress = _pitZone.CenterProgress;
+		car.Progress = BoxOf(car);
 		car.Lap = 0;
 		car.PitLane = true;
 		car.InGarage = true;
@@ -140,7 +168,7 @@ public sealed class CarSimulator
 	/// <summary>Car → seconds stationary at its last race stop (the pit wall reads it out).</summary>
 	public Dictionary<string, double> LastStationary { get; } = new();
 
-	public CarSimulator(IReadOnlyList<RaceCarState> cars, SeededRandom rng, double[] cornerFactor, double[] speedKmh, PitLaneDefinition? pitZone, IReadOnlyList<EscapeZoneDefinition> escapeZones, TrafficModel traffic, IReadOnlyList<DrsZone>? drsZones = null, Func<string, CarCrew>? crew = null)
+	public CarSimulator(IReadOnlyList<RaceCarState> cars, SeededRandom rng, double[] cornerFactor, double[] speedKmh, PitLaneDefinition? pitZone, IReadOnlyList<EscapeZoneDefinition> escapeZones, TrafficModel traffic, IReadOnlyList<DrsZone>? drsZones = null, Func<string, CarCrew>? crew = null, TrackDefinition? track = null)
 	{
 		_crew = crew ?? (_ => CarCrew.Average);
 		_drsZones = drsZones ?? System.Array.Empty<DrsZone>();
@@ -153,6 +181,9 @@ public sealed class CarSimulator
 		_cornerFactor = cornerFactor;
 		_pitZone = pitZone;
 		_escapeZones = escapeZones;
+		_track = track;
+		_all = cars;
+		if (track != null && pitZone != null) _boxByTeam = PitBoxes.Layout(track, cars.Select(c => c.TeamId));
 		foreach (var car in cars)
 		{
 			_rngByCarId[car.CarId] = rng.Fork();
@@ -573,7 +604,7 @@ public sealed class CarSimulator
 		if (state.Phase is PitPhase.Pending or PitPhase.Done)
 		{
 			// Only commit at the start of the pit zone (not when already past the box on this pass).
-			bool atEntry = ProgressInRange(car.Progress, zone.EntryProgress, zone.CenterProgress)
+			bool atEntry = ProgressInRange(car.Progress, zone.EntryProgress, BoxOf(car))
 				&& ForwardProgressDistance(zone.EntryProgress, car.Progress) < Math.Max(0.02, _maxStep);
 			if (!car.PitRequested || (car.Lap < 1 && !TimedSession) || !atEntry) return null;
 			state.Phase = PitPhase.Entering;
@@ -587,9 +618,17 @@ public sealed class CarSimulator
 		{
 			case PitPhase.Entering:
 			{
-				double toBox = ForwardProgressDistance(car.Progress, zone.CenterProgress);
-				bool pastBox = toBox > 0.5 && ProgressInRange(car.Progress, zone.CenterProgress, zone.ExitProgress);
-				if (pastBox || toBox < 0.0015 || toBox <= crawl)
+				double box = BoxOf(car);
+				double toBox = ForwardProgressDistance(car.Progress, box);
+				bool pastBox = toBox > 0.5 && ProgressInRange(car.Progress, box, zone.ExitProgress);
+				// Double stack: the teammate is still being serviced, so wait a car's length behind the box.
+				if (!pastBox && !car.ReturnToGarage && !TimedSession && (_boxBusyUntil.TryGetValue(car.TeamId, out var until) && until > _clock - dt || TeammateFirst(car, toBox)))
+				{
+					state.Queued = true;
+					double room = toBox - DoubleStackGap / Math.Max(1, _track?.Length ?? 7000);
+					return room <= 0 ? (0, 0) : (Math.Min(crawl, room), 80);
+				}
+				if (pastBox || toBox < 0.0001)
 				{
 					state.Phase = PitPhase.Dwelling;
 					state.DwellRemaining = PitDwellSeconds;
@@ -597,13 +636,15 @@ public sealed class CarSimulator
 					if (!car.ReturnToGarage && !TimedSession)
 					{
 						// A race stop: the pit crew's time, the wait if the teammate is still in the box, and the odd slip.
-						bool queue = _boxBusyUntil.TryGetValue(car.TeamId, out var busy) && busy > _clock;
+						bool queue = state.Queued;
+						state.Queued = false;
 						bool pressure = car.GapToCarAhead < 1.5 || car.Defending;
 						state.DwellRemaining = _crew(car.CarId).StationarySeconds(PitRoll(car, 1), PitRoll(car, 2), PitRoll(car, 3), pressure, queue);
 						// A new nose for a damaged car.
 						if (car.Damage > IncidentModel.RepairThreshold) { state.DwellRemaining += IncidentModel.RepairSeconds; car.Damage = 0; }
 						_boxBusyUntil[car.TeamId] = _clock + state.DwellRemaining;
 						LastStationary[car.CarId] = state.DwellRemaining;
+						car.PitStopSeconds = state.DwellRemaining;
 					}
 					if (car.ReturnToGarage)
 					{
@@ -615,7 +656,8 @@ public sealed class CarSimulator
 					// Advance exactly onto the box (through the normal update, so crossing the line counts a lap).
 					return (pastBox ? 0 : toBox, 0);
 				}
-				return (crawl, 80);
+				// Never beyond the box, however large the tick: it stops exactly on its marks.
+				return (Math.Min(crawl, toBox), 80);
 			}
 
 			case PitPhase.Dwelling:
@@ -624,6 +666,7 @@ public sealed class CarSimulator
 				if (state.DwellRemaining <= 0)
 				{
 					state.Phase = PitPhase.Exiting;
+					car.PitStopSeconds = 0;
 					if (!state.FromGarage)
 					{
 						// The race takes the set from the car's weekend sets (the engine's), else a fresh one.
@@ -636,7 +679,7 @@ public sealed class CarSimulator
 				return (0, 0);
 
 			default: // Exiting
-				if (!ProgressInRange(car.Progress, zone.CenterProgress, zone.ExitProgress))
+				if (!ProgressInRange(car.Progress, BoxOf(car), zone.ExitProgress))
 				{
 					state.Phase = PitPhase.Done;
 					car.PitLane = false;

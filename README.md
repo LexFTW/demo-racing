@@ -629,6 +629,12 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
   - **St Kilda Road**, al este: bloques de apartamentos y oficinas más allá de los árboles.
   - Al norte, el **perfil del CBD y Southbank**, con una torre alta de corona dorada.
 
+## Paradas en boxes
+
+- **Un box por equipo** (`PitBoxes`, en el dominio): repartidos por la parte recta del pit lane, en el mismo orden que los puestos del muro. Los usan igual la simulación (servidor y cliente) y la vista 3D. Los dos coches de un equipo comparten box, como en la F1; si entran a la vez, el segundo espera detrás hasta que sale el primero (el oficio del equipo en paradas dobles sigue contando).
+- **La vista** (`PitCrews`): cada box va pintado con el color del equipo, su nombre y sus pilotos, con 15 mecánicos de su color esperando junto a los garajes. Cuando su coche se acerca salen: tres por rueda (pistola, el que quita y el que pone), dos gatos y el de la piruleta. El coche sube en los gatos, salen las ruedas viejas y entran las nuevas, y al irse vuelven a su sitio. El ritmo sale de lo que dura esa parada (`RaceCarState.PitStopSeconds`).
+- Las **ruedas** son las del propio modelo del F1 (`CarView.WheelModels`), con la franja del compuesto que quitan y del que ponen. Los coches que solo pasan van por el carril rápido, separados de los boxes. Poses de los mecánicos: `tools/blender/make_people.py`.
+
 ## Circuit of the Americas (`austin-circuit`)
 
 Sustituye al circuito inventado Summit como GP de Estados Unidos (25 de octubre). Hecho con el mismo método que Albert Park (`tools/austin/make_austin.py`):

@@ -111,7 +111,7 @@ public sealed class CrowdBuilder
         var teams = Teams.All;
         foreach (var g in _garages)
         {
-            var team = teams[g.Index % teams.Count];
+            var team = TeamAt?.Invoke(g.Transform.Origin) ?? teams[g.Index % teams.Count];
             var kit = new Color(team.Color);
             int count = 2 + _rng.Next(3);
             for (int k = 0; k < count; k++)
@@ -202,6 +202,13 @@ public sealed class CrowdBuilder
         Flush(holder, batches, name);
         return holder;
     }
+
+    /// <summary>A person's mesh by pose, and the shader that paints it, for people that move (see <see cref="PitCrews"/>).</summary>
+    public static Mesh? PersonMesh(string pose) => MeshOf(pose);
+    public static Material PeopleMaterial() => Material(false);
+
+    /// <summary>The team whose box is in front of a garage (its mechanics wear that kit); null = by order.</summary>
+    public Func<Vector3, Team?>? TeamAt { get; set; }
 
     private static Mesh? MeshOf(string model)
     {

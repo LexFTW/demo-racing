@@ -29,6 +29,7 @@ public partial class RaceController : Node3D
     private TrackLayout? _layout;
     private Node3D _world = null!;
     private Node3D _carsRoot = null!;
+    private PitCrews? _pitCrews;
     private RaceCamera _camera = null!;
     private RaceHud _hud = null!;
     private DirectionalLight3D _sun = null!;
@@ -436,6 +437,8 @@ public partial class RaceController : Node3D
             _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId), parts);
         }
         _safetyCarView = new SafetyCarView(_carsRoot, layout);
+        _pitCrews = new PitCrews(layout);
+        _carsRoot.AddChild(_pitCrews);
         _pools.Clear();
         if (_world != null) _pools.Register(_world);
         _pools.Register(_carsRoot);
@@ -674,6 +677,8 @@ public partial class RaceController : Node3D
         float alpha = _engine.IsRunning ? (float)(_accumulator / RaceEngine.TickIntervalSeconds) : 1f;
         double frameSimSeconds = _engine.IsRunning || _engine.IsFinished ? delta * RaceEngine.TimeScale * _engine.Speed : 0;
 
+        _pitCrews?.Setup(h2.Snapshot.Cars, _views);
+        _pitCrews?.Update(h2.Snapshot.Cars, _views, frameSimSeconds);
         foreach (var car in h2.Snapshot.Cars)
         {
             var c1 = h1.Cars.GetValueOrDefault(car.CarId, car);
