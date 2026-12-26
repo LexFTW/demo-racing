@@ -648,6 +648,8 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
 
 Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. De momento solo en Barcelona (`Paddock.Has`).
 
+En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interior que en el trazado real: con los coches y la pista a escala grande, sus barreras se metían en la salida de boxes y en la escapatoria de la T2.
+
 - `src/Game/Paddock.cs` lo monta al cargar el circuito (no va en el glb horneado): los colores salen de `Teams` y el orden de `PitBoxes`. Todo se coloca en los ejes del edificio de boxes: `a` a lo largo, `d` alejándose de la pista.
 - Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock`. El material `Team` toma el color de cada equipo.
 - Rótulos: `tools/paddock/make_signs.py` junta en `team_signs.png` los escudos que ya usa el juego y los nombres. Hay que repetirlo si cambia un escudo, un nombre, un color o el orden de los equipos.
