@@ -29,8 +29,14 @@ public static class TracksideSigns
         float perMetre = lap / realLap;
         var occupied = new List<Vector3>(keepClear.Select(k => k.Position));
 
+        // The pit lane's way in and out, which the boards must not stand on either.
+        var pitLane = Enumerable.Range(0, layout.N).Where(i => layout.PitBlend((double)i / layout.N) > 0)
+            .Select(i => layout.Center[i] + layout.Side[i] * layout.PitLateral((double)i / layout.N)).ToList();
+        float pitHalf = TrackBuilder.PitPieceWidth(layout) * 0.5f;
+
         bool Free(Vector3 pos, float radius)
         {
+            if (pitLane.Any(o => new Vector2(o.X - pos.X, o.Z - pos.Z).Length() < pitHalf + radius)) return false;
             // Off the asphalt and kerbs (anywhere on the lap), between them and the tyre wall if possible.
             float need = roadEdge + 0.55f;
             if (layout.DistanceSqToLine(pos, 1) < need * need) return false;
@@ -97,7 +103,7 @@ public static class TracksideSigns
                         boards.AddChild(node);
                         occupied.Add(frame.Origin);
                     }
-                    else if (Spot(s, side, 0.45f) is { } at)
+                    else if ((Spot(s, side, 0.45f) ?? Spot(s, -side, 0.45f)) is { } at)
                         Place($"brake_{metres}.glb", at, boards);
                 }
         }

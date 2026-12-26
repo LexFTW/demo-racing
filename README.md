@@ -150,7 +150,10 @@ En la salida de boxes de Barcelona el césped tapaba el carril: el talud de la c
 - **Terraplenes** (`BuildEmbankments`): el talud de otro tramo se detiene antes del pit lane.
 - **Muro de boxes**: sigue más allá de los garajes mientras haya sitio junto a la línea del carril.
 - **Barrera** (`ClosePitTaper`): en la salida se une a la del tramo de al lado en vez de acabar suelta (solo en los circuitos con paddock completo, como Barcelona).
-- Mónaco no cambia. De los circuitos horneados, lo llevan ya Barcelona, Silverstone y Austria; en los demás entra al volver a hornear Pista, Terraplenes y Muro de boxes con `sustituir`.
+- **Arco de salida** (`StartLightsGantry.MovePylon`): donde la meta cae en la rampa del pit lane, el poste de ese lado va al otro lado del carril (en Yas Marina y Brasil estaba en medio). La tabla y las luces siguen sobre la pista.
+- **Meta en la rampa**: ahí no se pone la pieza de salida del kit (traía su propio arcén y le faltaba una línea blanca), sino la pista normal con la línea de meta pintada.
+- **Carteles** (`TracksideSigns`): los de frenada y los de modo ya no se colocan sobre el pit lane.
+- Lo llevan todos los circuitos menos Mónaco, que no cambia. En Baréin, `sustituir` quita los pianos generados al cambiar Pista, porque los suyos están hechos a mano (`Decorado/Pianos`).
 
 ## Gradas con base propia (sin césped de relleno)
 

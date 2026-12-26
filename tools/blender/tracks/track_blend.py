@@ -257,6 +257,22 @@ def replace_groups(glb_path, names):
                 block.remove(item)
 
 
+def drop_kerbs():
+    """Bahrain's kerbs are made by hand (Decorado/Pianos, see bahrain/pianos_barreras.py): the generated ones go."""
+    import bmesh
+    for o in bpy.data.collections["Pista"].all_objects:
+        if o.type != "MESH":
+            continue
+        kerbs = [i for i, m in enumerate(o.data.materials) if m and m.name.startswith(("kerb_red", "kerb_white"))]
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        dead = [f for f in bm.faces if f.material_index in kerbs]
+        bmesh.ops.delete(bm, geom=dead, context="FACES")
+        bm.to_mesh(o.data)
+        bm.free()
+        print(f"[track_blend] {o.name}: {len(dead)} generated kerb faces taken out")
+
+
 def clear_paddock():
     """Removes the Decorado objects standing on the paddock's ground (or right at its fence)."""
     ground = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("SueloPaddock")), None)
@@ -350,6 +366,8 @@ def main(argv):
         save(track_id)
     elif cmd == "sustituir":
         replace_groups(argv[2], argv[3:])
+        if track_id == "bahrain-circuit" and "Pista" in argv[3:]:
+            drop_kerbs()
         save(track_id)
     elif cmd == "despejar":
         clear_paddock()
