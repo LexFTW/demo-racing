@@ -27,7 +27,8 @@ public sealed partial class Paddock : Node3D
 
     // Rows, as distances (d) from the garage doors: the building is 18 m deep.
     private const float BackWall = 6.85f, TruckRow = 9.75f, WalkFrom = 12.1f, WalkTo = 15.0f, HomeRow = 16.95f, HomeBack = 18.85f;
-    private const float HomePitch = 3.92f;
+    private const float HomePitch = 3.85f;
+    private const float MaxLength = 48.1f;          // room for eleven motorhomes
     // Rows of team_signs.png: the teams, then these.
     private const int SignPaddock = 11, SignMedia = 12, SignMedical = 13, SignInterviews = 14, SignRows = 15;
 
@@ -39,7 +40,7 @@ public sealed partial class Paddock : Node3D
 
     private readonly TrackLayout _layout;
     private readonly Vector3 _origin, _along, _away;
-    private readonly float _length;
+    private readonly float _length, _end;             // the pit building, and as much of it as the paddock runs along
     private readonly Random _rng = new(29);
     private readonly Dictionary<string, List<(Transform3D At, Color Tint)>> _models = new();
     private readonly SurfaceTool _signs = new();
@@ -56,6 +57,7 @@ public sealed partial class Paddock : Node3D
         _origin = doors[0].Foot;
         var axis = (doors[^1].Foot - _origin) with { Y = 0 };
         _length = axis.Length();
+        _end = Mathf.Min(_length, MaxLength);
         _along = axis / _length;
         _away = new Vector3(-_along.Z, 0, _along.X);
         if (_away.Dot(doors[0].Facing) > 0) _away = -_away;
@@ -70,7 +72,7 @@ public sealed partial class Paddock : Node3D
         AddGate();
         AddWalkers();
         Flush();
-        for (float a = 1; a < _length + 3; a += 3.5f)
+        for (float a = 1; a < _end + 3; a += 3.5f)
             for (float d = BackWall + 2; d < 36; d += 3.5f)
                 if (Geometry2D.IsPointInPolygon(new Vector2(a, d), outline)) Occupied.Add((At(a, d), 3.5f, 0));
     }
@@ -164,8 +166,8 @@ public sealed partial class Paddock : Node3D
     private Vector2[] Outline() => new Vector2[]
     {
         new(-0.8f, BackWall), new(-0.4f, 13.0f), new(1.0f, 15.9f), new(7.3f, 19.35f), new(12f, 21.4f), new(20f, 25.6f), new(30f, 30.5f),
-        new(36f, 33.6f), new(42f, 33.6f), new(45.5f, 28f), new(48.5f, 23.5f), new(_length + 3.6f, 19.3f), new(_length + 4.0f, WalkTo + 0.45f),
-        new(_length + 4.0f, WalkFrom - 0.45f), new(_length + 3.0f, BackWall),
+        new(36f, 33.6f), new(42f, 33.6f), new(45.5f, 28f), new(47.8f, 23.5f), new(_end + 2.7f, 19.2f), new(_end + 3.3f, WalkTo + 0.45f),
+        new(_end + 3.3f, WalkFrom - 0.45f), new(_end + 2.9f, BackWall),
     };
 
     private void AddPavement(Vector2[] outline)
@@ -187,7 +189,7 @@ public sealed partial class Paddock : Node3D
         var line = new Color("#d8d8d4");
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
-        float a0 = -0.7f, a1 = _length + 3.95f;
+        float a0 = -0.7f, a1 = _end + 3.25f;
         int na = Mathf.CeilToInt((a1 - a0) / 0.8f);
         void Quad(float aa, float ab, float d0a, float d1a, float d0b, float d1b, Color c, float lift)
         {
@@ -248,14 +250,14 @@ public sealed partial class Paddock : Node3D
         var boxes = PitBoxes.Layout(_layout.Def, Teams.All.Select(t => t.Id));
         var toTrack = -_away;
         string[] designs = { "motorhome_a", "motorhome_b", "motorhome_c" };
-        float firstHome = _length + 1.1f - HomePitch * (Teams.All.Count - 1);
+        float firstHome = _end + 0.5f - HomePitch * (Teams.All.Count - 1);
         for (int k = 0; k < Teams.All.Count; k++)
         {
             var team = Teams.All[k];
             var tint = new Color(team.Color);
             // Trucks and tyres behind the team's own garage.
             var box = _layout.Pose(boxes[team.Id], 0).Item1;
-            float a = Mathf.Clamp((box - _origin).Dot(_along), 1.3f, _length - 0.4f);
+            float a = Mathf.Clamp((box - _origin).Dot(_along), 1.3f, _end - 0.4f);
             foreach (float side in new[] { -1f, 1f })
             {
                 float ta = a + side * 1.45f;
@@ -294,7 +296,7 @@ public sealed partial class Paddock : Node3D
         for (int k = 0; k < Teams.All.Count; k += 2)
         {
             float a = (_layout.Pose(boxes[Teams.All[k].Id], 0).Item1 - _origin).Dot(_along);
-            Put("table_set", Lying(At(Mathf.Clamp(a, 1.3f, _length - 0.4f), WalkFrom + 0.25f), toTrack), new Color(Teams.All[k].Color));
+            Put("table_set", Lying(At(Mathf.Clamp(a, 1.3f, _end - 0.4f), WalkFrom + 0.25f), toTrack), new Color(Teams.All[k].Color));
         }
     }
 
@@ -350,7 +352,7 @@ public sealed partial class Paddock : Node3D
 
     private void AddGate()
     {
-        float a = _length + 4.0f, d = (WalkFrom + WalkTo) / 2;
+        float a = _end + 3.3f, d = (WalkFrom + WalkTo) / 2;
         var gate = Upright(a, d, _along, 0);
         Put("gate", gate);
         Sign(gate, SignPaddock, new Vector3(0, 4.35f, 1.67f), Vector3.Right, Vector3.Up, 8.8f);
@@ -372,7 +374,7 @@ public sealed partial class Paddock : Node3D
     {
         if (CrowdBuilder.PersonMesh("fan_standing") is not { } mesh) return;
         _walkFrom = 6.6f;
-        _walkLength = _length + 2.6f - _walkFrom;
+        _walkLength = _end + 2.6f - _walkFrom;
         const int count = 22;
         _walking = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = count };
         for (int k = 0; k < count; k++)
@@ -396,7 +398,7 @@ public sealed partial class Paddock : Node3D
         _time += delta;
         // Nobody can tell them walking from further away.
         if (_walking == null || GetViewport().GetCamera3D() is not { } camera) return;
-        if (camera.GlobalPosition.DistanceSquaredTo(GlobalTransform * At(_length / 2, WalkFrom)) > 90 * 90) return;
+        if (camera.GlobalPosition.DistanceSquaredTo(GlobalTransform * At(_end / 2, WalkFrom)) > 90 * 90) return;
         DrawWalkers();
     }
 
