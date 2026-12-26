@@ -64,10 +64,6 @@ public static partial class TrackBuilder
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
         var crowd = new CrowdBuilder(layout.Def.Id);
-        // Each garage's mechanics wear the kit of the team whose box is in front of it.
-        var boxes = PitBoxes.Layout(layout.Def, Teams.All.Select(t => t.Id))
-            .Select(b => (Team: Teams.Get(b.Key), At: layout.Pose(b.Value, layout.PitLateral(b.Value)).Position)).ToList();
-        crowd.TeamAt = p => boxes.MinBy(b => b.At.DistanceSquaredTo(p)).Team;
         if (manual != null) UseManualScene(root, manual, structures, crowd);
         Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
         Bakeable(root, "Gradas", () => AddGrandstands(root, layout, structures, crowd));
@@ -136,6 +132,7 @@ public static partial class TrackBuilder
     private static void UseManualScene(Node3D root, Node3D scene, List<Structure> structures, CrowdBuilder crowd)
     {
         PitFronts.Clear();
+        PitDoors.Clear();
         var garages = new List<Transform3D>();
         void Walk(Node n, Transform3D parent)
         {
@@ -168,7 +165,7 @@ public static partial class TrackBuilder
         foreach (var g in garages.OrderBy(g => (g.Origin - center).Dot(along)))
         {
             float size = g.Basis.Scale.X;
-            crowd.AddGarage(g, size);
+            AddKitDoor(g);
             var toPits = (g.Basis.Z with { Y = 0 }).Normalized();
             PitFronts.Add((g.Origin + toPits * (size / 2), toPits, 0.7f * size));
         }
@@ -1411,6 +1408,7 @@ public static partial class TrackBuilder
     private static void AddPitBuildings(Node3D root, TrackLayout layout, List<Structure> structures, CrowdBuilder crowd)
     {
         PitFronts.Clear();
+        PitDoors.Clear();
         // Silverstone's Wing, Barcelona's pit building... instead of a row of kit garages.
         if (AddPitChain(root, layout, structures, crowd)) return;
         var pit = layout.Def.PitLane;
@@ -1431,11 +1429,28 @@ public static partial class TrackBuilder
             float faceTrack = layout.PitSign > 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2;
             var garage = ModelLibrary.Instance(ModelLibrary.RacingKit + "pitsGarage.glb", garageSize);
             Place(root, garage, pos, layout.Def.Headings[i], faceTrack);
-            crowd.AddGarage(garage, garageSize);
+            AddKitDoor(garage.Transform);
             structures.Add(new Structure(pos, TrackLayout.YawOf(layout.Def.Headings[i]) + faceTrack, garageSize, 0.7f * garageSize, false));
             var toPits = -layout.Side[i] * layout.PitSign;
             PitFronts.Add((pos + toPits * (garageSize / 2), toPits, 0.7f * garageSize));
         }
+    }
+
+    /// <summary>A garage door of the pit building, for the drivers' signs over it and the crew coming out of it.</summary>
+    /// <param name="Foot">The middle of the doorway, on the ground.</param>
+    /// <param name="Facing">Out of the garage, towards the pit lane.</param>
+    /// <param name="Sign">The middle of the space for a sign over the door.</param>
+    public sealed record PitDoor(Vector3 Foot, Vector3 Facing, float Width, float Height, Vector3 Sign, float SignHeight);
+
+    /// <summary>The garage doors of the circuit just built, in the order they were placed.</summary>
+    public static readonly List<PitDoor> PitDoors = new();
+
+    /// <summary>The doorway of the kit's garage (its sponsor board is where the sign goes).</summary>
+    private static void AddKitDoor(Transform3D garage)
+    {
+        float size = garage.Basis.Scale.X;
+        var facing = (garage.Basis.Z with { Y = 0 }).Normalized();
+        PitDoors.Add(new PitDoor(garage * new Vector3(0, 0, 0.46f), facing, 0.84f * size, 0.44f * size, garage * new Vector3(0, 0.62f, 0.565f), 0.15f * size));
     }
 
     /// <summary>The pit building's front edge, garage by garage: a point at the foot of the front wall, the

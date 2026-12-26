@@ -30,9 +30,15 @@ public static partial class TrackBuilder
     /// models in metres, garage doors <paramref name="FrontM"/> in front of the model origin, paddock wall
     /// <paramref name="BackM"/> behind it. EndA has its end on its -X side, EndB on +X.
     /// </summary>
-    private sealed record PitBuildingSpec(string Dir, float Scale, float BayM, float FrontM, float BackM, string Bay, string EndA, string EndB, float HeightM);
+    private sealed record PitBuildingSpec(string Dir, float Scale, float BayM, float FrontM, float BackM, string Bay, string EndA, string EndB, float HeightM)
+    {
+        /// <summary>Height of the garage doors.</summary>
+        public float DoorM { get; init; } = 4.3f;
+        /// <summary>How far the floor above stands out over the doors.</summary>
+        public float LedgeM { get; init; } = 1f;
+    }
 
-    private static readonly PitBuildingSpec Wing = new(SilverstoneDir, SilverstoneScale, 12f, 13f, 15f, "wing_bay.glb", "wing_end_a.glb", "wing_end_b.glb", 20f);
+    private static readonly PitBuildingSpec Wing = new(SilverstoneDir, SilverstoneScale, 12f, 13f, 15f, "wing_bay.glb", "wing_end_a.glb", "wing_end_b.glb", 20f) { DoorM = 4.8f, LedgeM = 1.3f };
 
     private static PitBuildingSpec? PitBuildingFor(TrackDefinition def)
     {
@@ -164,7 +170,6 @@ public static partial class TrackBuilder
             var (s, i, centre, away, ahead, room) = slots[k];
             float depthScale = Mathf.Clamp(room / fullDepth, 0.45f, 1f);
             var basis = Facing(-away);
-            var front = basis.Z;
             basis.Z *= depthScale;
             var origin = centre + away * (frontLine + spec.FrontM * spec.Scale * depthScale);
             origin.Y = centre.Y - 0.03f;
@@ -178,11 +183,12 @@ public static partial class TrackBuilder
             // Floodlights on the roof edge over the garages, one bank per garage (see AddPitLights).
             foreach (float dx in new[] { -3f, 3f })
                 PitFronts.Add((origin + basis.X * (dx * spec.Scale), -away, spec.HeightM * spec.Scale));
-            // Crews in front of the two garages of each bay.
+            // Its two doors, with room for a sign over each (hung from the edge of the floor above).
             foreach (float dx in new[] { -3f, 3f })
             {
-                var door = origin + basis.X * (dx * spec.Scale) + front * (spec.FrontM * spec.Scale * depthScale - 1.2f);
-                crowd.AddGarage(new Node3D { Transform = new Transform3D(Facing(-away), door) }, 2.4f);
+                Vector3 At(float y, float z) => origin + basis.X * (dx * spec.Scale) + Vector3.Up * (y * spec.Scale) + basis.Z * (z * spec.Scale);
+                PitDoors.Add(new PitDoor(At(0, spec.FrontM - 0.12f), -away, 4.8f * spec.Scale, spec.DoorM * spec.Scale,
+                    At(spec.DoorM + 0.45f, spec.FrontM + spec.LedgeM + 0.12f), 0.85f * spec.Scale));
             }
         }
         FlushSilverstone(root);

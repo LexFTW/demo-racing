@@ -29,9 +29,7 @@ public sealed class CrowdBuilder
     // Blender grandstand module (tools/blender/make_circuit_props.py, metres): 12 rows.
     private static readonly float[] ModuleHeight = Enumerable.Range(0, 12).Select(r => 2.3f + r * 0.42f).ToArray();
     private static readonly float[] ModuleDepth = Enumerable.Range(0, 12).Select(r => 4.6f - r * 0.8f).ToArray();
-    private sealed record Garage(Transform3D Transform, float Size, int Index);
     private readonly List<Stand> _stands = new();
-    private readonly List<Garage> _garages = new();
     private readonly List<Transform3D> _marshals = new();
     private readonly Random _rng;
 
@@ -47,10 +45,8 @@ public sealed class CrowdBuilder
     public void AddModuleStand(Node3D stand) => _stands.Add(new Stand(stand.Transform, ModuleHeight, ModuleDepth, 3.75f, 0.78f));
     /// <summary>A Blender grandstand module bent onto the track: <paramref name="map"/> takes model metres to world.</summary>
     public void AddBentModuleStand(Func<Vector3, Vector3> map) => _stands.Add(new Stand(Transform3D.Identity, ModuleHeight, ModuleDepth, 3.75f, 0.78f, map));
-    public void AddGarage(Node3D garage, float size) => AddGarage(garage.Transform, size);
-    /// <summary>A Kenney grandstand / garage by its world transform (a circuit built by hand in Blender).</summary>
+    /// <summary>A Kenney grandstand by its world transform (a circuit built by hand in Blender).</summary>
     public void AddStand(Transform3D stand, float size) => _stands.Add(new Stand(stand, RowHeight, RowDepth, SeatHalfWidth, 0.31f / size));
-    public void AddGarage(Transform3D garage, float size) => _garages.Add(new Garage(garage, size, _garages.Count));
     public void AddMarshal(Vector3 position, float yaw) => _marshals.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw), position));
 
     // ---------------------------------------------------------------- building
@@ -105,24 +101,6 @@ public sealed class CrowdBuilder
         }
         Flush(root, batches, "Crowd");
         if (soundCount > 0) GameAudio.AddCrowd(root, soundCentre / soundCount, grouped + 1);
-
-        // Mechanics in team kit at the garage doors, marshals in orange by the track.
-        var crew = new Dictionary<string, Batch>();
-        var teams = Teams.All;
-        foreach (var g in _garages)
-        {
-            var team = TeamAt?.Invoke(g.Transform.Origin) ?? teams[g.Index % teams.Count];
-            var kit = new Color(team.Color);
-            int count = 2 + _rng.Next(3);
-            for (int k = 0; k < count; k++)
-            {
-                var local = new Vector3((k - (count - 1) / 2f) * 0.2f + (float)(_rng.NextDouble() - 0.5) * 0.05f, 0, 0.42f + (float)_rng.NextDouble() * 0.1f);
-                var world = g.Transform * local;
-                float yaw = g.Transform.Basis.GetEuler().Y + (float)(_rng.NextDouble() - 0.5) * 0.8f;
-                Add(crew, k % 2 == 0 ? "mechanic" : "mechanic_standing", world, yaw, kit, Look());
-            }
-        }
-        Flush(root, crew, "Crew");
 
         // Marshals: posts that can switch to waving a flag.
         if (_marshals.Count > 0 && MeshOf("mechanic_standing") is { } standing && MeshOf("marshal_flag") is { } waving && MeshOf("flag") is { } flag)
@@ -206,9 +184,6 @@ public sealed class CrowdBuilder
     /// <summary>A person's mesh by pose, and the shader that paints it, for people that move (see <see cref="PitCrews"/>).</summary>
     public static Mesh? PersonMesh(string pose) => MeshOf(pose);
     public static Material PeopleMaterial() => Material(false);
-
-    /// <summary>The team whose box is in front of a garage (its mechanics wear that kit); null = by order.</summary>
-    public Func<Vector3, Team?>? TeamAt { get; set; }
 
     private static Mesh? MeshOf(string model)
     {

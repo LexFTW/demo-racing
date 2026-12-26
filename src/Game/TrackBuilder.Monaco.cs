@@ -22,7 +22,7 @@ public static partial class TrackBuilder
 
     /// <summary>The permanent pit building on the harbour (tools/blender/make_monaco.py, ONLY=pits): 12 m deep, the strip is narrow.</summary>
     private static readonly PitBuildingSpec MonacoPits = new(MonacoDir, MonacoScale, 12f, 6f, 6f,
-        "monaco_pits_bay.glb", "monaco_pits_end_a.glb", "monaco_pits_end_b.glb", 17f);
+        "monaco_pits_bay.glb", "monaco_pits_end_a.glb", "monaco_pits_end_b.glb", 17f) { DoorM = 3.8f, LedgeM = 1.1f };
 
     private static bool _street;
 

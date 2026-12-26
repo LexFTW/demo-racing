@@ -9,10 +9,10 @@ using Godot;
 namespace DemoRacing.Game;
 
 /// <summary>
-/// Each team's box in the pit lane and its pit crew. The box is painted on the lane in the team's colour with
-/// its name and its drivers; the crew (in team kit) waits at the garage side. When one of the team's cars
-/// comes in they run out: at each wheel a gun man, one who takes the old wheel off and one who puts the new
-/// one on; the two jack men and the lollipop man. The wheels are the car's own (F1 model), with the stripe of
+/// The teams' garages and their pit crews. Over each garage door hangs a sign with its driver's number and name
+/// in the team's colour. Nobody stands outside: when one of the team's cars comes in, the door goes up and the
+/// crew runs out of the garage, and once the car has gone they go back in and it closes. At each wheel a gun man, one who takes the old wheel off and one who puts the new
+/// one on; also the two jack men and the lollipop man. The wheels are the car's own (F1 model), with the stripe of
 /// the compound. The stop follows the simulation's length (<see cref="RaceCarState.PitStopSeconds"/>).
 /// All crews share one MultiMesh per pose, and one per wheel corner.
 /// </summary>
@@ -29,7 +29,9 @@ public sealed partial class PitCrews : Node3D
     private const float Run = 2.8f;            // m per simulated second
     private const float PersonScale = 0.42f;
     private const float Ground = 0.05f;        // the lane's surface over the track's elevation
-    private const float CallDistance = 10f;    // the crew comes out with the car this close (m)
+    private const float CallDistance = 34f;    // the crew comes out with the car this close to the box (m)
+    private const float DoorSeconds = 0.9f;    // simulated seconds for the door to go up or down
+    private const float Inside = 0.35f;        // how far (m) behind the doorway the first ones wait
 
     private enum Role { Gun, OldWheel, NewWheel, FrontJack, RearJack, Lollipop }
 
@@ -37,7 +39,7 @@ public sealed partial class PitCrews : Node3D
     {
         public Role Role;
         public int Corner;
-        public Vector2 Work, Clear, Idle;      // (along the car, towards the garages) from the box, m
+        public Vector2 Work, Clear, Idle;      // (along the car, towards the garages) from the box, m; Idle: inside the garage
         public float WorkYaw;                  // 0 = facing along the car, +90° = facing the garages
         public Vector2 At;
         public float Yaw;
@@ -52,6 +54,8 @@ public sealed partial class PitCrews : Node3D
         public Vector3 Origin, Forward, Side;  // Side points to the garages
         public Basis Car;                      // a car standing at the box
         public readonly List<Member> Members = new();
+        public readonly List<TrackBuilder.PitDoor> Doors = new();
+        public float Open;                     // 0 doors closed, 1 open
         public bool Called;
         public string? Serviced;               // the car being worked on
         public double Elapsed, Total;
@@ -68,6 +72,8 @@ public sealed partial class PitCrews : Node3D
     private readonly Random _rng = new(7);
     private readonly IReadOnlyList<CarView.WheelModel> _wheels;
     private readonly List<(CarView.WheelModel Wheel, CarView.WheelPart Part, MultiMesh Mesh)> _loose = new();
+    private readonly List<TrackBuilder.PitDoor> _doors;
+    private MultiMesh? _doorways;
     private string _teams = "";
 
     public PitCrews(TrackLayout layout)
@@ -75,6 +81,58 @@ public sealed partial class PitCrews : Node3D
         _layout = layout;
         Name = "PitCrews";
         _wheels = CarView.WheelModels();
+        _doors = TrackBuilder.PitDoors.OrderBy(Along).ToList();
+    }
+
+    /// <summary>How far (m) along the pit lane from its entry a door is.</summary>
+    private float Along(TrackBuilder.PitDoor door)
+    {
+        int i = Enumerable.Range(0, _layout.N).MinBy(k => ((_layout.Center[k] - door.Foot) with { Y = 0 }).LengthSquared());
+        var forward = TrackLayout.DirectionOf(_layout.Def.Headings[i]);
+        double p = RaceMath.WrapProgress((double)i / _layout.N + (door.Foot - _layout.Center[i]).Dot(forward) / _layout.LapLength);
+        return (float)RaceMath.ForwardProgressDistance(_layout.Def.PitLane.EntryProgress, p) * _layout.LapLength;
+    }
+
+    /// <summary>
+    /// The doors of each team, in the order of the boxes and as close to them as they can be: one per driver, or a
+    /// single one for both where the garages would end up too far from the boxes (short pit lanes).
+    /// </summary>
+    private void AssignDoors()
+    {
+        var box = _crews.Select(c => (float)RaceMath.ForwardProgressDistance(_layout.Def.PitLane.EntryProgress, c.Box) * _layout.LapLength).ToList();
+        var at = _doors.Select(Along).ToList();
+        foreach (int each in new[] { 2, 1 })
+        {
+            int slots = at.Count - each + 1;
+            if (slots < 1 || at.Count < each * box.Count) continue;
+            // Best total distance with the teams kept in order.
+            var cost = new float[box.Count + 1, slots + 1];
+            var take = new bool[box.Count + 1, slots + 1];
+            for (int t = 1; t <= box.Count; t++)
+            {
+                cost[t, 0] = float.PositiveInfinity;
+                for (int d = 1; d <= slots; d++)
+                {
+                    float off = (at[d - 1] + at[d + each - 2]) / 2 - box[t - 1];
+                    float before = d - each >= 0 ? cost[t - 1, d - each] : t == 1 ? 0 : float.PositiveInfinity;
+                    float with = before + off * off;
+                    take[t, d] = with < cost[t, d - 1];
+                    cost[t, d] = Mathf.Min(with, cost[t, d - 1]);
+                }
+            }
+            if (float.IsInfinity(cost[box.Count, slots])) continue;
+            var first = new int[box.Count];
+            for (int t = box.Count, d = slots; t >= 1; t--)
+            {
+                while (!take[t, d]) d--;
+                first[t - 1] = d - 1;
+                d = Math.Max(0, d - each);
+            }
+            float worst = Enumerable.Range(0, box.Count).Max(t => Mathf.Abs((at[first[t]] + at[first[t] + each - 1]) / 2 - box[t]));
+            if (each == 2 && worst > 3.2f) continue;
+            for (int t = 0; t < box.Count; t++) _crews[t].Doors.AddRange(_doors.GetRange(first[t], each));
+            return;
+        }
     }
 
     /// <summary>Lays out a box and a crew per team in the session (again only if the teams change).</summary>
@@ -104,10 +162,23 @@ public sealed partial class PitCrews : Node3D
                 Side = TrackLayout.SideOf(heading) * _layout.PitSign,
                 Car = new Basis(Vector3.Up, TrackLayout.YawOf(heading)),
             };
-            AddMembers(crew);
             _crews.Add(crew);
-            PaintBox(crew, team, cars.Where(c => c.TeamId == id).Select(c => Drivers.All.FirstOrDefault(d => d.Id == c.DriverId)).OfType<Driver>());
         }
+        AssignDoors();
+        foreach (var crew in _crews)
+        {
+            AddMembers(crew);
+            AddSigns(crew, cars.Where(c => c.TeamId == crew.TeamId).Select(c => Drivers.All.FirstOrDefault(d => d.Id == c.DriverId)).OfType<Driver>().ToList());
+        }
+        // The open doorways: the dark inside of the garage, uncovered from the ground up as the door rises.
+        _doorways = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = new QuadMesh { Size = Vector2.One, CenterOffset = new Vector3(0, 0.5f, 0), Material = new StandardMaterial3D { AlbedoColor = new Color(0.05f, 0.055f, 0.065f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded } },
+            InstanceCount = _crews.Sum(c => c.Doors.Count),
+            VisibleInstanceCount = 0,
+        };
+        AddChild(new MultiMeshInstance3D { Name = "Doorways", Multimesh = _doorways, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         int people = _crews.Sum(c => c.Members.Count);
         foreach (var pose in Poses)
         {
@@ -133,11 +204,19 @@ public sealed partial class PitCrews : Node3D
 
     private void AddMembers(Crew crew)
     {
+        var queue = new int[Math.Max(1, crew.Doors.Count)];
         void Add(Role role, int corner, Vector2 work, float yaw, Vector2? clear = null)
         {
-            // Waiting: two rows at the garage side of the lane.
-            int k = crew.Members.Count;
-            var idle = new Vector2(-1.05f + 0.30f * (k / 2) + (k % 2) * 0.15f, k % 2 == 0 ? 0.82f : 1.12f);
+            // Inside the garage, in rows of four behind the nearest door: they come out a row at a time.
+            var idle = new Vector2(work.X, 2f);
+            if (crew.Doors.Count > 0)
+            {
+                Vector2 Local(Vector3 p) => new((p - crew.Origin).Dot(crew.Forward), (p - crew.Origin).Dot(crew.Side));
+                int n = Enumerable.Range(0, crew.Doors.Count).MinBy(i => Mathf.Abs(Local(crew.Doors[i].Foot).X - work.X));
+                var door = Local(crew.Doors[n].Foot);
+                int k = queue[n]++;
+                idle = new Vector2(door.X + (k % 4 - 1.5f) * crew.Doors[n].Width * 0.2f, door.Y + Inside + 0.35f * (k / 4));
+            }
             crew.Members.Add(new Member
             {
                 Role = role, Corner = corner, Work = work, WorkYaw = yaw, Clear = clear ?? work, Idle = idle, At = idle, Yaw = -Mathf.Pi / 2,
@@ -167,34 +246,43 @@ public sealed partial class PitCrews : Node3D
         return new Vector2(p.Dot(crew.Forward), p.Dot(crew.Side));
     }
 
-    /// <summary>The box painted on the lane in the team's colour, with its name and its drivers' in front.</summary>
-    private void PaintBox(Crew crew, Team? team, IEnumerable<Driver> drivers)
+    /// <summary>The drivers' signs over the garage doors: number and surname on the team's colour.</summary>
+    private void AddSigns(Crew crew, List<Driver> drivers)
     {
-        var paint = new StandardMaterial3D { AlbedoColor = crew.Kit, Roughness = 0.8f };
-        var holder = new Node3D { Name = "Box_" + crew.TeamId, Basis = crew.Car, Position = crew.Origin + Vector3.Up * (Ground + 0.006f) };
-        void Line(float x, float z, float sx, float sz) => holder.AddChild(new MeshInstance3D
+        if (crew.Doors.Count == 0 || drivers.Count == 0) return;
+        var board = new StandardMaterial3D { AlbedoColor = crew.Kit, Roughness = 0.6f, EmissionEnabled = true, Emission = crew.Kit, EmissionEnergyMultiplier = 0.35f }; // lit from inside: readable at night
+        var ink = crew.Kit.Luminance > 0.55f ? new Color(0.06f, 0.06f, 0.08f) : Colors.White;
+        var font = GD.Load<Font>("res://assets/fonts/TitilliumWeb-Black.ttf");
+        for (int k = 0; k < drivers.Count; k++)
         {
-            Mesh = new BoxMesh { Size = new Vector3(sx, 0.008f, sz), Material = paint },
-            Position = new Vector3(x, 0, z),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        });
-        const float hx = 0.60f, hz = 1.18f;
-        Line(-hx, 0, 0.06f, 2 * hz);
-        Line(hx, 0, 0.06f, 2 * hz);
-        Line(0, -hz, 2 * hx, 0.06f);
-        Line(0, hz, 2 * hx, 0.10f);
-        // Flat on the lane, read from the track side (where the cameras are).
-        float garage = (crew.Car.Inverse() * crew.Side).X;
-        void Text(string text, float x, int size, float alpha) => holder.AddChild(new Label3D
-        {
-            Text = text, FontSize = size, PixelSize = 0.0035f, OutlineSize = 0, Modulate = new Color(1, 1, 1, alpha), Shaded = true,
-            Position = new Vector3(-garage * x, 0.006f, 0),
-            Basis = new Basis(Vector3.Up, garage > 0 ? -Mathf.Pi / 2 : Mathf.Pi / 2) * new Basis(Vector3.Right, -Mathf.Pi / 2),
-            VisibilityRangeEnd = 60,
-        });
-        if (team != null) Text(team.ShortName.ToUpperInvariant(), -0.12f, 96, 0.95f);
-        Text(string.Join("  ·  ", drivers.Select(d => d.Name.Split(' ')[^1].ToUpperInvariant())), 0.28f, 44, 0.85f);
-        AddChild(holder);
+            // Two doors: one each. One door: half the sign each.
+            var door = crew.Doors[k * crew.Doors.Count / drivers.Count];
+            int share = Math.Max(1, drivers.Count / crew.Doors.Count);
+            float width = door.Width / share, height = door.SignHeight;
+            var basis = new Basis(Vector3.Up.Cross(door.Facing).Normalized(), Vector3.Up, door.Facing);
+            var holder = new Node3D
+            {
+                Name = "Sign_" + drivers[k].Id,
+                Basis = basis,
+                Position = door.Sign + basis.X * ((k % share - (share - 1) / 2f) * width),
+            };
+            holder.AddChild(new MeshInstance3D
+            {
+                Mesh = new BoxMesh { Size = new Vector3(width - 0.03f, height, 0.04f), Material = board },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+            string text = $"{drivers[k].Number}  {drivers[k].Name.Split(' ')[^1].ToUpperInvariant()}";
+            const int size = 72;
+            float pixel = height * 0.80f / size;
+            float wide = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X * pixel;
+            holder.AddChild(new Label3D
+            {
+                Text = text, Font = font, FontSize = size, OutlineSize = 0, Modulate = ink, Shaded = false, DoubleSided = false,
+                PixelSize = pixel * Mathf.Min(1, (width - 0.12f) / wide),
+                Position = new Vector3(0, 0, 0.026f),
+            });
+            AddChild(holder);
+        }
     }
 
     /// <summary>Moves the crews and the wheels, and tells the cars being serviced (on the jacks, wheels off).</summary>
@@ -203,12 +291,16 @@ public sealed partial class PitCrews : Node3D
         float lap = _layout.LapLength;
         foreach (var crew in _crews)
         {
+            double ToBox(RaceCarState c) => RaceMath.ForwardProgressDistance(c.Progress, crew.Box) * lap;
+            double fromEntry = RaceMath.ForwardProgressDistance(_layout.Def.PitLane.EntryProgress, crew.Box) * lap;
             RaceCarState? inBox = null, coming = null;
             foreach (var c in cars)
             {
-                if (c.TeamId != crew.TeamId || !c.PitLane || c.InGarage || c.Retired || c.ReturnToGarage || c.Status != CarStatus.Pit) continue;
+                if (c.TeamId != crew.TeamId || c.InGarage || c.Retired || c.ReturnToGarage) continue;
+                // On its way in: already in the pit lane, or called in and about to reach its entry.
+                if (!(c.PitLane && c.Status == CarStatus.Pit) && !(c.PitRequested && c.Lap >= 1 && c.Status == CarStatus.Racing && ToBox(c) > fromEntry)) continue;
                 if (c.PitStopSeconds > 0) inBox = c;
-                else if (RaceMath.ForwardProgressDistance(c.Progress, crew.Box) * lap < CallDistance) coming = c;
+                else if (ToBox(c) < CallDistance) coming = c;
             }
             if (inBox != null)
             {
@@ -260,6 +352,7 @@ public sealed partial class PitCrews : Node3D
                 if (len > 0.05f) home = false;
             }
             if (!called && home) crew.HasOld = false;   // the old set goes into the garage
+            crew.Open = Mathf.MoveToward(crew.Open, called || !home ? 1 : 0, (float)simSeconds / DoorSeconds);
         }
         Draw();
     }
@@ -268,8 +361,15 @@ public sealed partial class PitCrews : Node3D
     {
         var used = _people.Keys.ToDictionary(k => k, _ => 0);
         var loose = new int[_loose.Count];
+        int doors = 0;
         foreach (var crew in _crews)
         {
+            if (crew.Open <= 0) continue;              // everybody inside, the door closed
+            foreach (var d in crew.Doors)
+            {
+                var x = Vector3.Up.Cross(d.Facing).Normalized();
+                _doorways!.SetInstanceTransform(doors++, new Transform3D(new Basis(x * d.Width, Vector3.Up * (d.Height * crew.Open), d.Facing), d.Foot));
+            }
             float u = crew.Share;
             foreach (var m in crew.Members)
             {
@@ -299,6 +399,7 @@ public sealed partial class PitCrews : Node3D
                     Wheel(crew, m, at, facing, crew.Serviced == null ? 1 : 1 - Mathf.SmoothStep(NewIn, NewOn, u), crew.NewStripe, loose);
             }
         }
+        if (_doorways != null) _doorways.VisibleInstanceCount = doors;
         foreach (var (pose, mm) in _people) mm.VisibleInstanceCount = used[pose];
         for (int k = 0; k < _loose.Count; k++) _loose[k].Mesh.VisibleInstanceCount = loose[k];
     }
