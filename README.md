@@ -633,7 +633,9 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
 
 ## Paddock
 
-Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. De momento solo en Barcelona (`Paddock.Has`).
+Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen Barcelona, Silverstone y Austria (`Paddock.Circuits`).
+
+Para añadir otro circuito con sitio detrás de los boxes basta con ponerlo en esa lista y regenerar su `.blend`: `OpenSite` centra los motorhomes en el edificio y reparte los servicios por detrás. Si el edificio es corto, cada equipo lleva un camión en vez de dos. Barcelona tiene su propio reparto (`BarcelonaSite`).
 
 En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interior que en el trazado real: con los coches y la pista a escala grande, sus barreras se metían en la salida de boxes y en la escapatoria de la T2.
 

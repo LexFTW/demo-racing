@@ -25,22 +25,63 @@ public sealed partial class Paddock : Node3D
     private const float S = 0.38f;                 // world units per metre, as the pit buildings
     private const float Clear = 5.4f;              // nothing closer than this to another road's centre line
 
-    // Rows, as distances (d) from the garage doors: the building is 18 m deep.
-    private const float BackWall = 6.85f, TruckRow = 9.75f, WalkFrom = 12.1f, WalkTo = 15.0f, HomeRow = 16.95f, HomeBack = 18.85f;
+    // Rows, as distances (d) from the garage doors: they follow from how deep the pit building is.
+    private readonly float BackWall, TruckRow, WalkFrom, WalkTo, HomeRow;
     private const float HomePitch = 3.85f;
     private const float MaxLength = 48.1f;          // room for eleven motorhomes
     // Rows of team_signs.png: the teams, then these.
     private const int SignPaddock = 11, SignMedia = 12, SignMedical = 13, SignInterviews = 14, SignRows = 15;
 
-    /// <summary>Circuits that have it (Barcelona is the first one).</summary>
-    public static bool Has(TrackDefinition def) => def.Id == "barcelona-circuit" && ResourceLoader.Exists(Dir + "motorhome_a.glb");
+    /// <summary>Where everything but the trucks goes: the first motorhome and both ends of the walkway along the
+    /// building, the press, television and services in (a, d), and the fence.</summary>
+    private sealed record Site(float FirstHome, float WalkStart, float Gate, Vector2 Pen, Vector2 Media, Vector2 Television, float DishRow, Vector2 Mast,
+        Vector2 Medical, Vector2 Ambulance, Vector2 Pad, Vector2[] Fence);
+
+    private Site _site = null!;
+
+    /// <summary>Barcelona's fills the triangle of infield behind the pits.</summary>
+    private Site BarcelonaSite()
+    {
+        float end = Mathf.Min(_length, MaxLength);
+        return new Site(end + 0.5f - HomePitch * (Teams.All.Count - 1), -0.7f, end + 3.3f, new(3.0f, 14.35f), new(24f, 23.3f), new(33.1f, 23.2f), 27f, new(37.4f, 26.4f),
+            new(43.4f, 22.6f), new(40f, 22.2f), new(39.4f, 30.2f), new Vector2[]
+            {
+                new(-0.8f, BackWall), new(-0.4f, 13.0f), new(1.0f, 15.9f), new(7.3f, 19.35f), new(12f, 21.4f), new(20f, 25.6f), new(30f, 30.5f),
+                new(36f, 33.6f), new(42f, 33.6f), new(45.5f, 28f), new(47.8f, 23.5f), new(end + 2.7f, 19.2f), new(end + 3.3f, WalkTo + 0.45f),
+                new(end + 3.3f, WalkFrom - 0.45f), new(end + 2.9f, BackWall),
+            });
+    }
+
+    /// <summary>
+    /// With open ground behind the pits: the motorhomes centred on the building (they reach past both its ends
+    /// if it is short), the interview pen before the first one, the turnstiles after the last, and a strip of
+    /// services along the back.
+    /// </summary>
+    private Site OpenSite()
+    {
+        // Silverstone's is moved along, clear of the grandstand at Club, with the pen at the far end, by the gate.
+        bool club = _layout.Def.Id == "silverstone-circuit";
+        float mid = _length / 2 + (club ? 7f : 1f), first = mid - HomePitch * (Teams.All.Count - 1) / 2, last = 2 * mid - first;
+        float left = first - (club ? 2.6f : 7.2f), gate = last + (club ? 8f : 3.4f), back = HomeRow + 4.0f;
+        return new Site(first, left, gate, new(club ? last + 4.4f : first - 4.3f, WalkTo - 0.5f), new(mid - 13f, back + 2.4f), new(mid - 2f, back + 2.4f), back + 6.3f, new(mid + 2.4f, back + 5.2f),
+            new(mid + 7.2f, back + 1.8f), new(mid + 10.6f, back + 1.6f), new(mid + 15.2f, back + 3.0f), new Vector2[]
+            {
+                new(left, BackWall), new(left, back + 1f), new(left + 3f, back + 5.8f), new(mid - 6f, back + 7.6f), new(mid + 6f, back + 7.6f), new(gate - 3f, back + 6f), new(gate, back + 1f),
+                new(gate, WalkTo + 0.45f), new(gate, WalkFrom - 0.45f), new(gate, BackWall),
+            });
+    }
+
+    private static readonly HashSet<string> Circuits = new() { "barcelona-circuit", "silverstone-circuit", "austria-circuit" };
+
+    /// <summary>Circuits that have it.</summary>
+    public static bool Has(TrackDefinition def) => Circuits.Contains(def.Id) && ResourceLoader.Exists(Dir + "motorhome_a.glb");
 
     /// <summary>What the rest of the scenery, the marshals and the cameras keep clear of: centre, size and height.</summary>
     public readonly List<(Vector3 Position, float Size, float Height)> Occupied = new();
 
     private readonly TrackLayout _layout;
     private readonly Vector3 _origin, _along, _away;
-    private readonly float _length, _end;             // the pit building, and as much of it as the paddock runs along
+    private readonly float _length;
     private readonly Random _rng = new(29);
     private readonly Dictionary<string, List<(Transform3D At, Color Tint)>> _models = new();
     private readonly SurfaceTool _signs = new();
@@ -57,13 +98,18 @@ public sealed partial class Paddock : Node3D
         _origin = doors[0].Foot;
         var axis = (doors[^1].Foot - _origin) with { Y = 0 };
         _length = axis.Length();
-        _end = Mathf.Min(_length, MaxLength);
         _along = axis / _length;
         _away = new Vector3(-_along.Z, 0, _along.X);
         if (_away.Dot(doors[0].Facing) > 0) _away = -_away;
         _signs.Begin(Mesh.PrimitiveType.Triangles);
 
-        var outline = Outline();
+        BackWall = TrackBuilder.PitDepth;
+        TruckRow = BackWall + 2.9f;
+        WalkFrom = BackWall + 5.25f;
+        WalkTo = WalkFrom + 2.9f;
+        HomeRow = WalkTo + 1.95f;
+        _site = layout.Def.Id == "barcelona-circuit" ? BarcelonaSite() : OpenSite();
+        var outline = _site.Fence;
         AddPavement(outline);
         AddFence(outline);
         AddTeams();
@@ -72,8 +118,8 @@ public sealed partial class Paddock : Node3D
         AddGate();
         AddWalkers();
         Flush();
-        for (float a = 1; a < _end + 3; a += 3.5f)
-            for (float d = BackWall + 2; d < 36; d += 3.5f)
+        for (float a = outline.Min(o => o.X) + 1.7f; a < outline.Max(o => o.X); a += 3.5f)
+            for (float d = BackWall + 2; d < outline.Max(o => o.Y); d += 3.5f)
                 if (Geometry2D.IsPointInPolygon(new Vector2(a, d), outline)) Occupied.Add((At(a, d), 3.5f, 0));
     }
 
@@ -90,7 +136,7 @@ public sealed partial class Paddock : Node3D
     private Vector3 At(float a, float d)
     {
         var p = _origin + _along * a + _away * d;
-        p.Y = Height(p) + 0.06f;
+        p.Y = Height(p) + 0.09f;
         return p;
     }
 
@@ -108,7 +154,7 @@ public sealed partial class Paddock : Node3D
     {
         var p = At(a, d);
         var threshold = p + front * (frontM * S);
-        p.Y = Height(threshold) + 0.04f;
+        p.Y = Height(threshold) + 0.07f;
         return new Transform3D(new Basis(Vector3.Up.Cross(front).Normalized(), Vector3.Up, front).Scaled(Vector3.One * S), p);
     }
 
@@ -119,7 +165,7 @@ public sealed partial class Paddock : Node3D
         var z = (front * 2 + Vector3.Up * (Height(p + front) - Height(p - front))).Normalized();
         var x = (side * 2 + Vector3.Up * (Height(p + side) - Height(p - side))).Normalized();
         var y = z.Cross(x).Normalized();
-        return new Transform3D(new Basis(y.Cross(z).Normalized(), y, z).Scaled(Vector3.One * S), p with { Y = Height(p) + 0.06f });
+        return new Transform3D(new Basis(y.Cross(z).Normalized(), y, z).Scaled(Vector3.One * S), p with { Y = Height(p) + 0.09f });
     }
 
     private void Put(string model, Transform3D at, Color? tint = null)
@@ -162,14 +208,6 @@ public sealed partial class Paddock : Node3D
 
     // ---------------------------------------------------------------- the ground
 
-    /// <summary>The fence line in (a, d), from the corner of the building at its start round to the other one.</summary>
-    private Vector2[] Outline() => new Vector2[]
-    {
-        new(-0.8f, BackWall), new(-0.4f, 13.0f), new(1.0f, 15.9f), new(7.3f, 19.35f), new(12f, 21.4f), new(20f, 25.6f), new(30f, 30.5f),
-        new(36f, 33.6f), new(42f, 33.6f), new(45.5f, 28f), new(47.8f, 23.5f), new(_end + 2.7f, 19.2f), new(_end + 3.3f, WalkTo + 0.45f),
-        new(_end + 3.3f, WalkFrom - 0.45f), new(_end + 2.9f, BackWall),
-    };
-
     private void AddPavement(Vector2[] outline)
     {
         // Strips across the paddock: dense enough to follow the ground, their ends on the fence line.
@@ -189,7 +227,7 @@ public sealed partial class Paddock : Node3D
         var line = new Color("#d8d8d4");
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
-        float a0 = -0.7f, a1 = _end + 3.25f;
+        float a0 = outline.Min(o => o.X) + 0.08f, a1 = outline.Max(o => o.X) - 0.05f;
         int na = Mathf.CeilToInt((a1 - a0) / 0.8f);
         void Quad(float aa, float ab, float d0a, float d1a, float d0b, float d1b, Color c, float lift)
         {
@@ -227,19 +265,27 @@ public sealed partial class Paddock : Node3D
 
     private void AddFence(Vector2[] outline)
     {
+        // Round the back, and along the front where the paddock reaches past the ends of the pit building.
+        var (first, last) = (outline[0], outline[^1]);
+        if (first.X < -3) FenceLine(first, new Vector2(-1.6f, BackWall));
+        if (last.X > _length + 4) FenceLine(new Vector2(_length + 1.6f, BackWall), last);
         for (int k = 0; k + 1 < outline.Length; k++)
         {
             if (k == outline.Length - 3) continue;                       // the turnstiles
-            var (p, q) = (outline[k], outline[k + 1]);
-            int panels = Mathf.Max(1, Mathf.RoundToInt(p.DistanceTo(q) / (4 * S)));
-            for (int j = 0; j < panels; j++)
-            {
-                var u = p.Lerp(q, (float)j / panels); var v = p.Lerp(q, (j + 1f) / panels);
-                var from = At(u.X, u.Y); var to = At(v.X, v.Y);
-                var x = (to - from) / (4 * S);                           // stretched to close the gap
-                var z = x.Cross(Vector3.Up).Normalized();
-                Put("fence", new Transform3D(new Basis(x * S, Vector3.Up * S, z * S), (from + to) / 2));
-            }
+            FenceLine(outline[k], outline[k + 1]);
+        }
+    }
+
+    private void FenceLine(Vector2 p, Vector2 q)
+    {
+        int panels = Mathf.Max(1, Mathf.RoundToInt(p.DistanceTo(q) / (4 * S)));
+        for (int j = 0; j < panels; j++)
+        {
+            var u = p.Lerp(q, (float)j / panels); var v = p.Lerp(q, (j + 1f) / panels);
+            var from = At(u.X, u.Y); var to = At(v.X, v.Y);
+            var x = (to - from) / (4 * S);                               // stretched to close the gap
+            var z = x.Cross(Vector3.Up).Normalized();
+            Put("fence", new Transform3D(new Basis(x * S, Vector3.Up * S, z * S), (from + to) / 2));
         }
     }
 
@@ -250,30 +296,42 @@ public sealed partial class Paddock : Node3D
         var boxes = PitBoxes.Layout(_layout.Def, Teams.All.Select(t => t.Id));
         var toTrack = -_away;
         string[] designs = { "motorhome_a", "motorhome_b", "motorhome_c" };
-        float firstHome = _end + 0.5f - HomePitch * (Teams.All.Count - 1);
+        // Behind each team's own garage; shoulder to shoulder, in the same order, where the building is short.
+        var places = Teams.All.Select(t => (_layout.Pose(boxes[t.Id], 0).Item1 - _origin).Dot(_along)).ToArray();
+        float room = places.Zip(places.Skip(1), (x, y) => y - x).Min();
+        if (room < 4.2f || places[0] < 0.2f || places[^1] > _length)
+        {
+            float from = Mathf.Max(-0.7f, _site.WalkStart + 0.5f);
+            room = (_length + 1.2f - from) / Teams.All.Count;
+            for (int k = 0; k < places.Length; k++) places[k] = from + room * (k + 0.5f);
+        }
+        bool tight = room < 4.2f;
         for (int k = 0; k < Teams.All.Count; k++)
         {
             var team = Teams.All[k];
             var tint = new Color(team.Color);
-            // Trucks and tyres behind the team's own garage.
-            var box = _layout.Pose(boxes[team.Id], 0).Item1;
-            float a = Mathf.Clamp((box - _origin).Dot(_along), 1.3f, _end - 0.4f);
-            foreach (float side in new[] { -1f, 1f })
+            float a = tight ? places[k] : Mathf.Clamp(places[k], 1.3f, _length - 0.4f);
+            // Two trucks with the tyres between them, or one with the tyres beside it.
+            float spacing = tight ? room / 2 - 0.35f : 1.45f;
+            foreach (float side in tight ? new[] { -1f } : new[] { -1f, 1f })
             {
-                float ta = a + side * 1.45f;
+                float ta = a + side * spacing;
                 if (!Free(ta, TruckRow, 0.5f, 2.4f)) continue;
                 var truck = Lying(At(ta, TruckRow), _away);
                 Put("truck", truck, tint);
                 Sign(truck, k, new Vector3(0, 4.07f, -1.9f), Vector3.Forward * side, Vector3.Left * side, 9.2f);
                 foreach (float s in new[] { -1f, 1f }) Sign(truck, k, new Vector3(s * 1.295f, 2.75f, -1.9f), Vector3.Forward * s, Vector3.Up, 8.6f);
             }
+            float gap = tight ? a + 0.5f : a;
             foreach (float d in new[] { TruckRow - 1.9f, TruckRow - 0.6f })
-                Put("tyre_rack", Lying(At(a + ((float)_rng.NextDouble() - 0.5f) * 0.2f, d), _away));
+                Put("tyre_rack", Lying(At(gap + ((float)_rng.NextDouble() - 0.5f) * 0.2f, d), _away));
             for (int m = 0; m < 2; m++)
-                Person(At(a + (m - 0.5f) * 0.7f, TruckRow + 0.5f + (float)_rng.NextDouble() * 1.2f), m == 0 ? toTrack : _away, m == 0 ? "crew_work" : "crew_stand", tint, 1.2f);
+                Person(At(gap + (m - 0.5f) * 0.7f, TruckRow + 0.5f + (float)_rng.NextDouble() * 1.2f), m == 0 ? toTrack : _away, m == 0 ? "crew_work" : "crew_stand", tint, 1.2f);
+            // Every other team, a table under its parasol on the edge of the walkway.
+            if (k % 2 == 0) Put("table_set", Lying(At(gap, WalkFrom + 0.25f), toTrack), tint);
 
             // Its motorhome across the walkway.
-            float h = firstHome + k * HomePitch;
+            float h = _site.FirstHome + k * HomePitch;
             if (!Free(h, HomeRow, HomePitch / 2 - 0.1f, 1.8f)) { GD.Print($"[paddock] no room for {team.Id}"); continue; }
             string design = designs[k % 3];
             var home = Upright(h, HomeRow, toTrack, 5.2f);
@@ -292,12 +350,6 @@ public sealed partial class Paddock : Node3D
                 Person(home * new Vector3(design == "motorhome_c" ? (g - 1) * 3.4f + (g == 1 ? 2.6f : 0) : (g - 1) * 2.6f + 1.2f, terrace, 3.3f), toTrack, "fan_standing", g == 0 ? tint : Guest(), 1.2f);
             if (k + 1 < Teams.All.Count) Put("planter", Lying(At(h + HomePitch / 2, WalkTo + 0.1f), toTrack));
         }
-        // Tables with the teams' parasols on the edge of the walkway, between every other pair of trucks.
-        for (int k = 0; k < Teams.All.Count; k += 2)
-        {
-            float a = (_layout.Pose(boxes[Teams.All[k].Id], 0).Item1 - _origin).Dot(_along);
-            Put("table_set", Lying(At(Mathf.Clamp(a, 1.3f, _end - 0.4f), WalkFrom + 0.25f), toTrack), new Color(Teams.All[k].Color));
-        }
     }
 
     // ---------------------------------------------------------------- press and television
@@ -306,8 +358,7 @@ public sealed partial class Paddock : Node3D
     {
         var toTrack = -_away;
         // The interview pen, at the quiet end of the walkway: a driver in each stall, the press in front.
-        const float penA = 3.0f, penD = 14.35f;
-        var pen = Upright(penA, penD, toTrack, 0);
+        var pen = Upright(_site.Pen.X, _site.Pen.Y, toTrack, 0);
         Put("interview_pen", pen);
         for (int k = 0; k < 2; k++) Sign(pen, SignInterviews, new Vector3(k == 0 ? -2.3f : 2.3f, 1.75f, -2.35f), Vector3.Right, Vector3.Up, 4.4f);
         var stars = new[] { 2, 4, 1 };
@@ -320,39 +371,39 @@ public sealed partial class Paddock : Node3D
         }
 
         // The media centre behind the motorhomes, facing them across the service road.
-        var media = Upright(24f, 23.3f, toTrack, 5f);
+        var media = Upright(_site.Media.X, _site.Media.Y, toTrack, 5f);
         Put("media_centre", media);
         Occupied.Add((media.Origin, 8f, 7f * S));
         Sign(media, SignMedia, new Vector3(0, 6.95f, 5.10f), Vector3.Right, Vector3.Up, 10f);
         Sign(media, SignMedia, new Vector3(0, 4.4f, -5.02f), Vector3.Left, Vector3.Up, 12f);
-        for (int k = 0; k < 6; k++) Person(At(21f + k * 1.3f, 20.4f + (float)_rng.NextDouble() * 0.4f), k % 2 == 0 ? _along : -_along, "fan_standing", Guest(), 0.6f);
+        for (int k = 0; k < 6; k++) Person(At(_site.Media.X - 3f + k * 1.3f, _site.Media.Y - 2.9f + (float)_rng.NextDouble() * 0.4f), k % 2 == 0 ? _along : -_along, "fan_standing", Guest(), 0.6f);
 
         // Television compound: outside-broadcast trucks side by side, dishes looking south, a link mast.
-        for (int k = 0; k < 3; k++) Put("ob_truck", Lying(At(31.2f + k * 1.9f, 23.2f), k == 1 ? _away : toTrack));
-        for (int k = 0; k < 3; k++) Put("dish", Lying(At(31.2f + k * 1.9f, 27.0f), new Vector3(0, 0, 1)));
-        Put("mast", Upright(37.4f, 26.4f, toTrack, 0));
-        for (int k = 0; k < 3; k++) Person(At(32.1f + k * 1.9f, 25.6f), k == 1 ? _along : toTrack, "crew_stand", new Color("#1d4f9c"), 1.5f);
+        for (int k = 0; k < 3; k++) Put("ob_truck", Lying(At(_site.Television.X + (k - 1) * 1.9f, _site.Television.Y), k == 1 ? _away : toTrack));
+        for (int k = 0; k < 3; k++) Put("dish", Lying(At(_site.Television.X + (k - 1) * 1.9f, _site.DishRow), new Vector3(0, 0, 1)));
+        Put("mast", Upright(_site.Mast.X, _site.Mast.Y, toTrack, 0));
+        for (int k = 0; k < 3; k++) Person(At(_site.Television.X - 1f + k * 1.9f, _site.Television.Y + 2.4f), k == 1 ? _along : toTrack, "crew_stand", new Color("#1d4f9c"), 1.5f);
     }
 
     private void AddServices()
     {
         var toTrack = -_away;
-        var medical = Upright(43.4f, 22.6f, toTrack, 3.6f);
+        var medical = Upright(_site.Medical.X, _site.Medical.Y, toTrack, 3.6f);
         Put("medical_centre", medical);
         Occupied.Add((medical.Origin, 4.4f, 4f * S));
         Sign(medical, SignMedical, new Vector3(0, 4.5f, 3.73f), Vector3.Right, Vector3.Up, 6.8f);
-        Put("ambulance", Lying(At(40.0f, 22.2f), toTrack));
-        var pad = Upright(39.4f, 30.2f, _along, 0);
+        Put("ambulance", Lying(At(_site.Ambulance.X, _site.Ambulance.Y), toTrack));
+        var pad = Upright(_site.Pad.X, _site.Pad.Y, _along, 0);
         Put("helipad", pad);
         Put("helicopter", pad.TranslatedLocal(new Vector3(0, 0.1f, 1.2f)));
-        Put("buggy", Lying(At(27.5f, 20.2f), _along));
-        Put("buggy", Lying(At(46.4f, 19.9f), -_along));
-        Put("buggy", Lying(At(7.2f, 13.1f), _along));
+        Put("buggy", Lying(At(_site.Media.X + 3.5f, HomeRow + 3.25f), _along));
+        Put("buggy", Lying(At(_site.Medical.X + 3f, HomeRow + 2.95f), -_along));
+        Put("buggy", Lying(At(_site.Pen.X + (_site.Pen.X > _site.FirstHome ? -4.2f : 4.2f), WalkFrom + 1f), _along));
     }
 
     private void AddGate()
     {
-        float a = _end + 3.3f, d = (WalkFrom + WalkTo) / 2;
+        float a = _site.Gate, d = (WalkFrom + WalkTo) / 2;
         var gate = Upright(a, d, _along, 0);
         Put("gate", gate);
         Sign(gate, SignPaddock, new Vector3(0, 4.35f, 1.67f), Vector3.Right, Vector3.Up, 8.8f);
@@ -373,8 +424,9 @@ public sealed partial class Paddock : Node3D
     private void AddWalkers()
     {
         if (CrowdBuilder.PersonMesh("fan_standing") is not { } mesh) return;
-        _walkFrom = 6.6f;
-        _walkLength = _end + 2.6f - _walkFrom;
+        bool penLast = _site.Pen.X > _site.FirstHome;
+        _walkFrom = penLast ? _site.WalkStart + 0.8f : _site.Pen.X + 3.6f;
+        _walkLength = (penLast ? _site.Pen.X - 2.8f : _site.Gate - 0.7f) - _walkFrom;
         const int count = 22;
         _walking = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = count };
         for (int k = 0; k < count; k++)
@@ -398,7 +450,7 @@ public sealed partial class Paddock : Node3D
         _time += delta;
         // Nobody can tell them walking from further away.
         if (_walking == null || GetViewport().GetCamera3D() is not { } camera) return;
-        if (camera.GlobalPosition.DistanceSquaredTo(GlobalTransform * At(_end / 2, WalkFrom)) > 90 * 90) return;
+        if (camera.GlobalPosition.DistanceSquaredTo(GlobalTransform * At(_length / 2, WalkFrom)) > 90 * 90) return;
         DrawWalkers();
     }
 

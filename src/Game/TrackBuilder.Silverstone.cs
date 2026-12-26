@@ -168,12 +168,14 @@ public static partial class TrackBuilder
             a = b;
         }
         if (runLength < 3) return false;
+        PitDepth = 0;
         for (int k = runStart; k < runStart + runLength; k++)
         {
             var (s, i, centre, away, ahead, room) = slots[k];
             float depthScale = Mathf.Clamp(room / fullDepth, 0.45f, 1f);
             var basis = Facing(-away);
             basis.Z *= depthScale;
+            PitDepth = Mathf.Max(PitDepth, fullDepth * depthScale);
             var origin = centre + away * (frontLine + spec.FrontM * spec.Scale * depthScale);
             origin.Y = centre.Y - 0.03f;
             bool xForward = basis.X.Dot(ahead) > 0;

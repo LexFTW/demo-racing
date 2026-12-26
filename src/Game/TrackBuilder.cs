@@ -68,8 +68,6 @@ public static partial class TrackBuilder
         Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
         Bakeable(root, "Gradas", () => AddGrandstands(root, layout, structures, crowd));
         if (!Paddock.Has(layout.Def)) Bakeable(root, "Paddock", () => AddPaddock(root, layout, structures));
-        Bakeable(root, "Monumentos", () => AddLandmarks(root, layout, structures));
-        Bakeable(root, "Cimientos", () => root.AddChild(BuildFoundations(layout, structures)));
         _paddockSites.Clear();
         // The full paddock (trucks, motorhomes, press...) is built at runtime: it knows the teams (see Paddock).
         if (Paddock.Create(layout) is { } paddock)
@@ -78,6 +76,8 @@ public static partial class TrackBuilder
             foreach (var (pos, size, height) in paddock.Occupied) _paddockSites.Add(new Structure(pos, 0, size, height, false));
             structures.AddRange(_paddockSites);
         }
+        Bakeable(root, "Monumentos", () => AddLandmarks(root, layout, structures));
+        Bakeable(root, "Cimientos", () => root.AddChild(BuildFoundations(layout, structures.Where(o => !_paddockSites.Contains(o)).ToList())));
         AddStartGantry(root, layout);
         Bakeable(root, "Vallas publicitarias", () => AddBillboards(root, layout, structures));
         // Every circuit has floodlights: on for night races, and switched on by the weather when it clouds over or rains.
@@ -1513,6 +1513,9 @@ public static partial class TrackBuilder
 
     /// <summary>The garage doors of the circuit just built, in the order they were placed.</summary>
     public static readonly List<PitDoor> PitDoors = new();
+
+    /// <summary>From the garage doors to the back wall of the circuit's own pit building.</summary>
+    public static float PitDepth { get; private set; }
 
     /// <summary>The doorway of the kit's garage (its sponsor board is where the sign goes).</summary>
     private static void AddKitDoor(Transform3D garage)
