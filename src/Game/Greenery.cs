@@ -60,6 +60,10 @@ public static class Greenery
         return new Look(near, Load(kind.Name + "_low") ?? near, kind.Near, kind.End, Material(kind.Leaf));
     }
 
+    /// <summary>A plant of the wild layer (see <see cref="Wilds"/>) or one of the above by name.</summary>
+    public static Look? Named(string name, bool leaf, float nearEnd, float end) =>
+        Load(name) is { } near ? new Look(near, Load(name + "_low") ?? near, nearEnd, end, Material(leaf)) : null;
+
     private static Mesh? Load(string name)
     {
         if (Meshes.TryGetValue(name, out var cached)) return cached;
@@ -70,6 +74,57 @@ public static class Greenery
             node.Free();
         }
         return Meshes[name] = mesh;
+    }
+
+    /// <summary>
+    /// The open ground: patches of fresher, drier and longer grass (or of paler and redder sand), so it isn't one flat
+    /// colour. The tones go into the vertices and the material stays the kit's (a shader of our own takes the light
+    /// differently and stands out from the verges).
+    /// </summary>
+    public static void PaintGround(MeshInstance3D ground)
+    {
+        var painted = new ArrayMesh();
+        for (int s = 0; s < ground.Mesh.GetSurfaceCount(); s++)
+        {
+            var material = ground.Mesh.SurfaceGetMaterial(s);
+            var arrays = ground.Mesh.SurfaceGetArrays(s);
+            bool grass = material?.ResourceName.StartsWith("grass") == true;
+            if (material is StandardMaterial3D { AlbedoTexture: null } m && (grass || m.ResourceName.StartsWith("sand")))
+            {
+                var c = m.AlbedoColor;
+                var (plain, deep, dry) = grass ? (c, new Color("#7ba657"), new Color("#c3bd6e")) : (c, c.Lerp(new Color("#c08a55"), 0.45f), c.Lerp(new Color("#fff6e0"), 0.6f));
+                var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var colours = new Color[points.Length];
+                for (int k = 0; k < points.Length; k++)
+                {
+                    float x = points[k].X, z = points[k].Z, fine = Noise(x / 7f + 40, z / 7f + 40);
+                    var tone = plain.Lerp(deep, Mathf.SmoothStep(0.40f, 0.72f, Noise(x / 27f, z / 27f) * 0.65f + fine * 0.35f));
+                    colours[k] = tone.Lerp(dry, 0.8f * Mathf.SmoothStep(0.54f, 0.78f, Noise(x / 19f + 90, z / 19f + 90) * 0.7f + fine * 0.3f));
+                }
+                arrays[(int)Mesh.ArrayType.Color] = colours;
+                var own = (StandardMaterial3D)m.Duplicate();
+                own.AlbedoColor = Colors.White;
+                own.VertexColorUseAsAlbedo = own.VertexColorIsSrgb = true;
+                material = own;
+            }
+            painted.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            painted.SurfaceSetMaterial(painted.GetSurfaceCount() - 1, material);
+        }
+        ground.Mesh = painted;
+    }
+
+    /// <summary>Smooth noise, 0..1, one unit between its peaks.</summary>
+    private static float Noise(float x, float z)
+    {
+        static float Hash(int i, int k)
+        {
+            uint h = unchecked((uint)i * 374761393u + (uint)k * 668265263u);
+            h = unchecked((h ^ (h >> 13)) * 1274126177u);
+            return ((h ^ (h >> 16)) & 0xffff) / 65535f;
+        }
+        int a = Mathf.FloorToInt(x), b = Mathf.FloorToInt(z);
+        float u = Mathf.SmoothStep(0, 1, x - a), v = Mathf.SmoothStep(0, 1, z - b);
+        return Mathf.Lerp(Mathf.Lerp(Hash(a, b), Hash(a + 1, b), u), Mathf.Lerp(Hash(a, b + 1), Hash(a + 1, b + 1), u), v);
     }
 
     /// <summary>The kits' turquoise grass (on rocks and clods) and grey-green ground, in the plants' greens.</summary>

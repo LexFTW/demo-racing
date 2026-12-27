@@ -234,7 +234,9 @@ public static partial class TrackBuilder
                 if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName.StartsWith(PavementName) == true) mi.Mesh.SurfaceSetMaterial(k, Pavement());
         RefreshPitWallStands(baked);
         AddTvCrews(root, layout, baked, structures, marshals);
+        var wilds = Wilds.Build(root, layout, baked, structures.Select(o => (o.Position, o.Size)).ToList());
         root.AddChild(Reinstance(baked));
+        root.AddChild(wilds);
     }
 
     /// <summary>
@@ -425,7 +427,12 @@ public static partial class TrackBuilder
         {
             var list = group.ToList();
             var plant = Greenery.For(group.Key);
-            if (plant == null) Greenery.Recolour(group.Key);
+            if (plant == null)
+            {
+                Greenery.Recolour(group.Key);
+                foreach (var mi in list)
+                    if (((string)mi.Name).StartsWith("Ground") || ((string)mi.Name).StartsWith("Embankments")) Greenery.PaintGround(mi);
+            }
             if (plant == null && list.Count < 4)
             {
                 foreach (var mi in list)

@@ -21,7 +21,7 @@ import bmesh
 from mathutils import Matrix, Vector, noise
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUT = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else os.path.join(ROOT, "assets", "props", "greenery")
+OUT = os.path.join(ROOT, "assets", "props", "greenery")          # (an argument: only the plants whose name starts with it)
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -341,10 +341,99 @@ def hedge(p, low, dark, light):
     p.add(pts, nor, col, faces)
 
 
+# ---- the wild layer (src/Game/Wilds.cs): these stand for no kit model, so they are drawn at their size in the game
+
+def meadow(p, low, dark, light, n=22, r=0.90, h=0.62, width=0.062):
+    """A clump of long grass, wide and uneven, to be sown one beside another."""
+    for k in range(7 if low else n):
+        a = 2.4 * k + p.rng.uniform(-.4, .4); d = r * math.sqrt((k + 0.5) / (7 if low else n)); q = p.rng.uniform(0.15, 0.5)
+        yaw = a + p.rng.uniform(-1, 1)
+        p.blade((math.cos(a) * d, math.sin(a) * d, -0.03), (math.cos(yaw) * q, math.sin(yaw) * q, 0), h * p.rng.uniform(0.55, 1.15) * 1.3, width * (2.2 if low else 1), dark, light, 1 if low else 2)
+
+
+def bloom(p, low, petals, dark, light, n=12, r=0.95):
+    """A patch of wild flowers over short grass."""
+    meadow(p, low, dark, light, n=9, r=r, h=0.36)
+    for k in range(5 if low else n):
+        a = 2.4 * k + 1; d = r * math.sqrt((k + 0.5) / n); z = p.rng.uniform(0.34, 0.56); s = p.rng.uniform(0.085, 0.12) * (1.35 if low else 1)
+        c = Vector((math.cos(a) * d, math.sin(a) * d, z)); petal = petals[k % len(petals)]
+        if not low: p.blade((c.x, c.y, 0), (0.05, 0, 0), z * 1.36, 0.02, dark, light, 1)
+        m = 4 if low else 6
+        pts = [c + Vector((0, 0, 0.012))] + [c + Vector((math.cos(6.283 * i / m) * s, math.sin(6.283 * i / m) * s, 0.03 * (i % 2))) for i in range(m)]
+        p.add(pts, [Vector((0, 0, 1))] * (m + 1), [(*(petal * 0.75), 0.01)] + [(*petal, 0.01)] * m, [(0, 1 + i, 1 + (i + 1) % m) for i in range(m)])
+
+
+def fern(p, low, dark, light, n=8, reach=0.75):
+    for k in range(5 if low else n):
+        p.frond((0, 0, 0.02), 2 * math.pi * k / (5 if low else n) + p.rng.uniform(-.2, .2), reach * p.rng.uniform(0.75, 1.05), 0.42, 0.16, 0.13, dark, light, 2 if low else 4)
+
+
+def birch(p, low, dark, light, tall=7.6):
+    """A slim tree with a white trunk and a light, hanging crown."""
+    q = Plant(3); q.rng = p.rng
+    q.wood([((0, 0, -0.02), 0.020), ((0.006, 0, 0.3), 0.014), ((-0.004, 0, 0.6), 0.010), ((0, 0, 0.86), 0.005)], lin("e3ddd0"), 4 if low else 6)
+    if not low:
+        for z in (0.10, 0.19, 0.27, 0.38): q.wood([((0.002, 0, z), 0.0185 - z * 0.012), ((0.002, 0, z + 0.012), 0.0185 - z * 0.012)], lin("4a4540"), 6)
+    blobs = [((0, 0, 0.84), (0.10, 0.10, 0.15))]
+    for k in range(5):
+        a = 2.4 * k; z = 0.42 + 0.075 * k; d = 0.105 * (1.25 - z)
+        blobs.append(((math.cos(a) * d, math.sin(a) * d, z), (0.105 * (1.3 - z * 0.6), 0.105 * (1.3 - z * 0.6), 0.115)))
+    q.crown(blobs[:4] if low else blobs, dark, light, 1 if low else 2, rough=0.24)
+    p.add([v * tall for v in q.v], q.n, q.c, q.f)
+
+
+def stone(p, low, dark, light, top, blobs):
+    """A boulder; its top in the colour of moss (or of sand)."""
+    a = len(p.v); p.crown(blobs, dark, light, 1, rough=0.42, sway=0.0)
+    if not low:
+        hi = max(v.z for v in p.v[a:])
+        for i in range(a, len(p.v)):
+            if p.n[i].z > 0.72 and p.v[i].z > hi * 0.55: p.c[i] = (*top, 0.0)
+
+
+def fallen(p, low):
+    """A mossy trunk on the ground, with its cut end showing."""
+    seg = 5 if low else 8
+    p.wood([((-1.1, 0, 0.17), 0.20), ((0, 0.05, 0.17), 0.18), ((1.05, -0.03, 0.16), 0.15)], lin("6a5441"), seg)
+    for i in range(len(p.v)):
+        if p.n[i].z > 0.45: p.c[i] = (*lin("748a45"), 0.0)
+    for x, y, r, k in ((-1.1, 0, 0.20, -1), (1.05, -0.03, 0.15, 1)):
+        ring = [Vector((x, y + math.cos(6.283 * i / seg) * r, 0.165 + math.sin(6.283 * i / seg) * r)) for i in range(seg)]
+        p.add(ring, [Vector((k, 0, 0))] * seg, [(*lin("c2a57c"), 0.0)] * seg, [tuple(range(seg)) if k > 0 else tuple(reversed(range(seg)))])
+
+
+def acacia(p, low, dark, light, tall=5.6):
+    """The desert's umbrella tree: a forked trunk under flat, thin pads."""
+    q = Plant(5); q.rng = p.rng
+    q.wood([((0, 0, -0.02), 0.045), ((0.03, 0.01, 0.20), 0.032), ((0.02, 0, 0.34), 0.028)], BARK_DARK, 4 if low else 6)
+    blobs = []
+    for k, (a, d, z, s) in enumerate(((0.2, 0.05, 0.92, 0.36), (1.6, 0.42, 0.80, 0.29), (3.3, 0.44, 0.84, 0.30), (4.9, 0.40, 0.78, 0.28))):
+        c = Vector((math.cos(a) * d, math.sin(a) * d, z)); blobs.append((c, (s, s, 0.095)))
+        q.wood([((0.02, 0, 0.32), 0.022), (c * 0.55 + Vector((0, 0, 0.24)), 0.014), (c, 0.007)], BARK_DARK, 3 if low else 4)
+    q.crown(blobs, dark, light, 1 if low else 2, rough=0.24)
+    p.add([v * tall for v in q.v], q.n, q.c, q.f)
+
+
+def agave(p, low, dark, light):
+    n = 8 if low else 15
+    for k in range(n):
+        a = 2.4 * k; t = k / n
+        p.blade((math.cos(a) * 0.06, math.sin(a) * 0.06, 0), (math.cos(a) * (1.15 - 0.95 * t), math.sin(a) * (1.15 - 0.95 * t), 0), 0.62, 0.10, dark, light, 1 if low else 2, sway=0.12)
+
+
+def reeds(p, low, dark, light):
+    meadow(p, low, dark, light, n=16, r=0.75, h=1.25, width=0.05)
+    if low: return
+    for k in range(5):
+        a = 2.4 * k; d = 0.55 * math.sqrt((k + 0.5) / 5); z = p.rng.uniform(1.15, 1.5)
+        p.blade((math.cos(a) * d, math.sin(a) * d, 0), (0.06, 0, 0), z * 1.36, 0.02, dark, light, 1)
+        b = len(p.v); p.wood([((math.cos(a) * d + 0.07, math.sin(a) * d, z - 0.24), 0.045), ((math.cos(a) * d + 0.075, math.sin(a) * d, z), 0.04)], lin("7a5230"), 5)
+
+
 L = {k: (lin(a), lin(b)) for k, (a, b) in dict(
     green=("44682c", "93b552"), dark=("34552a", "759c46"), fresh=("527a2f", "a6c25a"), park=("3b5c2a", "7f9f48"), lime=("4b732c", "a0bf52"), hornbeam=("34582b", "6f9743"),
     spruce=("20402c", "4f7f4c"), spruce2=("27482d", "638c50"), larch=("4b6c33", "9db55a"), pine=("2f5033", "6f9552"), gum=("55694a", "a3b07e"), live=("3f5429", "819350"),
-    elm=("526a2f", "9dac58"), bush=("3f652b", "86a94b"), bush2=("4a702f", "9bb659"), grass=("5c7a30", "b9c471"), hedge=("2f5226", "648f40"), palm=("47692e", "98b057"), cactus=("3f6b45", "7fa66a")).items()}
+    elm=("526a2f", "9dac58"), bush=("3f652b", "86a94b"), bush2=("4a702f", "9bb659"), grass=("5c7a30", "b9c471"), hedge=("2f5226", "648f40"), meadow=("5b7a30", "b4c266"), hay=("8a8140", "d8c983"), fern=("3d6a2c", "8bb04a"), birch=("5f8a34", "b9cf62"), acacia=("4f5f2e", "93a052"), agave=("4c7463", "9dbda0"), dry=("8f7f4e", "d3c08a"), reed=("51702f", "a7b45c"), scrub=("66703c", "a8a865"), palm=("47692e", "98b057"), cactus=("3f6b45", "7fa66a")).items()}
 
 # name: (extents, lowest corner) of the original, and how to grow the new one
 TREES = {
@@ -384,12 +473,29 @@ TREES = {
     "flower_purpleA": ((0.159, 0.242, 0.181), (-0.105, 0, -0.091), lambda p, l: flower(p, l, lin("9063c4"))),
     "cactus_tall": ((0.396, 0.75, 0.339), (-0.199, 0, -0.132), lambda p, l: saguaro(p, l, *L["cactus"], arms=2)),
     "cactus_short": ((0.342, 0.533, 0.297), (-0.168, 0, -0.117), lambda p, l: saguaro(p, l, *L["cactus"], arms=1)),
+    "wild_meadow": (None, None, lambda p, l: meadow(p, l, *L["meadow"])),
+    "wild_hay": (None, None, lambda p, l: meadow(p, l, *L["hay"], n=16, h=0.72)),
+    "wild_poppies": (None, None, lambda p, l: bloom(p, l, [lin("d8432f"), lin("e25a3a"), lin("f3ecd8")], *L["meadow"])),
+    "wild_daisies": (None, None, lambda p, l: bloom(p, l, [lin("f6f1e2"), lin("f2c93a"), lin("f6f1e2")], *L["meadow"])),
+    "wild_lupins": (None, None, lambda p, l: bloom(p, l, [lin("7f5fc0"), lin("5877cf"), lin("a98be0")], *L["meadow"])),
+    "wild_fern": (None, None, lambda p, l: fern(p, l, *L["fern"])),
+    "wild_birch": (None, None, lambda p, l: birch(p, l, *L["birch"])),
+    "wild_boulder": (None, None, lambda p, l: stone(p, l, lin("6f6d66"), lin("b9b5a8"), lin("7f9448"), [((0, 0, 0.30), (0.85, 0.70, 0.62)), ((0.75, 0.35, 0.12), (0.42, 0.38, 0.32))])),
+    "wild_log": (None, None, lambda p, l: fallen(p, l)),
+    "wild_reeds": (None, None, lambda p, l: reeds(p, l, *L["reed"])),
+    "desert_acacia": (None, None, lambda p, l: acacia(p, l, *L["acacia"])),
+    "desert_agave": (None, None, lambda p, l: agave(p, l, *L["agave"])),
+    "desert_grass": (None, None, lambda p, l: meadow(p, l, *L["dry"], n=18, r=0.55, h=0.66)),
+    "desert_scrub": (None, None, lambda p, l: bush(p, l, *L["scrub"], n=4)),
+    "desert_bougainvillea": (None, None, lambda p, l: bush(p, l, lin("3f5f2c"), lin("e0428f"), n=4)),
+    "desert_rock": (None, None, lambda p, l: stone(p, l, lin("94683f"), lin("d6a878"), lin("dcbf95"), [((0, 0, 0.30), (1.0, 0.75, 0.62)), ((0.85, 0.40, 0.12), (0.5, 0.42, 0.34)), ((-0.7, 0.5, 0.08), (0.3, 0.3, 0.24))])),
     "hedge": ((10, 2.14, 1.325), (-5, -0.2, -0.675), lambda p, l: hedge(p, l, *L["hedge"])),
 }
 
 if __name__ == "__main__":
     bpy.ops.wm.read_factory_settings(use_empty=True)
     for i, (name, (size, low_corner, grow)) in enumerate(TREES.items()):
+        if len(sys.argv) > 1 and not name.startswith(sys.argv[1]): continue
         n = []
         for low in (False, True):
             p = Plant(100 + i); grow(p, low); n.append(p.export(name, (size, low_corner), low))

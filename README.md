@@ -193,10 +193,12 @@ Inspirados en el low-poly de Bahréin de Sketchfab (rickythunder), creados con u
 
 ## Vegetación
 
-Árboles, arbustos, hierba, flores, palmeras, cactus y setos salen de `tools/blender/make_greenery.py` (con el módulo `bpy`) a `assets/props/greenery/`: 37 plantas, cada una con su versión ligera (`_low`), sin materiales, con el color en los vértices (alfa = cuánto se mueve con el viento).
+Árboles, arbustos, hierba, flores, palmeras, cactus y setos salen de `tools/blender/make_greenery.py` (con el módulo `bpy`) a `assets/props/greenery/`: 53 plantas, cada una con su versión ligera (`_low`), sin materiales, con el color en los vértices (alfa = cuánto se mueve con el viento).
 
 Los circuitos horneados **no se rehacen**: llevan las plantas del kit y, al cargar, `Greenery.For` reconoce cada una por su número de caras y su tamaño y `TrackBuilder.Reinstance` pone la nueva, con el mismo pie, altura y anchura. Por eso los modelos originales deben seguir en el repo. Una planta nueva en un circuito necesita su línea en `Greenery.Kinds`; sin ella se ve la original.
 
+- **Lo que crece solo** (`Wilds.cs`): al cargar un circuito horneado, un mapa de casillas de una unidad marca lo ocupado (pista, edificios, caminos, paddock, agua) y en lo libre se siembran hierba alta, flores, helechos, arbustos, troncos, rocas y más árboles, de las mismas especies que ya tiene el circuito; en el desierto, acacias, palmeras, agaves y buganvillas. Es siempre igual para cada circuito. Con gráficos en BAJA hay menos sotobosque. Modelos `wild_*` y `desert_*`.
+- **Suelo a manchas:** `Greenery.PaintGround` pinta tonos de hierba o arena en los vértices del terreno.
 - **Lejos:** los árboles pasan a la versión ligera a 42 unidades; arbustos y hierba dejan de dibujarse a 170 y 95.
 - **Color:** un único shader da a cada planta su tono según su posición y un balanceo suave. `Greenery.Recolour` cambia el turquesa de las rocas y el verde grisáceo del suelo de los kits.
 
