@@ -659,7 +659,7 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
 
 ## Paddock
 
-Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen Barcelona, Silverstone, Austria, Madring, Melbourne y Yas Marina (`Paddock.Circuits`).
+Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen todos menos Mónaco (`Paddock.Circuits`).
 
 Para añadir otro circuito con sitio detrás de los boxes basta con ponerlo en esa lista y regenerar su `.blend`: `OpenSite` centra los motorhomes en el edificio y reparte los servicios por detrás. Si el edificio es corto, cada equipo lleva un camión en vez de dos. Barcelona tiene su propio reparto (`BarcelonaSite`).
 
@@ -671,6 +671,11 @@ En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interio
 
 - **Melbourne** (`LakeSite`): cabañas de dos plantas (`cabin_a/b`) con terrazas de madera sobre el lago, y fuera de los tornos el Melbourne Walk, donde los pilotos entran entre los aficionados. El edificio de boxes sigue siendo el antiguo; en la realidad se derribó tras el GP de 2026.
 - **Yas Marina** (`MarinaSite`): las villas permanentes de los equipos (`villa_a/b`), con terraza en la azotea, entre los boxes y un puerto con yates. En el juego el hotel queda justo detrás de los primeros garajes, así que la fila empieza a su lado.
+
+- **Spa** (`DeckSite`): el paddock de arriba, alargado desde los boxes hacia la chicane sobre una plataforma con columnas, a la altura de los garajes. Los camiones de los equipos aparcan debajo, junto al borde, y una escalera une los dos niveles. En la realidad los motorhomes están repartidos entre los dos; aquí van todos arriba. Televisión y servicios, en el suelo, fuera de los tornos. Fuentes: [Autosport](https://www.autosport.com/general/news/spa-treatment-5078416) y [Red Bull](https://www.redbullracing.com/int-en/bulls-guide-to-the-paddock).
+- **Baréin** (`OasisSite`): edificios de equipo permanentes a los dos lados de un paseo ancho, con isletas de cuatro palmeras y guirnaldas de luces en medio (`palm_island`). En el juego la pista pasa pegada por detrás de los boxes, así que van al lado y no detrás; el material de carga sí queda tras los garajes. Fuente: diario del paddock de RaceFans, 2022.
+- **Austin** (`InfieldSite`): módulos temporales en la franja entre los boxes y el último sector, al pie de la torre. Los boxes suben con la recta y el paddock con ellos. Televisión y servicios, detrás de la grada.
+- **Interlagos** (`LaneSite`): el más apretado, un pasillo estrecho entre los garajes y los módulos, cerrado al final, donde están los últimos equipos.
 
 - `src/Game/Paddock.cs` lo monta al cargar el circuito (no va en el glb horneado): los colores salen de `Teams` y el orden de `PitBoxes`. Todo se coloca en los ejes del edificio de boxes: `a` a lo largo, `d` alejándose de la pista.
 - Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock`. El material `Team` toma el color de cada equipo.

@@ -50,7 +50,28 @@ public sealed partial class Paddock : Node3D
         public Rect2? Marina { get; init; }
         /// <summary>The fans' walk outside the gate: how far it goes along the paddock (Melbourne's).</summary>
         public float Walk { get; init; }
+        /// <summary>The turnstiles at the start of the walkway, instead of at its end.</summary>
+        public bool GateFirst { get; init; }
+        /// <summary>Where the paddock starts, from the garage doors, before the pit building (a &lt; 0): it stands beside it.</summary>
+        public float? Front { get; init; }
+        /// <summary>The first so many buildings on the near side of the walkway, looking at the others across it (Bahrain's).</summary>
+        public int Facing { get; init; }
+        public float FacingRow { get; init; }
+        /// <summary>Flight cases behind the garages, not by the buildings.</summary>
+        public bool CasesByGarages { get; init; }
+        /// <summary>Beds of palms along the middle of the walkway.</summary>
+        public Vector2[] Islands { get; init; } = Array.Empty<Vector2>();
+        /// <summary>Everything stands on a deck level with the pits, on columns where the ground falls away (Spa's).</summary>
+        public bool Deck { get; init; }
+        /// <summary>The trucks parked under the edge of the deck: the first one and the step along it.</summary>
+        public Vector3? TrucksBelow { get; init; }
+        /// <summary>Stairs down from the deck: where they leave it.</summary>
+        public Vector2? Stairs { get; init; }
+        /// <summary>Paved ground outside the fence, in (a, d): service roads, the television compound.</summary>
+        public Rect2[] Yards { get; init; } = Array.Empty<Rect2>();
     }
+
+    private float GateAt => _site.GateFirst ? _site.WalkStart : _site.Gate;
 
     /// <summary>Overseas nothing comes by road: flight cases behind the garages instead of trucks, and a narrower paddock.</summary>
     private readonly bool _flyaway;
@@ -144,12 +165,80 @@ public sealed partial class Paddock : Node3D
             }) { PenByGarages = true, Designs = new[] { "villa_a", "villa_b" }, Marina = new Rect2(first + 16f, back + 2.3f, last + 9.4f - first - 16f, 15f) };
     }
 
+    /// <summary>
+    /// Spa's upper paddock, stretched from the pits towards the chicane on columns: walkway and hospitality level with
+    /// the garages, the trucks parked below its edge and the stairs between the two. Television and services stay on
+    /// the ground outside the gate.
+    /// </summary>
+    private Site DeckSite()
+    {
+        const float pitch = 3.62f, first = -46f, left = -49.6f, edge = 11.6f, front = 0.9f;
+        float last = first + pitch * (Teams.All.Count - 1);
+        return new Site(Row(first, pitch), left, -2.2f, new(last + 3.6f, WalkFrom - 0.95f), new(last + 6.4f, 9.4f), new(-56.5f, 8f), 12.2f, new(3.2f, 9.9f),
+            new(-62.8f, 5.0f), new(-59.9f, 4.6f), new(-62.6f, 10.6f), new Vector2[]
+            {
+                new(left, front), new(left, WalkFrom - 0.45f), new(left, WalkTo + 0.45f), new(left, edge), new(1f, edge), new(6f, 10.2f), new(12f, 9.1f), new(18f, 7.8f),
+                new(_length + 0.6f, BackWall + 0.4f), new(_length + 0.6f, BackWall),
+            }) { PenByGarages = true, Designs = new[] { "cabin_a", "cabin_b" }, GateFirst = true, Front = front, Deck = true, TrucksBelow = new(-45.2f, 14.2f, 2.15f), Stairs = new(-18.6f, edge + 0.42f),
+                Yards = new Rect2[] { new(-66f, 1.6f, 16.2f, 13f), new(-46.6f, edge + 0.1f, 25.4f, 5.4f) } };
+    }
+
+    /// <summary>
+    /// Bahrain's: the infield comes right up to the pits, so the permanent team buildings stand beside them, in two
+    /// rows across a wide walkway with beds of tall palms and fairy lights along its middle.
+    /// </summary>
+    private Site OasisSite()
+    {
+        const float pitch = 3.62f, left = -30.6f, front = 0.7f, near = 2.55f;
+        const int facing = 6;
+        var homes = Enumerable.Range(0, Teams.All.Count).Select(k => k < facing ? -28.4f + k * pitch : -26.8f + (k - facing) * pitch).ToArray();
+        return new Site(homes, left, -7.4f, new(-6.6f, near + 0.4f), new(-19f, 20.5f), new(-17.4f, 26.3f), 23.3f, new(-22.6f, 24.6f),
+            new(-22.6f, 16.3f), new(-20.1f, 16.2f), new(-15.2f, 16.3f), new Vector2[]
+            {
+                new(left, front), new(left, WalkFrom - 0.45f), new(left, WalkTo + 0.45f), new(left, 14f), new(-28f, 15.4f), new(-25f, 18.4f), new(-24.2f, 28.6f), new(-13.6f, 28.6f),
+                new(-13.2f, 16.8f), new(-10.2f, 14.2f), new(-7.4f, 12f), new(-5f, 9.8f), new(_length + 1.4f, 9.8f), new(_length + 1.4f, BackWall),
+            }) { PenByGarages = true, Designs = new[] { "villa_a", "villa_b" }, GateFirst = true, Front = front, Facing = facing, FacingRow = near, CasesByGarages = true,
+                Islands = Enumerable.Range(0, 6).Select(k => new Vector2(-27.6f + k * 3.7f, (WalkFrom + WalkTo) / 2)).ToArray() };
+    }
+
+    /// <summary>
+    /// Austin's: temporary units in the narrow infield between the pits and the back of the last sector, under the tower;
+    /// television and services in a compound of their own beyond the track.
+    /// </summary>
+    private Site InfieldSite()
+    {
+        const float pitch = 3.62f, first = -0.9f, left = -12.4f;
+        float last = first + pitch * (Teams.All.Count - 1), back = HomeRow + 1.75f, end = last + 2.4f;
+        return new Site(Row(first, pitch), left, end, new(-7.2f, WalkFrom - 0.95f), new(-7.2f, HomeRow - 0.2f), new(-42.5f, 7.6f), 11.8f, new(-38.6f, 11.6f),
+            new(-49f, 5.0f), new(-46.2f, 4.6f), new(-48.6f, 10.6f), new Vector2[]
+            {
+                new(left, BackWall), new(left, WalkFrom - 0.45f), new(left, WalkTo + 0.45f), new(left, back), new(end, back), new(end, BackWall),
+            }) { PenByGarages = true, Designs = new[] { "cabin_b", "cabin_a" }, GateFirst = true, Yards = new Rect2[] { new(-52.4f, 1.6f, 15.6f, 12.6f) } };
+    }
+
+    /// <summary>
+    /// Interlagos's, the tightest of all: a lane hardly wider than a truck between the garages and the hospitality units,
+    /// closed at its far end, where the last teams are; the rest squeezed in behind.
+    /// </summary>
+    private Site LaneSite()
+    {
+        const float pitch = 3.62f, left = -11.6f;
+        float first = 3.0f, last = first + pitch * (Teams.All.Count - 1), end = last + 2.2f, back = HomeRow + 3.6f;
+        return new Site(Row(first, pitch), left, end, new(-5.6f, WalkFrom - 0.95f), new(-5.4f, HomeRow - 0.1f), new(last - 14f, back + 1.6f), back + 5.0f, new(last - 9.4f, back + 1.4f),
+            new(first + 2.0f, back + 0.4f), new(first + 5.0f, back + 0.4f), new(first + 9.6f, back + 1.4f), new Vector2[]
+            {
+                new(left, BackWall), new(left, WalkFrom - 0.45f), new(left, WalkTo + 0.45f), new(left, HomeRow + 2.2f), new(first - 2.4f, HomeRow + 2.2f), new(first - 0.4f, back + 3.8f), new(last - 18f, back + 6f), new(last - 7f, back + 6f),
+                new(last - 5f, HomeRow + 1.8f), new(end, HomeRow + 1.8f), new(end, BackWall),
+            }) { PenByGarages = true, Designs = new[] { "cabin_a", "cabin_b" }, GateFirst = true };
+    }
+
     /// <summary>Across a hall (make_paddock.py hall(): 33.4 x 32 m), along the walkway and from the pit building's back wall.</summary>
     private const float HallWidth = 33.4f * S, HallDepth = 32f * S;
 
     private bool InHall(float a) => _site.Halls.Any(h => Mathf.Abs(a - h) < HallWidth / 2);
 
-    private static readonly HashSet<string> Circuits = new() { "barcelona-circuit", "silverstone-circuit", "austria-circuit", "madring-circuit", "melbourne-circuit", "yasmarina-circuit" };
+    private static readonly HashSet<string> Circuits = new() { "barcelona-circuit", "silverstone-circuit", "austria-circuit", "madring-circuit", "melbourne-circuit", "yasmarina-circuit",
+        "spa-circuit", "bahrain-circuit", "austin-circuit", "brasil-circuit" };
 
     /// <summary>Circuits that have it.</summary>
     public static bool Has(TrackDefinition def) => Circuits.Contains(def.Id) && ResourceLoader.Exists(Dir + "motorhome_a.glb");
@@ -181,38 +270,72 @@ public sealed partial class Paddock : Node3D
         if (_away.Dot(doors[0].Facing) > 0) _away = -_away;
         _signs.Begin(Mesh.PrimitiveType.Triangles);
 
-        BackWall = TrackBuilder.PitDepth;
+        // (The kit's garages have no building behind: only their own back wall.)
+        BackWall = TrackBuilder.PitDepth > 0 ? TrackBuilder.PitDepth : 3.15f;
         TruckRow = BackWall + 2.9f;
-        _flyaway = layout.Def.Id is "melbourne-circuit" or "yasmarina-circuit";
-        WalkFrom = BackWall + (_flyaway ? 2.0f : 5.25f);
-        WalkTo = WalkFrom + (_flyaway ? 2.5f : 2.9f);
+        _doorsRise = doors.Max(o => o.Foot.Y) - doors.Min(o => o.Foot.Y) > 0.5f;
+        _flyaway = layout.Def.Id is "melbourne-circuit" or "yasmarina-circuit" or "spa-circuit" or "bahrain-circuit" or "austin-circuit" or "brasil-circuit";
+        (WalkFrom, float width) = layout.Def.Id switch
+        {
+            "spa-circuit" => (3.2f, 2.5f),
+            "bahrain-circuit" => (4.8f, 5.2f),
+            "austin-circuit" => (BackWall + 1.9f, 2.4f),
+            "brasil-circuit" => (BackWall + 1.9f, 1.75f),
+            _ => (BackWall + (_flyaway ? 2.0f : 5.25f), _flyaway ? 2.5f : 2.9f),
+        };
+        WalkTo = WalkFrom + width;
         HomeRow = WalkTo + (_flyaway ? 1.7f : 1.95f);
-        _site = layout.Def.Id switch { "barcelona-circuit" => BarcelonaSite(), "madring-circuit" => IfemaSite(), "melbourne-circuit" => LakeSite(), "yasmarina-circuit" => MarinaSite(), _ => OpenSite() };
+        _site = layout.Def.Id switch
+        {
+            "barcelona-circuit" => BarcelonaSite(), "madring-circuit" => IfemaSite(), "melbourne-circuit" => LakeSite(), "yasmarina-circuit" => MarinaSite(),
+            "spa-circuit" => DeckSite(), "bahrain-circuit" => OasisSite(), "austin-circuit" => InfieldSite(), "brasil-circuit" => LaneSite(), _ => OpenSite(),
+        };
+        // The whole of it, back along the building where it starts beside it.
+        _ground = _site.Front is { } ahead ? _site.Fence.Concat(new Vector2[] { new(-1.7f, BackWall), new(-1.7f, ahead) }).ToArray() : _site.Fence;
+        if (_site.Deck) _deck = Geometry2D.OffsetPolygon(_ground, 0.12f) is { Count: > 0 } grown ? grown[0] : _ground;
         _teams = PitBoxes.TeamsInOrder(layout.Def.Id);
         var outline = _site.Fence;
         AddPavement(outline);
         AddFence(outline);
+        AddDeck();
         AddTeams();
         AddHalls();
         AddWaterside();
+        AddIslands();
         AddPress();
         AddServices();
         AddGate();
         AddWalkers();
         Flush();
         for (float a = outline.Min(o => o.X) + 1.7f; a < outline.Max(o => o.X); a += 3.5f)
-            for (float d = BackWall + 2; d < outline.Max(o => o.Y); d += 3.5f)
-                if (Geometry2D.IsPointInPolygon(new Vector2(a, d), outline)) Occupied.Add((At(a, d), 3.5f, 0));
+            for (float d = (_site.Front ?? BackWall) + 2; d < outline.Max(o => o.Y); d += 3.5f)
+                if (Geometry2D.IsPointInPolygon(new Vector2(a, d), _ground)) Occupied.Add((At(a, d), 3.5f, 0));
+        foreach (var yard in _site.Yards)
+            for (float a = yard.Position.X + 1; a < yard.End.X + 1; a += 3.5f)
+                for (float d = yard.Position.Y + 1; d < yard.End.Y + 1; d += 3.5f) Occupied.Add((At(a, d), 3.5f, 0));
     }
+
+    private readonly Vector2[] _ground;
+    private readonly Vector2[]? _deck;
+    private readonly bool _doorsRise;
 
     // ---------------------------------------------------------------- placing
 
     /// <summary>The ground, with the bank that carries the pit building where it stands above the terrain (see TrackBuilder.BuildFoundations).</summary>
     private float Height(Vector3 p)
     {
-        float terrain = _layout.TerrainHeight(p.X, p.Z);
-        float outside = (p - _origin).Dot(_away) - BackWall;
-        return Mathf.Max(terrain, Mathf.Lerp(_origin.Y, terrain, Mathf.SmoothStep(0, 4.4f, outside)));
+        float a = (p - _origin).Dot(_along), outside = (p - _origin).Dot(_away) - BackWall;
+        if (_deck != null && Geometry2D.IsPointInPolygon(new Vector2(a, outside + BackWall), _deck)) return _origin.Y;
+        float terrain = _layout.TerrainHeight(p.X, p.Z), level = _origin.Y;
+        if (_deck != null) return terrain;
+        if (_doorsRise)
+        {
+            var doors = TrackBuilder.PitDoors;                           // the pits climb with their straight (Austin)
+            float at = Mathf.Clamp(a / _length, 0, 1) * (doors.Count - 1);
+            int k = Mathf.Min((int)at, doors.Count - 2);
+            level = Mathf.Lerp(doors[k].Foot.Y, doors[k + 1].Foot.Y, at - k);
+        }
+        return Mathf.Max(terrain, Mathf.Lerp(level, terrain, Mathf.SmoothStep(0, 4.4f, outside)));
     }
 
     private Vector3 At(float a, float d)
@@ -328,11 +451,12 @@ public sealed partial class Paddock : Node3D
         for (int k = 0; k < na; k++)
         {
             float aa = Mathf.Lerp(a0, a1, (float)k / na), ab = Mathf.Lerp(a0, a1, (float)(k + 1) / na);
-            float fa = Far(aa), fb = Far(ab);
-            int nd = Mathf.CeilToInt((Mathf.Max(fa, fb) - BackWall) / 0.8f);
+            float fa = Far(aa), fb = Far(ab), from = (aa + ab) / 2 < -1.3f ? _site.Front ?? BackWall : BackWall;
+            int nd = Mathf.CeilToInt((Mathf.Max(fa, fb) - from) / 0.8f);
             for (int j = 0; j < nd; j++)
-                Quad(aa, ab, Mathf.Lerp(BackWall, fa, (float)j / nd), Mathf.Lerp(BackWall, fa, (float)(j + 1) / nd),
-                    Mathf.Lerp(BackWall, fb, (float)j / nd), Mathf.Lerp(BackWall, fb, (float)(j + 1) / nd), InHall((aa + ab) / 2) && Mathf.Lerp(BackWall, fa, (j + 0.5f) / nd) < BackWall + 0.2f + HallDepth ? floor : asphalt, 0);
+                Quad(aa, ab, Mathf.Lerp(from, fa, (float)j / nd), Mathf.Lerp(from, fa, (float)(j + 1) / nd),
+                    Mathf.Lerp(from, fb, (float)j / nd), Mathf.Lerp(from, fb, (float)(j + 1) / nd), InHall((aa + ab) / 2) && Mathf.Lerp(BackWall, fa, (j + 0.5f) / nd) < BackWall + 0.2f + HallDepth ? floor : asphalt, 0);
+            if (_site.Front != null && (aa < _site.WalkStart || ab > _site.Gate + 0.4f)) continue;
             // The walkway, paler, between two painted lines.
             for (float d = WalkFrom; d < WalkTo - 0.1f && Mathf.Min(fa, fb) > WalkTo; d += (WalkTo - WalkFrom) / 4)
                 Quad(aa, ab, d, d + (WalkTo - WalkFrom) / 4, d, d + (WalkTo - WalkFrom) / 4, walk, 0.02f);
@@ -342,6 +466,17 @@ public sealed partial class Paddock : Node3D
         for (float a = _site.Gate; a < _site.Gate + _site.Walk + 1f; a += 0.8f)
             for (int j = 0; j < 3 && _site.Walk > 0; j++)
                 Quad(a, a + 0.8f, WalkFrom + 0.25f + j * 0.667f, WalkFrom + 0.25f + (j + 1) * 0.667f, WalkFrom + 0.25f + j * 0.667f, WalkFrom + 0.25f + (j + 1) * 0.667f, walk, 0);
+        foreach (var yard in _site.Yards)
+        {
+            int ka = Mathf.CeilToInt(yard.Size.X / 0.8f), kd = Mathf.CeilToInt(yard.Size.Y / 0.8f);
+            for (int i = 0; i < ka; i++)
+                for (int j = 0; j < kd; j++)
+                {
+                    float aa = yard.Position.X + yard.Size.X * i / ka, ab = yard.Position.X + yard.Size.X * (i + 1) / ka;
+                    float da = yard.Position.Y + yard.Size.Y * j / kd, db = yard.Position.Y + yard.Size.Y * (j + 1) / kd;
+                    Quad(aa, ab, da, db, da, db, asphalt, 0);
+                }
+        }
         AddChild(new MeshInstance3D
         {
             Name = "Pavement", Mesh = st.Commit(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -353,11 +488,11 @@ public sealed partial class Paddock : Node3D
     {
         // Round the back, and along the front where the paddock reaches past the ends of the pit building.
         var (first, last) = (outline[0], outline[^1]);
-        if (first.X < -3) FenceLine(first, new Vector2(-1.6f, BackWall));
+        if (first.X < -3) FenceLine(first, new Vector2(-1.6f, _site.Front ?? BackWall));
         if (last.X > _length + 4) FenceLine(new Vector2(_length + 1.6f, BackWall), last);
         for (int k = 0; k + 1 < outline.Length; k++)
         {
-            if (k == outline.Length - 3) continue;                       // the turnstiles
+            if (k == (_site.GateFirst ? 1 : outline.Length - 3)) continue;                       // the turnstiles
             if (_site.Boardwalk && k == 3) continue;                     // the terraces are open to the lake
             FenceLine(outline[k], outline[k + 1]);
         }
@@ -374,6 +509,102 @@ public sealed partial class Paddock : Node3D
             var z = x.Cross(Vector3.Up).Normalized();
             Put("fence", new Transform3D(new Basis(x * S, Vector3.Up * S, z * S), (from + to) / 2));
         }
+    }
+
+    /// <summary>What carries the deck: its edge beam and the columns, a wall towards the pit lane, the trucks below and the stairs.</summary>
+    private void AddDeck()
+    {
+        if (!_site.Deck) return;
+        float top = _origin.Y + 0.07f;
+        float Ground(Vector2 q) { var p = _origin + _along * q.X + _away * q.Y; return _layout.TerrainHeight(p.X, p.Z); }
+        Vector3 On(Vector2 q, float y) { var p = _origin + _along * q.X + _away * q.Y; p.Y = y; return p; }
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        void Face(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 normal, Color c)
+        {
+            // Clockwise from outside, as the engine wants them.
+            bool flip = (p1 - p0).Cross(p2 - p0).Dot(normal) > 0;
+            var q = new[] { p0, p1, p2, p3 };
+            foreach (int k in flip ? new[] { 0, 2, 1, 0, 3, 2 } : new[] { 0, 1, 2, 0, 2, 3 })
+            {
+                st.SetNormal(normal);
+                st.SetColor(c);
+                st.AddVertex(q[k]);
+            }
+        }
+        void Block(Vector2 q, float ha, float hd, float y0, float y1, Color c)
+        {
+            Vector3 P(float a, float d, float y) => On(q + new Vector2(a * ha, d * hd), y);
+            Face(P(-1, -1, y0), P(1, -1, y0), P(1, -1, y1), P(-1, -1, y1), -_away, c);
+            Face(P(-1, 1, y0), P(1, 1, y0), P(1, 1, y1), P(-1, 1, y1), _away, c);
+            Face(P(-1, -1, y0), P(-1, 1, y0), P(-1, 1, y1), P(-1, -1, y1), -_along, c);
+            Face(P(1, -1, y0), P(1, 1, y0), P(1, 1, y1), P(1, -1, y1), _along, c);
+            Face(P(-1, -1, y1), P(1, -1, y1), P(1, 1, y1), P(-1, 1, y1), Vector3.Up, c);
+        }
+        var concrete = new Color("#b4b3ae");
+        var shade = new Color("#77777a");
+        var steel = new Color("#8d9298");
+        const float beam = 0.42f;
+        var rim = _site.Fence;
+        // The beam round it; a retaining wall down to the ground on the pit lane's side.
+        for (int k = 0; k < rim.Length; k++)
+        {
+            var (p, q) = k + 1 < rim.Length ? (rim[k], rim[k + 1]) : (new Vector2(-1.7f, rim[0].Y), rim[0]);
+            if (p.X > _length && q.X > _length) continue;
+            var side = q - p;
+            var normal = (_along * -side.Y + _away * side.X).Normalized();
+            int steps = Mathf.Max(1, Mathf.CeilToInt(side.Length() / 1.2f));
+            for (int j = 0; j < steps; j++)
+            {
+                var u = p.Lerp(q, (float)j / steps); var v = p.Lerp(q, (j + 1f) / steps);
+                bool wall = k + 1 == rim.Length;
+                float yu = wall ? Mathf.Min(top - beam, Ground(u) - 0.3f) : top - beam, yv = wall ? Mathf.Min(top - beam, Ground(v) - 0.3f) : top - beam;
+                Face(On(u, yu), On(v, yv), On(v, top + 0.03f), On(u, top + 0.03f), normal, concrete);
+            }
+        }
+        // Its underside, and the columns wherever there is height for them.
+        for (float a = rim[0].X; a < 1f; a += 2f)
+            Face(On(new(a, rim[0].Y), top - beam), On(new(Mathf.Min(a + 2, 1), rim[0].Y), top - beam), On(new(Mathf.Min(a + 2, 1), 11.6f), top - beam), On(new(a, 11.6f), top - beam), Vector3.Down, shade);
+        for (float a = rim[0].X + 0.4f; a < 1.2f; a += 3.22f)
+            foreach (float d in new[] { 4.6f, 8.2f, 11.35f })
+                if (Ground(new(a, d)) is var y && y < top - beam - 0.3f && (a < -1.4f || d > BackWall)) Block(new(a, d), 0.17f, 0.17f, y - 0.4f, top - beam, concrete);
+        foreach (var q in new Vector2[] { new(4f, 10.5f), new(8f, 9.6f), new(12f, 8.9f), new(16f, 8.0f) })
+            Block(q, 0.17f, 0.17f, Ground(q) - 0.4f, top - beam, concrete);
+
+        if (_site.TrucksBelow is { } park)
+            for (int k = 0; k < _teams.Count; k++)
+            {
+                float a = park.X + park.Z * k;
+                if (!Free(a, park.Y, 0.5f, 2.3f)) continue;
+                var truck = Lying(At(a, park.Y), _away);
+                var tint = new Color(_teams[k].Color);
+                int sign = Teams.All.ToList().IndexOf(_teams[k]);
+                Put("truck", truck, tint);
+                Sign(truck, sign, new Vector3(0, 4.07f, -1.9f), Vector3.Forward, Vector3.Left, 9.2f);
+                foreach (float s in new[] { -1f, 1f }) Sign(truck, sign, new Vector3(s * 1.295f, 2.75f, -1.9f), Vector3.Forward * s, Vector3.Up, 8.6f);
+            }
+        if (_site.Stairs is { } head)
+        {
+            // Along the edge of the deck, with a landing at the top.
+            const float rise = 0.125f, tread = 0.2f, wide = 0.42f;
+            Block(head + new Vector2(-0.5f, 0), 0.5f, wide, top - 0.12f, top, steel);
+            var at = head;
+            float y = top;
+            for (int k = 0; k < 60 && y - rise > Ground(at) + 0.05f; k++)
+            {
+                y -= rise;
+                Block(at + new Vector2(tread / 2, 0), tread / 2 + 0.02f, wide, y - 0.1f, y, steel);
+                foreach (float s in new[] { -1f, 1f }) Block(at + new Vector2(tread / 2, s * wide), tread / 2 + 0.01f, 0.02f, y + 0.30f, y + 0.36f + rise, shade);
+                if (k % 5 == 2) foreach (float s in new[] { -1f, 1f }) Block(at + new Vector2(tread / 2, s * wide), 0.02f, 0.02f, k % 10 == 2 ? Ground(at) : y, y + 0.36f, shade);
+                if (k % 6 == 3) Person(On(at + new Vector2(tread / 2, k % 12 == 3 ? 0.14f : -0.14f), y), k % 12 == 3 ? _along : -_along, "fan_standing", Guest(), 0.2f);
+                at.X += tread;
+            }
+        }
+        AddChild(new MeshInstance3D
+        {
+            Name = "Deck", Mesh = st.Commit(),
+            MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f },
+        });
     }
 
     // ---------------------------------------------------------------- the teams
@@ -398,7 +629,7 @@ public sealed partial class Paddock : Node3D
         {
             tight = true;
             room = 3.2f;
-            for (int k = 0; k < places.Length; k++) places[k] = _site.Homes[k];
+            for (int k = 0; k < places.Length && !_site.CasesByGarages; k++) places[k] = _site.Homes[k];
         }
         for (int k = 0; k < Teams.All.Count; k++)
         {
@@ -408,7 +639,8 @@ public sealed partial class Paddock : Node3D
             float a = tight ? places[k] : Mathf.Clamp(places[k], 1.3f, _length - 0.4f);
             // Two trucks with the tyres between them, or one with the tyres beside it.
             float spacing = tight ? room / 2 - 0.35f : 1.45f;
-            if (_flyaway) Put("freight", Lying(At(a - 0.75f, WalkFrom - 1.05f), _away), tint);
+            float cases = _site.CasesByGarages ? BackWall + 1.15f : WalkFrom - 0.9f;
+            if (_flyaway) Put("freight", Lying(At(a - 0.75f, cases - 0.15f), _away), tint);
             foreach (float side in _flyaway ? Array.Empty<float>() : tight ? new[] { -1f } : new[] { -1f, 1f })
             {
                 float ta = a + side * spacing;
@@ -419,18 +651,19 @@ public sealed partial class Paddock : Node3D
                 foreach (float s in new[] { -1f, 1f }) Sign(truck, sign, new Vector3(s * 1.295f, 2.75f, -1.9f), Vector3.Forward * s, Vector3.Up, 8.6f);
             }
             float gap = tight ? a + 0.5f : a;
-            foreach (float d in _flyaway ? new[] { WalkFrom - 0.9f } : new[] { TruckRow - 1.9f, TruckRow - 0.6f })
+            foreach (float d in _flyaway ? new[] { cases } : new[] { TruckRow - 1.9f, TruckRow - 0.6f })
                 Put("tyre_rack", Lying(At(gap + ((float)_rng.NextDouble() - 0.5f) * 0.2f, d), _away));
             for (int m = 0; m < 2; m++)
-                Person(At(gap + (m - 0.5f) * 0.7f, (_flyaway ? WalkFrom - 0.35f : TruckRow + 0.5f) + (float)_rng.NextDouble() * (_flyaway ? 0.3f : 1.2f)), m == 0 ? toTrack : _away, m == 0 ? "crew_work" : "crew_stand", tint, 1.2f);
+                Person(At(gap + (m - 0.5f) * 0.7f, (_flyaway ? cases + 0.55f : TruckRow + 0.5f) + (float)_rng.NextDouble() * (_flyaway ? 0.3f : 1.2f)), m == 0 ? toTrack : _away, m == 0 ? "crew_work" : "crew_stand", tint, 1.2f);
             // Every other team, a table under its parasol on the edge of the walkway.
-            if (k % 2 == 0) Put("table_set", Lying(At(gap, WalkFrom + 0.25f), toTrack), tint);
+            if (k % 2 == 0 && !_site.CasesByGarages) Put("table_set", Lying(At(gap, WalkFrom + 0.25f), toTrack), tint);
 
             // Its motorhome across the walkway.
-            float h = _site.Homes[k];
-            if (!Free(h, HomeRow, (_flyaway ? 1.7f : HomePitch / 2 - 0.1f), _flyaway ? 1.6f : 1.8f)) { GD.Print($"[paddock] no room for {team.Id}"); continue; }
+            float h = _site.Homes[k], row = k < _site.Facing ? _site.FacingRow : HomeRow;
+            toTrack = k < _site.Facing ? _away : -_away;                 // its front
+            if (!Free(h, row, (_flyaway ? 1.7f : HomePitch / 2 - 0.1f), _flyaway ? 1.6f : 1.8f)) { GD.Print($"[paddock] no room for {team.Id}"); continue; }
             string design = designs[k % designs.Length];
-            var home = Upright(h, HomeRow, toTrack, _flyaway ? 4.3f : 5.2f);
+            var home = Upright(h, row, toTrack, _flyaway ? 4.3f : 5.2f);
             Put(design, home, tint);
             Occupied.Add((home.Origin, _flyaway ? 3.4f : 3.7f, (_flyaway ? 7.5f : 10.5f) * S));
             if (_flyaway)
@@ -444,9 +677,9 @@ public sealed partial class Paddock : Node3D
                 for (int g = 0; g < 3 && design != "cabin_a"; g++)
                 {
                     bool front = (g + k / 2) % 2 == 0;
-                    Person(home * new Vector3(villa ? (g - 1) * 1.7f - 0.6f : 1.0f + g * 0.9f, villa ? 6.7f : 3.2f, front ? 2.7f : -3.5f), front ? toTrack : _away, "fan_standing", g == 0 ? tint : Guest(), 1.0f);
+                    Person(home * new Vector3(villa ? (g - 1) * 1.7f - 0.6f : 1.0f + g * 0.9f, villa ? 6.7f : 3.2f, front ? 2.7f : -3.5f), front ? toTrack : -toTrack, "fan_standing", g == 0 ? tint : Guest(), 1.0f);
                 }
-                if (k + 1 < _teams.Count) Put("planter", Lying(At((h + _site.Homes[k + 1]) / 2, WalkTo + 0.1f), toTrack));
+                if (k + 1 < _teams.Count && k + 1 != _site.Facing) Put("planter", Lying(At((h + _site.Homes[k + 1]) / 2, k < _site.Facing ? WalkFrom - 0.1f : WalkTo + 0.1f), toTrack));
                 continue;
             }
             Sign(home, sign, new Vector3(0, design == "motorhome_b" ? 4.05f : 3.98f, design switch { "motorhome_a" => 4.26f, "motorhome_b" => 4.22f, _ => 4.56f }), Vector3.Right, Vector3.Up, 8.6f);
@@ -461,6 +694,18 @@ public sealed partial class Paddock : Node3D
             for (int g = 0; g < 3; g++)
                 Person(home * new Vector3(design == "motorhome_c" ? (g - 1) * 3.4f + (g == 1 ? 2.6f : 0) : (g - 1) * 2.6f + 1.2f, terrace, 3.3f), toTrack, "fan_standing", g == 0 ? tint : Guest(), 1.2f);
             if (k + 1 < _teams.Count && _site.Homes[k + 1] - h < HomePitch + 0.1f) Put("planter", Lying(At(h + HomePitch / 2, WalkTo + 0.1f), toTrack));
+        }
+    }
+
+    private void AddIslands()
+    {
+        foreach (var bed in _site.Islands)
+        {
+            var island = Upright(bed.X, bed.Y, _along, 0);
+            Put("palm_island", island);
+            Occupied.Add((island.Origin, 2.4f, 11f * S));
+            foreach (float s in new[] { -1f, 1f })
+                if (_rng.NextDouble() < 0.75) Person(At(bed.X + s * 0.4f, bed.Y + s * 1.42f), s * -_along, "fan_standing", Guest(), 1.4f);
         }
     }
 
@@ -667,13 +912,14 @@ public sealed partial class Paddock : Node3D
 
     private void AddGate()
     {
-        float a = _site.Gate, d = (WalkFrom + WalkTo) / 2;
-        var gate = Upright(a, d, _along, 0);
+        float a = GateAt, d = (WalkFrom + WalkTo) / 2, s1 = _site.GateFirst ? -1 : 1;
+        var outwards = _along * s1;
+        var gate = Upright(a, d, outwards, 0);
         Put("gate", gate);
         Sign(gate, SignPaddock, new Vector3(0, 4.35f, 1.67f), Vector3.Right, Vector3.Up, 8.8f);
         Sign(gate, SignPaddock, new Vector3(0, 4.35f, -1.67f), Vector3.Left, Vector3.Up, 8.8f);
-        foreach (float s in new[] { -1f, 1f }) Person(At(a + 0.6f, d + s * 1.1f), _along, "marshal_standing", new Color("#e8a100"), 0.4f);
-        for (int k = 0; k < 4; k++) Person(At(a + 1.5f + k * 0.35f, d - 0.6f + (k % 2) * 0.7f), -_along, "fan_standing", Guest(), 0.4f);
+        foreach (float s in new[] { -1f, 1f }) Person(At(a + s1 * 0.6f, d + s * 1.1f), outwards, "marshal_standing", new Color("#e8a100"), 0.4f);
+        for (int k = 0; k < 4; k++) Person(At(a + s1 * (1.5f + k * 0.35f), d - 0.6f + (k % 2) * 0.7f), -outwards, "fan_standing", Guest(), 0.4f);
     }
 
     // ---------------------------------------------------------------- people on the move
@@ -696,7 +942,9 @@ public sealed partial class Paddock : Node3D
         for (int k = 0; k < count; k++)
         {
             bool back = k % 2 == 1;
-            _walkers.Add(new Walker(Mathf.Lerp(WalkFrom + 0.9f, WalkTo - 0.55f, (float)_rng.NextDouble()), (back ? -1 : 1) * (0.42f + 0.25f * (float)_rng.NextDouble()),
+            float lane = Mathf.Lerp(WalkFrom + (_site.Islands.Length > 0 ? 0.3f : WalkTo - WalkFrom < 2 ? 0.5f : 0.9f), WalkTo - (_site.Islands.Length > 0 ? 0.3f : 0.55f), (float)_rng.NextDouble());
+            if (_site.Islands.Length > 0) lane = k % 4 < 2 ? Mathf.Lerp(WalkFrom + 0.2f, WalkFrom + 1.15f, (float)_rng.NextDouble()) : Mathf.Lerp(WalkTo - 1.15f, WalkTo - 0.2f, (float)_rng.NextDouble());
+            _walkers.Add(new Walker(lane, (back ? -1 : 1) * (0.42f + 0.25f * (float)_rng.NextDouble()),
                 (k + (float)_rng.NextDouble() * 0.7f) * _walkLength * 2 / count, _rng.Next(64) / 64f));
             var shirt = (k % 3 == 0 ? new Color(Teams.All[_rng.Next(Teams.All.Count)].Color) : Guest()).SrgbToLinear();
             _walking.SetInstanceCustomData(k, new Color(shirt.R, shirt.G, shirt.B, _walkers[k].Look));

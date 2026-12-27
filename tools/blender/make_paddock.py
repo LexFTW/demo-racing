@@ -11,6 +11,7 @@ The paddock behind the pit building (src/Game/Paddock.cs places it), built proce
 - cabin_a/b, boardwalk, freight, barrier, arch : the races overseas, without trucks. Two-floor modular units (8.8 m
                    wide), Melbourne's deck over the lake, flight cases, and the fans' walk with its arch.
 - villa_a/b      : Yas Marina's permanent team villas, with a roof terrace; they look both ways.
+- palm_island    : Bahrain's beds of four palms with fairy lights along the walkway.
 - buggy, table, planter, medical_centre, ambulance, helipad, helicopter.
 
 Everything that takes the team's colour uses the material "Team" (white here): the game multiplies it by the
@@ -561,6 +562,7 @@ def cabin_a():
     door(b, CF)
     b.box((0, CF - 0.12, 3.95), (2 * CW, 0.24, 1.5), team)                     # sign band (sign at y -3.75)
     b.box((0, 0.4, 5.9), (2 * CW, CB - CF, 2.6), white)
+    b.box((0, 0.4, 3.9), (2 * CW - 0.06, CB - CF - 0.02, 1.5), white)            # the floor between them
     glazing(b, -4.1, 4.1, CF - 0.02, 5.0, 6.8, team, glass, 2.05)
     b.box((0, 0.1, 7.3), (2 * CW + 0.5, CB - CF + 1.2, 0.24), team)
     b.quad2([(-4.0, CB + 0.02, 0.5), (4.0, CB + 0.02, 0.5), (4.0, CB + 0.02, 2.8), (-4.0, CB + 0.02, 2.8)], glass)
@@ -581,6 +583,8 @@ def cabin_b():
     door(b, CF)
     b.box((0, CF - 0.12, 3.95), (2 * CW, 0.24, 1.5), team)                     # sign band (sign at y -3.75)
     b.box((-2.3, 0.5, 5.9), (4.2, CB - CF - 0.2, 3.0), team)
+    b.box((-2.3, 0.5, 3.8), (4.16, CB - CF - 0.24, 1.3), team)
+    b.box((0, CB - 0.12, 3.95), (2 * CW, 0.24, 1.5), team)                      # parapet behind the sign at the back
     b.quad2([(-4.0, CF - 0.02 + 0.2, 5.0), (-0.6, CF - 0.02 + 0.2, 5.0), (-0.6, CF - 0.02 + 0.2, 6.9), (-4.0, CF - 0.02 + 0.2, 6.9)], glass)
     b.quad2([(-0.18, -2.4, 4.9), (-0.18, 3.6, 4.9), (-0.18, 3.6, 6.9), (-0.18, -2.4, 6.9)], glass)
     b.box((-2.3, 0.5, 7.5), (4.6, CB - CF + 0.3, 0.22), white)
@@ -687,6 +691,45 @@ def villa_b(): villa("villa_b", True)
 
 # ---------------------------------------------------------------- dressing
 
+def palm_island():
+    """A bed of four tall palms with strings of lights between them and a bench round it (6 x 6 m; 11 m high)."""
+    b = Builder("palm_island")
+    trunk, leaf, dead, soil, stone = PAINT("PalmTrunk", (0.30, 0.20, 0.12)), PAINT("PalmLeaf", (0.10, 0.26, 0.08)), PAINT("PalmSkirt", (0.42, 0.32, 0.17)), PAINT("Lawn", (0.10, 0.24, 0.07)), WHITE()
+    bulb = material("FairyLight", (1.0, 0.82, 0.5), emit=(1.0, 0.72, 0.36), strength=3.0)
+    b.box((0, 0, 0.1), (6.0, 6.0, 0.8), stone)
+    b.box((0, 0, 0.12), (5.2, 5.2, 0.9), soil)
+    tops = []
+    for k, (x, y, h) in enumerate([(-1.7, -1.7, 8.6), (1.7, -1.6, 9.6), (1.6, 1.7, 8.2), (-1.6, 1.6, 9.2)]):
+        n = 5
+        for j in range(n):
+            z0, z1 = 0.5 + (h - 0.5) * j / n, 0.5 + (h - 0.5) * (j + 1) / n
+            b.ring(z0, z1, 0.27 - 0.018 * j, 0.21 - 0.018 * j, trunk, seg=6, cx=x, cy=y)
+        b.ring(h - 0.7, h + 0.1, 0.2, 0.42, dead, seg=6, cx=x, cy=y)
+        for j in range(9):
+            t = 2 * math.pi * (j + 0.37 * k) / 9
+            dx, dy = math.cos(t), math.sin(t)
+            up = 0.75 if j % 2 else 0.2
+            path = [(0, 0.0), (1.1, 0.55 * up + 0.35), (2.2, 0.35 * up + 0.15), (3.0, -0.75 + 0.5 * up)]
+            wide = [0.10, 0.42, 0.36, 0.05]
+            for i in range(3):
+                (r0, z0), (r1, z1) = path[i], path[i + 1]
+                for s in (-1, 1):                                     # two leaves of a V along the rib
+                    p = [(x + dx * r0, y + dy * r0, h + z0), (x + dx * r1, y + dy * r1, h + z1),
+                         (x + dx * r1 - s * dy * wide[i + 1], y + dy * r1 + s * dx * wide[i + 1], h + z1 - wide[i + 1] * 0.45),
+                         (x + dx * r0 - s * dy * wide[i], y + dy * r0 + s * dx * wide[i], h + z0 - wide[i] * 0.45)]
+                    b.quad2(p, leaf)
+        tops.append((x, y, h))
+        for j in range(16):                                           # wound round the trunk
+            t = j * 1.15
+            b.box((x + 0.27 * math.cos(t), y + 0.27 * math.sin(t), 0.9 + j * 0.26), (0.10, 0.10, 0.10), bulb, skip_bottom=False)
+    for k in range(4):
+        (x0, y0, _), (x1, y1, _) = tops[k], tops[(k + 1) % 4]
+        for j in range(1, 9):
+            u = j / 9
+            b.box((x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 4.9 - 1.0 * math.sin(math.pi * u)), (0.12, 0.12, 0.12), bulb, skip_bottom=False)
+    export("palm_island", [b.finish()])
+
+
 def buggy():
     b = Builder("buggy")
     white, dark, steel, rub = WHITE(), DARK(), STEEL(), RUBBER()
@@ -772,7 +815,7 @@ def helicopter():
 
 
 for make in (truck, tyre_rack, motorhome_a, motorhome_b, motorhome_c, media_centre, interview_pen, ob_truck, dish, mast, gate, fence, hall, expo_hall, padel,
-             cabin_a, cabin_b, boardwalk, freight, barrier, arch, villa_a, villa_b,
+             cabin_a, cabin_b, boardwalk, freight, barrier, arch, villa_a, villa_b, palm_island,
              buggy, table_set, planter, medical_centre, ambulance, helipad, helicopter):
     reset()
     make()
