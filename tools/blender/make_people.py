@@ -6,6 +6,8 @@ pose gives thousands of different-looking people in a MultiMesh.
 Everybody is in the style of the engineers on the pit wall (make_pitwall.py): square, with a cube head. Fans
 (fan_*), marshals (marshal_*, orange overalls with reflective bands) and the pit crew (crew_*): a radio headset, the torso in team kit and dark trousers. Poses: stand, work, gun (kneeling at the wheel with
 the gun), carry (holding a wheel, which the game takes from the F1 model) and lollipop.
+TV camera operators (cameraman_*, see make_tv_camera.py): film (both hands on the pan bars) and radio (one of them
+on the headset, listening to the director).
 Units: metres, Z up in Blender (exported +Y up), feet at Z=0, facing -Y in Blender (= +Z in glTF/Godot).
 """
 import bpy, bmesh, math, sys, os
@@ -107,9 +109,9 @@ def person(name, arms="down", marshal=False, build=1.0):
     return export_mesh(name, bm, mesh, obj)
 
 
-def crew(pose):
+def crew(pose, prefix="crew_"):
     """A pit crew member, built like the pit wall's engineers."""
-    name = "crew_" + pose
+    name = prefix + pose
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mesh = bpy.data.meshes.new(name)
     obj = bpy.data.objects.new(name, mesh)
@@ -147,6 +149,10 @@ def crew(pose):
             elbow, hand = sh + Vector((side * 0.15, -0.06, -0.22)), Vector((side * 0.44, -0.36, 1.00))
         elif pose == "work":
             elbow, hand = sh + Vector((side * 0.03, -0.02, -0.28)), sh + Vector((-side * 0.02, -0.34, -0.24))
+        elif pose == "film" or pose == "radio" and side < 0:      # the ends of the pan bars
+            elbow, hand = sh + Vector((side * 0.06, -0.08, -0.24)), Vector((side * 0.20, -0.36, 1.21))
+        elif pose == "radio":
+            elbow, hand = sh + Vector((0.14, -0.10, -0.20)), Vector((0.22, -0.06, hip + 0.68))
         elif pose == "lollipop" and side > 0:
             elbow, hand = sh + Vector((0.05, -0.18, -0.14)), sh + Vector((0.05, -0.46, -0.06))
         else:
@@ -211,4 +217,6 @@ for name, arms, marshal, build in [
     stats[name] = person(name, arms, marshal, build)
 for pose in ("stand", "work", "gun", "carry", "lollipop"):
     stats["crew_" + pose] = crew(pose)
+for pose in ("film", "radio"):
+    stats["cameraman_" + pose] = crew(pose, "cameraman_")
 print("STATS", stats)

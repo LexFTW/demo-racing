@@ -109,7 +109,7 @@ public static partial class TrackBuilder
         // LED flag panels beside the marshal posts, behind the barriers.
         TracksideSigns.AddFlagPanels(root, layout, posts);
         crowd.Build(root);
-        if (useBaked && manual == null) UseBakedScenery(root, layout);
+        if (useBaked && manual == null) UseBakedScenery(root, layout, structures, posts.Select(o => layout.PointAt(o.Arc, o.Side * o.Distance, raw: true)).ToList());
         _manual = false;
         GD.Print($"[track] {layout.Def.Id} built in {Time.GetTicksMsec() - started} ms");
         return root;
@@ -214,7 +214,7 @@ public static partial class TrackBuilder
     /// run first, so everything the race reads from them (camera blockers, sign and marshal places, the pit
     /// markers) stays as it was. Meshes the baked scene repeats are drawn as multimeshes again, as when generated.
     /// </summary>
-    private static void UseBakedScenery(Node3D root, TrackLayout layout)
+    private static void UseBakedScenery(Node3D root, TrackLayout layout, List<Structure> structures, List<Vector3> marshals)
     {
         string path = BakedPath(layout.Def.Id);
         if (!ResourceLoader.Exists(path)) return;
@@ -229,7 +229,141 @@ public static partial class TrackBuilder
         foreach (var mi in baked.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
             for (int k = 0; mi.Mesh != null && k < mi.Mesh.GetSurfaceCount(); k++)
                 if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName.StartsWith(PavementName) == true) mi.Mesh.SurfaceSetMaterial(k, Pavement());
+        AddTvCrews(root, layout, baked, structures, marshals);
         root.AddChild(Reinstance(baked));
+    }
+
+    /// <summary>
+    /// The kit's cameras placed in Blender give way to camera crews in the same places, looking the same way. One
+    /// that would stand inside something, on the barrier or with a building in front moves along the track to the
+    /// nearest free place behind the barrier.
+    /// </summary>
+    private static void AddTvCrews(Node3D root, TrackLayout layout, Node3D baked, List<Structure> structures, List<Vector3> marshals)
+    {
+        if (!TvCrews.Available) return;
+        var wanted = new List<(Vector3 Ground, float Yaw)>();
+        var kit = new List<MeshInstance3D>();
+        var things = new List<(Transform3D Inverse, Aabb Box, Vector3 At, float Reach, bool Barrier)>();
+        void Walk(Node n, Transform3D parent)
+        {
+            var t = n is Node3D n3 ? parent * n3.Transform : parent;
+            if (n is MeshInstance3D { Mesh: not null } mi)
+            {
+                string name = mi.Name;
+                var box = mi.Mesh.GetAabb();
+                if (name.StartsWith(TvCrews.KitName))
+                {
+                    // The model is off its origin and its lens looks along -Z.
+                    var ahead = -t.Basis.Z;
+                    wanted.Add((t * new Vector3(box.GetCenter().X, box.Position.Y, box.GetCenter().Z), Mathf.Atan2(ahead.X, ahead.Z)));
+                    kit.Add(mi);
+                }
+                else
+                {
+                    // Single objects; the ground, the road and the stands are meshes of the whole circuit.
+                    var world = t * box;
+                    if (world.Size.Y > 0.5f && Mathf.Max(world.Size.X, world.Size.Z) < 30f)
+                        things.Add((t.AffineInverse(), box, world.GetCenter(), new Vector2(world.Size.X, world.Size.Z).Length() / 2, name.Contains("tyre_wall") || name.Contains("Fence")
+                            // Monaco's guardrails, fences and lamps: thin, the lens sees past them.
+                            || _street && Mathf.Min(box.Size.X * t.Basis.X.Length(), box.Size.Z * t.Basis.Z.Length()) < 1.2f));
+                }
+            }
+            foreach (var c in n.GetChildren()) Walk(c, t);
+        }
+        Walk(baked, Transform3D.Identity);
+        foreach (var mi in kit) { mi.GetParent().RemoveChild(mi); mi.Free(); }
+        if (wanted.Count == 0) return;
+
+        const float foot = 0.75f;                                              // half the platform's diagonal
+        var spots = new List<(Vector3 Ground, float Yaw)>();
+        int Nearest(Vector3 at)
+        {
+            int best = 0;
+            for (int i = 1; i < layout.N; i++)
+                if (Flat(layout.Center[i], at) < Flat(layout.Center[best], at)) best = i;
+            return best;
+        }
+        static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
+        // Where the barrier runs on that side, at the bay nearest along the lap (NaN: none near).
+        float Barrier(float arc, float side)
+        {
+            float best = 2.5f, at = float.NaN;
+            foreach (var bay in WallBays)
+            {
+                float d = Mathf.Abs(Mathf.PosMod(bay.Arc - arc + layout.LapLength / 2, layout.LapLength) - layout.LapLength / 2);
+                if (bay.Side == side && d < best) { best = d; at = bay.Distance; }
+            }
+            return at;
+        }
+        bool Inside(Vector3 at, float margin, bool barriers)
+        {
+            foreach (var o in things)
+            {
+                if (o.Barrier && !barriers || Flat(o.At, at) > o.Reach + margin) continue;
+                var local = o.Inverse * at;
+                float scale = o.Inverse.Basis.X.Length();
+                if (o.Box.Grow(margin * scale).HasPoint(local)) return true;
+            }
+            return false;
+        }
+        bool Good(Vector3 at)
+        {
+            if (spots.Any(o => Flat(o.Ground, at) < 6f) || marshals.Any(o => Flat(o, at) < foot + 0.7f)) return false;
+            int i = Nearest(at);
+            float lateral = (at - layout.Center[i]).Dot(layout.Side[i]), side = lateral < 0 ? -1 : 1;
+            float wall = Barrier(layout.ArcAt(i), side);
+            if (Mathf.Abs(lateral) < (float.IsNaN(wall) ? RoadUnit(layout) * 0.5f + 1.2f : wall + 0.75f)) return false;
+            if (WallBays.Any(b => Flat(b.Frame.Origin, at) < foot + 0.25f)) return false;
+            if (structures.Any(o => Flat(o.Position, at) < o.Size * 0.55f + foot)) return false;
+            var middle = at with { Y = layout.TerrainHeight(at.X, at.Z) + 0.6f };
+            if (Inside(middle, foot * 0.8f, true)) return false;
+            // Nothing solid between the lens and the nearest bit of track.
+            var eye = middle + Vector3.Up * 0.5f;
+            var road = layout.Center[i] + Vector3.Up * 0.3f;
+            float length = Flat(eye, road);
+            for (float d = 0.8f; d < length - layout.HalfWidth; d += 0.5f)
+            {
+                var p = eye.Lerp(road, d / length);
+                if (layout.TerrainHeight(p.X, p.Z) > p.Y - 0.05f) return false;
+                if (structures.Any(o => Flat(o.Position, p) < o.Size * 0.5f && p.Y < o.Position.Y + o.Height + 1f) || Inside(p, 0.1f, false)) return false;
+            }
+            return true;
+        }
+        foreach (var (ground, yaw) in wanted)
+        {
+            // Monaco: the pavement is above the terrain, so only Blender's own height is right.
+            if (_street)
+            {
+                var eye = ground + Vector3.Up;
+                var road = layout.Center[Nearest(ground)] + Vector3.Up * 0.3f;
+                int steps = Mathf.CeilToInt(Flat(eye, road) / 0.4f);
+                if (!Enumerable.Range(2, Math.Max(0, steps - 2)).Any(k => Inside(eye.Lerp(road, (float)k / steps), 0.05f, false))) spots.Add((ground, yaw));
+                continue;
+            }
+            if (Good(ground)) { spots.Add((ground, yaw)); continue; }
+            int from = Nearest(ground);
+            float own = (ground - layout.Center[from]).Dot(layout.Side[from]) < 0 ? -1 : 1;
+            bool found = false;
+            foreach (float side in new[] { own, -own })
+            {
+                for (float along = 0; along < 34f && !found; along = along > 0 ? -along : 1.5f - along)
+                {
+                    float arc = Mathf.PosMod(layout.ArcAt(from) + along, layout.LapLength), wall = Barrier(arc, side);
+                    if (float.IsNaN(wall)) continue;
+                    for (float back = 1.1f; back < 3.6f && !found; back += 0.6f)
+                    {
+                        var at = layout.PointAt(arc, side * (wall + back), raw: true);
+                        at.Y = layout.TerrainHeight(at.X, at.Z);
+                        if (!Good(at)) continue;
+                        var ahead = layout.PointAt(arc, 0, raw: true) - at;
+                        spots.Add((at, Mathf.Atan2(ahead.X, ahead.Z)));
+                        found = true;
+                    }
+                }
+                if (found) break;
+            }
+        }
+        if (spots.Count > 0) root.AddChild(new TvCrews(layout, spots));
     }
 
     /// <summary>

@@ -68,6 +68,8 @@ public partial class RaceController : Node3D
     private bool _pausedForSetup;
     private StartLightsGantry? _startLights;
     private MarshalFlags? _marshalFlags;
+    private TvCrews? _tvCrews;
+    private readonly Dictionary<string, Vector3> _filmed = new();
 
     /// <summary>An accident being cleared: the marshals around the car, and when they take it away.</summary>
     private readonly Dictionary<string, RecoveryCrew> _incidents = new();
@@ -491,6 +493,7 @@ public partial class RaceController : Node3D
         _world = TrackBuilder.Build(layout);
         _startLights = _world.FindChild("StartLights", true, false) as StartLightsGantry;
         _marshalFlags = _world.FindChild("MarshalFlags", true, false) as MarshalFlags;
+        _tvCrews = _world.FindChild("TvCrews", true, false) as TvCrews;
         _flagPanels = _world.FindChild("FlagPanels", true, false) as FlagPanels;
         AddChild(_world);
         ApplyLighting(track.TimeOfDay, track.Biome);
@@ -702,6 +705,13 @@ public partial class RaceController : Node3D
         _audio.SetAmbience(ambience, carsOut > 0 ? kmhSum / carsOut : 0, carsOut, (float)delta);
         GameAudio.Doppler = _engine.Speed <= 1;
         foreach (var (id, view) in _views) view.Followed = id == _followedCarId;
+        if (_tvCrews != null)
+        {
+            _filmed.Clear();
+            foreach (var c in h2.Snapshot.Cars)
+                if (!c.Retired && !c.InGarage && !c.PitLane) _filmed[c.CarId] = _views[c.CarId].Position;
+            _tvCrews.Update(_filmed, _followedCarId, (float)delta);
+        }
         if (_camera.Mode == CameraMode.Onboard)
             _camera.FollowOnboard(followed.Root.GlobalTransform, followed.OnboardEye, (float)delta, followed.SpeedKmh, followed.Kerb, followed.Mistake != MistakeKind.None, _engine.IsRunning);
         else
