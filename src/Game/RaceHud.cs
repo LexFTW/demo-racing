@@ -59,7 +59,6 @@ public partial class RaceHud : CanvasLayer
     private Label _flagLabel = null!;
     private VBoxContainer _rowsBox = null!;
     private Control _towerList = null!;
-    private Button _panelsPill = null!;
     private bool _panelsHidden;
     private PanelContainer _raceControl = null!;
     private Label _raceControlText = null!;
@@ -69,15 +68,9 @@ public partial class RaceHud : CanvasLayer
     private Label _lapBar = null!;
     private ProgressBar _lapProgress = null!;
     private IconButton _pauseButton = null!;
-    private Button _cameraPill = null!;
     private IconButton _speedButton = null!;
-    private PanelContainer _menu = null!;
-    private Button _dofButton = null!;
-    private Button _soundButton = null!;
-    private Button _qualityButton = null!;
     private double _lastFill = -1;
     private const double HudRefreshSeconds = 0.1;
-    private Button _fpsButton = null!;
     private PanelContainer _podium = null!;
     private VBoxContainer _podiumRows = null!;
     private Label _podiumNote = null!;
@@ -113,11 +106,6 @@ public partial class RaceHud : CanvasLayer
     public event Action? PauseToggled;
     public event Action<int>? SpeedSelected;
     public event Action<CameraMode>? CameraSelected;
-    public event Action? TrackCycled;
-    public event Action? DepthOfFieldToggled;
-    public event Action? SoundToggled;
-    public event Action? QualityCycled;
-    public event Action? FpsCycled;
     public event Action? RestartRequested;
     /// <summary>Pit-wall order for one of the player's cars.</summary>
     public event Action<string, DriverMode>? DriverModeSelected;
@@ -137,18 +125,6 @@ public partial class RaceHud : CanvasLayer
     public event Action? SimulateRequested;
     /// <summary>Back to the menus (league or home).</summary>
     public event Action? MainMenuRequested;
-    /// <summary>Cycle the weekend's weather: the circuit's climate, dry, wet (restarts the weekend).</summary>
-    public event Action? ClimateCycled;
-    private Button _climateButton = null!;
-
-    public void SetClimate(RaceController.ClimateMode mode, Domain.Track.WeatherProfile climate) =>
-        _climateButton.Text = mode switch
-        {
-            RaceController.ClimateMode.Dry => "CLIMA: SECO",
-            RaceController.ClimateMode.Wet => "CLIMA: LLUVIA",
-            _ => $"CLIMA: CIRCUITO ({climate.RainChance * 100:0}% LLUVIA)",
-        };
-
     public string? FollowedCarId { get; set; }
 
     /// <summary>Current orders of a player car (mode, box call); null for AI cars. Set by the controller.</summary>
@@ -268,6 +244,7 @@ public partial class RaceHud : CanvasLayer
         AddChild(BuildForecastPanel());
         BuildViewTabs();
         BuildSetupPanel();
+        BuildMenu();
         ApplySafeArea();
     }
 
@@ -401,8 +378,6 @@ public partial class RaceHud : CanvasLayer
         col.AddChild(Spacer(vertical: true));
         col.AddChild(BuildRadio());
 
-        _menu = BuildMenu();
-        col.AddChild(_menu);
         col.AddChild(BuildControlBar());
         return col;
     }
@@ -416,7 +391,7 @@ public partial class RaceHud : CanvasLayer
 
         // Just the essentials: the menu (camera, panels and settings), pause, the lap and the speed. The
         // timing and the water level are the tabs at the top.
-        h.AddChild(new IconButton(IconKind.Menu, () => _menu.Visible = !_menu.Visible, 0, F1Red));
+        h.AddChild(new IconButton(IconKind.Menu, () => ToggleMenu(), 0, F1Red));
         _pauseButton = new IconButton(IconKind.Pause, () => PauseToggled?.Invoke(), 0, F1Red);
         h.AddChild(_pauseButton);
 
@@ -449,42 +424,7 @@ public partial class RaceHud : CanvasLayer
         _towerList.Visible = !_panelsHidden;
         if (_last != null) _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden && _last.Status != RaceStatus.Finished;
         else _cardsScroll.Visible = _cardsBox.Visible = !_panelsHidden;
-        _panelsPill.Text = _panelsHidden ? "PANELES: OCULTOS" : "PANELES: SÍ";
-    }
-
-    /// <summary>Menu opened from the bar: change circuit, depth of field, restart.</summary>
-    private PanelContainer BuildMenu()
-    {
-        var menu = new PanelContainer { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
-        menu.AddThemeStyleboxOverride("panel", Style(CarbonDeep, 10, 10, 10));
-        // Wraps onto a second row on narrower screens instead of running off the edge.
-        var h = new HFlowContainer { CustomMinimumSize = new Vector2(860, 0), Alignment = FlowContainer.AlignmentMode.Center };
-        h.AddThemeConstantOverride("h_separation", 8);
-        h.AddThemeConstantOverride("v_separation", 8);
-        // Camera (cycles: car, onboard, TV, map) and the side panels, out of the bottom bar.
-        _cameraPill = Pill("CÁMARA: TV", NextCamera, 230);
-        h.AddChild(_cameraPill);
-        _panelsPill = Pill("PANELES: SÍ", () => { _menu.Visible = false; TogglePanels(); }, 230);
-        h.AddChild(_panelsPill);
-        _trackPill = Pill("CIRCUITO  ›", () => { _menu.Visible = false; TrackCycled?.Invoke(); }, 200);
-        h.AddChild(_trackPill);
-        _dofButton = Pill("DESENFOQUE: NO", () => DepthOfFieldToggled?.Invoke(), 230);
-        h.AddChild(_dofButton);
-        _soundButton = Pill("SONIDO: SÍ", () => SoundToggled?.Invoke(), 190);
-        h.AddChild(_soundButton);
-        _qualityButton = Pill("GRÁFICOS: ALTA", () => QualityCycled?.Invoke(), 220);
-        h.AddChild(_qualityButton);
-        _fpsButton = Pill("FPS: 60", () => FpsCycled?.Invoke(), 140);
-        h.AddChild(_fpsButton);
-        _simulatePill = Pill("SIMULAR SESIÓN", () => { _menu.Visible = false; SimulateRequested?.Invoke(); }, 230);
-        h.AddChild(_simulatePill);
-        _newGpPill = Pill("NUEVO GP", () => { _menu.Visible = false; RestartRequested?.Invoke(); }, 170);
-        h.AddChild(_newGpPill);
-        h.AddChild(Pill("MENÚ PRINCIPAL", () => { _menu.Visible = false; MainMenuRequested?.Invoke(); }, 230));
-        _climateButton = Pill("CLIMA: SEGÚN CIRCUITO", () => { _menu.Visible = false; ClimateCycled?.Invoke(); }, 300);
-        h.AddChild(_climateButton);
-        menu.AddChild(h);
-        return menu;
+        Mark(_panelsChoice, _panelsHidden ? 0 : 1);
     }
 
     // ---------- Layout: pit-wall driver cards ----------
@@ -987,32 +927,6 @@ public partial class RaceHud : CanvasLayer
 
     // ---------- Updates ----------
 
-    public void SetTrackName(string name) => _trackName = name;
-
-    public void SetGraphics(string quality, string fps)
-    {
-        _qualityButton.Text = $"GRÁFICOS: {quality}";
-        _fpsButton.Text = fps;
-    }
-
-    public void SetSound(bool on) => _soundButton.Text = on ? "SONIDO: SÍ" : "SONIDO: NO";
-    public void SetDepthOfField(bool on) => _dofButton.Text = on ? "DESENFOQUE: SÍ" : "DESENFOQUE: NO";
-
-    private Button _trackPill = null!, _simulatePill = null!, _newGpPill = null!;
-    private bool _live;
-
-    /// <summary>
-    /// A live online weekend: the server runs it for every manager, so there is no pause, speed, circuit,
-    /// weather, simulate or new GP here; the button after a session says when the next one starts.
-    /// </summary>
-    public void SetLive(bool live)
-    {
-        _live = live;
-        _pauseButton.Visible = !live;
-        _speedButton.Visible = !live;
-        _trackPill.Visible = _simulatePill.Visible = _newGpPill.Visible = _climateButton.Visible = !live;
-    }
-
     /// <summary>Live weekends: what the results button says (null = its usual text, enabled).</summary>
     public void SetResultsWait(string? text)
     {
@@ -1037,7 +951,7 @@ public partial class RaceHud : CanvasLayer
     public void SetCameraMode(CameraMode mode)
     {
         _cameraMode = mode;
-        _cameraPill.Text = "CÁMARA: " + mode switch { CameraMode.Chase => "COCHE", CameraMode.Onboard => "ONBOARD", CameraMode.Tv => "TV", _ => "MAPA" };
+        Mark(_cameraChoice, Array.IndexOf(CameraCycle, mode));
     }
 
     /// <summary>Refreshes the pit-wall cards (orders changed). The argument is kept for compatibility.</summary>

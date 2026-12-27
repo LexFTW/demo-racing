@@ -823,7 +823,7 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 - **HUD**: junto a la cabecera de la sesión hay un indicador con el icono del tiempo, la temperatura del aire y de la pista, y si llueve o cuánto agua hay. Al pulsarlo se abre el pronóstico de los próximos 30 minutos en tramos de 5, con la probabilidad del circuito. En libres y clasificación puedes montar intermedios o de lluvia (cada coche tiene juegos de lluvia).
 - **3D** (`WeatherEffects`): gotas alrededor de la cámara según la intensidad, cielo y luz grises y una imagen más apagada con la pista mojada.
 - **Focos**: todos los circuitos tienen torres de focos orientadas a la pista, y las gradas y los boxes llevan luces en el techo. Están siempre encendidos de noche, a media potencia al atardecer y se encienden solos cuando se nubla o llueve. La luz en pista no son luces de Godot: el renderizador móvil solo admite 8 por malla y la pista es una sola malla, así que `FloodlightPools` añade una pasada de superposición compartida por todo el mundo (pista, suelo, gradas, público y coches) con los círculos de luz de los 48 focos más cercanos a la cámara (16 en calidad baja y 32 en media).
-- **Menú de carrera**: "CLIMA" alterna entre el clima del circuito, siempre seco o fin de semana de lluvia.
+- **Menú de carrera** (☰, `RaceHud.Menu.cs`): pausa la sesión mientras está abierto (salvo en directo). A la izquierda, los ajustes con todas sus opciones a la vista; a la derecha, simular la sesión, otro GP, el circuito, el clima (real, seco o lluvia) y salir. Lo que hace perder la sesión pide confirmación.
 
 ## Tarjetas de los pilotos (compactas)
 
