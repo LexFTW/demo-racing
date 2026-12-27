@@ -364,7 +364,7 @@ En todos los circuitos:
 
 ## Coche F1 (v12)
 
-- **Modelo:** si existe `assets/others/car/f1.glb`, cada coche lo usa; si no, vuelve al `race.glb` de Kenney.
+- **Modelo:** `assets/others/car/f1_hd.glb`, hecho desde cero en Blender (`tools/blender/make_car_hd.py`) con las medidas del anterior; si falta, vuelve al `race.glb` de Kenney. El anterior (`f1.glb`, salasilma13, CC BY 4.0) se conserva sin usar.
 - **Colores:** la carrocería principal va con el color del equipo, el segundo color en un tono más oscuro y los detalles en blanco. Los materiales se duplican por coche.
 - **Neumáticos:** la franja del flanco cambia de color según el compuesto: blando rojo, medio amarillo y duro blanco.
 - **Tamaño y ruedas:** se escala a 2,3 m de largo, la huella que usa el modelo de tráfico, y las ruedas giran según la distancia recorrida.
@@ -1159,7 +1159,7 @@ API: `POST /leagues/{id}/drivers/{driverId}/train`.
 
 ### El coche cambia con el desarrollo (`CarKits`)
 
-Como en Motorsport Manager, cada pieza tiene tres aspectos según su generación (`CarDevelopment.VisualTier`: Mk1-2 el coche de serie, Mk3-4 nivel 2, Mk5 en adelante nivel 3). Los niveles 2 y 3 son kits hechos en Blender sobre el propio modelo (`tools/blender/make_car_kits.py`, que carga `f1.glb` y proyecta las piezas sobre su carrocería), en `assets/others/car/kits/<Pieza>_<nivel>.glb`:
+Como en Motorsport Manager, cada pieza tiene tres aspectos según su generación (`CarDevelopment.VisualTier`: Mk1-2 el coche de serie, Mk3-4 nivel 2, Mk5 en adelante nivel 3). Los niveles 2 y 3 son kits hechos en Blender con el propio coche (`tools/blender/make_car_hd.py`, que proyecta las piezas sobre su carrocería), en `assets/others/car/kits_hd/<Pieza>_<nivel>.glb`:
 
 - **Alerón delantero** (sustituye al original): más elementos, flaps que suben hacia endplates más altos, footplates; en el 3 canards y el último flap en el color del equipo.
 - **Alerón trasero** (sustituye al original): plano y flap con endplates con lamas y beam wing; en el 3 plano en cuchara, cuello de cisne, endplates redondeados pintados y la cápsula del DRS.

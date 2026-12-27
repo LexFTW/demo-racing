@@ -74,7 +74,7 @@ public static class CarDecals
         {
             float aspect = logo.GetWidth() / (float)Math.Max(1, logo.GetHeight());
             float w = Math.Min(0.78f, 0.7f * aspect), l = w / aspect;
-            Add(model, logo, Colors.White, Top, new Vector3(0, 2.2f, 4.35f), new Vector3(w, 1.6f, l));
+            Add(model, logo, Colors.White, Top, new Vector3(0, 2.0f, 4.0f), new Vector3(w * 0.85f, 1.6f, l * 1.15f));
         }
         // Race number just behind the nose tip.
         if (Tex($"number_{Math.Clamp(driver.Number, 0, 99)}") is { } number)
@@ -83,16 +83,16 @@ public static class CarDecals
         // Main sponsor on both sidepods, second on the front wing, third on the rear wing.
         if (Tex($"sponsor_{main}") is { } m)
         {
-            Add(model, m, ink, RightSide, new Vector3(-1.5f, 1.42f, 0.45f), new Vector3(1.75f, 0.9f, 0.44f));
-            Add(model, m, ink, LeftSide, new Vector3(1.5f, 1.42f, 0.45f), new Vector3(1.75f, 0.9f, 0.44f));
+            Add(model, m, ink, RightSide, new Vector3(-1.5f, 1.25f, 0.6f), new Vector3(1.7f, 0.9f, 0.42f));
+            Add(model, m, ink, LeftSide, new Vector3(1.5f, 1.25f, 0.6f), new Vector3(1.7f, 0.9f, 0.42f));
         }
         if (Tex($"sponsor_{second}") is { } s)
         {
-            Add(model, s, Colors.White, Top, new Vector3(-1.62f, 1.25f, 6.35f), new Vector3(1.35f, 1.9f, 0.36f));
-            Add(model, s, Colors.White, Top, new Vector3(1.62f, 1.25f, 6.35f), new Vector3(1.35f, 1.9f, 0.36f));
+            Add(model, s, Colors.White, Top.Rotated(Vector3.Up, -WingSweep), new Vector3(-1.6f, 1.25f, 6.38f), new Vector3(1.15f, 1.9f, 0.31f));
+            Add(model, s, Colors.White, Top.Rotated(Vector3.Up, WingSweep), new Vector3(1.6f, 1.25f, 6.38f), new Vector3(1.15f, 1.9f, 0.31f));
         }
         if (Tex($"sponsor_{wing}") is { } r)
-            Add(model, r, Colors.White, TopRear, new Vector3(0, 2.6f, -4.62f), new Vector3(1.6f, 1.2f, 0.4f));
+            Add(model, r, Colors.White, TopRear, new Vector3(0, 2.6f, -4.64f), new Vector3(1.5f, 1.2f, 0.34f));
         // Nose sponsor on both sides of the nose cone.
         if (nose != null && Tex($"sponsor_{nose}") is { } n)
         {
@@ -113,7 +113,9 @@ public static class CarDecals
         return null;
     }
 
-    private const float NoseZ = 5.0f;
+    private const float NoseZ = 4.9f;
+    /// <summary>The front wing sweeps back outboard: its stickers follow it.</summary>
+    private const float WingSweep = 0.3f;
 
     private static Texture2D? Tex(string name)
     {

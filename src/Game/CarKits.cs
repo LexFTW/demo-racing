@@ -7,13 +7,13 @@ namespace DemoRacing.Game;
 /// <summary>
 /// The car's development you can see (as in Motorsport Manager): each of the six parts has three looks,
 /// from its generation (<see cref="CarDevelopment.VisualTier"/>: Mk1-2 the car as it comes, Mk3-4 tier 2,
-/// Mk5+ tier 3). Tier 2 and 3 are kits made in Blender on the car itself (tools/blender/make_car_kits.py):
+/// Mk5+ tier 3). Tier 2 and 3 are kits made in Blender on the car itself (tools/blender/make_car_hd.py):
 /// the wings replace the car's own, the rest bolt on (cooling gills and a shark fin, diffuser strakes and
 /// floor fins, suspension fairings, brake ducts). Their paint follows the team livery like the bodywork.
 /// </summary>
 public static class CarKits
 {
-    public const string Dir = "res://assets/others/car/kits/";
+    public const string Dir = "res://assets/others/car/kits_hd/";
 
     /// <summary>The car's own meshes a kit takes the place of.</summary>
     private static readonly Dictionary<CarPartType, string> Replaces = new()
@@ -37,7 +37,7 @@ public static class CarKits
             string path = $"{Dir}{type}_{tier}.glb";
             if (!ResourceLoader.Exists(path) || GD.Load<PackedScene>(path)?.Instantiate<Node3D>() is not { } kit) continue;
             kit.Name = $"Kit{type}";
-            holder.AddChild(kit);
+            model.AddChild(kit);            // in the model's own frame, which is off the holder's (centred on the ground)
             if (Replaces.TryGetValue(type, out var name) && Find(model, name) is Node3D own) own.Visible = false;
             Paint(kit, holder, model, livery);
         }

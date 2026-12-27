@@ -18,10 +18,10 @@ public sealed class CarView
     /// <summary>Kenney car-kit <c>race.glb</c> is 2.56 units long; this makes it ~2.2 m, matching the traffic model's footprint.</summary>
     private const float CarScale = 0.86f;
     /// <summary>
-    /// Low-poly F1 by salasilma13 (Sketchfab, CC-BY-4.0), added by the user. Used when present; the Kenney
-    /// car is the fallback. Scaled to the same ~2.3 m length as the traffic model's footprint.
+    /// The F1 car, modelled in Blender (tools/blender/make_car_hd.py); the Kenney car is the fallback. Scaled to the
+    /// same ~2.3 m length as the traffic model's footprint.
     /// </summary>
-    public const string F1Model = "res://assets/others/car/f1.glb";
+    public const string F1Model = "res://assets/others/car/f1_hd.glb";
     private const float F1Length = 2.3f;
     private float _wheelRadius = 0.3f * CarScale;
 
@@ -108,7 +108,7 @@ void fragment() {
         // T-cam: on the F1 model, sitting on the car's own onboard-camera pod above the airbox (behind it the
         // pod filled the picture), so the driver's helmet shows just below and ahead; otherwise from the car's size.
         if (FindNode(Root, "Onboard Camera") is Node3D pod && ModelLibrary.ComputeAabb(pod, RelativeTo(pod, Root.GetParent() as Node ?? Root)) is { } podBox)
-            OnboardEye = new Vector3(0, podBox.End.Y + 0.03f, podBox.GetCenter().Z - 0.02f);
+            OnboardEye = new Vector3(0, podBox.End.Y + 0.03f, podBox.End.Z + 0.01f);
         else if (ModelLibrary.ComputeAabb(Root, Root.Transform) is { } box)
             OnboardEye = new Vector3(0, box.Size.Y * 0.98f + 0.04f, -box.Size.Z * 0.1f);
     }
