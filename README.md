@@ -191,6 +191,15 @@ Inspirados en el low-poly de Bahréin de Sketchfab (rickythunder), creados con u
 - `pitwall_segment.glb` / `pitwall_stand.glb` (`tools/blender/make_pitwall.py`): el **muro de boxes**. Cada tramo de 4 m lleva un muro de hormigón blanco con una franja pintada y una albardilla, y encima la valla antiescombros inclinada hacia la pista. Detrás del muro hay una **cabina por equipo** con los ingenieros: plataforma elevada con escalones desde el pit lane, un escritorio con una fila de monitores, cuatro ingenieros en taburetes altos con cascos, mamparas laterales, panel trasero y tejado con el color del equipo (el material `TeamColor` se pinta en el juego con el color de cada escudería) y un mástil GPS. Las 11 cabinas se reparten a lo largo de la recta de boxes de todos los circuitos (`AddPitWall`). Si faltan los modelos, se usa el `barrierWall` del kit.
 - `start_lights.glb` (472 triángulos): los cinco módulos de luces rojas colgados del arco de salida, cada uno como nodo `Lamp_1`…`Lamp_5`. `StartLightsGantry` los enciende uno a uno con el semáforo de la carrera y los apaga a la vez; está en todos los circuitos.
 
+## Vegetación
+
+Árboles, arbustos, hierba, flores, palmeras, cactus y setos salen de `tools/blender/make_greenery.py` (con el módulo `bpy`) a `assets/props/greenery/`: 37 plantas, cada una con su versión ligera (`_low`), sin materiales, con el color en los vértices (alfa = cuánto se mueve con el viento).
+
+Los circuitos horneados **no se rehacen**: llevan las plantas del kit y, al cargar, `Greenery.For` reconoce cada una por su número de caras y su tamaño y `TrackBuilder.Reinstance` pone la nueva, con el mismo pie, altura y anchura. Por eso los modelos originales deben seguir en el repo. Una planta nueva en un circuito necesita su línea en `Greenery.Kinds`; sin ella se ve la original.
+
+- **Lejos:** los árboles pasan a la versión ligera a 42 unidades; arbustos y hierba dejan de dibujarse a 170 y 95.
+- **Color:** un único shader da a cada planta su tono según su posición y un balanceo suave. `Greenery.Recolour` cambia el turquesa de las rocas y el verde grisáceo del suelo de los kits.
+
 ## Público, mecánicos y comisarios (v29)
 
 > **Estilo actual**: cuerpos redondeados, a juego con el coche (`tools/blender/figure.py`: extremidades, torso, cabeza, pelo, gorra, casco y auriculares, compartidos por `make_people.py`, `make_pitwall.py` y el casco del piloto). Los mecánicos (`crew_*`) llevan casco integral del equipo; en el paddock, el personal (`staff_*`) va con auriculares. El público lejano usa `fan_*_low` (unas 170 caras, `CrowdBuilder.NearRange`). Proporciones de un adulto de 1,78 m, unas siete cabezas (medidas en `figure.py`). El shader mueve piernas y brazos según UV.y (0,125 piernas, 0,875 brazos, 0,5 cuerpo). Los ingenieros del muro, horneados en cada circuito, se cambian al cargar por el modelo actual (`TrackBuilder.RefreshPitWallStands`).

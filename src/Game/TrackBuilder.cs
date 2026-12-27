@@ -421,7 +421,9 @@ public static partial class TrackBuilder
         foreach (var group in meshes.GroupBy(m => m.Mesh))
         {
             var list = group.ToList();
-            if (list.Count < 4)
+            var plant = Greenery.For(group.Key);
+            if (plant == null) Greenery.Recolour(group.Key);
+            if (plant == null && list.Count < 4)
             {
                 foreach (var mi in list)
                 {
@@ -433,12 +435,23 @@ public static partial class TrackBuilder
                 continue;
             }
             // Chunks of nearby instances (sorted along X then Z) so off-screen ones are culled.
-            var ordered = list.OrderBy(m => Mathf.Round(((Transform3D)m.GetMeta("world")).Origin.X / 60f)).ThenBy(m => ((Transform3D)m.GetMeta("world")).Origin.Z).ToList();
-            for (int start = 0; start < ordered.Count; start += 40)
+            // (Plants in smaller ones: how far they are decides how they are drawn.)
+            int size = plant != null ? 28 : 40; float strip = plant != null ? 30f : 60f;
+            var ordered = list.OrderBy(m => Mathf.Round(((Transform3D)m.GetMeta("world")).Origin.X / strip)).ThenBy(m => ((Transform3D)m.GetMeta("world")).Origin.Z).ToList();
+            for (int start = 0; start < ordered.Count; start += size)
             {
-                var chunk = ordered.GetRange(start, Math.Min(40, ordered.Count - start));
+                var chunk = ordered.GetRange(start, Math.Min(size, ordered.Count - start));
                 var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = group.Key, InstanceCount = chunk.Count };
                 for (int k = 0; k < chunk.Count; k++) mm.SetInstanceTransform(k, (Transform3D)chunk[k].GetMeta("world"));
+                if (plant != null)
+                {
+                    mm.Mesh = plant.Near;
+                    var low = (MultiMesh)mm.Duplicate();
+                    low.Mesh = plant.Far;
+                    result.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeEnd = plant.NearEnd });
+                    result.AddChild(new MultiMeshInstance3D { Multimesh = low, CastShadow = chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeBegin = plant.NearEnd, VisibilityRangeEnd = plant.End });
+                    continue;
+                }
                 result.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = chunk[0].CastShadow, MaterialOverride = chunk[0].MaterialOverride });
             }
         }
