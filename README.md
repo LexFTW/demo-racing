@@ -142,6 +142,14 @@ El circuito no es idéntico al real, pero todas las piezas encajan. Las velocida
   - A partir de ahí iguala su ritmo y va cerrando el hueco poco a poco (τ ≈ 0,9 s), en vez de frenar en seco al llegar a la distancia mínima.
   - Esto evita los tapones en las frenadas.
 
+## Operadores de cámara de TV
+
+Las cámaras de TV junto a la pista tienen ahora su operador (`TvCrews`), sobre una plataforma con trípode (`tv_platform.glb`, `tv_camera.glb`, de `make_tv_camera.py`; el operador es `cameraman_*` de `make_people.py`).
+
+- **Animación**: cada uno elige un coche, gira e inclina la cámara con él y camina alrededor del trípode; cuando se aleja, vuelve a por el siguiente. Sin coches, mira a la pista y se lleva la mano al auricular. Respiran y cambian el peso de pie.
+- **Luz roja**: la lleva encendida la cámara más cercana de las que filman al coche que sigues.
+- **Dónde están**: en las cámaras del kit (`camera_exclusive`, en `Decorado / Camaras TV`) de cada `.blend`; el juego las sustituye al cargar, así que se mueven en Blender. Si una queda dentro de una grada, sobre la barrera, junto a un comisario o sin vista a la pista, pasa al hueco libre más cercano detrás de la barrera (`AddTvCrews`). En Mónaco no se mueven: la que da a una fachada no se pone.
+
 ## Entrada y salida de boxes sin césped encima
 
 En la salida de boxes de Barcelona el césped tapaba el carril: el talud de la curva de al lado caía encima y el arcén de la recta lo cortaba en diagonal al incorporarse.
