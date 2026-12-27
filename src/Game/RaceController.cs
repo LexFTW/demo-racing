@@ -20,7 +20,6 @@ public partial class RaceController : Node3D
     [Export] public int TotalLaps { get; set; } = 30;
     [Export] public string PlayerTeamId { get; set; } = "astonmartin";
 
-    private static readonly string[] TrackOrder = LeagueCalendar.DefaultOrder.ToArray();
 
     private IRaceSession _engine = null!;
     /// <summary>A live online weekend: the server runs it, this scene shows it and sends the orders.</summary>
@@ -66,6 +65,7 @@ public partial class RaceController : Node3D
     /// <summary>Tyre sets each car has left after qualifying (the race starts on them).</summary>
     private IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? _tyreSets;
     private bool _pausedForSetup;
+    private bool _pausedForMenu;
     private StartLightsGantry? _startLights;
     private MarshalFlags? _marshalFlags;
     private TvCrews? _tvCrews;
@@ -189,26 +189,28 @@ public partial class RaceController : Node3D
         _hud.PauseToggled += TogglePause;
         _hud.SpeedSelected += SetSimulationSpeed;
         _hud.CameraSelected += SetCameraMode;
-        _hud.TrackCycled += CycleTrack;
-        _hud.SoundToggled += () =>
+        _hud.TrackSelected += SelectTrack;
+        _hud.SoundSelected += on =>
         {
-            GameAudio.Muted = !GameAudio.Muted;
+            GameAudio.Muted = !on;
             _hud.SetSound(!GameAudio.Muted);
         };
-        _hud.QualityCycled += () =>
+        _hud.QualitySelected += quality =>
         {
-            GraphicsSettings.CycleQuality();
-            _hud.SetGraphics(GraphicsSettings.QualityLabel, GraphicsSettings.FpsLabel);
+            GraphicsSettings.SetQuality(quality);
+            _hud.SetGraphics(GraphicsSettings.Quality, GraphicsSettings.Fps);
         };
-        _hud.FpsCycled += () =>
+        _hud.FpsSelected += fps =>
         {
-            GraphicsSettings.CycleFps();
-            _hud.SetGraphics(GraphicsSettings.QualityLabel, GraphicsSettings.FpsLabel);
+            GraphicsSettings.SetFps(fps);
+            _hud.SetGraphics(GraphicsSettings.Quality, GraphicsSettings.Fps);
         };
-        _hud.SetGraphics(GraphicsSettings.QualityLabel, GraphicsSettings.FpsLabel);
-        _hud.DepthOfFieldToggled += () =>
+        _hud.SetGraphics(GraphicsSettings.Quality, GraphicsSettings.Fps);
+        _hud.SetSound(!GameAudio.Muted);
+        _hud.SetDepthOfField(_camera.DepthOfField);
+        _hud.DepthOfFieldSelected += on =>
         {
-            _camera.DepthOfField = !_camera.DepthOfField;
+            _camera.DepthOfField = on;
             _hud.SetDepthOfField(_camera.DepthOfField);
         };
         _hud.RestartRequested += () =>
@@ -232,11 +234,18 @@ public partial class RaceController : Node3D
             if (open && _engine.IsRunning) { _pausedForSetup = true; _engine.Pause(); _hud.SetRunning(false, false); }
             else if (!open && _pausedForSetup) { _pausedForSetup = false; _engine.Resume(); _hud.SetRunning(_engine.IsRunning, _engine.IsFinished); }
         };
-        _hud.SimulateRequested += SimulateCurrentSession;
-        _hud.ClimateCycled += () =>
+        // So does the menu.
+        _hud.MenuToggled += open =>
         {
             if (Live) return;
-            Climate = (ClimateMode)(((int)Climate + 1) % 3);
+            if (open && _engine.IsRunning) { _pausedForMenu = true; _engine.Pause(); _hud.SetRunning(false, false); }
+            else if (!open && _pausedForMenu) { _pausedForMenu = false; _engine.Resume(); _hud.SetRunning(_engine.IsRunning, _engine.IsFinished); }
+        };
+        _hud.SimulateRequested += SimulateCurrentSession;
+        _hud.ClimateSelected += climate =>
+        {
+            if (Live) return;
+            Climate = climate;
             StartRace();
         };
         _hud.MainMenuRequested += () => GetTree().ChangeSceneToFile(Menu.GameSession.MenuScene);
@@ -426,7 +435,7 @@ public partial class RaceController : Node3D
         var myCar = Menu.GameSession.Cars?.FirstOrDefault(c => c.TeamId == PlayerTeamId);
         _hud.RadarLevel = myCar != null && myCar.Facilities.TryGetValue(nameof(DemoRacing.Domain.Facility.DataCentre), out var dc) ? dc : 3;
         _nightShown = false;
-        _hud.SetClimate(Climate, track.Weather);
+        _hud.SetClimate(Climate);
 
         foreach (var driver in Drivers.All)
         {
@@ -919,14 +928,6 @@ public partial class RaceController : Node3D
         if (_engine.IsRunning) _engine.Pause();
         else _engine.Resume();
         _hud.SetRunning(_engine.IsRunning, false);
-    }
-
-    private void CycleTrack()
-    {
-        if (Live) return;
-        int index = System.Array.IndexOf(TrackOrder, TrackId);
-        TrackId = TrackOrder[(index + 1) % TrackOrder.Length];
-        StartRace();
     }
 
     public override void _Notification(int what)

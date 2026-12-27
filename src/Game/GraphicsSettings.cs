@@ -58,9 +58,12 @@ public static class GraphicsSettings
         cfg.Save(Path);
     }
 
-    public static void CycleQuality()
+    public static void CycleQuality() =>
+        SetQuality(Quality switch { GraphicsQuality.High => GraphicsQuality.Medium, GraphicsQuality.Medium => GraphicsQuality.Low, _ => GraphicsQuality.High });
+
+    public static void SetQuality(GraphicsQuality quality)
     {
-        Quality = Quality switch { GraphicsQuality.High => GraphicsQuality.Medium, GraphicsQuality.Medium => GraphicsQuality.Low, _ => GraphicsQuality.High };
+        Quality = quality;
         Save();
         if (_viewport != null) Apply(_viewport);
     }
@@ -68,7 +71,12 @@ public static class GraphicsSettings
     public static void CycleFps()
     {
         int i = System.Array.IndexOf(FpsOptions, Fps);
-        Fps = FpsOptions[(i + 1) % FpsOptions.Length];
+        SetFps(FpsOptions[(i + 1) % FpsOptions.Length]);
+    }
+
+    public static void SetFps(int fps)
+    {
+        Fps = fps;
         Save();
         Engine.MaxFps = Fps;
     }
