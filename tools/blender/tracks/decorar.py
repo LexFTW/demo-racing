@@ -32,7 +32,7 @@ KITS = {
 }
 GROUND_COLLECTIONS = {"Suelo", "Terraplenes"}
 GROUND_OBJECTS = {"Fields", "Ground", "Embankments"}
-DESERT = {"bahrain-circuit", "yasmarina-circuit"}
+DESERT = {"bahrain-circuit", "yasmarina-circuit", "qiddiya-circuit"}
 STREET = {"monaco-circuit"}
 
 # ---------- Library ----------
@@ -396,6 +396,18 @@ def dress_city(c, root, rng, track_id, counts):
         counts["rascacielos"] = blocks(c, city, rng, TOWERS, 24, 70, 150)
         counts["edificios"] = blocks(c, city, rng, MIDRISE, 30, 30, 90)
         counts["fondo"] = blocks(c, city, rng, FAR, 40, 110, 180, face_track=False)
+    elif track_id == "qiddiya-circuit":
+        # Nothing under the rollercoaster: its rail keeps its place on the ground.
+        rail = bpy.data.objects.get("MontanaRusa")
+        for v in (list(rail.data.vertices)[::60] if rail else ()):
+            w = rail.matrix_world @ v.co
+            c.remember(w.x, w.y, 2.5)
+        # The street stretch, from Turn 10 round to Turn 18: hotels and towers right up to the barriers.
+        a, b = round(0.51 * c.n), round(0.74 * c.n)
+        for name, names, count, spread in (("rascacielos", TOWERS, 14, 26), ("edificios", MIDRISE, 34, 30)):
+            counts[name] = sum(blocks(c, city, rng, names, 2, 15, 0, around=c.pts[i], spread=spread, tries=40)
+                               for i in range(a, b, max(1, 2 * (b - a) // count)))
+        counts["edificios"] += blocks(c, city, rng, MIDRISE, 26, 24, 55)
 
 
 # ---------- What each circuit gets ----------
@@ -455,7 +467,7 @@ def dress(track_id):
         counts["farolas"] = scatter(c, sub(root, "Farolas"), rng, posts, 14, 14, 24, yaw_jitter=0.0)
 
     # Kenney City blocks where the real surroundings are a modern city (before the small detail takes the spots).
-    if track_id in ("monaco-circuit", "melbourne-circuit", "madring-circuit", "yasmarina-circuit"):
+    if track_id in ("monaco-circuit", "melbourne-circuit", "madring-circuit", "yasmarina-circuit", "qiddiya-circuit"):
         dress_city(c, root, rng, track_id, counts)
 
     # Ground detail: flowers, bushes, rocks (desert: rocks, cacti, dry plants).

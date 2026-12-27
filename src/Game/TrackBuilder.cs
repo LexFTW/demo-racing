@@ -100,8 +100,10 @@ public static partial class TrackBuilder
             else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
             else if (IsAustin(layout.Def)) BuildAustin(root, layout, structures);
             else if (IsMonza(layout.Def)) BuildMonza(root, layout, structures);
+            else if (IsQiddiya(layout.Def)) BuildQiddiya(root, layout, structures);
             else AddScenery(root, layout, structures);
         });
+        if (IsQiddiya(layout.Def)) AddQiddiyaLights(root, layout);
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
         foreach (var st in structures)
@@ -309,6 +311,7 @@ public static partial class TrackBuilder
         }
         bool Good(Vector3 at)
         {
+            if (layout.Aloft(Nearest(at))) return false;                          // under a deck: nothing to film
             if (spots.Any(o => Flat(o.Ground, at) < 6f) || marshals.Any(o => Flat(o, at) < foot + 0.7f)) return false;
             int i = Nearest(at);
             float lateral = (at - layout.Center[i]).Dot(layout.Side[i]), side = lateral < 0 ? -1 : 1;
@@ -777,6 +780,8 @@ public static partial class TrackBuilder
 
         // Asphalt: one roadStraight per centre-line segment.
         var road = Piece("roadStraight.glb");
+        // Up on a deck there is no verge: the kit's strip of grass or sand is concrete.
+        var onDeck = Enumerable.Range(0, n).Any(l.Aloft) ? road.Select(r => IsVerge(r) ? r with { Material = DeckMaterial() } : r).ToList() : road;
         for (int i = 0; i < n; i++)
         {
             if (CoveredByStart(i)) continue;
@@ -792,7 +797,7 @@ public static partial class TrackBuilder
                     float moved = Mathf.Lerp(VergeOnPitSide(i, lateral), VergeOnPitSide(j, lateral), t);
                     return moved == lateral ? l.EdgeAt(station, lateral) : l.PointAt(l.ArcAt(i) + l.SegmentLength(i) * t, moved, raw: true);
                 }
-                batch.Add(road, v =>
+                batch.Add(l.Aloft(i) ? onDeck : road, v =>
                 {
                     float lateral = (v.X - 0.5f) * unit;
                     float t = Mathf.Clamp(-v.Z, 0f, 1f);
@@ -1211,6 +1216,12 @@ public static partial class TrackBuilder
             for (int k = 0; k < m; k += 2)
             {
                 int j = (k + 2) % m;
+                if (l.Aloft(k / TrackLayout.Sub) && l.Aloft(j / TrackLayout.Sub))
+                {
+                    // On a deck (AddBlade): the barrier stands on it, there is no bank.
+                    for (int q = k; q <= k + 2; q++) _shelf[side < 0 ? 0 : 1][q % m] = true;
+                    continue;
+                }
                 var ti = l.EdgeAt(k, side * roadEdge) - Vector3.Up * 0.12f;
                 var tj = l.EdgeAt(j, side * roadEdge) - Vector3.Up * 0.12f;
                 var (si, sj, bi, bj) = (level[k], level[j], slope[k], slope[j]);
@@ -1266,6 +1277,13 @@ public static partial class TrackBuilder
             var scrub = new StandardMaterial3D { AlbedoColor = new Color("#8a8a6a"), Roughness = 1f };
             hillSurfaces = tileSurfaces.Select(s => s with { Material = scrub }).ToList();
         }
+        // Qiddiya: the steep faces of the escarpment are bare rock.
+        bool cliffs = IsQiddiya(layout.Def);
+        if (cliffs)
+        {
+            var rock = new StandardMaterial3D { ResourceName = "Cliff", AlbedoColor = new Color("#a5764c"), Roughness = 1f };
+            hillSurfaces = tileSurfaces.Select(s => s with { Material = rock }).ToList();
+        }
         var batch = new MeshBatch();
         for (int x = 0; x < w - 1; x++)
         for (int z = 0; z < h - 1; z++)
@@ -1276,6 +1294,12 @@ public static partial class TrackBuilder
             {
                 var centre = new Vector3(origin.X + (cx + 0.5f) * cell, 0, origin.Z + (cz + 0.5f) * cell);
                 if (layout.DistanceSqToLine(centre, 3) > 62f * 62f) surfaces = hillSurfaces;
+            }
+            else if (cliffs)
+            {
+                float low = Mathf.Min(Mathf.Min(grid[cx, cz], grid[cx + 1, cz]), Mathf.Min(grid[cx, cz + 1], grid[cx + 1, cz + 1]));
+                float high = Mathf.Max(Mathf.Max(grid[cx, cz], grid[cx + 1, cz]), Mathf.Max(grid[cx, cz + 1], grid[cx + 1, cz + 1]));
+                if (high - low > 2.6f) surfaces = hillSurfaces;
             }
             batch.Add(surfaces, v =>
             {
@@ -1560,7 +1584,11 @@ public static partial class TrackBuilder
                         // Leaning along the slope, its posts upright.
                         var run = (to - last) * Mathf.Sign((to - last).Dot(flat)) / bay;
                         var mid = (last + to) / 2;
-                        (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(new Basis(run, Vector3.Up, z), mid));
+                        // Up a steep deck its posts lean with it: Blender can't keep a slanted bay with upright posts, and
+                        // there the bays would come out in steps.
+                        var upright = layout.Aloft(stations[h] / TrackLayout.Sub) ? z.Cross(run).Normalized() : Vector3.Up;
+                        if (upright.Y < 0) upright = -upright;
+                        (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(new Basis(run, upright, z), mid));
                         WallBays.Add((layout.LapLength * stations[h] / m, side, distances[stations[h]], new Transform3D(new Basis(flat, Vector3.Up, z), mid)));
                         last = to;
                     }
@@ -1827,6 +1855,14 @@ public static partial class TrackBuilder
     /// </summary>
     private static readonly Dictionary<string, StandBlock[]> RealStands = new()
     {
+        // Qiddiya: few stands (the plans want the crowd up in the hotels, terraces and parks round the track).
+        ["qiddiya-circuit"] = new StandBlock[]
+        {
+            new(QiddiyaLandmarks.LastCornerExit + 0.012, QiddiyaLandmarks.PitExit - 0.012, StandSide.OppositePits, 0, Covered, 6.5f),     // the main straight
+            new(QiddiyaLandmarks.T3 - 0.010, QiddiyaLandmarks.T3 + 0.006, StandSide.Outside, QiddiyaLandmarks.T3, Open, 5.5f),
+            new(QiddiyaLandmarks.T9 - 0.012, QiddiyaLandmarks.T9 + 0.004, StandSide.Outside, QiddiyaLandmarks.T9, Covered, 5.5f),
+            new(QiddiyaLandmarks.T14 - 0.008, QiddiyaLandmarks.T14 + 0.006, StandSide.Outside, QiddiyaLandmarks.T14, Open, 5.0f),
+        },
         ["monza-circuit"] = new StandBlock[]
         {
             new(MonzaLandmarks.LastCornerExit + 0.030, MonzaLandmarks.T1 - 0.024, StandSide.OppositePits, 0, Covered, 6.5f),     // Centrale and the start straight
@@ -2409,6 +2445,7 @@ public static partial class TrackBuilder
         for (float s = 20; s < layout.LapLength; s += 48, post++)
         {
             var (i, _) = layout.AtArc(s);
+            if (layout.Aloft(i)) continue;
             float side = post % 2 == 0 ? -layout.PitSign : layout.PitSign;
             double p = (double)i / layout.N;
             if (side == layout.PitSign && RaceMath.ProgressInRange(p, def.PitLane.EntryProgress - 0.03, def.PitLane.ExitProgress + 0.04)) side = -side;
@@ -2549,6 +2586,7 @@ public static partial class TrackBuilder
             for (float s = s0 + 6; s < s1 - 6; s += 14f, k++)
             {
                 var (i, _) = layout.AtArc(s % layout.LapLength);
+                if (layout.Aloft(i)) continue;
                 foreach (float side in new[] { -layout.PitSign, layout.PitSign })
                 {
                     // Well behind the barrier, all along the board: it moves out before a run-off.
@@ -2587,6 +2625,7 @@ public static partial class TrackBuilder
             // The light the floodlights throw is aimed at the track: one pool on the road every mast spacing
             // (whether or not a mast fits there), so the circuit is lit end to end (see FloodlightPools).
             LightSources.Add(new Vector4(layout.Center[i].X, layout.Center[i].Y, layout.Center[i].Z, spacing * 0.9f));
+            if (layout.Aloft(i)) continue;                                        // the deck has its own lights
             float side = k % 2 == 0 ? 1 : -1;
             float dist = walls[side][i * TrackLayout.Sub] + (_street ? 0.6f : 0.95f);
             var pos = layout.Center[i] + layout.Side[i] * (side * dist);

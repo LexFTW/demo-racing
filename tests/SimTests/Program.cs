@@ -196,6 +196,18 @@ foreach (var track in TrackLibrary.All.Values)
     Check(closest > mz.TrackWidth * 2, $"Monza: separate stretches never overlap (closest {closest:0} units, road {mz.TrackWidth})");
     int faster = TrackLibrary.All.Values.Count(t => t.SpeedKmh.Average() > mz.SpeedKmh.Average());
     Check(faster <= 1 && mz.SpeedKmh.Min() < 120, $"Monza is one of the two fastest circuits ({mz.SpeedKmh.Average():0} km/h on average, {mz.SpeedKmh.Min():0} in the first chicane)");
+    var qd = TrackLibrary.Get("qiddiya-circuit");
+    Check(qd.Id == "qiddiya-circuit" && qd.RaceLaps == 43, $"Qiddiya is in the library ({qd.RaceLaps} laps)");
+    double turned = Enumerable.Range(0, qd.CenterLine.Count).Sum(i => RaceMath.HeadingDelta(qd.Headings[i], qd.Headings[(i + 1) % qd.CenterLine.Count]));
+    Check(turned < -6.2 && turned > -6.4, $"it runs anticlockwise ({turned:0.00} rad)");
+    int apex = Enumerable.Range(0, qd.Elevation.Length).MaxBy(i => qd.Elevation[i]);
+    double foot = Math.Max(qd.Elevation[(int)(QiddiyaLandmarks.RampStart * qd.Elevation.Length)], qd.Elevation[(int)(QiddiyaLandmarks.RampEnd * qd.Elevation.Length)]);
+    Check(Math.Abs((double)apex / qd.Elevation.Length - QiddiyaLandmarks.T1) < 0.006 && qd.Elevation[apex] - foot > 10, $"the Blade's top is at Turn 1, {qd.Elevation[apex] - foot:0.0} up");
+    Check(qd.EscapeZones.All(z => !RaceMath.ProgressInRange(z.ApexProgress, QiddiyaLandmarks.BladeStart, QiddiyaLandmarks.BladeEnd))
+        && !RaceMath.ProgressInRange(qd.PitLane.ExitProgress, QiddiyaLandmarks.BladeStart, QiddiyaLandmarks.BladeEnd), "no run-off and no pit lane up on the Blade");
+    RunRace("qiddiya-circuit", 7, 5, 1, out var qiddiyaRace, out _);
+    Check(qiddiyaRace.Status == RaceStatus.Finished, "5-lap Qiddiya race finishes");
+    Check(LeagueCalendar.DefaultOrder.Count == 12 && LeagueCalendar.Get("qiddiya-circuit").CountryCode == "SA", "the Saudi Arabian Grand Prix is in the calendar");
     RunRace("monza-circuit", 7, 5, 1, out var monzaRace, out _);
     Check(monzaRace.Status == RaceStatus.Finished, "5-lap Monza race finishes");
     // Monaco left the calendar: its name stays for the races already run, new calendars get Monza.

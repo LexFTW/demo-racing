@@ -23,6 +23,7 @@ public static class TrackLibrary
         ["austria-circuit"] = 4318,
         ["austin-circuit"] = 5513,
         ["monza-circuit"] = 5793,
+        ["qiddiya-circuit"] = 7222,
         ["melbourne-circuit"] = 5278,
     };
 
@@ -58,6 +59,7 @@ public static class TrackLibrary
     /// <summary>Overtaking difficulty per circuit (see <see cref="TrackDefinition.OvertakingDifficulty"/>).</summary>
     private static readonly Dictionary<string, double> OvertakingDifficulty = new()
     {
+        ["qiddiya-circuit"] = 0.35,     // wide, with three long straights; the rest twists through the city
         ["monza-circuit"] = 0.20,       // the longest straights on the calendar, each into a chicane
         ["barcelona-circuit"] = 0.70,    // dirty air through the long final sector
         ["madring-circuit"] = 0.55,
@@ -74,6 +76,7 @@ public static class TrackLibrary
     /// <summary>Tyre energy per circuit (see <see cref="TrackDefinition.TyreEnergy"/>).</summary>
     private static readonly Dictionary<string, double> TyreEnergy = new()
     {
+        ["qiddiya-circuit"] = 2,        // new asphalt, a long lap with every kind of corner, warm nights
         ["monza-circuit"] = -3,         // hardly any corners to load them, long straights to cool them
         ["madring-circuit"] = -5,
         ["austin-circuit"] = 5,         // bumpy, with the fast esses loading the tyres
@@ -92,6 +95,18 @@ public static class TrackLibrary
     /// </summary>
     private static readonly Dictionary<string, EscapeZoneDefinition[]> FixedEscapes = new()
     {
+        // Qiddiya: run-offs at the heavy braking points and the fast corners; none on the Blade, it is a deck 70 m up.
+        ["qiddiya-circuit"] = new[]
+        {
+            Escape(QiddiyaLandmarks.T2, 0.010, 0.008),
+            Escape(QiddiyaLandmarks.T3, 0.010, 0.006),
+            Escape(QiddiyaLandmarks.T7, 0.006, 0.004),
+            Escape(QiddiyaLandmarks.T9, 0.010, 0.005),
+            Escape(QiddiyaLandmarks.T11, 0.008, 0.006),
+            Escape(QiddiyaLandmarks.T14, 0.008, 0.005),
+            Escape(QiddiyaLandmarks.T18, 0.008, 0.008),
+            Escape(QiddiyaLandmarks.T20, 0.008, 0.006),
+        },
         // Monza: the run-offs of the two chicanes, the gravel of the Lesmos, Ascari and the Parabolica.
         ["monza-circuit"] = new[]
         {
@@ -218,6 +233,7 @@ public static class TrackLibrary
     private static readonly Dictionary<string, WeatherProfile> Climate = new()
     {
         ["bahrain-circuit"] = new(0.03, 0.20, 0.15, 27),     // desert at night: rain is a once-a-decade event
+        ["qiddiya-circuit"] = new(0.05, 0.30, 0.20, 25),     // Riyadh on an April night: dry, the odd spring storm
         ["yasmarina-circuit"] = new(0.02, 0.20, 0.10, 26),   // Abu Dhabi in December, from sunset into the night: dry
         ["madring-circuit"] = new(0.10, 0.35, 0.35, 28),     // Madrid in September: dry, the odd storm
         ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
@@ -234,6 +250,16 @@ public static class TrackLibrary
     /// straightest stretch, which is not always the start straight).</summary>
     private static readonly Dictionary<string, (PitLaneDefinition Pit, DrsZone[] Drs)> Fixed = new()
     {
+        // Qiddiya: pit lane outside the main straight, in after the last corner, out at the foot of the Blade.
+        // Overtaking up the main straight into the Blade, up the back straight to Turn 9 and along the park.
+        ["qiddiya-circuit"] = (
+            new PitLaneDefinition(QiddiyaLandmarks.PitEntry, QiddiyaLandmarks.PitExit, (QiddiyaLandmarks.PitEntry + 1 + QiddiyaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(QiddiyaLandmarks.LastCornerExit + 0.008, QiddiyaLandmarks.T1 - 0.018),
+                new DrsZone(QiddiyaLandmarks.T8Exit + 0.008, QiddiyaLandmarks.BackStraightEnd - 0.010),
+                new DrsZone(QiddiyaLandmarks.T18Exit + 0.008, QiddiyaLandmarks.ParkStraightEnd - 0.010),
+            }),
         // Monza: pit lane on the infield of the start straight, in after the Parabolica, out before the first chicane.
         // Overtaking on the start straight, from Lesmo to Ascari and down the back straight.
         ["monza-circuit"] = (
@@ -353,6 +379,7 @@ public static class TrackLibrary
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
     {
+        ["qiddiya-circuit"] = 30,       // the mapped layout: the Blade and Turns 9 and 11 are hairpins
         ["monza-circuit"] = 30,         // real GPS layout: the two chicanes are tight
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
