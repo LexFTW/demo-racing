@@ -17,6 +17,7 @@ public static class LeagueCalendar
     {
         new Event("melbourne-circuit", "GP de Australia", "Australia", "AU", true, 3, 8),
         new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true, 4, 12),
+        new Event("qiddiya-circuit", "GP de Arabia Saudí", "Arabia Saudí", "SA", true, 4, 19),
         new Event("barcelona-circuit", "GP de Barcelona-Catalunya", "España", "ES", false, 6, 14),
         new Event("austria-circuit", "GP de Austria", "Austria", "AT", false, 6, 28),
         new Event("silverstone-circuit", "GP de Gran Bretaña", "Reino Unido", "GB", false, 7, 5),

@@ -488,6 +488,16 @@ La línea de salida se adelanta automáticamente por la recta cuando el trazado 
 - **HUD de retransmisión**: torre de tiempos inspirada en la F1 TV, ficha del piloto seguido al estilo Motorsport Manager, banner de dirección de carrera, avisos de adelantamiento y controles segmentados. Usa la tipografía Titillium Web (licencia OFL, en `assets/fonts`). No incluye logos ni tipografías oficiales.
 - **Profundidad de campo**: viene desactivada, porque en el renderizador Mobile deja halos y dobles alrededor de los coches. Se activa con el botón **DESENFOQUE** del HUD. Cuando está activa, enfoca el coche seguido en las cámaras COCHE y TV, y da un efecto de maqueta en el MAPA.
 
+## Qiddiya Speed Park Track (`qiddiya-circuit`)
+
+GP de Arabia Saudí (19 de abril, tras Baréin). El circuito real está en obras, así que el trazado, la longitud y la numeración pueden cambiar:
+
+- **Trazado** (`tools/qiddiya/make_qiddiya.py`): el del Gran Premio tal como está cartografiado en las obras, © OpenStreetMap contributors ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)). 7.222 m, 43 vueltas, antihorario, 21 curvas. Puntos de referencia en `QiddiyaLandmarks`.
+- **Altimetría**: terreno de SRTM (NASA, dominio público, anterior a las obras), con unos 30 m entre el pie de The Blade y la curva 9, más los 70 m publicados de The Blade en la curva 1.
+- **The Blade** (`TrackLayout.Aloft`, `TrackBuilder.AddBlade`): el tramo entre `BladeStart` y `BladeEnd` va en el aire, sobre pilares. El terreno no sube con la pista, y ahí no hay taludes, escapatorias, comisarios ni focos de suelo. Los dos brazos tienen la misma altura a la misma distancia de la horquilla, por eso comparten tablero cerca de la punta. La cinta de luz (`BladeLights`) y el tren de la montaña rusa (`CoasterTrain`) se crean en la carrera, no se hornean.
+- **Escenario** (`TrackBuilder.Qiddiya.cs`, modelos propios en `assets/props/qiddiya`, generados con `tools/blender/make_qiddiya.py`): boxes por fuera de la recta, la plaza bajo The Blade (anillos de neón, escenario, público) rodeada de seis centros comerciales de cubierta bronce y fachada dorada, terraza con palmeras y espectadores en lo alto, piscina con fondo de cristal sobre la pista entre las curvas 10 y 11, montaña rusa junto a la recta de atrás, torres en el tramo urbano y los acantilados de Tuwaiq (`TrackLayout.Escarpment`).
+- El protocolo online sube a 6: las apps anteriores no tienen este circuito y tienen que actualizarse. Las ligas ya creadas conservan su calendario.
+
 ## Autodromo Nazionale Monza (`monza-circuit`)
 
 GP de Italia, en el lugar de Mónaco. Trazado real (`tools/monza/make_monza.py`, a partir del GeoJSON de [f1-circuits](https://github.com/bacinger/f1-circuits), MIT):
@@ -519,7 +529,7 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 
 ## Circuitos en Blender (`tools/blender/tracks`)
 
-Los 11 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `tools/blender/tracks/<id>.blend`, exportado a `assets/tracks/baked/<id>.glb`. El trazado sobre el que corre la carrera también sale de Blender.
+Los 12 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `tools/blender/tracks/<id>.blend`, exportado a `assets/tracks/baked/<id>.glb`. El trazado sobre el que corre la carrera también sale de Blender.
 
 **Qué hay en cada `.blend`**
 - **Trazado**: la curva `Trazado` es la línea central de la pista, con sus alturas. El punto 0 es la línea de salida (la flecha `Salida`) y los puntos van en el sentido de la marcha. El simulador, la IA, los boxes, el DRS y las cámaras la siguen. Las referencias por fracción de vuelta (curvas con nombre, zonas de boxes y DRS) siguen valiendo mientras no se cambie mucho el trazado.

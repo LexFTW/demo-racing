@@ -40,6 +40,34 @@ public sealed partial class TrackLayout
     private float[,]? _terrain;
     private Vector3 _terrainOrigin;
 
+    private readonly bool[] _aloft;
+    /// <summary>Height of the land along the lap: the road's, except under a stretch in the air.</summary>
+    private readonly float[] _ground;
+
+    /// <summary>
+    /// Whether the road at a sample is in the air, on a deck with pillars (Qiddiya's Blade): the ground doesn't
+    /// come up to it, and nothing that stands on the ground goes beside it.
+    /// </summary>
+    public bool Aloft(int i) => _aloft[((i % N) + N) % N];
+
+    /// <summary>The samples in the air, and the land under them: straight from one end of the deck to the other.</summary>
+    private static (bool[] Aloft, float[] Ground) LiftedStretch(TrackDefinition def, float[] heights)
+    {
+        int n = heights.Length;
+        var aloft = new bool[n];
+        var ground = (float[])heights.Clone();
+        if (def.Id != "qiddiya-circuit") return (aloft, ground);
+        int from = (int)Math.Round(QiddiyaLandmarks.BladeStart * n), to = (int)Math.Round(QiddiyaLandmarks.BladeEnd * n);
+        // The land under the ramps at both ends too, or it would bulge up to meet the deck.
+        int before = (int)Math.Round(QiddiyaLandmarks.RampStart * n), after = (int)Math.Round(QiddiyaLandmarks.RampEnd * n);
+        for (int i = from; i <= to; i++)
+        {
+            aloft[i] = true;
+            ground[i] = Mathf.Lerp(heights[before], heights[after], (float)(i - before) / (after - before));
+        }
+        return (aloft, ground);
+    }
+
     public TrackLayout(TrackDefinition def)
     {
         Def = def;
@@ -53,6 +81,7 @@ public sealed partial class TrackLayout
             Center[i] = ToWorld(def.CenterLine[i], _heights[i]);
             Side[i] = SideOf(def.Headings[i]);
         }
+        (_aloft, _ground) = LiftedStretch(def, _heights);
         _sampleSpacing = (float)def.Length * Scale / N;
         HalfWidth = (float)def.TrackWidth * Scale / 2f;
         PitSign = (float)def.PitSide;
@@ -554,7 +583,7 @@ public sealed partial class TrackLayout
     /// </summary>
     private float Dunes(float x, float z, float distanceToTrack)
     {
-        if (Def.Biome != TrackBiome.Desert) return 0;
+        if (Def.Biome != TrackBiome.Desert || Def.Id == "qiddiya-circuit") return 0;
         float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp((distanceToTrack - 35f) / 90f, 0, 1));
         if (fade <= 0) return 0;
         int seed = 0;
@@ -564,6 +593,21 @@ public sealed partial class TrackLayout
             + Mathf.Sin((x + z) * 0.0085f + p3) * 0.4f;
         float hills = Mathf.Max(0, ridge + 0.35f) * 8f;
         return hills * fade;
+    }
+
+    /// <summary>
+    /// Qiddiya: the cliffs of the Tuwaiq escarpment round the back of the city, in two steps with a ledge between
+    /// them, their edge wandering in and out in gullies. They leave the west open, where the Blade looks out over the plain.
+    /// </summary>
+    private float Escarpment(float x, float z, float distanceToTrack)
+    {
+        if (Def.Id != "qiddiya-circuit") return 0;
+        float middleX = (Min.X + Max.X) / 2, west = Mathf.SmoothStep(0, 1, Mathf.Clamp((x - middleX + 55f) / 60f, 0, 1));
+        if (west <= 0) return 0;
+        float edge = 62f + 9f * Mathf.Sin(x * 0.047f + 0.8f) * Mathf.Cos(z * 0.041f + 2.1f) + 5f * Mathf.Sin((x - z) * 0.11f);
+        float d = distanceToTrack - edge;
+        float Step(float from, float rise) => Mathf.SmoothStep(0, 1, Mathf.Clamp((d - from) / 4.5f, 0, 1)) * rise;
+        return (Step(0, 11f) + Step(17f + 5f * Mathf.Sin(x * 0.07f + z * 0.05f), 15f) + Mathf.Clamp(d / 60f, 0, 1) * 3f) * west;
     }
 
     /// <summary>
@@ -603,13 +647,13 @@ public sealed partial class TrackLayout
                 double d2 = dx * dx + dz * dz + 1;
                 nearest = Math.Min(nearest, d2);
                 double wgt = 1 / (d2 * d2);
-                sum += _heights[i] * wgt;
+                sum += _ground[i] * wgt;
                 weights += wgt;
             }
             float idw = (float)(sum / weights);
             // Far from the circuit the land relaxes towards the average height.
             float far = Mathf.Clamp(((float)Math.Sqrt(nearest) - 25f) / 60f, 0f, 1f);
-            _terrain[gx, gz] = Mathf.Lerp(idw, avg, far * 0.6f) - 0.12f + Dunes(x, z, (float)Math.Sqrt(nearest)) + ValleyHills(x, z, (float)Math.Sqrt(nearest));
+            _terrain[gx, gz] = Mathf.Lerp(idw, avg, far * 0.6f) - 0.12f + Dunes(x, z, (float)Math.Sqrt(nearest)) + Escarpment(x, z, (float)Math.Sqrt(nearest)) + ValleyHills(x, z, (float)Math.Sqrt(nearest));
             // Harbour and sea: the ground drops away to a seabed under the water.
             if (HasWater)
             {
@@ -658,6 +702,7 @@ public sealed partial class TrackLayout
 
         void Raise(int i, Vector3 at, float reach)
         {
+            if (_aloft[i]) return;
             float extent = reach + TerrainCell * 0.75f + maxDrop / slope;
             foreach (var (gx, gz, d, height) in Slab(i, at, extent))
             {
@@ -772,6 +817,7 @@ public sealed partial class TrackLayout
 
         void Clamp(int i, Vector3 at, float reach)
         {
+            if (_aloft[i]) return;
             float limitReach = reach + TerrainCell * 0.75f;
             float extent = limitReach + 30f / slope;
             foreach (var (gx, gz, d, height) in Slab(i, at, extent))

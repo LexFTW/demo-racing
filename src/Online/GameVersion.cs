@@ -9,7 +9,7 @@ namespace DemoRacing.Online;
 public static class GameVersion
 {
     /// <summary>Bump with every change the online game can't mix with older apps.</summary>
-    public const int Protocol = 5;
+    public const int Protocol = 6;
 
     /// <summary>The header each request carries its protocol in (the WebSocket too).</summary>
     public const string Header = "X-Game-Protocol";

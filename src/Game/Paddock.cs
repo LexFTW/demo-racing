@@ -259,7 +259,7 @@ public sealed partial class Paddock : Node3D
     private bool InHall(float a) => _site.Halls.Any(h => Mathf.Abs(a - h) < HallWidth / 2);
 
     private static readonly HashSet<string> Circuits = new() { "barcelona-circuit", "silverstone-circuit", "austria-circuit", "madring-circuit", "melbourne-circuit", "yasmarina-circuit",
-        "spa-circuit", "bahrain-circuit", "austin-circuit", "brasil-circuit", "monza-circuit" };
+        "spa-circuit", "bahrain-circuit", "austin-circuit", "brasil-circuit", "monza-circuit", "qiddiya-circuit" };
 
     /// <summary>Circuits that have it.</summary>
     public static bool Has(TrackDefinition def) => Circuits.Contains(def.Id) && ResourceLoader.Exists(Dir + "motorhome_a.glb");
@@ -295,7 +295,7 @@ public sealed partial class Paddock : Node3D
         BackWall = TrackBuilder.PitDepth > 0 ? TrackBuilder.PitDepth : 3.15f;
         TruckRow = BackWall + 2.9f;
         _doorsRise = doors.Max(o => o.Foot.Y) - doors.Min(o => o.Foot.Y) > 0.5f;
-        _flyaway = layout.Def.Id is "melbourne-circuit" or "yasmarina-circuit" or "spa-circuit" or "bahrain-circuit" or "austin-circuit" or "brasil-circuit";
+        _flyaway = layout.Def.Id is "melbourne-circuit" or "yasmarina-circuit" or "spa-circuit" or "bahrain-circuit" or "austin-circuit" or "brasil-circuit" or "qiddiya-circuit";
         (WalkFrom, float width) = layout.Def.Id switch
         {
             "spa-circuit" => (3.2f, 2.5f),
@@ -309,7 +309,7 @@ public sealed partial class Paddock : Node3D
         _site = layout.Def.Id switch
         {
             "barcelona-circuit" => BarcelonaSite(), "madring-circuit" => IfemaSite(), "melbourne-circuit" => LakeSite(), "yasmarina-circuit" => MarinaSite(),
-            "spa-circuit" => DeckSite(), "bahrain-circuit" => OasisSite(), "austin-circuit" => InfieldSite(), "brasil-circuit" => LaneSite(), "monza-circuit" => StripSite(), _ => OpenSite(),
+            "spa-circuit" => DeckSite(), "bahrain-circuit" => OasisSite(), "austin-circuit" => InfieldSite(), "brasil-circuit" => LaneSite(), "monza-circuit" or "qiddiya-circuit" => StripSite(), _ => OpenSite(),
         };
         // The whole of it, back along the building where it starts beside it.
         _ground = _site.Front is { } ahead ? _site.Fence.Concat(new Vector2[] { new(-1.7f, BackWall), new(-1.7f, ahead) }).ToArray() : _site.Fence;

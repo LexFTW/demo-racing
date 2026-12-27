@@ -34,6 +34,8 @@ public static class TrackElevation
     private const double YasMarinaRealToWorld = 0.22;
     private const double AustinRealToWorld = 0.2;
     private const double MonzaRealToWorld = 0.22;
+    /// <summary>Less than the others: the climb to the Blade is steep enough as it is.</summary>
+    private const double QiddiyaRealToWorld = 0.16;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -41,6 +43,12 @@ public static class TrackElevation
     public static double[] Build(string trackId, int samples)
     {
         var heights = new double[samples];
+        if (trackId == "qiddiya-circuit")
+        {
+            // Real ground (~30 m between the Blade's foot and Turn 9), plus the Blade: 70 m up at Turn 1.
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(QiddiyaLandmarks.Heights, (double)i / samples) * QiddiyaRealToWorld;
+            return heights;
+        }
         if (trackId == "monza-circuit")
         {
             // Real profile: ~13 m from the Parabolica (lowest) to the Lesmos (highest).
