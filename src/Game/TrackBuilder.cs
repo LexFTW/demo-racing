@@ -99,6 +99,7 @@ public static partial class TrackBuilder
             else if (IsMadring(layout.Def)) BuildMadring(root, layout, structures);
             else if (IsYasMarina(layout.Def)) BuildYasMarina(root, layout, structures);
             else if (IsAustin(layout.Def)) BuildAustin(root, layout, structures);
+            else if (IsMonza(layout.Def)) BuildMonza(root, layout, structures);
             else AddScenery(root, layout, structures);
         });
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
@@ -1826,12 +1827,15 @@ public static partial class TrackBuilder
     /// </summary>
     private static readonly Dictionary<string, StandBlock[]> RealStands = new()
     {
-        ["monaco-circuit"] = new StandBlock[]
+        ["monza-circuit"] = new StandBlock[]
         {
-            new(0.925, 0.995, StandSide.OppositePits, 0, Covered, 5.5f),                          // T and X stands, Boulevard Albert 1er
-            new(0.040, 0.062, StandSide.Outside, MonacoLandmarks.SainteDevote, Open, 5.0f),       // A, Sainte Devote
-            new(0.226, 0.250, StandSide.Outside, MonacoLandmarks.Casino, Open, 4.5f),             // B, Casino Square
-            new(0.712, 0.785, StandSide.OppositePits, 0, Open, 4.5f),                             // N, O, P along the swimming pool (pits side)
+            new(MonzaLandmarks.LastCornerExit + 0.030, MonzaLandmarks.T1 - 0.024, StandSide.OppositePits, 0, Covered, 6.5f),     // Centrale and the start straight
+            new(MonzaLandmarks.T1 - 0.016, MonzaLandmarks.T1 + 0.002, StandSide.Outside, MonzaLandmarks.T1, Open, 5.5f),        // Prima Variante
+            new(MonzaLandmarks.T4 - 0.014, MonzaLandmarks.T4 + 0.001, StandSide.Outside, MonzaLandmarks.T4, Open, 5.0f),        // Variante della Roggia
+            new(MonzaLandmarks.T6 - 0.004, MonzaLandmarks.T6 + 0.012, StandSide.Outside, MonzaLandmarks.T6, Open, 5.0f),        // Lesmo 1
+            new(MonzaLandmarks.T7 - 0.006, MonzaLandmarks.T7 + 0.006, StandSide.Outside, MonzaLandmarks.T7, Open, 5.0f),        // Lesmo 2
+            new(MonzaLandmarks.T8 - 0.014, MonzaLandmarks.T8 + 0.002, StandSide.Outside, MonzaLandmarks.T8, Covered, 5.5f),     // Variante Ascari
+            new(MonzaLandmarks.T11 - 0.012, MonzaLandmarks.T11Apex + 0.010, StandSide.Outside, MonzaLandmarks.T11, Covered, 6.0f), // Parabolica
         },
         ["yasmarina-circuit"] = new StandBlock[]
         {
@@ -2720,6 +2724,17 @@ public static partial class TrackBuilder
                 new Prop(NatureKit + "plant_bushLarge.glb", 3.4f, 2),
                 new Prop(NatureKit + "plant_bushDetailed.glb", 3.0f, 3),
             }, 160, true);
+            yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 500, false);
+            yield break;
+        }
+        if (IsMonza(def))
+        {
+            // Under the trees of the royal park (they are placed in BuildMonza): shrubs, ferns and long grass.
+            yield return (new[]
+            {
+                new Prop(NatureKit + "plant_bushLarge.glb", 3.4f, 2),
+                new Prop(NatureKit + "plant_bushDetailed.glb", 3.0f, 3),
+            }, 260, true);
             yield return (new[] { new Prop(NatureKit + "grass_large.glb", 3.0f, 1, 0, 45) }, 500, false);
             yield break;
         }

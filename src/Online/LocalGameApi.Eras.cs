@@ -161,6 +161,7 @@ public sealed partial class LocalGameApi
             foreach (var part in _s.Parts.Where(p => p.LeagueTeamId == team.Id && p.FittedTo != null)) part.Condition = 1;
         }
         league.SeasonNumber++;
+        if (league.Calendar.Any(t => LeagueCalendar.Current(t) != t)) league.Calendar = LeagueCalendar.Normalize(league.Calendar);
         league.Status = LeagueStatus.Preseason;
         league.SeasonStartDay = day;
         league.RaceDays = new();

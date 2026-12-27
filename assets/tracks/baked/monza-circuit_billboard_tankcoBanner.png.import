@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dwgw1vcv8w1dd"
-path="res://.godot/imported/monaco-circuit_billboardLow_tankcoBanner.png-b010d0f03a5d6c0f5cd8a59ad4b52d1b.ctex"
+uid="uid://b6k55kdw14d28"
+path="res://.godot/imported/monza-circuit_billboard_tankcoBanner.png-3d759967207eddde799f625338511ff4.ctex"
 metadata={
 "vram_texture": false
 }
@@ -13,8 +13,8 @@ generator_parameters={
 
 [deps]
 
-source_file="res://assets/tracks/baked/monaco-circuit_billboardLow_tankcoBanner.png"
-dest_files=["res://.godot/imported/monaco-circuit_billboardLow_tankcoBanner.png-b010d0f03a5d6c0f5cd8a59ad4b52d1b.ctex"]
+source_file="res://assets/tracks/baked/monza-circuit_billboard_tankcoBanner.png"
+dest_files=["res://.godot/imported/monza-circuit_billboard_tankcoBanner.png-3d759967207eddde799f625338511ff4.ctex"]
 
 [params]
 

@@ -74,8 +74,10 @@ public partial class LeagueScreen
         flag.AddChild(Ui.Label(LeagueCalendar.Get(round.TrackId).CountryCode, 14, new Color(0.08f, 0.09f, 0.12f), Ui.Black));
         country.AddChild(flag);
         country.AddChild(Ui.Label(round.Country, 16, Ui.TextSecondary));
-        var track = TrackLibrary.Get(round.TrackId);
-        v.AddChild(new TrackOutline(track) { CustomMinimumSize = new Vector2(0, 220), SizeFlagsVertical = SizeFlags.ExpandFill });
+        // (A round already run on a circuit the game no longer has: no drawing.)
+        v.AddChild(TrackLibrary.All.TryGetValue(round.TrackId, out var track)
+            ? new TrackOutline(track) { CustomMinimumSize = new Vector2(0, 220), SizeFlagsVertical = SizeFlags.ExpandFill }
+            : new Control { CustomMinimumSize = new Vector2(0, 220), SizeFlagsVertical = SizeFlags.ExpandFill });
 
         if (done)
         {

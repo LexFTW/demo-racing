@@ -22,7 +22,7 @@ public static class TrackLibrary
         ["spa-circuit"] = 7004,
         ["austria-circuit"] = 4318,
         ["austin-circuit"] = 5513,
-        ["monaco-circuit"] = 3337,
+        ["monza-circuit"] = 5793,
         ["melbourne-circuit"] = 5278,
     };
 
@@ -30,13 +30,13 @@ public static class TrackLibrary
 
     public static TrackDefinition Get(string id) => All.TryGetValue(id, out var track) ? track : All[DefaultTrackId];
 
-    /// <summary>An F1 race distance (km): 305 km, Monaco 260 km.</summary>
-    private const double RaceKm = 305, MonacoRaceKm = 260;
+    /// <summary>An F1 race distance (km).</summary>
+    private const double RaceKm = 305;
 
     /// <summary>The real Grand Prix laps (Madring as announced); others by the rule.</summary>
     private static readonly Dictionary<string, int> RealRaceLaps = new()
     {
-        ["melbourne-circuit"] = 58, ["bahrain-circuit"] = 57, ["monaco-circuit"] = 78, ["barcelona-circuit"] = 66,
+        ["melbourne-circuit"] = 58, ["bahrain-circuit"] = 57, ["monza-circuit"] = 53, ["barcelona-circuit"] = 66,
         ["austria-circuit"] = 71, ["silverstone-circuit"] = 52, ["spa-circuit"] = 44, ["madring-circuit"] = 57,
         ["brasil-circuit"] = 71, ["yasmarina-circuit"] = 58, ["austin-circuit"] = 56,
     };
@@ -47,7 +47,7 @@ public static class TrackLibrary
     /// <summary>Laps of the circuit's Grand Prix (see <see cref="TrackDefinition.RaceLaps"/>).</summary>
     public static int RaceLapsOf(string id) =>
         RealRaceLaps.TryGetValue(id, out var real) ? real :
-        RealLapMetres.TryGetValue(id, out var m) ? (int)System.Math.Ceiling((id == "monaco-circuit" ? MonacoRaceKm : RaceKm) * 1000 / m) : 30;
+        RealLapMetres.TryGetValue(id, out var m) ? (int)System.Math.Ceiling(RaceKm * 1000 / m) : 30;
 
     /// <summary>
     /// Tightest bend radius (track units) of the drawn layout: the inner kerb piece sits ~4.5 m inside the
@@ -58,7 +58,7 @@ public static class TrackLibrary
     /// <summary>Overtaking difficulty per circuit (see <see cref="TrackDefinition.OvertakingDifficulty"/>).</summary>
     private static readonly Dictionary<string, double> OvertakingDifficulty = new()
     {
-        ["monaco-circuit"] = 0.95,       // the hardest on the calendar: qualifying decides the race
+        ["monza-circuit"] = 0.20,       // the longest straights on the calendar, each into a chicane
         ["barcelona-circuit"] = 0.70,    // dirty air through the long final sector
         ["madring-circuit"] = 0.55,
         ["austin-circuit"] = 0.35,      // the long back straight into Turn 12 and the climb to Turn 1
@@ -74,7 +74,7 @@ public static class TrackLibrary
     /// <summary>Tyre energy per circuit (see <see cref="TrackDefinition.TyreEnergy"/>).</summary>
     private static readonly Dictionary<string, double> TyreEnergy = new()
     {
-        ["monaco-circuit"] = -10,        // slow corners, smooth streets: hard to get the tyres working
+        ["monza-circuit"] = -3,         // hardly any corners to load them, long straights to cool them
         ["madring-circuit"] = -5,
         ["austin-circuit"] = 5,         // bumpy, with the fast esses loading the tyres
         ["brasil-circuit"] = 0,
@@ -88,16 +88,20 @@ public static class TrackLibrary
     };
 
     /// <summary>
-    /// Circuits with their real run-off instead of one at every tight bend: Monaco only has escape roads at
-    /// Sainte Devote and the Nouvelle Chicane; anywhere else the streets are walled in (generated run-off
-    /// at the hairpin or Mirabeau spilled onto the next street and under the buildings).
+    /// Circuits with their real run-off instead of one at every tight bend.
     /// </summary>
     private static readonly Dictionary<string, EscapeZoneDefinition[]> FixedEscapes = new()
     {
-        ["monaco-circuit"] = new[]
+        // Monza: the run-offs of the two chicanes, the gravel of the Lesmos, Ascari and the Parabolica.
+        ["monza-circuit"] = new[]
         {
-            new EscapeZoneDefinition(MonacoLandmarks.SainteDevote, MonacoLandmarks.SainteDevote - 0.008, MonacoLandmarks.SainteDevote + 0.008),
-            new EscapeZoneDefinition(MonacoLandmarks.Chicane, MonacoLandmarks.Chicane - 0.01, MonacoLandmarks.Chicane + 0.008),
+            Escape(MonzaLandmarks.T1, 0.012, 0.004),
+            Escape(MonzaLandmarks.T4, 0.012, 0.003),
+            Escape(MonzaLandmarks.T6, 0.008, 0.008),
+            Escape(MonzaLandmarks.T7, 0.006, 0.007),
+            Escape(MonzaLandmarks.T8, 0.010, 0.005),
+            Escape(MonzaLandmarks.T10, 0.005, 0.008),
+            Escape(MonzaLandmarks.T11Apex, 0.018, 0.016),
         },
         // Bahrain: the big asphalt run-offs at the heavy braking points and the fast corners.
         ["bahrain-circuit"] = new[]
@@ -217,7 +221,7 @@ public static class TrackLibrary
         ["yasmarina-circuit"] = new(0.02, 0.20, 0.10, 26),   // Abu Dhabi in December, from sunset into the night: dry
         ["madring-circuit"] = new(0.10, 0.35, 0.35, 28),     // Madrid in September: dry, the odd storm
         ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
-        ["monaco-circuit"] = new(0.15, 0.40, 0.40, 22),      // rare, but when it rains it pours (2016, 2024 qualifying)
+        ["monza-circuit"] = new(0.12, 0.40, 0.40, 26),       // the end of summer in Lombardy: hot, the odd storm (2008, 2017 qualifying)
         ["austin-circuit"] = new(0.12, 0.40, 0.40, 26),      // Texas in October: warm, the odd thunderstorm
         ["austria-circuit"] = new(0.32, 0.50, 0.65, 23),
         ["melbourne-circuit"] = new(0.22, 0.35, 0.50, 22),   // early autumn in Melbourne: four seasons in a day     // afternoon thunderstorms in the Styrian hills
@@ -227,11 +231,19 @@ public static class TrackLibrary
     };
 
     /// <summary>Circuits whose pit lane and DRS zone are set by hand (the automatic placement looks for the
-    /// straightest stretch, which on Monaco's curved Boulevard Albert 1er finds nothing).</summary>
+    /// straightest stretch, which is not always the start straight).</summary>
     private static readonly Dictionary<string, (PitLaneDefinition Pit, DrsZone[] Drs)> Fixed = new()
     {
-        // Pit lane alongside the start straight: in after Anthony Noghes, out past Sainte Devote.
-        ["monaco-circuit"] = (new PitLaneDefinition(0.905, 0.045, 0.975), new[] { new DrsZone(0.905, 0.025) }),
+        // Monza: pit lane on the infield of the start straight, in after the Parabolica, out before the first chicane.
+        // Overtaking on the start straight, from Lesmo to Ascari and down the back straight.
+        ["monza-circuit"] = (
+            new PitLaneDefinition(MonzaLandmarks.PitEntry, MonzaLandmarks.PitExit, (MonzaLandmarks.PitEntry + 1 + MonzaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(MonzaLandmarks.LastCornerExit + 0.006, MonzaLandmarks.T1 - 0.016),
+                new DrsZone(MonzaLandmarks.SerraglioStart + 0.010, MonzaLandmarks.T8 - 0.014),
+                new DrsZone(MonzaLandmarks.BackStraightStart + 0.010, MonzaLandmarks.BackStraightEnd - 0.008),
+            }),
         // Bahrain: pit lane along the main straight on the infield side (paddock and Sakhir tower behind),
         // in after Turn 15, out before Turn 1. Overtaking on the main straight, to Turn 4 and to Turn 11.
         ["bahrain-circuit"] = (
@@ -336,12 +348,12 @@ public static class TrackLibrary
             ["madring-circuit"] = new[] { (MadringLandmarks.MonumentalEntry - 0.006, MadringLandmarks.MonumentalExit + 0.004, 0.24) },
         };
 
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit", "austin-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit", "austin-circuit", "monza-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
     {
-        ["monaco-circuit"] = 28,
+        ["monza-circuit"] = 30,         // real GPS layout: the two chicanes are tight
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
         ["bahrain-circuit"] = 32,       // real GPS layout
@@ -435,7 +447,7 @@ public static class TrackLibrary
         // The drawn layout is a smoothed version of the traced SVG whose bends are never tighter than the
         // kit's road pieces can follow cleanly. Speeds and braking are computed on that same layout, so
         // cars slow down exactly where the bends you see are.
-        // Circuits traced from real GPS data (Monaco) are already clean: no jitter passes, which would also
+        // Circuits traced from real GPS data are already clean: no jitter passes, which would also
         // pull narrow hairpins (Mirabeau - Grand Hotel) together.
         bool surveyed = MinRadiusFor.ContainsKey(raw.Id);
         List<TrackPoint> line;

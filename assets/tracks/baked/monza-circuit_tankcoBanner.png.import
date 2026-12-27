@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djuurmxvvqxuk"
-path="res://.godot/imported/monaco-circuit_colormap.png-50e1e63c4a3d917114db3169e5e226ec.ctex"
+uid="uid://b3gkxepxvkqjk"
+path="res://.godot/imported/monza-circuit_tankcoBanner.png-2650d9e913c69fb8ffa9360537d37a87.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "93183a7eacade78b453082713f5f04ff"
+"md5": "e1922f94e91748fbabd7a421a71ca99b"
 }
 
 [deps]
 
-source_file="res://assets/tracks/baked/monaco-circuit_colormap.png"
-dest_files=["res://.godot/imported/monaco-circuit_colormap.png-50e1e63c4a3d917114db3169e5e226ec.ctex"]
+source_file="res://assets/tracks/baked/monza-circuit_tankcoBanner.png"
+dest_files=["res://.godot/imported/monza-circuit_tankcoBanner.png-2650d9e913c69fb8ffa9360537d37a87.ctex"]
 
 [params]
 

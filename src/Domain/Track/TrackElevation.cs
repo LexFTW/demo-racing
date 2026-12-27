@@ -25,10 +25,6 @@ public static class TrackElevation
         ["brasil-circuit"] = 3.5,
     };
 
-    /// <summary>Monaco: real metres to world metres. Its layout is drawn at a larger scale than the others
-    /// (see tools/monaco/make_monaco.py), so less exaggeration keeps the Beau Rivage climb believable.</summary>
-    private const double MonacoRealToWorld = 0.3;
-
     /// <summary>Bahrain: like Silverstone, a little exaggerated so its gentle slopes show.</summary>
     private const double BahrainRealToWorld = 0.2;
     private const double SpaRealToWorld = 0.17;
@@ -37,6 +33,7 @@ public static class TrackElevation
     private const double MadringRealToWorld = 0.22;
     private const double YasMarinaRealToWorld = 0.22;
     private const double AustinRealToWorld = 0.2;
+    private const double MonzaRealToWorld = 0.22;
 
     /// <summary>Silverstone: a little more exaggeration than Barcelona, so its gentle crests still show.</summary>
     private const double SilverstoneRealToWorld = 0.22;
@@ -44,10 +41,10 @@ public static class TrackElevation
     public static double[] Build(string trackId, int samples)
     {
         var heights = new double[samples];
-        if (trackId == "monaco-circuit")
+        if (trackId == "monza-circuit")
         {
-            // Real profile: harbour ~2 m, Casino Square ~46 m (lowest point at the swimming pool).
-            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MonacoLandmarks.Heights, (double)i / samples) * MonacoRealToWorld;
+            // Real profile: ~13 m from the Parabolica (lowest) to the Lesmos (highest).
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(MonzaLandmarks.Heights, (double)i / samples) * MonzaRealToWorld;
             return heights;
         }
         if (trackId == "silverstone-circuit")

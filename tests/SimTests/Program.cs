@@ -178,26 +178,30 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
-    // Monaco: real layout, real height profile, and the Mirabeau - Grand Hotel hairpin legs kept apart.
-    var mc = TrackLibrary.Get("monaco-circuit");
-    Check(mc.Id == "monaco-circuit", "Monaco is in the library");
-    double climb = mc.Elevation.Max() - mc.Elevation.Min();
-    int top = Array.IndexOf(mc.Elevation, mc.Elevation.Max());
-    Check(climb > 10 && Math.Abs((double)top / mc.CenterLine.Count - MonacoLandmarks.Casino) < 0.08,
-        $"Monaco climbs {climb:0.0} m to Casino Square (highest at {(double)top / mc.CenterLine.Count:0.000})");
-    int n = mc.CenterLine.Count;
+    // Monza: real layout, a gentle height profile (the Lesmos highest), the legs of the park kept apart.
+    var mz = TrackLibrary.Get("monza-circuit");
+    Check(mz.Id == "monza-circuit" && mz.RaceLaps == 53, "Monza is in the library");
+    double climb = mz.Elevation.Max() - mz.Elevation.Min();
+    double top = (double)Array.IndexOf(mz.Elevation, mz.Elevation.Max()) / mz.CenterLine.Count;
+    Check(climb is > 1 and < 14 && top > MonzaLandmarks.T5 && top < MonzaLandmarks.Serraglio, $"Monza is nearly flat ({climb:0.0} units), highest by the Lesmos ({top:0.000})");
+    int n = mz.CenterLine.Count;
     double closest = double.MaxValue;
     for (int i = 0; i < n; i++)
     for (int j = i + 40; j < n; j++)
     {
         if (n - (j - i) < 40) continue;
-        var p = mc.CenterLine[i]; var q = mc.CenterLine[j];
+        var p = mz.CenterLine[i]; var q = mz.CenterLine[j];
         closest = Math.Min(closest, Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)));
     }
-    Check(closest > mc.TrackWidth * 1.3, $"Monaco: separate stretches never overlap (closest {closest:0} units, road {mc.TrackWidth})");
-    Check(mc.SpeedKmh.Min() < 90, $"Monaco: slow hairpin ({mc.SpeedKmh.Min():0} km/h)");
-    RunRace("monaco-circuit", 7, 5, 1, out var monacoRace, out _);
-    Check(monacoRace.Status == RaceStatus.Finished, "5-lap Monaco race finishes");
+    Check(closest > mz.TrackWidth * 2, $"Monza: separate stretches never overlap (closest {closest:0} units, road {mz.TrackWidth})");
+    int faster = TrackLibrary.All.Values.Count(t => t.SpeedKmh.Average() > mz.SpeedKmh.Average());
+    Check(faster <= 1 && mz.SpeedKmh.Min() < 120, $"Monza is one of the two fastest circuits ({mz.SpeedKmh.Average():0} km/h on average, {mz.SpeedKmh.Min():0} in the first chicane)");
+    RunRace("monza-circuit", 7, 5, 1, out var monzaRace, out _);
+    Check(monzaRace.Status == RaceStatus.Finished, "5-lap Monza race finishes");
+    // Monaco left the calendar: its name stays for the races already run, new calendars get Monza.
+    Check(LeagueCalendar.Get("monaco-circuit").Name == "GP de Mónaco" && !LeagueCalendar.Normalize(null).Contains("monaco-circuit")
+        && LeagueCalendar.Normalize(new[] { "monaco-circuit", "spa-circuit" }).SequenceEqual(new[] { "spa-circuit", "monza-circuit" }), "Monaco gives way to Monza");
+    WithdrawnCircuitChecks();
 }
 
 {
@@ -385,10 +389,10 @@ foreach (var track in TrackLibrary.All.Values)
         }
         return 0;
     }
-    double mcGentle = QualiLap("monaco-circuit", OutLapPrep.Gentle, true), mcAggr = QualiLap("monaco-circuit", OutLapPrep.Aggressive, true);
+    double mcGentle = QualiLap("madring-circuit", OutLapPrep.Gentle, true), mcAggr = QualiLap("madring-circuit", OutLapPrep.Aggressive, true);
     double slGentle = QualiLap("silverstone-circuit", OutLapPrep.Gentle, true), slAggr = QualiLap("silverstone-circuit", OutLapPrep.Aggressive, true);
-    Check(mcAggr < mcGentle - 0.2 && slGentle < slAggr - 0.2,
-        $"out-lap preparation: Monaco aggressive {mcGentle - mcAggr:+0.00;-0.00} s, Silverstone gentle {slAggr - slGentle:+0.00;-0.00} s");
+    Check(mcAggr < mcGentle - 0.05 && slGentle < slAggr - 0.2,
+        $"out-lap preparation: Madring aggressive {mcGentle - mcAggr:+0.00;-0.00} s, Silverstone gentle {slAggr - slGentle:+0.00;-0.00} s");
     double used = QualiLap("barcelona-circuit", OutLapPrep.Normal, false), fresh = QualiLap("barcelona-circuit", OutLapPrep.Normal, true);
     Check(used > fresh + 0.2, $"a used soft is slower than a new one ({used - fresh:0.00} s)");
 
@@ -1301,10 +1305,10 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         $"practice lays rubber ({rubber:0.00}) and teaches the engineer (medium ±{before.Spread:0.0} -> ±{after.Spread:0.0} laps)");
     tw.Wash(600, 1);
     Check(tw.Rubber < rubber * 0.6, $"rain washes the rubber off ({rubber:0.00} -> {tw.Rubber:0.00})");
-    var mon = TrackLibrary.Get("monaco-circuit");
+    var mon = TrackLibrary.Get("madring-circuit");
     double silShare = new TyreWeekend(1, sil.TyreEnergy).Estimate("x", TyreCompound.Soft, 100, 35).Laps;
     double monShare = new TyreWeekend(1, mon.TyreEnergy).Estimate("x", TyreCompound.Soft, 100, 35).Laps;
-    Check(monShare > silShare * 1.5, $"the circuit decides the wear: a soft lasts {silShare:0}% of the race at Silverstone, {monShare:0}% at Monaco");
+    Check(monShare > silShare * 1.3, $"the circuit decides the wear: a soft lasts {silShare:0}% of the race at Silverstone, {monShare:0}% at Madring");
     Check(TyreModel.WearGrip(0.9) < TyreModel.WearGrip(0.72) - 0.03, $"the cliff: {(1 - TyreModel.WearGrip(0.9) / TyreModel.WearGrip(0.72)) * 100:0.0}% slower past it");
     var noSoft = StrategyPlanner.Options(50, 0, new double[] { 18, 30, 40 }, new[] { 0, 2, 2 });
     Check(noSoft.Count > 0 && noSoft.All(o => o.Start != TyreCompound.Soft && o.Stops.All(x => x.Compound != TyreCompound.Soft)),
@@ -1913,13 +1917,32 @@ void FuelSupplierChecks()
     Check(LeagueRaceSetup.Failures(new[] { careful }, 1, 50)!.Count == 0, "a fuel that's gentle on the engine cuts its failures");
 }
 
+// Leagues saved with Monaco in their calendar: Monza takes the rounds still to run, the ones already run stay.
+void WithdrawnCircuitChecks()
+{
+    LeagueResponse League(string id, string status) => new()
+    {
+        Id = id, Name = id, Status = status, SeasonNumber = 1, StartDate = "2027-01-04T00:00:00", RaceWeekdays = new() { 0 }, RaceDays = new() { 10, 17, 24 },
+        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit" },
+    };
+    var state = new LocalGameApi.State { Leagues = { League("waiting", LeagueStatus.Waiting), League("before", LeagueStatus.Season), League("after", LeagueStatus.Season) } };
+    void Raced(string league, int round, string track) => state.Races.Add(new RaceReportResponse { Id = league + round, LeagueId = league, Season = 1, Round = round, TrackId = track });
+    Raced("before", 1, "bahrain-circuit"); Raced("after", 1, "bahrain-circuit"); Raced("after", 2, "monaco-circuit");
+    var store = new MemoryStore();
+    store.Save(System.Text.Json.JsonSerializer.Serialize(state, Json.Options));
+    var got = new LocalGameApi(store).Snapshot;
+    string Of(string id) => string.Join(" ", got.Leagues.First(l => l.Id == id).Calendar.Select(t => t.Replace("-circuit", "")));
+    Check(Of("waiting") == "bahrain spa monza" && Of("before") == "bahrain monza spa" && Of("after") == "bahrain monaco spa" && got.Races.Any(r => r.TrackId == "monaco-circuit"),
+        $"saved leagues change Monaco for Monza where it hasn't been run ({Of("waiting")} / {Of("before")} / {Of("after")})");
+}
+
 void FuelChecks()
 {
     // Race fuel: no refuelling; the load, the weight, the consumption and saving.
     var bcn = TrackLibrary.Get("barcelona-circuit");
-    Check(FuelModel.PerLap(TrackLibrary.Get("monaco-circuit").SpeedKmh.Average()) < FuelModel.PerLap(bcn.SpeedKmh.Average())
+    Check(FuelModel.PerLap(TrackLibrary.Get("madring-circuit").SpeedKmh.Average()) < FuelModel.PerLap(bcn.SpeedKmh.Average())
         && FuelModel.PerLap(bcn.SpeedKmh.Average()) < FuelModel.PerLap(TrackLibrary.Get("brasil-circuit").SpeedKmh.Average()),
-        "a fast circuit burns more fuel a lap than Monaco");
+        "a fast circuit burns more fuel a lap than Madring");
     (RaceEngine E, Func<RaceSnapshot> Last) Race(uint seed, FuelLoad? load, bool save)
     {
         var e = new RaceEngine(new RaceSimulationConfig(seed, bcn.Id, 30, "ferrari", Showers: Array.Empty<Shower>()), bcn);
@@ -2086,15 +2109,15 @@ void WeatherChecks()
 // Car development in the race: circuits weigh the stats, better parts are faster, broken parts retire the car.
 void CarDevelopmentChecks()
 {
-    var monaco = CarDevelopment.TrackWeights(TrackLibrary.Get("monaco-circuit").SpeedKmh);
+    var madring = CarDevelopment.TrackWeights(TrackLibrary.Get("madring-circuit").SpeedKmh);
     var spa = CarDevelopment.TrackWeights(TrackLibrary.Get("spa-circuit").SpeedKmh);
-    Check(Math.Abs(monaco.Values.Sum() - 1) < 1e-9 && monaco[CarStat.LowSpeedCorners] > spa[CarStat.LowSpeedCorners] && spa[CarStat.TopSpeed] > monaco[CarStat.TopSpeed],
-        $"circuits weigh the stats: Monaco slow corners {monaco[CarStat.LowSpeedCorners]:P0} vs Spa {spa[CarStat.LowSpeedCorners]:P0}; top speed Spa {spa[CarStat.TopSpeed]:P0} vs Monaco {monaco[CarStat.TopSpeed]:P0}");
+    Check(Math.Abs(madring.Values.Sum() - 1) < 1e-9 && madring[CarStat.LowSpeedCorners] > spa[CarStat.LowSpeedCorners] && spa[CarStat.TopSpeed] > madring[CarStat.TopSpeed],
+        $"circuits weigh the stats: Madring slow corners {madring[CarStat.LowSpeedCorners]:P0} vs Spa {spa[CarStat.LowSpeedCorners]:P0}; top speed Spa {spa[CarStat.TopSpeed]:P0} vs Madring {madring[CarStat.TopSpeed]:P0}");
     var engine = new[] { new CarDevelopment.FittedPart(CarPartType.Engine, 20, 0.85, 1) };
     var aero = new[] { new CarDevelopment.FittedPart(CarPartType.FrontWing, 20, 0.85, 1) };
     Check(CarDevelopment.Points(CarDevelopment.CarStats(engine), spa) - CarDevelopment.Points(CarDevelopment.CarStats(aero), spa)
-        > CarDevelopment.Points(CarDevelopment.CarStats(engine), monaco) - CarDevelopment.Points(CarDevelopment.CarStats(aero), monaco),
-        "an engine upgrade is worth more at Spa than at Monaco, a front wing the other way round");
+        > CarDevelopment.Points(CarDevelopment.CarStats(engine), madring) - CarDevelopment.Points(CarDevelopment.CarStats(aero), madring),
+        "an engine upgrade is worth more at Spa than at Madring, a front wing the other way round");
     foreach (var era in Eras.All)
     {
         double c = era.PacePerPoint * Era.CarPointsSd, d = era.DriverScale * Era.RosterSkillSd;
@@ -2104,8 +2127,8 @@ void CarDevelopmentChecks()
     var reg = Eras.Get(null);
     Check(Math.Abs(reg.CarShare - 0.8) < 1e-9 && Eras.Get("hybrid").DriverScale < reg.DriverScale && Eras.Get("v10").DriverScale > reg.DriverScale,
         $"eras set the car/driver split: {reg.ShareLabel} (driver ×{reg.DriverScale:0.00}, {reg.PacePerPoint * 100:0.00} % per car point); hybrid {Eras.Get("hybrid").ShareLabel}; V10 {Eras.Get("v10").ShareLabel}");
-    var hy = CarDevelopment.EraWeights(TrackLibrary.Get("monaco-circuit").SpeedKmh, Eras.Get("hybrid"));
-    Check(hy[CarStat.Acceleration] > monaco[CarStat.Acceleration], "the hybrid era rewards acceleration even at Monaco");
+    var hy = CarDevelopment.EraWeights(TrackLibrary.Get("madring-circuit").SpeedKmh, Eras.Get("hybrid"));
+    Check(hy[CarStat.Acceleration] > madring[CarStat.Acceleration], "the hybrid era rewards acceleration even at Madring");
     var grid = CarDevelopment.GridPace(new List<(string, IReadOnlyDictionary<CarStat, double>, int)>
         { ("a", CarDevelopment.CarStats(engine), 1), ("b", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 1), ("c", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 3) }, spa, reg);
     Check(grid["a"] > 1 && grid["b"] < 1 && Math.Abs(grid["c"] - grid["b"]) < 1e-12, "pace is relative to the grid's average car; the simulator gives XP, not pace");
@@ -2158,7 +2181,7 @@ void CalendarChecks()
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-cal", "Alexis");
     var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Diaria", MaxPlayers = 2, OwnerId = me.UserId,
-        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit", "brasil-circuit" }, RaceWeekdays = new() { 3, 0 }, RaceHour = 20,
+        Calendar = new() { "bahrain-circuit", "austria-circuit", "spa-circuit", "brasil-circuit" }, RaceWeekdays = new() { 3, 0 }, RaceHour = 20,
         AuctionDays = 3, StaffDays = 2, PreseasonDays = 4 }).Result.Value!;
     var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
     api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
@@ -2200,7 +2223,7 @@ void MessagesChecks()
     Check(EventTemplates.Default.Count >= 10 && EventTemplates.Default.All(t => t.Options.Count(o => o.Default) == 1), "the built-in messages parse, one default option each");
     var me = api.RegisterUser("user-msg", "Alexis");
     var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Mensajes", MaxPlayers = 4, OwnerId = me.UserId,
-        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit" }, RaceWeekdays = new() { 0 }, RaceHour = 20,
+        Calendar = new() { "bahrain-circuit", "austria-circuit", "spa-circuit" }, RaceWeekdays = new() { 0 }, RaceHour = 20,
         AuctionDays = 2, StaffDays = 1, PreseasonDays = 6 }).Result.Value!;
     var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
     api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
@@ -2243,7 +2266,7 @@ void NoticeChecks()
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-notice", "Alexis");
     var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Avisos", MaxPlayers = 4, OwnerId = me.UserId,
-        Calendar = new() { "bahrain-circuit", "monaco-circuit", "spa-circuit", "monza-circuit", "suzuka-circuit", "silverstone-circuit" }, RaceWeekdays = new() { 0, 3 }, RaceHour = 20,
+        Calendar = new() { "bahrain-circuit", "austria-circuit", "spa-circuit", "monza-circuit", "suzuka-circuit", "silverstone-circuit" }, RaceWeekdays = new() { 0, 3 }, RaceHour = 20,
         AuctionDays = 2, StaffDays = 1, PreseasonDays = 6 }).Result.Value!;
     var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
     api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
@@ -2408,7 +2431,7 @@ void ContractChecks()
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-contracts", "Alexis");
-    var cal = new List<string> { "bahrain-circuit", "monaco-circuit", "spa-circuit", "barcelona-circuit", "madring-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit", "yasmarina-circuit", "melbourne-circuit", "austin-circuit", "monza-circuit" }; // 8 rounds can bring a raise request
+    var cal = new List<string> { "bahrain-circuit", "spa-circuit", "barcelona-circuit", "madring-circuit", "silverstone-circuit", "brasil-circuit", "austria-circuit", "yasmarina-circuit", "melbourne-circuit", "austin-circuit", "monza-circuit" }; // 8 rounds can bring a raise request
     var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Contratos", MaxPlayers = 4, OwnerId = me.UserId,
         Calendar = cal, RaceWeekdays = new() { 0, 3 }, RaceHour = 20, AuctionDays = 2, StaffDays = 1, PreseasonDays = 3, ContractDays = 3 }).Result.Value!;
     var team = api.GetLeagueTeams(league.Id).Result.Value!.First();

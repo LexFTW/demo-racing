@@ -148,6 +148,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s = Read(store.Load());
         // Leagues saved before calendars existed race the full season.
         foreach (var l in _s.Leagues.Where(l => l.Calendar.Count == 0)) l.Calendar = LeagueCalendar.Normalize(null);
+        ReplaceWithdrawnCircuits();
         // Leagues saved before the real-time calendar: it starts today, the remaining races from today.
         foreach (var l in _s.Leagues.Where(l => l.Status != LeagueStatus.Waiting && string.IsNullOrEmpty(l.StartDate)))
         {
@@ -168,6 +169,24 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         // A preseason not started yet always lasts its five days (it used to be chosen by the creator).
         foreach (var l in _s.Leagues.Where(l => l.Status is LeagueStatus.Waiting or LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations))
             l.PreseasonDays = LeagueSchedule.DefaultPreseasonDays;
+    }
+
+    /// <summary>
+    /// Leagues with a circuit the game no longer has: the rounds still to run go to the one that took its place
+    /// (same round, same date); the ones already run keep their name and results. Not under way yet: in season order.
+    /// </summary>
+    private void ReplaceWithdrawnCircuits()
+    {
+        foreach (var l in _s.Leagues.Where(l => l.Calendar.Any(t => LeagueCalendar.Current(t) != t)))
+        {
+            int done = l.Status is LeagueStatus.Season or LeagueStatus.Offseason
+                ? _s.Races.Count(r => r.LeagueId == l.Id && r.Season == l.SeasonNumber) : 0;
+            if (done == 0 && l.Status != LeagueStatus.Season) l.Calendar = LeagueCalendar.Normalize(l.Calendar);
+            else
+                for (int k = done; k < l.Calendar.Count; k++)
+                    if (!l.Calendar.Contains(LeagueCalendar.Current(l.Calendar[k]))) l.Calendar[k] = LeagueCalendar.Current(l.Calendar[k]);
+            foreach (var m in _s.Messages.Select(m => m.Message).Where(m => m.LeagueId == l.Id && m.Round > done)) m.TrackId = LeagueCalendar.Current(m.TrackId);
+        }
     }
 
     private static State Read(string? json)

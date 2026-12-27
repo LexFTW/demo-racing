@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b5u5jg23j4vwt"
-path="res://.godot/imported/monaco-circuit_armco_green_fence_wire.png-64a8df90aa8cf5eddef1885d17c7c11c.ctex"
+uid="uid://c2e837q2h0i4x"
+path="res://.godot/imported/monza-circuit_billboardLow_tankcoBanner.png-42ee797f21e7137c1834365070d5637e.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "811b2b9bd35e5823dd6e941020e6af47"
+"md5": "e36bf4c7227ea8f8090a3963cc6043b6"
 }
 
 [deps]
 
-source_file="res://assets/tracks/baked/monaco-circuit_armco_green_fence_wire.png"
-dest_files=["res://.godot/imported/monaco-circuit_armco_green_fence_wire.png-64a8df90aa8cf5eddef1885d17c7c11c.ctex"]
+source_file="res://assets/tracks/baked/monza-circuit_billboardLow_tankcoBanner.png"
+dest_files=["res://.godot/imported/monza-circuit_billboardLow_tankcoBanner.png-42ee797f21e7137c1834365070d5637e.ctex"]
 
 [params]
 

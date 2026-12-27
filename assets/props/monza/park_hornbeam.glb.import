@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c6s1cepu4h3b4"
-path="res://.godot/imported/monaco-circuit.glb-c1eea51a17fe54dead9244dcc5f1e05d.scn"
+uid="uid://m0e4c74ro4lv"
+path="res://.godot/imported/park_hornbeam.glb-900778e566a5544f6078cb599831ff9a.scn"
 
 [deps]
 
-source_file="res://assets/tracks/baked/monaco-circuit.glb"
-dest_files=["res://.godot/imported/monaco-circuit.glb-c1eea51a17fe54dead9244dcc5f1e05d.scn"]
+source_file="res://assets/props/monza/park_hornbeam.glb"
+dest_files=["res://.godot/imported/park_hornbeam.glb-900778e566a5544f6078cb599831ff9a.scn"]
 
 [params]
 

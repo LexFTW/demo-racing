@@ -469,7 +469,7 @@ def dress(track_id):
                   ("nature", "grass_leafs", 0.5, None), ("nature", "mushroom_redGroup", 0.3, None)]
     counts["detalle"] = scatter(c, sub(root, "Detalle"), rng, detail, 60 if street else 260, 7 if not street else 4, 40)
 
-    if track_id in ("spa-circuit", "austria-circuit", "brasil-circuit"):
+    if track_id in ("spa-circuit", "austria-circuit", "brasil-circuit", "monza-circuit"):
         wood = [("nature", "log", None, 2.2), ("nature", "log_stack", 1.0, None), ("nature", "stump_old", 0.7, None),
                 ("nature", "stump_round", 0.5, None), ("nature", "rock_tallA", 2.2, None), ("nature", "rock_largeB", 1.6, None)]
         counts["bosque"] = scatter(c, sub(root, "Bosque"), rng, wood, 70, 16, 70)

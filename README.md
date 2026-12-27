@@ -479,7 +479,19 @@ La línea de salida se adelanta automáticamente por la recta cuando el trazado 
 - **HUD de retransmisión**: torre de tiempos inspirada en la F1 TV, ficha del piloto seguido al estilo Motorsport Manager, banner de dirección de carrera, avisos de adelantamiento y controles segmentados. Usa la tipografía Titillium Web (licencia OFL, en `assets/fonts`). No incluye logos ni tipografías oficiales.
 - **Profundidad de campo**: viene desactivada, porque en el renderizador Mobile deja halos y dobles alrededor de los coches. Se activa con el botón **DESENFOQUE** del HUD. Cuando está activa, enfoca el coche seguido en las cámaras COCHE y TV, y da un efecto de maqueta en el MAPA.
 
-## Circuit de Monaco (`monaco-circuit`)
+## Autodromo Nazionale Monza (`monza-circuit`)
+
+GP de Italia, en el lugar de Mónaco. Trazado real (`tools/monza/make_monza.py`, a partir del GeoJSON de [f1-circuits](https://github.com/bacinger/f1-circuits), MIT):
+
+- **Trazado**: 5.793 m y 53 vueltas, pista de 46 unidades (dos coches en paralelo caben de sobra). Las dos primeras chicanes están algo abiertas para que se lean a esta escala. Puntos de referencia en `MonzaLandmarks`.
+- **Altimetría**: casi llano, unos 13 m: sube por la Curva Grande hasta las Lesmo (lo más alto), baja al Serraglio y termina en la Parabólica (lo más bajo).
+- **Escenario** (`TrackBuilder.Monza.cs`, modelos en `assets/props/monza`, generados con `tools/blender/make_monza.py`): edificio de boxes de dos plantas en el interior, con cubierta blanca, podio redondo sobre el pit lane; la **Sopraelevata**, el peralte de hormigón de 1955, que cruza por encima de la pista en el Serraglio; el parque con robles, tilos y carpes, y cascinas lombardas. El puente cuenta como techo, no como pared: no aparta las cámaras.
+- **Paddock** (`StripSite`): el interior es una franja entre los boxes y la recta de Ascari a la Parabólica, así que todo va en una sola fila detrás de los camiones.
+- **Ligas guardadas con Mónaco**: al cargar, las rondas sin correr pasan a Monza en la misma fecha; las corridas conservan su nombre y sus resultados (`LocalGameApi.ReplaceWithdrawnCircuits`, `LeagueCalendar.Current`). El protocolo online sube a 5: las apps anteriores no tienen Monza y tienen que actualizarse.
+
+## Circuit de Monaco (`monaco-circuit`, retirado)
+
+**Fuera del calendario**: la pista es estrecha para dos coches en paralelo y los edificios tapan las cámaras. Se guarda por si se retoma: `.blend` y trazado en `tools/blender/tracks/archivo/monaco/`, escena horneada en `assets/tracks/archivo/`, y el código (`TrackBuilder.Monaco.cs`, `MonacoLandmarks.cs`), los modelos y `tools/monaco` siguen en su sitio. Lo que sigue describe cómo estaba.
 
 Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 
@@ -659,7 +671,7 @@ Abre la temporada (8 de marzo; Baréin pasa al 12 de abril). Hecho con el mismo 
 
 ## Paddock
 
-Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen todos menos Mónaco (`Paddock.Circuits`).
+Detrás de los boxes, de dentro afuera: camiones y neumáticos de cada equipo detrás de su garaje, el paseo (con gente andando), un motorhome por equipo en el mismo orden que los garajes, y detrás el centro de prensa, la zona de televisión, el centro médico y el helipuerto, todo vallado y con tornos. Al principio del paseo está el corralito de entrevistas. Lo tienen todos los circuitos (`Paddock.Circuits`).
 
 Para añadir otro circuito con sitio detrás de los boxes basta con ponerlo en esa lista y regenerar su `.blend`: `OpenSite` centra los motorhomes en el edificio y reparte los servicios por detrás. Si el edificio es corto, cada equipo lleva un camión en vez de dos. Barcelona tiene su propio reparto (`BarcelonaSite`).
 
@@ -763,7 +775,7 @@ Rehecho desde cero con el trazado real (`tools/silverstone/make_silverstone.py`)
 
 ## Dificultad de adelantamiento por circuito
 
-`TrackDefinition.OvertakingDifficulty` (0 = fácil, 1 = casi imposible, en `TrackLibrary`): Mónaco 0.95, Barcelona 0.70, Madring 0.55, Silverstone 0.40, Austria 0.35, Interlagos y Spa 0.30, Bahréin 0.25. En `TrafficModel.PassOpportunity`, un coche atascado detrás de otro solo se abre a adelantar en las zonas de Overtake Mode o en una parte de los 40 tramos de la vuelta que baja con la dificultad (en Mónaco, prácticamente solo en la recta). Al doblar siempre se puede. Además, un adelantamiento solo cuenta si la nueva posición se mantiene 2,5 s (las peleas rueda a rueda y los cambios por paradas en boxes ya no cuentan).
+`TrackDefinition.OvertakingDifficulty` (0 = fácil, 1 = casi imposible, en `TrackLibrary`): Barcelona 0.70, Madring 0.55, Silverstone 0.40, Austria 0.35, Interlagos y Spa 0.30, Bahréin 0.25, Monza 0.20. En `TrafficModel.PassOpportunity`, un coche atascado detrás de otro solo se abre a adelantar en las zonas de Overtake Mode o en una parte de los 40 tramos de la vuelta que baja con la dificultad. Al doblar siempre se puede. Además, un adelantamiento solo cuenta si la nueva posición se mantiene 2,5 s (las peleas rueda a rueda y los cambios por paradas en boxes ya no cuentan).
 
 ## Tiempos y nivel de agua (estilo Motorsport Manager)
 
@@ -786,7 +798,7 @@ Cada circuito tiene, además del horario, su clima del fin de semana (`TrackDefi
 | Bahrain (noche) | 3 % | 20 % | baja | 27 °C |
 | Madring | 10 % | 35 % | media | 28 °C |
 | Barcelona | 15 % | 25 % | media | 24 °C |
-| Mónaco | 15 % | 40 % | media | 22 °C |
+| Monza | 12 % | 40 % | media | 26 °C |
 | Austin | 12 % | 40 % | media | 26 °C |
 | Austria | 32 % | 50 % | alta | 23 °C |
 | Silverstone | 38 % | 30 % | alta | 19 °C |
@@ -860,13 +872,13 @@ Paddock › **Pretemporada**: siempre **cinco días** (no se configura), en orde
 - **Datos de los libres**: las vueltas con cada compuesto enseñan al ingeniero cómo se degrada (completo a las 10 vueltas). Sin datos solo conoce la fama del circuito: estima con un margen amplio (13–23 vueltas); con datos, exacto. Se ve en la tarjeta del garaje (DATOS / DURA), en la pantalla de estrategia y en la ventana ESTRATEGIA.
 - **Pista que evoluciona**: cada vuelta deja goma (pista verde: +15 % de desgaste; con goma: −15 %), la lluvia la lava, y el asfalto caliente calienta y gasta más las gomas.
 - **Temperatura y precipicio**: fuera de la ventana se pierde hasta un 6 %; apretar con las gomas frías las granula; el desgaste quita un 2 % hasta el límite y pasado el límite viene el precipicio (unos 4 % a mitad, 12 % al final) y la goma se gasta 1,6 veces más rápido.
-- **Compuestos**: blando +0,6 % de ritmo y dura el 28 % de la carrera, medio 48 %, duro −1 % y 80 %. Cada uno cae distinto con el desgaste (blando 6,5 %, medio 4,5 %, duro 2,5 % a todo desgaste antes del precipicio): el duro es más lento nuevo pero constante toda la tanda: el duro entra en la estrategia (1 parada M-H en Spa; M-H-H en Barcelona y Silverstone) y el blando sigue en Mónaco o Melbourne.
+- **Compuestos**: blando +0,6 % de ritmo y dura el 28 % de la carrera, medio 48 %, duro −1 % y 80 %. Cada uno cae distinto con el desgaste (blando 6,5 %, medio 4,5 %, duro 2,5 % a todo desgaste antes del precipicio): el duro es más lento nuevo pero constante toda la tanda: el duro entra en la estrategia (1 parada M-H en Spa; M-H-H en Barcelona y Silverstone) y el blando sigue en Melbourne.
 - **Planificador** (`StrategyPlanner`): planes de hasta dos paradas con la vida que estima el ingeniero, solo con los juegos que quedan, stints de 8 vueltas como mínimo y la regla de dos compuestos; antes de la salida y desde la vuelta actual (`FromHere`), con su ventana de parada.
 - **Ventana ESTRATEGIA** (cuarta pestaña): por piloto, la goma que lleva (ventana de temperatura, desgaste, vueltas hasta el precipicio), la ventana de parada, tu plan, los planes desde aquí con USAR, lo que sabe el ingeniero de cada compuesto y los rivales de delante y detrás (UNDERCUT POSIBLE / RIESGO DE UNDERCUT). La radio avisa del undercut, de que el de detrás ha parado y del graining.
 
 ## Vueltas de cada Gran Premio
 
-Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): las del GP real de F1 (305 km; Mónaco 260 km). Australia 58, Baréin 57, Mónaco 78, Barcelona 66, Austria 71, Silverstone 52, Spa 44, Madring 57, São Paulo 71, Abu Dabi 58, Austin 56. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
+Cada circuito tiene sus vueltas (`TrackDefinition.RaceLaps`): las del GP real de F1 (305 km). Australia 58, Baréin 57, Monza 53, Barcelona 66, Austria 71, Silverstone 52, Spa 44, Madring 57, São Paulo 71, Abu Dabi 58, Austin 56. Las usan la carrera rápida, la liga (en el móvil y en el servidor) y la carrera simulada sin nadie; el Paddock muestra vueltas y kilómetros del próximo GP.
 
 ## Neumáticos del fin de semana (como en Motorsport Manager)
 
@@ -888,7 +900,7 @@ En carrera, la tarjeta de cada piloto tiene el botón **PRIORIDAD**: el piloto c
 La clasificación ya no es "elige compuesto y sale" (`QualifyingTyres`, `SessionDirector`):
 
 - **Juegos limitados por coche**: 4 blandos nuevos, 2 blandos usados (de los libres), 1 medio nuevo + 1 usado y 1 duro. Cada intento gasta el juego que montas. Un blando usado es ~0,45 s más lento, y cada ciclo de calor (salir y volver a boxes) le quita un poco de agarre. En la tarjeta del piloto, **NUEVO ×N / USADO** elige qué juego montar.
-- **Vuelta de preparación** (botón **SALIDA**): *suave*, *normal* o *agresiva*. Cambia la temperatura con la que llegas a la vuelta lanzada, y la ventana buena depende del circuito (`TrackDefinition.TyreEnergy`). En circuitos fríos como Mónaco hay que calentar fuerte (agresiva ~0,8 s mejor). En los que castigan la goma como Silverstone conviene ir suave (~0,5 s), porque si no, el neumático se pasa de temperatura en la vuelta lanzada.
+- **Vuelta de preparación** (botón **SALIDA**): *suave*, *normal* o *agresiva*. Cambia la temperatura con la que llegas a la vuelta lanzada, y la ventana buena depende del circuito (`TrackDefinition.TyreEnergy`). En circuitos que calientan poco la goma, como Madring, conviene calentar fuerte (agresiva). En los que castigan la goma como Silverstone conviene ir suave (~0,5 s), porque si no, el neumático se pasa de temperatura en la vuelta lanzada.
 - **Barra de temperatura** en directo durante la tanda, y avisos por radio si las gomas van frías o se pasan.
 - **La pista mejora** a lo largo de cada Q. La tarjeta indica cuánto se ganará al final ("PISTA +0,26 s AL FINAL"), cuántos coches hay en pista y cuántos intentos caben, para decidir cuándo salir: tarde se gana agarre, pero hay más tráfico y menos margen.
 - La IA reparte sus juegos: si le da tiempo a dos tandas, hace la primera con un blando usado, y elige la preparación correcta el 75 % de las veces.
@@ -1081,7 +1093,7 @@ acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y 
 
 ### Temporada: calendario, puntos y dinero por carrera
 
-- **Calendario**: al crear la liga eliges qué Grandes Premios se corren (todos marcados por defecto, mínimo uno). Las rondas siguen siempre el orden del campeonato real (`LeagueCalendar`): Baréin, Mónaco, Barcelona, Austria, Gran Bretaña, Bélgica, España (Madring), Estados Unidos (Austin), São Paulo y Abu Dabi. Las ligas guardadas antes de esto corren el calendario completo.
+- **Calendario**: al crear la liga eliges qué Grandes Premios se corren (todos marcados por defecto, mínimo uno). Las rondas siguen siempre el orden del campeonato real (`LeagueCalendar`): Baréin, Barcelona, Austria, Gran Bretaña, Bélgica, Italia (Monza), España (Madring), Estados Unidos (Austin), São Paulo y Abu Dabi. Las ligas guardadas antes de esto corren el calendario completo.
 - **Correr una ronda**: en temporada, el Resumen y el Calendario tienen **CORRER RONDA N**, que abre el fin de semana en el circuito de esa ronda. Al caer la bandera a cuadros el resultado se envía a la liga (`POST /leagues/{id}/races`) y el podio muestra tus puntos, ingresos, gastos y la caja; **VOLVER A LA LIGA** te devuelve al menú. En pretemporada hay un **TEST DE PRETEMPORADA** que no puntúa. La última ronda cierra la liga.
 - **Puntos**: 25-18-15-12-10-8-6-4-2-1 del 1º al 10º, como en la F1 actual (sin punto por vuelta rápida desde 2025). Los abandonos no puntúan. Empates en la clasificación: victorias, podios y mejor resultado. Las páginas **Calendario** y **Clasificación** (pilotos y constructores) ya están activas.
 - **Dinero por carrera** (`RaceEconomy`), para los 11 equipos, se suma a la nueva **Caja** de cada escudería:
@@ -1110,7 +1122,7 @@ acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y 
 
 Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada coche (alerón delantero, alerón trasero, motor, caja de cambios, suspensión y frenos), sin bonus y con un 85 % de fiabilidad. Las reglas están en `CarDevelopment` y el servidor local en `LocalGameApi.Development`.
 
-- **Estadísticas**: cada pieza suma puntos a una o dos estadísticas: velocidad punta, aceleración, frenada, curvas rápidas y curvas lentas. Cada circuito las pondera según su perfil de velocidades (`TrackWeights`), y la era aplica además su propio énfasis (`EraWeights`): Mónaco pide curvas lentas y Spa, velocidad punta. El ritmo de cada coche se mide frente al coche medio de la parrilla (`GridPace`), así que los tiempos por vuelta siguen siendo reales aunque las diferencias crezcan.
+- **Estadísticas**: cada pieza suma puntos a una o dos estadísticas: velocidad punta, aceleración, frenada, curvas rápidas y curvas lentas. Cada circuito las pondera según su perfil de velocidades (`TrackWeights`), y la era aplica además su propio énfasis (`EraWeights`): Madring pide curvas lentas y Spa o Monza, velocidad punta. El ritmo de cada coche se mide frente al coche medio de la parrilla (`GridPace`), así que los tiempos por vuelta siguen siendo reales aunque las diferencias crezcan.
 - **Fábrica** (página **Coches**), como la pantalla de construir piezas del Motorsport Manager 4, en dos pasos. Puede haber 2 diseños a la vez y solo uno por pieza.
   1. **Qué pieza** (`BuildPartChoice`): una tarjeta grande por pieza con su render (como en MM4: `assets/ui/parts/<Pieza>.png`, hechos con `tools/blender/make_part_cards.py` a partir del coche de 2026 (alerón delantero de 4 elementos y nariz larga y baja, alerón trasero de cuchara con cuello de cisne y sin beam wing, V6 turbo híbrido con escapes de lámina dorada, suspensión push-rod de brazos aerodinámicos, disco carbono-carbono taladrado) — fibra de carbono con detalles naranja y amarillo; `PART=<nombre>` renderiza solo una, Cycles en CPU, fondo transparente; el mismo render sale pequeño en la cabecera del paso 2), su departamento, las estadísticas que mejora, tu mejor pieza y lo que lleva montado cada coche con su estado. Las que ya están en fábrica aparecen así y no se pueden tocar. Al tocar una pasas al segundo paso; **‹ CAMBIAR PIEZA** te devuelve al primero.
   2. **Cómo se diseña**, en dos partes:

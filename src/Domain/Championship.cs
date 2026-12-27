@@ -17,11 +17,11 @@ public static class LeagueCalendar
     {
         new Event("melbourne-circuit", "GP de Australia", "Australia", "AU", true, 3, 8),
         new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true, 4, 12),
-        new Event("monaco-circuit", "GP de Mónaco", "Mónaco", "MC", false, 6, 7),
         new Event("barcelona-circuit", "GP de Barcelona-Catalunya", "España", "ES", false, 6, 14),
         new Event("austria-circuit", "GP de Austria", "Austria", "AT", false, 6, 28),
         new Event("silverstone-circuit", "GP de Gran Bretaña", "Reino Unido", "GB", false, 7, 5),
         new Event("spa-circuit", "GP de Bélgica", "Bélgica", "BE", false, 7, 26),
+        new Event("monza-circuit", "GP de Italia", "Italia", "IT", false, 9, 6),
         new Event("madring-circuit", "GP de España", "España", "ES", false, 9, 13),
         new Event("austin-circuit", "GP de Estados Unidos", "Estados Unidos", "US", true, 10, 25),
         new Event("brasil-circuit", "GP de São Paulo", "Brasil", "BR", true, 11, 8),
@@ -32,10 +32,19 @@ public static class LeagueCalendar
 
     private static readonly Dictionary<string, Event> ById = Events.ToDictionary(e => e.TrackId);
 
+    /// <summary>Races no longer in the calendar: leagues that ran them still show them in their results.</summary>
+    private static readonly Dictionary<string, Event> Past = new()
+    {
+        ["monaco-circuit"] = new Event("monaco-circuit", "GP de Mónaco", "Mónaco", "MC", false, 6, 7),
+    };
+
+    /// <summary>The circuit that took a withdrawn one's place, for the rounds a league has still to run.</summary>
+    public static string Current(string trackId) => trackId == "monaco-circuit" ? "monza-circuit" : trackId;
+
     public static bool IsKnown(string trackId) => ById.ContainsKey(trackId);
 
     public static Event Get(string trackId) =>
-        ById.TryGetValue(trackId, out var e) ? e : new Event(trackId, trackId, "", "", false, 7, 1);
+        ById.TryGetValue(trackId, out var e) || Past.TryGetValue(trackId, out e) ? e : new Event(trackId, trackId, "", "", false, 7, 1);
 
     /// <summary>First year of a league's first season.</summary>
     public const int FirstYear = 2026;
@@ -49,7 +58,7 @@ public static class LeagueCalendar
     /// </summary>
     public static List<string> Normalize(IEnumerable<string>? picked)
     {
-        var set = new HashSet<string>(picked ?? Array.Empty<string>());
+        var set = new HashSet<string>((picked ?? Array.Empty<string>()).Select(Current));
         var list = DefaultOrder.Where(set.Contains).ToList();
         return list.Count > 0 ? list : DefaultOrder.ToList();
     }
