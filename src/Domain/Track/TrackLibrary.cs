@@ -27,7 +27,7 @@ public static class TrackLibrary
         ["melbourne-circuit"] = 5278,
     };
 
-    public static IReadOnlyDictionary<string, TrackDefinition> All => _tracks ??= TrackData.All.Select(Build).ToDictionary(t => t.Id);
+    public static IReadOnlyDictionary<string, TrackDefinition> All => _tracks ??= TrackData.All.AsParallel().AsOrdered().Select(Build).ToDictionary(t => t.Id);
 
     public static TrackDefinition Get(string id) => All.TryGetValue(id, out var track) ? track : All[DefaultTrackId];
 
@@ -515,12 +515,16 @@ public static class TrackLibrary
 
         // Surveyed circuits are drawn to a known scale, so their bends get their real radius.
         double metresPerUnit = surveyed && RealLapMetres.TryGetValue(raw.Id, out var real) ? real / System.Math.Max(length, 1) : SpeedMetresPerUnit;
-        var profile = TrackGeometry.ComputeSpeedProfile(line, headings, metresPerUnit);
+        // Speeds are those of the racing line, not of the middle of the road.
+        var curvature = SignedCurvature(headings, System.Math.Max(length, 1) / line.Count);
+        var racingLine = Simulation.TrafficModel.ComputeRacingLine(curvature, System.Math.Max(length, 1), Simulation.TrafficModel.LineWidth(raw.TrackWidth));
+        var profile = TrackGeometry.ComputeSpeedProfile(line, headings, metresPerUnit, racingLine);
 
         return new TrackDefinition
         {
             Length = System.Math.Max(length, 1),
-            Curvature = SignedCurvature(headings, System.Math.Max(length, 1) / line.Count),
+            Curvature = curvature,
+            RacingLine = racingLine,
             // Pits on the outside of the lap, except where the real pit building is in the infield.
             PitSide = InfieldPits.Contains(raw.Id) ? (interior >= 0 ? 1 : -1) : (interior >= 0 ? -1 : 1),
             Elevation = drawn ? blender.Heights : TrackElevation.Build(raw.Id, line.Count),

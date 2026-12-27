@@ -62,6 +62,8 @@ void fragment() {
     private readonly TrackLayout _layout;
     private float _lateral;
     private float _lateralVelocity;
+    /// <summary>Lane asked for in the last frame, to know how fast it is moving (null: nothing to compare with).</summary>
+    private float? _lateralTarget;
     private float _yawOffset;
     private float _pitch;
     private double _coolDownDistance;
@@ -439,11 +441,16 @@ void fragment() {
             rate = 2.2f;
         }
 
+        // Forward velocity in metres per real second, from the smooth curve.
+        float tick = (float)RaceEngine.TickIntervalSeconds;
+        float forwardVelocity = (float)(distanceSlope / tick) * _layout.LapLength;
+
         float lateralBefore = _lateral;
         if (!_placed)
         {
             _lateral = target;
             _lateralVelocity = 0;
+            _lateralTarget = null;
             _placed = true;
         }
         else if (rate > 0)
@@ -451,26 +458,30 @@ void fragment() {
             // View-only pit / gravel moves.
             _lateral = Mathf.MoveToward(_lateral, target, rate * delta);
             _lateralVelocity = delta > 0 ? (_lateral - lateralBefore) / delta : 0;
+            _lateralTarget = null;
         }
         else
         {
             // Track the simulation's lane through a critically damped spring: lane changes start and stop
-            // with an S-curve instead of the simulation's constant-rate steps (lag ~0.1 s, a few cm).
+            // with an S-curve instead of the simulation's constant-rate steps. The damping works against the
+            // lane's own sideways speed, not against standing still: otherwise the car runs ~0.14 s behind the
+            // racing line (a couple of metres of road) and misses both the apex and the edge on the way out.
             const float omega = 14f;
+            float from = _lateralTarget ?? target;
+            float sideLimit = 0.35f * Mathf.Max(forwardVelocity, 0f); // a jump of lane is not a real speed
+            float targetVelocity = delta > 0 ? Mathf.Clamp((target - from) / delta, -sideLimit, sideLimit) : 0;
+            _lateralTarget = target;
             float remaining = delta;
             while (remaining > 1e-5f)
             {
                 float h = Mathf.Min(remaining, 1f / 120f);
-                float accel = omega * omega * (target - _lateral) - 2 * omega * _lateralVelocity;
+                float accel = omega * omega * (target - targetVelocity * remaining - _lateral) + 2 * omega * (targetVelocity - _lateralVelocity);
                 _lateralVelocity += accel * h;
                 _lateral += _lateralVelocity * h;
                 remaining -= h;
             }
         }
 
-        // Forward velocity in metres per real second, from the smooth curve.
-        float tick = (float)RaceEngine.TickIntervalSeconds;
-        float forwardVelocity = (float)(distanceSlope / tick) * _layout.LapLength;
         float lateralVelocity = _lateralVelocity;
 
         var (pos, heading, pitch) = _layout.Pose(progress, _lateral, Lift);

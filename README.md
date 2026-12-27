@@ -357,7 +357,7 @@ En todos los circuitos:
 - **Interpolación cúbica monótona** (Hermite / Catmull-Rom con el límite de Fritsch-Carlson) de la distancia y del carril:
   - La vista va una instantánea por detrás (33 ms) para tener un punto a cada lado de la curva.
   - Así la velocidad no da saltos en cada paso y la curva nunca se pasa de largo.
-- **Cambio de carril con muelle críticamente amortiguado**: los cambios de carril de la simulación, que van a velocidad constante, se ven como curvas en S. El retraso es de unos 0,1 s, apenas unos centímetros.
+- **Cambio de carril con muelle críticamente amortiguado**: los cambios de carril de la simulación, que van a velocidad constante, se ven como curvas en S. El muelle tiene en cuenta la velocidad lateral, así que no se retrasa respecto a la trazada.
 - **Orientación según el movimiento real**: dirección de la pista más el ángulo de deriva (`atan2(lateral, avance)`), con suavizado exponencial.
 - **Cámara con suavizado exponencial**, que se comporta igual a 30, 60 o 120 fps. La dirección de la cámara de persecución también se suaviza.
 - **Prueba sin pantalla** (60 fps, Barcelona): la irregularidad de la velocidad pasa de alrededor de 2,25 a 0,011, y la de la velocidad lateral de alrededor de 2,4 a 0,033.
@@ -421,7 +421,9 @@ Ideas tomadas de StintegyEVO (AGPL-3.0). Solo se han tomado las ideas; no se ha 
 ## Trazada ideal, adelantamientos y defensa (v8)
 
 - **Trazada ideal**:
-  - `TrafficModel.ComputeRacingLine` calcula para cada circuito el desplazamiento lateral que contrarresta su curvatura (o'' = −k).
+  - `TrafficModel.ComputeRacingLine` busca para cada circuito el recorrido que pide menos fuerza lateral, con más peso a la salida de la curva que a la entrada (`ExitPriority`): el coche gira más al principio, pisa un vértice algo tardío y deja que la fuerza lo lleve hasta el borde exterior mientras acelera.
+  - En la trazada, el coche llega con las ruedas hasta la línea blanca (`WheelTrack`); los carriles de adelantar y defender siguen siendo más estrechos.
+  - `CarView` sigue el carril de la simulación sin retraso: antes iba ~0,14 s por detrás de la trazada.
   - Respeta el ancho útil de la pista y da la trazada clásica de fuera, dentro y fuera.
   - Cuando nadie se lo impide, los coches siguen esa línea mirando un poco por delante.
 - **Adelantamiento**:
@@ -472,7 +474,7 @@ La línea de salida se adelanta automáticamente por la recta cuando el trazado 
 
 ## Velocidad: frenadas reales
 
-`TrackGeometry.ComputeSpeedProfile` calcula, para cada punto de la vuelta, la velocidad a la que se puede pasar según el radio real de la curva, con un agarre que aumenta con la carga aerodinámica. Después hace una pasada hacia atrás para las frenadas (unos 4,5 g) y otra hacia delante para la aceleración limitada por la tracción. En Barcelona salen 331 km/h al final de la recta, 136 en la T1, 106 en Seat y 111 en La Caixa. La velocidad que muestra el HUD es la de ese perfil, escalada por lo que el coche avanza de verdad: ritmo del piloto, safety car, tráfico o limitador del pit lane.
+`TrackGeometry.ComputeSpeedProfile` calcula, para cada punto de la vuelta, la velocidad a la que se puede pasar según el radio de la trazada ideal (`TrackDefinition.RacingLine`), no el del centro de la pista, con un agarre que aumenta con la carga aerodinámica. Después hace una pasada hacia atrás para las frenadas (unos 4,5 g) y otra hacia delante para la aceleración limitada por la tracción. En Barcelona salen 331 km/h al final de la recta, 139 en la T1, 95 en Seat y 87 en La Caixa. El agarre está ajustado para que la velocidad media del calendario siga en unos 230 km/h, porque de ella dependen el combustible, los reglajes y el peso de cada estadística. La velocidad que muestra el HUD es la de ese perfil, escalada por lo que el coche avanza de verdad: ritmo del piloto, safety car, tráfico o limitador del pit lane.
 
 ## HUD y cámara
 

@@ -50,25 +50,42 @@ public static class TrackGeometry
     /// (lateral grip rising with downforce), then a backward pass for braking zones and a forward pass for
     /// traction out of corners. Track units are scaled to the real circuit length so radii are realistic.
     /// </summary>
+    /// <param name="centre">Centre line of the road: lap progress is measured along it.</param>
+    /// <param name="offsets">Racing line, as sideways offsets from the centre line: the path the car really drives. Its
+    /// bends are wider than the road's, so the car carries more speed and gets on the power as the line opens up.</param>
     /// <returns>Pace multiplier per sample (harmonic-mean normalised, so lap time is unchanged) and km/h.</returns>
-    public static (double[] Factor, double[] Kmh) ComputeSpeedProfile(IReadOnlyList<TrackPoint> line, double[] headings, double metresPerUnit)
+    public static (double[] Factor, double[] Kmh) ComputeSpeedProfile(IReadOnlyList<TrackPoint> centre, double[] centreHeadings, double metresPerUnit, IReadOnlyList<double> offsets)
     {
-        int n = line.Count;
-        double unitLength = 0;
+        int n = centre.Count;
+        var line = new TrackPoint[n];
         for (int i = 0; i < n; i++)
         {
-            var a = line[i];
-            var b = line[(i + 1) % n];
-            unitLength += Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+            // Headings belong to the stretch after each point: square to the road at the point is halfway to the previous one.
+            double heading = centreHeadings[i] - RaceMath.HeadingDelta(centreHeadings[(i - 1 + n) % n], centreHeadings[i]) / 2;
+            line[i] = new TrackPoint(centre[i].X - Math.Sin(heading) * offsets[i], centre[i].Y + Math.Cos(heading) * offsets[i]);
         }
+        var headings = ComputeHeadings(line);
+
         // Same metres-per-unit on every circuit: a bend that looks the same size is taken at the same speed.
-        double ds = unitLength * metresPerUnit / n;
+        // The path is shorter than the centre line on the inside of a bend and longer on the outside.
+        var step = new double[n];
+        double centreStep = 0;
+        for (int i = 0; i < n; i++)
+        {
+            step[i] = Math.Max(1e-3, Dist(line[i], line[(i + 1) % n]) * metresPerUnit);
+            centreStep += Dist(centre[i], centre[(i + 1) % n]) * metresPerUnit / n;
+        }
+        double ds = step.Average();
 
         // Curvature (1/m) from the heading change over a short window, then smoothed: the traced SVGs are noisy.
         const int window = 4;
         var raw = new double[n];
         for (int i = 0; i < n; i++)
-            raw[i] = Math.Abs(RaceMath.HeadingDelta(headings[((i - window) % n + n) % n], headings[(i + window) % n])) / (2 * window * ds);
+        {
+            double along = 0;
+            for (int d = -window; d < window; d++) along += (step[((i + d) % n + n) % n] + step[((i + d + 1) % n + n) % n]) / 2;
+            raw[i] = Math.Abs(RaceMath.HeadingDelta(headings[((i - window) % n + n) % n], headings[(i + window) % n])) / along;
+        }
         var curvature = new double[n];
         for (int i = 0; i < n; i++)
         {
@@ -81,8 +98,10 @@ public static class TrackGeometry
         // Braking grows with speed (downforce): ~3.2 g at 330 km/h easing to ~1.9 g at 80 km/h.
         // Softer than a real F1 car on purpose so the slowdown reads clearly on a phone screen.
         double Brake(double speed) => 12 + 0.22 * speed;
-        const double gripBase = 17;    // lateral grip (m/s²) at low speed...
-        const double gripAero = 0.24;  // ...plus downforce: a_lat = gripBase + gripAero * v
+        // Grip set so that lap speeds stay those the rest of the game is balanced on (about 230 km/h on average over
+        // the calendar): the racing line's bends are wider than the road's, so they need less of it.
+        const double gripBase = 10;    // lateral grip (m/s²) at low speed...
+        const double gripAero = 0.23;  // ...plus downforce: a_lat = gripBase + gripAero * v
         double Accel(double v) => 1.5 + 12 * Math.Max(0, 1 - v / vTop);
 
         var v = new double[n];
@@ -115,12 +134,12 @@ public static class TrackGeometry
             for (int i = 2 * n - 1; i >= 0; i--) // braking: can we slow down in time for what's ahead?
             {
                 int a = i % n, b = (i + 1) % n;
-                v[a] = Math.Min(v[a], Math.Sqrt(v[b] * v[b] + 2 * Brake(v[b]) * Remaining(v[b], curvature[b]) * ds));
+                v[a] = Math.Min(v[a], Math.Sqrt(v[b] * v[b] + 2 * Brake(v[b]) * Remaining(v[b], curvature[b]) * step[a]));
             }
             for (int i = 0; i < 2 * n; i++) // traction: how fast can we be by the next sample?
             {
                 int a = i % n, b = (i + 1) % n;
-                v[b] = Math.Min(v[b], Math.Sqrt(v[a] * v[a] + 2 * Accel(v[a]) * Remaining(v[a], curvature[a]) * ds));
+                v[b] = Math.Min(v[b], Math.Sqrt(v[a] * v[a] + 2 * Accel(v[a]) * Remaining(v[a], curvature[a]) * step[a]));
             }
         }
 
@@ -136,8 +155,18 @@ public static class TrackGeometry
         }
         v = eased;
 
-        double meanInverse = v.Average(x => 1 / x);
-        var factor = v.Select(x => x * meanInverse).ToArray();
+        // Lap progress covered per second: the speed over the metres of path each piece of the lap takes. Averaged over
+        // a few samples (the middle of the road has kinks in tight hairpins, the car's path doesn't) and kept near 1,
+        // so that a car going round the outside doesn't shoot past while the one on the line clips the apex.
+        var advance = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            double sum = 0;
+            for (int d = -4; d <= 4; d++) sum += step[((i + d) % n + n) % n];
+            advance[i] = v[i] / Math.Clamp(sum / 9 / centreStep, 0.8, 1.2);
+        }
+        double meanInverse = advance.Average(x => 1 / x);
+        var factor = advance.Select(x => x * meanInverse).ToArray();
         var kmh = v.Select(x => x * 3.6).ToArray();
         return (factor, kmh);
     }

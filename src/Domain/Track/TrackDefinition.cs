@@ -59,8 +59,10 @@ public sealed class TrackDefinition
 	public required IReadOnlyList<EscapeZoneDefinition> EscapeZones { get; init; }
 	/// <summary>DRS zones on the longest full-throttle straights (one or two per circuit).</summary>
 	public IReadOnlyList<DrsZone> DrsZones { get; init; } = System.Array.Empty<DrsZone>();
-	/// <summary>Signed curvature (1/track unit) of the racing line at each sample; positive turns towards +lateral.</summary>
+	/// <summary>Signed curvature (1/track unit) of the centre line at each sample; positive turns towards +lateral.</summary>
 	public required double[] Curvature { get; init; }
+	/// <summary>Racing line: sideways offset from the centre line at each sample, in track units (see <c>TrafficModel.ComputeRacingLine</c>).</summary>
+	public required double[] RacingLine { get; init; }
 	/// <summary>Lap length in track units.</summary>
 	public required double Length { get; init; }
 	/// <summary>+1/-1: which side (in the lateral convention) the pit lane sits on. Always the outside of the circuit.</summary>

@@ -106,7 +106,7 @@ public sealed partial class RaceEngine : IRaceSession
 				car.SetupProgress = setup;
 				car.SetupFactor = SetupModel.PaceFactor(setup);
 			}
-		Traffic = new TrafficModel(track.Length, track.TrackWidth, track.PitSide, track.Curvature)
+		Traffic = new TrafficModel(track.Length, track.TrackWidth, track.PitSide, track.Curvature, track.RacingLine)
 		{
 			OvertakingDifficulty = track.OvertakingDifficulty,
 			OvertakeZones = track.DrsZones,

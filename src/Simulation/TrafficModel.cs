@@ -17,6 +17,8 @@ public sealed class TrafficModel
     /// <summary>Car footprint in track units (10 units per metre): the 3D car is ~2.2 x 1.05 m, plus a visible margin.</summary>
     public const double CarLength = 24;
     public const double CarWidth = 13;
+    /// <summary>Real width of the 3D car over its wheels, with no margin: what has to fit inside the white lines.</summary>
+    private const double WheelTrack = 11;
     /// <summary>
     /// Sideways overlap below which two cars are in line (one can only follow the other). Cars a bit further
     /// apart are wheel to wheel: they sort themselves out sideways instead of the rear one stopping dead.
@@ -35,8 +37,11 @@ public sealed class TrafficModel
     private const double ManoeuvreSpeed = 22;
     /// <summary>Sideways speed of a car sliding wide after a mistake.</summary>
     private const double MistakeSpeed = 26;
-    /// <summary>How far ahead (units) a car aims along the racing line.</summary>
-    private const double LineLookAhead = 20;
+    /// <summary>
+    /// How far ahead (units) a car aims along the racing line: about one tick. Any further and it turns in early,
+    /// cuts the apex and is already drifting back when it should reach the outside on the way out.
+    /// </summary>
+    private const double LineLookAhead = 4;
     /// <summary>Attack window behind the defender, in units: further back it's not an attack yet, closer it's alongside.</summary>
     private const double AttackRange = MinGap + 30;
     /// <summary>Default chance a defender covers an attack (decided once per attacker and lap).</summary>
@@ -66,19 +71,26 @@ public sealed class TrafficModel
     private readonly double _halfWidth;
     private readonly double[] _curvature;
     private readonly double[] _line;
+    private readonly double _lineWidth;
 
-    public TrafficModel(double lapLength, double trackWidth, double pitSide, double[]? curvature = null)
+    public TrafficModel(double lapLength, double trackWidth, double pitSide, double[]? curvature = null, double[]? racingLine = null)
     {
         _lapLength = lapLength;
         _curvature = curvature ?? Array.Empty<double>();
         // Three lanes (left / racing line / right), never closer together than a car is wide.
-        _lane = Math.Min(Math.Max(trackWidth * 0.3, CarWidth + 1), trackWidth / 2 + 1); // narrow tracks: wheels on the kerbs
+        _lane = LaneOffset(trackWidth);
         _pitSide = pitSide;
         _halfWidth = trackWidth / 2;
-        // The line uses the whole road (a car's centre half a car width from the edge), the lanes only part of it.
-        double lineWidth = Math.Max(_lane, _halfWidth - CarWidth * 0.55);
-        _line = _curvature.Length > 0 ? ComputeRacingLine(_curvature, lapLength, lineWidth) : Array.Empty<double>();
+        // The line uses the whole road (outer wheels on the white line), the lanes only part of it.
+        _lineWidth = LineWidth(trackWidth);
+        _line = racingLine ?? (_curvature.Length > 0 ? ComputeRacingLine(_curvature, lapLength, _lineWidth) : Array.Empty<double>());
     }
+
+    private static double LaneOffset(double trackWidth) =>
+        Math.Min(Math.Max(trackWidth * 0.3, CarWidth + 1), trackWidth / 2 + 1); // narrow tracks: wheels on the kerbs
+
+    /// <summary>How far from the centre the racing line may go on a road this wide.</summary>
+    public static double LineWidth(double trackWidth) => Math.Max(LaneOffset(trackWidth), trackWidth / 2 - WheelTrack / 2);
 
     public double Lane => _lane;
 
@@ -115,58 +127,28 @@ public sealed class TrafficModel
     public double LineAt(double progress) => _line.Length == 0 ? 0 : SampleLoop(_line, WrapProgress(progress));
 
     /// <summary>
-    /// "Out-in-out" racing line: the minimum-curvature path through the corridor. The offset o(s) is chosen to
-    /// minimise the path's squared curvature, sum (k + o'')^2, with |o| within the usable width; the result runs
-    /// wide on the way in, clips the inside at the apex and drifts back out on exit, and between two bends the
-    /// same way it swings across to open up the second (a taut-string line, o'' = -k, would hug every inside).
-    /// Projected coordinate descent on a coarse loop, then resampled and smoothed. Deterministic, once per track.
+    /// "Out-in-out" racing line. Finds the sideways offset o(s) whose path asks for the least cornering force,
+    /// i.e. minimises the sum of w * (path curvature)^2 with |o| within the usable width. The weight w grows from
+    /// the way in to the way out of each bend (see <see cref="ExitPriority"/>): the car turns hardest early, clips a
+    /// late apex and then unwinds the steering, letting the force carry it out to the far edge under power.
+    /// Values tuned for the quickest lap in the speed model over all the circuits. Solved from a coarse loop to a
+    /// fine one (long straights would take ages to settle otherwise). Deterministic, once per track.
     /// </summary>
     public static double[] ComputeRacingLine(double[] curvature, double lapLength, double amplitude)
     {
         int n = curvature.Length;
-        int m = Math.Max(24, n / 4);
-        var k = new double[m];
-        for (int j = 0; j < m; j++)
+        int finest = Math.Clamp((int)Math.Round(lapLength / LineNodeSpacing), 24, Math.Max(24, n));
+        var o = Array.Empty<double>();
+        for (int level = 3; level >= 0; level--)
         {
-            int from = j * n / m, to = (j + 1) * n / m;
-            double sum = 0;
-            for (int i = from; i < to; i++) sum += curvature[i];
-            k[j] = sum / Math.Max(1, to - from);
-        }
-        double mean = k.Average();
-        for (int j = 0; j < m; j++) k[j] -= mean;
-        double h = lapLength / m, h2 = h * h;
-        var o = new double[m];
-        // Path curvature at j: c_j = k_j + (o_{j-1} - 2 o_j + o_{j+1}) / h^2. Each o_j touches c_{j-1}, c_j, c_{j+1}
-        // with weights (1, -2, 1) / h^2; the exact minimiser along o_j is o_j -= h^2 (c_{j-1} - 2 c_j + c_{j+1}) / 6.
-        double C(int j)
-        {
-            int jm = (j - 1 + m) % m, jp = (j + 1) % m;
-            return k[j] + (o[jm] - 2 * o[j] + o[jp]) / h2;
-        }
-        for (int iter = 0; iter < 40000; iter++)
-        {
-            double change = 0;
-            for (int j = 0; j < m; j++)
-            {
-                double g = C((j - 1 + m) % m) - 2 * C(j) + C((j + 1) % m);
-                double next = Math.Clamp(o[j] - h2 * g / 6, -amplitude, amplitude);
-                change = Math.Max(change, Math.Abs(next - o[j]));
-                o[j] = next;
-            }
-            if (change < 1e-6 && iter > 200) break;
+            int m = Math.Max(24, finest >> level);
+            o = RelaxLine(LoopResample(curvature, m), LoopResample(o.Length == 0 ? new double[m] : o, m), lapLength / m, amplitude);
         }
 
-        var fine = new double[n];
-        for (int i = 0; i < n; i++)
-        {
-            double x = (double)i * m / n;
-            int j0 = (int)Math.Floor(x) % m;
-            double t = x - Math.Floor(x);
-            fine[i] = o[j0] * (1 - t) + o[(j0 + 1) % m] * t;
-        }
+        // Back to the track's samples, with a short average to round the corners of the coarse polyline.
+        var fine = LoopResample(o, n);
         var smooth = new double[n];
-        const int w = 8;
+        int w = Math.Max(1, (int)Math.Round(LineNodeSpacing * 0.5 * n / lapLength));
         for (int i = 0; i < n; i++)
         {
             double sum = 0;
@@ -174,6 +156,87 @@ public sealed class TrafficModel
             smooth[i] = Math.Clamp(sum / (2 * w + 1), -amplitude, amplitude);
         }
         return smooth;
+    }
+
+    /// <summary>Distance between the points the racing line is solved at, in track units.</summary>
+    private const double LineNodeSpacing = 10;
+    /// <summary>
+    /// How much more a tight radius costs on the way out of a bend than on the way in (0 = the same: a
+    /// symmetric line with its apex in the middle). Speed carried out of a bend lasts the whole next straight.
+    /// </summary>
+    private const double ExitPriority = 0.5;
+    /// <summary>
+    /// Pull towards the outside of tight bends, where the radius is wider (0 = none, 1 = all of it). In full it
+    /// would make cars skirt round hairpins without touching the apex: the longer way costs more than it gains.
+    /// </summary>
+    private const double RadiusPull = 0.2;
+    /// <summary>Distance before / after a point that tells the way in from the way out, in track units.</summary>
+    private const double ExitWindow = 50;
+
+    /// <summary>Each point moves further than its own best spot: the loop settles in far fewer rounds (1 = plain descent, below 2 = stable).</summary>
+    private const double OverRelaxation = 1.8;
+
+    /// <summary>Projected coordinate descent for <see cref="ComputeRacingLine"/> on one loop of points, from a first guess.</summary>
+    private static double[] RelaxLine(double[] k, double[] o, double h, double amplitude)
+    {
+        int m = k.Length;
+        double h2 = h * h;
+
+        // Turning still to come vs. turning already done around each point: -1 on the way in, +1 on the way out.
+        int window = Math.Max(1, (int)Math.Round(ExitWindow / h));
+        var weight = new double[m];
+        for (int j = 0; j < m; j++)
+        {
+            double behind = 0, ahead = 0;
+            for (int d = 1; d <= window; d++)
+            {
+                double fade = 1 - (double)d / (window + 1);
+                behind += Math.Abs(k[((j - d) % m + m) % m]) * fade;
+                ahead += Math.Abs(k[(j + d) % m]) * fade;
+            }
+            weight[j] = Math.Exp(ExitPriority * (behind - ahead) / (behind + ahead + 0.01));
+        }
+
+        // Path curvature at j: c_j = k_j + b_j o_j + (o_{j-1} - 2 o_j + o_{j+1}) / h^2.
+        var b = new double[m];
+        for (int j = 0; j < m; j++) b[j] = RadiusPull * k[j] * k[j];
+        double side = 1 / h2;
+        var mid = new double[m];
+        var bend = new double[m];
+        for (int j = 0; j < m; j++) mid[j] = b[j] - 2 / h2;
+        for (int j = 0; j < m; j++) bend[j] = (weight[(j - 1 + m) % m] + weight[(j + 1) % m]) * side * side + weight[j] * mid[j] * mid[j];
+        for (int iter = 0; iter < 600; iter++)
+        {
+            double change = 0;
+            for (int j = 0; j < m; j++)
+            {
+                int jm = j == 0 ? m - 1 : j - 1, jp = j == m - 1 ? 0 : j + 1, jmm = jm == 0 ? m - 1 : jm - 1, jpp = jp == m - 1 ? 0 : jp + 1;
+                double before = k[jm] + b[jm] * o[jm] + (o[jmm] - 2 * o[jm] + o[j]) / h2;
+                double here = k[j] + b[j] * o[j] + (o[jm] - 2 * o[j] + o[jp]) / h2;
+                double after = k[jp] + b[jp] * o[jp] + (o[j] - 2 * o[jp] + o[jpp]) / h2;
+                double slope = weight[jm] * before * side + weight[j] * here * mid[j] + weight[jp] * after * side;
+                double next = Math.Clamp(o[j] - OverRelaxation * slope / bend[j], -amplitude, amplitude);
+                change = Math.Max(change, Math.Abs(next - o[j]));
+                o[j] = next;
+            }
+            if (change < 1e-3) break;
+        }
+        return o;
+    }
+
+    /// <summary>Linear resampling of a closed loop of values.</summary>
+    private static double[] LoopResample(double[] values, int count)
+    {
+        int n = values.Length;
+        var result = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            double x = (double)i * n / count;
+            int j = (int)Math.Floor(x);
+            double t = x - j;
+            result[i] = values[j % n] * (1 - t) + values[(j + 1) % n] * t;
+        }
+        return result;
     }
 
     /// <summary>Lines the grid up in two staggered columns.</summary>
@@ -461,7 +524,9 @@ public sealed class TrafficModel
             if (Math.Abs(other.Lateral - car.Lateral) < CarWidth) continue; // not beside (in line: gap logic handles it)
             target = other.Lateral > car.Lateral ? Math.Min(target, other.Lateral - Room) : Math.Max(target, other.Lateral + Room);
         }
-        car.TargetLateral = Math.Clamp(target, -_lane, _lane);
+        // On its own line a car may use the road up to the edge; pulling out or covering stays in the lanes.
+        double limit = car.Passing || car.Defending || car.BlueFlag || car.YieldTo != null ? _lane : _lineWidth;
+        car.TargetLateral = Math.Clamp(target, -limit, limit);
     }
 
     /// <summary>Deterministic pseudo-random number in [0, 1) from the cars involved and the lap (replay-safe).</summary>
