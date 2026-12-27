@@ -89,6 +89,16 @@ public sealed record CarLivery(
         _ => new(new(team.Color), new Color(team.Color).Darkened(0.45f), White, White, White, LowY: 0.95f),
     };
 
+    /// <summary>The colour the shader paints at a point of the car's frame.</summary>
+    public Color At(Vector3 p)
+    {
+        if (p.Z > TipZ) return Tip;
+        if (StripeWidth > 0 && Mathf.Abs(p.X) < StripeWidth && p.Y > 1.55f) return Stripe;
+        if (BandWidth > 0 && p.Z < 3 && Mathf.Abs(p.Z + 0.6f * p.Y + (Chevron ? 0.9f * Mathf.Abs(p.X) : 0) - BandCentre) < BandWidth) return Band;
+        if (p.Y < LowY || p.Z < RearZ || p.Z > NoseZ) return Second;
+        return FadeFront > 0 ? Second.Lerp(Main, Mathf.SmoothStep(-FadeFront, FadeFront, p.Z)) : Main;
+    }
+
     private static Shader? _shader;
     private static Shader Shader => _shader ??= new Shader { Code = ShaderCode };
 

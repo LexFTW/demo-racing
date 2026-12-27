@@ -437,9 +437,12 @@ def front_wing(tier):
         if tier >= 2:
             for c in range(tier - 1): b.element(*sorted((s * (half + 0.03), s * 2.58)), lambda x, c=c: -6.28 + 0.16 * c, lambda x, c=c: 0.62 + 0.17 * c, lambda x: 0.26, lambda x: math.radians(20), CARBON, 0.08, 2, 5)
         if tier == 3:   # slot-gap separators under the flaps
-            for x in (0.95, 1.6): b.plate([(-6.55 + 0.2 * smooth(0.2, 2.4, x), 0.43), (-5.95, 0.50), (-5.95, 0.68 + 0.05 * out(x)), (-6.45, 0.54)], 0.02, CARBON, s * x)
+            for x in (0.95, 1.6): b.plate([(-6.3 + 0.3 * out(x), 0.47), (-5.72, 0.62), (-5.72, 0.86 + 0.08 * out(x)), (-6.22 + 0.3 * out(x), 0.64)], 0.02, CARBON, s * x)
     mirror(ends)
     return b
+
+
+FLAP = 38      # degrees: CarDecals.FlapAngle
 
 
 def rear_wing(tier):
@@ -448,7 +451,7 @@ def rear_wing(tier):
     e = lambda x: (abs(x) / half) ** 2
     spoon = (0.0, 0.05, 0.13)[tier - 1]
     b.element(-half, half, lambda x: 3.55 - 0.05 * e(x), lambda x: 2.06 + spoon * e(x), lambda x: 0.86 - 0.12 * spoon * 7 * e(x), lambda x: math.radians(9), CARBON, 0.10, 14)
-    b.element(-half, half, lambda x: 4.40, lambda x: 2.24 + 0.6 * spoon * e(x), lambda x: 0.50, lambda x: math.radians(32), PAINT if tier == 3 else CARBON, 0.09, 14)
+    b.element(-half, half, lambda x: 4.40, lambda x: 2.22 + 0.5 * spoon * e(x), lambda x: 0.60, lambda x: math.radians(FLAP), PAINT if tier == 3 else CARBON, 0.09, 14)
     for k in range(tier - 1): b.element(-0.72, 0.72, lambda x, k=k: 4.3 + 0.24 * k, lambda x, k=k: 1.38 + 0.09 * k + 0.05 * e(x), lambda x: 0.32, lambda x, k=k: math.radians(12 + 12 * k), CARBON, 0.09, 8)
     if tier == 1: b.element(-0.72, 0.72, lambda x: 4.32, lambda x: 1.30, lambda x: 0.3, lambda x: math.radians(10), CARBON, 0.08, 6)
     def ends(s):
@@ -459,13 +462,13 @@ def rear_wing(tier):
         for l in range(tier + 1): b.box((s * (half + 0.05), 4.5 + 0.1 * l, 2.38), (0.02, 0.045, 0.2), CARBON if tier >= 2 else RIM)
         if tier == 3: b.element(*sorted((s * 0.98, s * 1.2)), lambda x: 3.62, lambda x: 1.62, lambda x: 0.46, lambda x: math.radians(14), CARBON, 0.08, 2, 5)
     mirror(ends)
-    # the pylons: a pair up to the main plane; from the second step, one swan neck over its top
+    # the pylons, under the main plane so nothing stands in front of the flap: a pair, then raked ones, then a single blade
     if tier == 1:
         for s in (-1, 1): b.plate([(3.95, 1.05), (4.3, 1.05), (4.25, 1.6), (4.15, 2.12), (3.8, 2.10), (3.95, 1.6)], 0.04, CARBON, s * 0.17)
     else:
         for s in ((-1, 1) if tier == 2 else (0,)):
-            b.plate([(4.22, 1.05), (4.5, 1.05), (4.5, 1.7), (4.42, 2.12), (4.3, 2.36), (4.0, 2.42), (3.78, 2.36), (3.74, 2.13), (3.86, 2.13), (3.92, 2.25), (4.06, 2.29), (4.2, 2.22), (4.28, 1.95), (4.25, 1.5)], 0.05, CARBON, s * 0.2)
-    b.box((0, 4.33, 2.36), (0.11, 0.26, 0.09), PAINT if tier == 3 else CARBON, rot=Matrix.Rotation(math.radians(14), 3, "X"), bevel=0.03)   # DRS actuator
+            b.plate([(4.1, 1.05), (4.5, 1.05), (4.46, 1.45), (4.32, 1.8), (4.2, 2.14), (3.72, 2.07), (3.84, 1.75), (4.02, 1.4)], 0.045 if tier == 2 else 0.075, CARBON, s * 0.2)
+    b.box((0, 4.16, 2.215), (0.10, 0.22, 0.05), PAINT if tier == 3 else CARBON, rot=Matrix.Rotation(math.radians(9), 3, "X"), bevel=0.018)   # DRS actuator
     return b
 
 

@@ -43,15 +43,15 @@ public static class CarDecals
     // Decal frames: X = text to the right, Y = out of the surface (projects along -Y), Z = down the picture.
     // On top of the nose and front wing: readable from in front of the car (like the real nose numbers).
     private static readonly Basis Top = Basis.Identity;
-    // On top of the rear wing: readable from behind.
-    private static readonly Basis TopRear = new(new Vector3(-1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, -1));
     private static readonly Basis RightSide = new(new Vector3(0, 0, 1), new Vector3(-1, 0, 0), new Vector3(0, -1, 0));
     private static readonly Basis LeftSide = new(new Vector3(0, 0, -1), new Vector3(1, 0, 0), new Vector3(0, -1, 0));
 
-    public static void Apply(Node3D model, Team team, Driver driver, CarLivery livery, Texture2D? logo)
+    public static void Apply(Node3D model, Team team, Driver driver, CarLivery livery, Texture2D? logo, int rearWingTier = 1)
     {
-        // Sponsor colour that stands out on the livery's main colour.
-        var ink = livery.Main.Luminance > 0.55f ? new Color("#16161c") : new Color("#f4f4f4");
+        // Ink that stands out on what is under the sticker.
+        Color On(Color paint) => paint.Luminance > 0.45f ? new Color("#16161c") : new Color("#f4f4f4");
+        Color Ink(float x, float y, float z) => On(livery.At(new Vector3(x, y, z)));
+        var ink = Ink(1.4f, 1.25f, 0.75f);
         uint h = 2166136261u;
         foreach (char c in team.Id) h = (h ^ c) * 16777619u;
         string main = Sponsors[h % (uint)Sponsors.Length];
@@ -78,7 +78,7 @@ public static class CarDecals
         }
         // Race number just behind the nose tip.
         if (Tex($"number_{Math.Clamp(driver.Number, 0, 99)}") is { } number)
-            Add(model, number, ink, Top, new Vector3(0, 1.6f, 5.75f), new Vector3(0.42f, 1.4f, 0.42f));
+            Add(model, number, Ink(0.3f, 1f, 5.75f), Top, new Vector3(0, 1.6f, 5.75f), new Vector3(0.42f, 1.4f, 0.42f));
 
         // Main sponsor on both sidepods, second on the front wing, third on the rear wing.
         if (Tex($"sponsor_{main}") is { } m)
@@ -86,18 +86,30 @@ public static class CarDecals
             Add(model, m, ink, RightSide, new Vector3(-1.5f, 1.25f, 0.6f), new Vector3(1.7f, 0.9f, 0.42f));
             Add(model, m, ink, LeftSide, new Vector3(1.5f, 1.25f, 0.6f), new Vector3(1.7f, 0.9f, 0.42f));
         }
+        // On the main plane of the front wing, clear of the flaps and the endplates.
         if (Tex($"sponsor_{second}") is { } s)
-        {
-            Add(model, s, Colors.White, Top.Rotated(Vector3.Up, -WingSweep), new Vector3(-1.6f, 1.25f, 6.38f), new Vector3(1.15f, 1.9f, 0.31f));
-            Add(model, s, Colors.White, Top.Rotated(Vector3.Up, WingSweep), new Vector3(1.6f, 1.25f, 6.38f), new Vector3(1.15f, 1.9f, 0.31f));
-        }
+            foreach (int side in new[] { -1, 1 })
+                Add(model, s, Colors.White, Top.Rotated(Vector3.Up, side * WingSweep), new Vector3(side * 1.42f, 0.55f, 6.42f), new Vector3(1.25f, 0.5f, 0.31f));
         if (Tex($"sponsor_{wing}") is { } r)
-            Add(model, r, Colors.White, TopRear, new Vector3(0, 2.6f, -4.64f), new Vector3(1.5f, 1.2f, 0.34f));
+        {
+            // Both faces of the rear wing's flap (one read from ahead, the other from behind) and its endplates,
+            // which take the livery from the second step of development on (the flap, on the third).
+            var flap = rearWingTier >= 3 ? Ink(0.5f, 2.4f, -4.64f) : Colors.White;
+            var plate = rearWingTier >= 2 ? Ink(1f, 1.9f, -4.2f) : Colors.White;
+            float a = Mathf.DegToRad(FlapAngle), sin = Mathf.Sin(a), cos = Mathf.Cos(a);
+            var centre = new Vector3(0, 2.4f, -4.64f);
+            var ahead = new Basis(Vector3.Right, new Vector3(0, cos, sin), new Vector3(0, -sin, cos));
+            var behind = new Basis(Vector3.Left, new Vector3(0, -cos, -sin), new Vector3(0, -sin, cos));
+            Add(model, r, flap, ahead, centre, new Vector3(1.6f, 0.3f, 0.4f));
+            Add(model, r, flap, behind, centre, new Vector3(1.6f, 0.3f, 0.4f));
+            Add(model, r, plate, RightSide, new Vector3(-1f, 1.95f, -4.2f), new Vector3(1.2f, 0.4f, 0.3f));
+            Add(model, r, plate, LeftSide, new Vector3(1f, 1.95f, -4.2f), new Vector3(1.2f, 0.4f, 0.3f));
+        }
         // Nose sponsor on both sides of the nose cone.
         if (nose != null && Tex($"sponsor_{nose}") is { } n)
         {
-            Add(model, n, ink, RightSide, new Vector3(-0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
-            Add(model, n, ink, LeftSide, new Vector3(0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
+            Add(model, n, Ink(0.4f, 1.02f, NoseZ), RightSide, new Vector3(-0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
+            Add(model, n, Ink(0.4f, 1.02f, NoseZ), LeftSide, new Vector3(0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
         }
     }
 
@@ -114,6 +126,8 @@ public static class CarDecals
     }
 
     private const float NoseZ = 4.9f;
+    /// <summary>Slope of the rear wing's flap, in degrees (FLAP in make_car_hd.py).</summary>
+    private const float FlapAngle = 38f;
     /// <summary>The front wing sweeps back outboard: its stickers follow it.</summary>
     private const float WingSweep = 0.3f;
 

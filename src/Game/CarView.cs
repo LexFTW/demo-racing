@@ -218,7 +218,8 @@ void fragment() {
         PaintLivery(model, model, livery);
         // The parts' development shows on the car (wings, gills, fins, ducts: CarKits).
         CarKits.Apply(holder, model, parts, livery);
-        CarDecals.Apply(model, teamInfo, driver, livery, CarDecals.TeamLogo(teamInfo));
+        CarDecals.Apply(model, teamInfo, driver, livery, CarDecals.TeamLogo(teamInfo),
+            CarDevelopment.VisualTier(parts?.GetValueOrDefault(CarPartType.RearWing) ?? 0));
         var team = livery.Main;
         var paint = new Dictionary<string, Color>
         {

@@ -39,7 +39,8 @@ public static class CarKits
             kit.Name = $"Kit{type}";
             model.AddChild(kit);            // in the model's own frame, which is off the holder's (centred on the ground)
             if (Replaces.TryGetValue(type, out var name) && Find(model, name) is Node3D own) own.Visible = false;
-            Paint(kit, holder, model, livery);
+            // The livery's centre stripe would run through the rear wing's sponsor.
+            Paint(kit, holder, model, type == CarPartType.RearWing ? livery with { StripeWidth = 0 } : livery);
         }
     }
 
