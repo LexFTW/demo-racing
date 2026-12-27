@@ -18,6 +18,9 @@ public sealed class CrowdBuilder
     /// <summary>World units per metre: the cars are 2.3 units long (a real F1 is ~5.6 m).</summary>
     private const float PersonScale = 0.42f;
 
+    /// <summary>Beyond this distance (world units) the crowd is drawn with its light models.</summary>
+    private const float NearRange = 26f;
+
     // Kenney grandstand seating (model units, after ModelLibrary centres it): front row lowest at +Z.
     private static readonly float[] RowHeight = { 0.245f, 0.283f, 0.341f, 0.400f, 0.458f, 0.516f, 0.574f };
     private static readonly float[] RowDepth = { 0.43f, 0.36f, 0.30f, 0.23f, 0.17f, 0.105f, 0.04f };
@@ -141,12 +144,26 @@ public sealed class CrowdBuilder
                 mm.SetInstanceTransform(i, b.Transforms[i]);
                 mm.SetInstanceCustomData(i, b.Custom[i]);
             }
+            // Across the track, the same people with a fraction of the faces.
+            var far = MeshOf(model + "_low");
             root.AddChild(new MultiMeshInstance3D
             {
                 Name = $"{name}_{model}",
                 Multimesh = mm,
                 MaterialOverride = Material(model == "fan_cheering"),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                VisibilityRangeEnd = far != null ? NearRange : 260,
+            });
+            if (far == null) continue;
+            var low = (MultiMesh)mm.Duplicate();
+            low.Mesh = far;
+            root.AddChild(new MultiMeshInstance3D
+            {
+                Name = $"{name}_{model}_far",
+                Multimesh = low,
+                MaterialOverride = Material(model == "fan_cheering"),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                VisibilityRangeBegin = NearRange,
                 VisibilityRangeEnd = 260,
             });
         }
@@ -187,7 +204,7 @@ public sealed class CrowdBuilder
     public static Material PeopleMaterial() => Material(false);
 
     /// <summary>For people who run: like the crowd's, with legs and arms that swing (needs <see cref="Stride"/> as instance colour).</summary>
-    public static Material RunnerMaterial() => _runner ??= new ShaderMaterial { Shader = new Shader { Code = ShaderCode.Replace("//RUN", RunCode) } };
+    public static Material RunnerMaterial() => _runner ??= new ShaderMaterial { Shader = new Shader { Code = ShaderCode.Replace("//RUN", RunCode).Replace(", specular_disabled", "").Replace("ROUGHNESS = 0.9;", "ROUGHNESS = v_part > 4.5 && v_part < 6.5 ? 0.35 : 0.85; SPECULAR = 0.35;") } };
 
     /// <summary>The instance colour that moves the legs: how far into the stride, how fast (0 still, 1 running).</summary>
     public static Color Stride(float phase, float amount, bool swingArms) => new(0.5f + 0.5f * Mathf.Sin(phase) * amount, swingArms ? 1 : 0, 0, 1);

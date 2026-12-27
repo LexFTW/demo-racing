@@ -230,8 +230,41 @@ public static partial class TrackBuilder
         foreach (var mi in baked.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
             for (int k = 0; mi.Mesh != null && k < mi.Mesh.GetSurfaceCount(); k++)
                 if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName.StartsWith(PavementName) == true) mi.Mesh.SurfaceSetMaterial(k, Pavement());
+        RefreshPitWallStands(baked);
         AddTvCrews(root, layout, baked, structures, marshals);
         root.AddChild(Reinstance(baked));
+    }
+
+    /// <summary>
+    /// The pit wall's stands (with their engineers) are baked into every circuit: they show the current model
+    /// (assets/props/pitwall_stand.glb, same frame) in the team colour they were baked with.
+    /// </summary>
+    private static void RefreshPitWallStands(Node3D baked)
+    {
+        const string path = PropsDir + "pitwall_stand.glb";
+        if (!ResourceLoader.Exists(path)) return;
+        var source = GD.Load<PackedScene>(path).Instantiate<Node3D>();
+        var model = source.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().FirstOrDefault()?.Mesh as ArrayMesh;
+        source.Free();
+        if (model == null) return;
+        static List<string> Names(Mesh mesh) => Enumerable.Range(0, mesh.GetSurfaceCount()).Select(k => mesh.SurfaceGetMaterial(k)?.ResourceName ?? "").ToList();
+        var parts = Names(model);
+        int team = parts.IndexOf("TeamColor");
+        var made = new Dictionary<Mesh, Mesh>();
+        foreach (var mi in baked.FindChildren("PitWallStand*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+        {
+            if (mi.Mesh is not { } old) continue;
+            if (!made.TryGetValue(old, out var mesh))
+            {
+                var names = Names(old);
+                if (!names.Contains("Skin")) continue;
+                mesh = (Mesh)model.Duplicate();
+                int painted = names.FindIndex(n => !parts.Contains(n));
+                if (team >= 0 && painted >= 0) mesh.SurfaceSetMaterial(team, old.SurfaceGetMaterial(painted));
+                made[old] = mesh;
+            }
+            mi.Mesh = mesh;
+        }
     }
 
     /// <summary>

@@ -3,8 +3,10 @@ Low-poly race-day people for the game, built procedurally in Blender (bpy).
 Each model is ONE mesh whose UV.x encodes the body part (0 shirt/overalls, 1 skin, 2 trousers,
 3 hair, 4 shoes, 5 cap, 6 dark kit, 7 reflective band); the game's shader colours each part per instance, so a single mesh per
 pose gives thousands of different-looking people in a MultiMesh.
-Everybody is in the style of the engineers on the pit wall (make_pitwall.py): square, with a cube head. Fans
-(fan_*), marshals (marshal_*, orange overalls with reflective bands) and the pit crew (crew_*): a radio headset, the torso in team kit and dark trousers. Poses: stand, work, gun (kneeling at the wheel with
+Everybody is made of the same rounded shapes as the engineers on the pit wall (figure.py). Fans (fan_*, and fan_*_low for
+the stands across the track), marshals (marshal_*, orange overalls with reflective bands) and the pit crew (crew_*): a
+full-face helmet and the torso in team colours, dark trousers. The game swings legs and arms by where they are
+(CrowdBuilder.RunCode): legs within 0.212 of the middle below 0.87, arms beyond 0.205 below 1.30. Poses: stand, work, gun (kneeling at the wheel with
 the gun), carry (holding a wheel, which the game takes from the F1 model) and lollipop.
 TV camera operators (cameraman_*, see make_tv_camera.py): film (both hands on the pan bars) and radio (one of them
 on the headset, listening to the director).
@@ -17,157 +19,137 @@ OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "/tmp/people"
 os.makedirs(OUT, exist_ok=True)
 SHIRT, SKIN, PANTS, HAIR, SHOES, CAP, DARK, BAND = range(8)
 
-def add_box(bm, uv, center, size, part, rot=None, taper=1.0):
-    """Box (optionally tapered at the top, rotated about its top centre) tagged with a body part."""
-    cx, cy, cz = center; sx, sy, sz = (s / 2 for s in size)
-    pts = []
-    for z, k in ((-sz, 1.0), (sz, taper)):
-        for x, y in ((-sx, -sy), (sx, -sy), (sx, sy), (-sx, sy)):
-            pts.append(Vector((x * k, y * k, z)))
-    if rot is not None:
-        pivot = Vector((0, 0, sz))
-        pts = [rot @ (p - pivot) + pivot for p in pts]
-    verts = [bm.verts.new(Vector((cx, cy, cz)) + p) for p in pts]
-    faces = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
-    for f in faces:
-        face = bm.faces.new([verts[i] for i in f])
-        for loop in face.loops:
-            loop[uv].uv = ((part + 0.5) / 8.0, 0.5)
-
-def add_limb(bm, uv, p0, p1, w, d, part):
-    """Box from p0 to p1 (cross-section w x d), for arms and legs in any pose."""
-    p0, p1 = Vector(p0), Vector(p1)
-    axis = (p1 - p0)
-    length = axis.length
-    z = axis.normalized()
-    ref = Vector((0, 1, 0)) if abs(z.y) < 0.9 else Vector((1, 0, 0))
-    x = ref.cross(z).normalized(); y = z.cross(x).normalized()
-    pts = []
-    for t in (0, length):
-        for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            pts.append(p0 + z * t + x * (a * w / 2) + y * (b * d / 2))
-    verts = [bm.verts.new(q) for q in pts]
-    for f in [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]:
-        face = bm.faces.new([verts[i] for i in f])
-        for loop in face.loops:
-            loop[uv].uv = ((part + 0.5) / 8.0, 0.5)
-
-def export_mesh(name, bm, mesh, obj):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])   # outwards: the game culls back faces
-    bm.to_mesh(mesh)
-    bm.free()
-    for p in mesh.polygons: p.use_smooth = False
-    bpy.ops.object.select_all(action='DESELECT')
-    obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format='GLB', use_selection=True, export_yup=True,
-                              export_materials='NONE', export_normals=True, export_texcoords=True)
-    return len(mesh.polygons)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import figure as fig  # noqa: E402
 
 
-def person(name, arms="down", marshal=False, build=1.0):
-    """A fan (T-shirt, bare forearms, hair) or a marshal (orange overalls with reflective bands, cap, gloves)."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    mesh = bpy.data.meshes.new(name)
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    bm = bmesh.new()
-    uv = bm.loops.layers.uv.new("UVMap")
-    box = lambda c, s, part: add_box(bm, uv, c, s, part)
-    w, hip = build, 0.86
-    legs = SHIRT if marshal else PANTS
-    for sx in (-0.11 * w, 0.11 * w):
-        box((sx, 0, hip / 2 + 0.03), (0.18 * w, 0.21, hip - 0.04), legs)
-        box((sx, -0.04, 0.05), (0.19 * w, 0.30, 0.10), SHOES)
-        if marshal: box((sx, 0, 0.34), (0.19 * w, 0.22, 0.07), BAND)
-    box((0, 0, hip + 0.28), (0.44 * w, 0.27, 0.58), SHIRT)
+class Model:
+    """One mesh whose UV.x says the body part."""
+    def __init__(self, name):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.name, self.bm = name, bmesh.new()
+        self.uv = self.bm.loops.layers.uv.new("UVMap")
+        self.mesh = bpy.data.meshes.new(name)
+        self.obj = bpy.data.objects.new(name, self.mesh)
+        bpy.context.scene.collection.objects.link(self.obj)
+        self.known = {}
+
+    def __call__(self, pts, part):
+        # Points shared within a part, so it shades smoothly; parts stay apart.
+        vs = []
+        for p in pts:
+            key = (part, round(p[0], 5), round(p[1], 5), round(p[2], 5))
+            v = self.known.get(key)
+            if v is None: v = self.known[key] = self.bm.verts.new(Vector(p))
+            if v not in vs: vs.append(v)
+        if len(vs) < 3: return
+        try: f = self.bm.faces.new(vs)
+        except ValueError: return
+        f.smooth = True
+        for loop in f.loops: loop[self.uv].uv = ((part + 0.5) / 8.0, 0.5)
+
+    def export(self):
+        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces[:])   # outwards: the game culls back faces
+        self.bm.to_mesh(self.mesh); self.bm.free()
+        bpy.ops.object.select_all(action='DESELECT')
+        self.obj.select_set(True); bpy.context.view_layer.objects.active = self.obj
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(55))
+        for md in list(self.obj.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
+        bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, self.name + ".glb"), export_format='GLB', use_selection=True, export_yup=True,
+                                  export_materials='NONE', export_normals=True, export_texcoords=True)
+        return sum(len(p.vertices) - 2 for p in self.mesh.polygons)
+
+
+HIP = 0.86
+
+
+def person(name, arms="down", marshal=False, build=1.0, low=False):
+    """A fan (T-shirt, bare forearms, hair) or a marshal (orange overalls with reflective bands, cap, gloves).
+    low: the same one with a third of the faces, for the far side of the track."""
+    m = Model(name)
+    limb, body = (4, 6) if low else (5, 8) if not marshal else (8, 12)
+    w = build
+    for sx in (-0.1, 0.1):
+        if low: fig.tube(m, [((sx, 0, 0.0), 0.062), ((sx, 0, 0.885), 0.092)], PANTS, 4)
+        else:
+            fig.leg(m, sx, SHIRT if marshal else PANTS, limb, 1.0 if w == 1 else 1.08)
+            fig.shoe(m, sx, SHOES, limb)
+        if marshal:
+            for z in (0.24, 0.33): fig.column(m, [(0.014, z, 0.069, 0.069), (0.014, z + 0.045, 0.070, 0.070)], BAND, 8, sx)
+    if low: fig.column(m, [(0, 0.872, 0.168 * w, 0.115), (0, 1.32, 0.232 * w, 0.122), (0, 1.46, 0.085, 0.07), (0, 1.52, 0.05, 0.05)], SHIRT, body, 0, 2.5)
+    else: fig.hips(m, HIP, SHIRT if marshal else PANTS, body, w); fig.torso(m, HIP, SHIRT, body, w)
     if marshal:
-        box((0, 0, hip + 0.02), (0.45 * w, 0.28, 0.05), DARK)
-        box((0, 0, hip + 0.26), (0.45 * w, 0.28, 0.08), BAND)
-    # cube head: hair on top and down the back, or a cap with its peak
-    head = hip + 0.72
-    box((0, -0.02, head), (0.25, 0.26, 0.28), SKIN)
-    if marshal:
-        box((0, -0.01, head + 0.13), (0.28, 0.29, 0.11), CAP)
-        box((0, -0.21, head + 0.09), (0.24, 0.14, 0.03), CAP)
-    else:
-        box((0, 0.0, head + 0.14), (0.28, 0.30, 0.08), HAIR)
-        box((0, 0.11, head + 0.03), (0.28, 0.08, 0.22), HAIR)
+        fig.belt(m, HIP, 0.055, 0.045, DARK)
+        fig.belt(m, HIP, 0.20, 0.06, BAND); fig.belt(m, HIP, 0.33, 0.06, BAND)
+    if low:
+        fig.ball(m, (0, -0.01, 1.60), fig.HEAD, SKIN, 6, 4)
+        fig.ball(m, (0, 0.004, 1.615), [k * 1.1 for k in fig.HEAD], HAIR, 6, 4, lambda d: d.z > 0.3 and (d.y > -0.3 or d.z > 0.6) or d.y > 0.3 and d.z > -0.5)
+    else: fig.head(m, 1.60, SKIN, None if marshal else HAIR, 12 if marshal else 8, 8 if marshal else 6)
+    if marshal: fig.cap(m, 1.60, CAP)
     for side in (-1, 1):
-        sh = Vector((side * (0.22 * w + 0.06), 0, hip + 0.48))
+        sh = Vector((side * (0.045 + 0.22 * w), 0, HIP + 0.48))
         if arms == "up":                    # cheering: both arms up in a V
-            elbow = sh + Vector((side * 0.10, 0, 0.27)); hand = elbow + Vector((side * 0.05, -0.02, 0.28))
+            elbow = sh + Vector((side * 0.10, 0, 0.25)); hand = elbow + Vector((side * 0.04, -0.03, 0.26))
         elif arms == "flag" and side > 0:   # the right arm raised with the flag pole (MarshalFlags.Hand)
-            elbow = sh + Vector((0.07, 0, 0.32)); hand = Vector((0.392, -0.02, 1.98))
+            elbow = sh + Vector((0.075, 0, 0.30)); hand = Vector((0.392, -0.02, 1.95))
         elif arms == "work":
             elbow = sh + Vector((side * 0.03, -0.02, -0.28)); hand = sh + Vector((-side * 0.02, -0.34, -0.24))
         else:
-            elbow = sh + Vector((side * 0.03, 0, -0.28)); hand = sh + Vector((side * 0.04, -0.03, -0.54))
-        up = (sh - elbow).normalized() * 0.09
-        add_limb(bm, uv, sh + up, elbow, 0.14, 0.15, SHIRT)
-        add_limb(bm, uv, elbow, hand, 0.12, 0.12, SHIRT if marshal else SKIN)
-        if marshal: add_limb(bm, uv, hand, hand + (hand - elbow).normalized() * 0.08, 0.11, 0.11, DARK)
-    return export_mesh(name, bm, mesh, obj)
+            elbow = sh + Vector((side * 0.03, 0.01, -0.27)); hand = sh + Vector((side * 0.04, -0.05, -0.51))
+        if low:
+            fig.tube(m, [(sh + Vector((0, 0, 0.04)), 0.058), (elbow, 0.046)], SHIRT, 4)
+            fig.tube(m, [(elbow, 0.042), (hand + (hand - elbow).normalized() * 0.08, 0.036)], SKIN, 4)
+        else: fig.arm(m, sh, elbow, hand, SHIRT, SHIRT if marshal else SKIN, DARK if marshal else SKIN, limb)
+    return m.export()
 
 
 def crew(pose, prefix="crew_"):
-    """A pit crew member, built like the pit wall's engineers."""
-    name = prefix + pose
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    mesh = bpy.data.meshes.new(name)
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    bm = bmesh.new()
-    uv = bm.loops.layers.uv.new("UVMap")
-    box = lambda c, s, part: add_box(bm, uv, c, s, part)
+    """A pit crew member: team overalls, dark trousers and gloves, a full-face helmet; the TV crew, bareheaded with a headset."""
+    m = Model(prefix + pose)
     kneel = pose == "gun"
-    hip = 0.50 if kneel else 0.86
+    hip = 0.50 if kneel else HIP
     if kneel:
-        add_limb(bm, uv, (0.11, 0.02, hip), (0.11, -0.12, 0.09), 0.19, 0.19, DARK)     # knee on the ground
-        add_limb(bm, uv, (0.11, -0.18, 0.09), (0.11, 0.36, 0.09), 0.17, 0.17, DARK)
-        add_limb(bm, uv, (-0.11, 0.08, hip), (-0.11, -0.42, hip), 0.19, 0.19, DARK)    # the other foot planted
-        add_limb(bm, uv, (-0.11, -0.36, hip + 0.08), (-0.11, -0.36, 0.0), 0.17, 0.17, DARK)
-        box((-0.11, -0.41, 0.05), (0.19, 0.30, 0.10), SHOES)
+        fig.tube(m, [((0.10, 0.02, hip + 0.03), 0.092), ((0.11, -0.05, 0.28), 0.080), ((0.11, -0.12, 0.075), 0.068), ((0.11, 0.02, 0.065), 0.064), ((0.11, 0.30, 0.055), 0.050)], DARK)   # knee on the ground
+        fig.ball(m, (0.11, 0.36, 0.07), (0.05, 0.06, 0.07), SHOES, 8, 5)
+        fig.tube(m, [((-0.10, 0.06, hip + 0.03), 0.092), ((-0.11, -0.20, hip + 0.02), 0.082), ((-0.11, -0.39, hip - 0.01), 0.068), ((-0.11, -0.38, 0.27), 0.064), ((-0.11, -0.36, 0.05), 0.050)], DARK)
+        fig.shoe(m, -0.11, SHOES, 8, -0.37)
     else:
-        for sx in (-0.11, 0.11):
-            box((sx, 0, hip / 2 + 0.03), (0.18, 0.21, hip - 0.04), DARK)
-            box((sx, -0.04, 0.05), (0.19, 0.30, 0.10), SHOES)
-    # torso, cube head, headset
-    box((0, 0, hip + 0.28), (0.44, 0.27, 0.58), SHIRT)
-    box((0, 0, hip + 0.02), (0.45, 0.28, 0.06), DARK)                                  # belt
-    head = hip + 0.72
-    box((0, -0.02, head), (0.25, 0.26, 0.28), SKIN)
-    box((0, 0.0, head + 0.16), (0.30, 0.07, 0.05), DARK)
-    for sx in (-1, 1):
-        box((sx * 0.15, -0.01, head), (0.07, 0.15, 0.15), DARK)
-    box((-0.09, -0.17, head - 0.08), (0.14, 0.03, 0.03), DARK)                         # microphone
-    # arms
+        for sx in (-0.1, 0.1): fig.leg(m, sx, DARK, 8); fig.shoe(m, sx, SHOES, 8)
+    fig.hips(m, hip, DARK); fig.torso(m, hip, SHIRT)
+    fig.belt(m, hip, 0.055, 0.045, SHOES)
+    head = hip + 0.745
+    if prefix == "crew_":
+        fig.helmet(m, head, CAP, DARK, BAND, DARK, k=0.94)
+        fig.belt(m, hip, 0.30, 0.035, BAND, grow=1.015)                                 # a pale pinstripe across the chest
+    else:
+        fig.head(m, head, SKIN, HAIR); fig.headset(m, head, DARK)
     for side in (-1, 1):
-        sh = Vector((side * 0.28, 0, hip + 0.48))
+        sh = Vector((side * 0.265, 0, hip + 0.48))
         if pose == "gun":
-            elbow, hand = sh + Vector((side * 0.02, -0.16, -0.20)), Vector((side * 0.07, -0.50, 0.62))
+            elbow, hand = sh + Vector((side * 0.02, -0.16, -0.20)), Vector((side * 0.07, -0.47, 0.62))
         elif pose == "carry":
-            elbow, hand = sh + Vector((side * 0.15, -0.06, -0.22)), Vector((side * 0.44, -0.36, 1.00))
+            elbow, hand = sh + Vector((side * 0.15, -0.06, -0.22)), Vector((side * 0.44, -0.34, 1.00))
         elif pose == "work":
             elbow, hand = sh + Vector((side * 0.03, -0.02, -0.28)), sh + Vector((-side * 0.02, -0.34, -0.24))
         elif pose == "film" or pose == "radio" and side < 0:      # the ends of the pan bars
-            elbow, hand = sh + Vector((side * 0.06, -0.08, -0.24)), Vector((side * 0.20, -0.36, 1.21))
+            elbow, hand = sh + Vector((side * 0.06, -0.08, -0.24)), Vector((side * 0.20, -0.34, 1.21))
         elif pose == "radio":
-            elbow, hand = sh + Vector((0.14, -0.10, -0.20)), Vector((0.22, -0.06, hip + 0.68))
+            elbow, hand = sh + Vector((0.12, -0.10, -0.18)), Vector((0.17, -0.05, hip + 0.68))
         elif pose == "lollipop" and side > 0:
-            elbow, hand = sh + Vector((0.05, -0.18, -0.14)), sh + Vector((0.05, -0.46, -0.06))
+            elbow, hand = sh + Vector((0.05, -0.18, -0.14)), sh + Vector((0.06, -0.42, -0.06))
         else:
-            elbow, hand = sh + Vector((side * 0.03, 0, -0.28)), sh + Vector((side * 0.04, -0.03, -0.54))
-        add_limb(bm, uv, sh + Vector((0, 0, 0.09)), elbow, 0.14, 0.15, SHIRT)
-        add_limb(bm, uv, elbow + (elbow - hand).normalized() * 0.05, hand, 0.13, 0.13, SHIRT)
-        d = (hand - elbow).normalized()
-        add_limb(bm, uv, hand, hand + d * 0.09, 0.11, 0.11, DARK)                      # gloves
+            elbow, hand = sh + Vector((side * 0.03, 0.01, -0.27)), sh + Vector((side * 0.04, -0.05, -0.51))
+        fig.arm(m, sh, elbow, hand, SHIRT, SHIRT, DARK)
     if pose == "gun":
-        box((0, -0.62, 0.64), (0.11, 0.24, 0.13), SHOES)
-        box((0, -0.77, 0.64), (0.06, 0.10, 0.06), SHOES)
+        fig.tube(m, [((0, -0.50, 0.65), 0.040), ((0, -0.52, 0.65), 0.058), ((0, -0.70, 0.65), 0.056), ((0, -0.74, 0.65), 0.036), ((0, -0.82, 0.65), 0.034)], SHOES, 10)
+        fig.tube(m, [((0, -0.56, 0.62), 0.026), ((0, -0.55, 0.50), 0.024)], SHOES, 6)
+        fig.tube(m, [((0, -0.66, 0.65), 0.060), ((0, -0.68, 0.65), 0.060)], BAND, 10)
     elif pose == "lollipop":
-        add_limb(bm, uv, (0.33, -0.40, 1.24), (0.33, -1.30, 1.36), 0.035, 0.035, SHOES)
-        box((0.33, -1.34, 1.40), (0.05, 0.36, 0.36), CAP)
-    return export_mesh(name, bm, mesh, obj)
+        fig.tube(m, [((0.325, -0.36, 1.27), 0.016), ((0.325, -1.30, 1.38), 0.016)], SHOES, 6)
+        ring = lambda y, r: [Vector((0.325 + r * math.cos(2 * math.pi * k / 18), y, 1.42 + r * math.sin(2 * math.pi * k / 18))) for k in range(18)]
+        fig.loft(m, [ring(-1.375, 0.17), ring(-1.375, 0.20), ring(-1.325, 0.20), ring(-1.325, 0.17)], BAND, False)
+        fig.loft(m, [ring(-1.365, 0.172), ring(-1.335, 0.172)], CAP)
+    return m.export()
 
 
 def flag():
@@ -215,8 +197,10 @@ for name, arms, marshal, build in [
     ("marshal_flag", "flag", True, 1.0),
 ]:
     stats[name] = person(name, arms, marshal, build)
+    if not marshal: stats[name + "_low"] = person(name + "_low", arms, marshal, build, low=True)
 for pose in ("stand", "work", "gun", "carry", "lollipop"):
     stats["crew_" + pose] = crew(pose)
+for pose in ("stand", "work"): stats["staff_" + pose] = crew(pose, "staff_")          # the teams' people in the paddock, without the helmet
 for pose in ("film", "radio"):
     stats["cameraman_" + pose] = crew(pose, "cameraman_")
 print("STATS", stats)

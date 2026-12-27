@@ -193,7 +193,7 @@ Inspirados en el low-poly de Bahréin de Sketchfab (rickythunder), creados con u
 
 ## Público, mecánicos y comisarios (v29)
 
-> Todos los personajes comparten ahora el estilo de los ingenieros del muro (cuadrados, cabeza en cubo): público (`fan_*`), comisarios (`marshal_*`, mono naranja con bandas reflectantes) y mecánicos (`crew_*`, solo en las paradas: ver «Paradas en boxes»). Salen de `tools/blender/make_people.py`; los colores del shader van en lineal, como los del muro.
+> **Estilo actual**: cuerpos redondeados, a juego con el coche (`tools/blender/figure.py`: extremidades, torso, cabeza, pelo, gorra, casco y auriculares, compartidos por `make_people.py`, `make_pitwall.py` y el casco del piloto). Los mecánicos (`crew_*`) llevan casco integral del equipo; en el paddock, el personal (`staff_*`) va con auriculares. El público lejano usa `fan_*_low` (unas 170 caras, `CrowdBuilder.NearRange`). El shader mueve piernas y brazos por su posición: piernas a menos de 0,212 m del centro y por debajo de 0,87; brazos a más de 0,205 y por debajo de 1,30. Los ingenieros del muro, horneados en cada circuito, se cambian al cargar por el modelo actual (`TrackBuilder.RefreshPitWallStands`).
 
 Personas low-poly hechas en Blender con un script (`tools/blender/make_people.py`, se ejecuta con `blender --background --python make_people.py -- <carpeta>` o con el módulo `bpy`). Salen 5 modelos en `assets/people/` (~200 triángulos cada uno): `fan_standing`, `fan_cheering`, `fan_standing_wide`, `mechanic` (con los brazos hacia delante, como con la pistola de las ruedas) y `mechanic_standing`.
 
@@ -698,7 +698,7 @@ En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interio
 
 - **Un box por equipo** (`PitBoxes`, en el dominio): repartidos por la parte recta del pit lane, en el mismo orden que los puestos del muro. Los usan igual la simulación (servidor y cliente) y la vista 3D. Los dos coches de un equipo comparten box, como en la F1; si entran a la vez, el segundo espera detrás hasta que sale el primero (el oficio del equipo en paradas dobles sigue contando).
 - **La vista** (`PitCrews`): sobre las puertas de los garajes hay un cartel por piloto (dorsal y apellido, en el color del equipo). Donde caben, cada piloto tiene su puerta; en los pit lanes cortos los dos comparten la del equipo, con medio cartel cada uno (`AssignDoors`; las puertas las apunta `TrackBuilder.PitDoors` al montar el edificio). Fuera no hay nadie: cuando su coche va a entrar sube la puerta y salen los 15 mecánicos (tres por rueda: pistola, el que quita y el que pone; dos gatos y el de la piruleta). El coche sube en los gatos, salen las ruedas viejas y entran las nuevas, y al irse vuelven al garaje y se cierra. El ritmo sale de lo que dura esa parada (`RaceCarState.PitStopSeconds`).
-- Las **ruedas** son las del propio modelo del F1 (`CarView.WheelModels`), con la franja del compuesto que quitan y del que ponen. Los coches que solo pasan van por el carril rápido, separados de los boxes. Los mecánicos (`crew_*`, `tools/blender/make_people.py`) siguen el diseño de los ingenieros del muro: cabeza en cubo con cascos, torso del color del equipo y pantalón oscuro.
+- Las **ruedas** son las del propio modelo del F1 (`CarView.WheelModels`), con la franja del compuesto que quitan y del que ponen. Los coches que solo pasan van por el carril rápido, separados de los boxes. Los mecánicos (`crew_*`, `tools/blender/make_people.py`) llevan casco integral y torso del color del equipo, y pantalón oscuro.
 
 ## Coches parados y comisarios
 

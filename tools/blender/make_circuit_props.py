@@ -71,11 +71,16 @@ class Builder:
     def cylinder(self, z0, z1, r, m, seg=24, caps=True, cx=0, cy=0):
         self.ring(z0, z1, r, r, m, seg, caps, caps, cx, cy)
 
-    def finish(self):
+    def finish(self, smooth=None):
+        if smooth: bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts[:], dist=0.0004)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         self.bm.to_mesh(self.mesh)
         self.bm.free()
         for p in self.mesh.polygons: p.use_smooth = False
+        if smooth:      # rounded shapes: edges flatter than this (degrees) shade smoothly
+            bpy.ops.object.select_all(action='DESELECT'); self.obj.select_set(True); bpy.context.view_layer.objects.active = self.obj
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth))
+            for md in list(self.obj.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
         return self.obj
 
 def export(name, objects):
@@ -415,6 +420,10 @@ def stand_stairs():
 
 # ---------------------------------------------------------------- driver's helmet (for the F1 car's cockpit)
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import figure as fig  # noqa: E402
+
+
 def driver_helmet():
     """
     Low-poly race helmet, visor facing -Y (the car's nose), centre at the origin, 30 cm across.
@@ -426,20 +435,10 @@ def driver_helmet():
     visor = material("Visor", (0.02, 0.03, 0.05), 0.05, 0.8)
     collar = material("Collar", (0.05, 0.05, 0.06), 0.8)
     b = Builder("Helmet")
-    R, seg, rings = 0.15, 12, 8
-    def pt(i, j):
-        phi = math.pi * i / rings
-        th = 2 * math.pi * j / seg - math.pi / 2       # j = 0 at the front (-Y)
-        return Vector((R * 0.92 * math.sin(phi) * math.cos(th), R * 1.05 * math.sin(phi) * math.sin(th), R * math.cos(phi)))
-    for i in range(rings - 1):          # leave the bottom open (sits on the collar)
-        for j in range(seg):
-            q = [pt(i, j), pt(i, (j + 1) % seg), pt(i + 1, (j + 1) % seg), pt(i + 1, j)]
-            front = j in (0, 1, seg - 1, seg - 2)
-            m = visor if front and i in (3, 4) else accent if (j in (0, seg - 1, 5, 6) and i <= 2) else paint
-            b.face(q if i else [q[0], q[2], q[3]], m)
-    # collar / HANS
-    b.ring(-0.16, -0.10, 0.12, 0.15, collar, seg=12, cap_bottom=True)
-    export("driver_helmet", [b.finish()])
+    fig.helmet(b.face, 0.0, paint, visor, accent, collar, seg=24, rings=16, k=0.98)
+    # HANS: the yoke over the shoulders
+    fig.column(b.face, [(0.02, -0.215, 0.165, 0.125), (0.02, -0.17, 0.15, 0.115), (0.0, -0.135, 0.10, 0.10)], collar, 16)
+    export("driver_helmet", [b.finish(48)])
 
 driver_helmet()
 stand_module("stand_open", None)

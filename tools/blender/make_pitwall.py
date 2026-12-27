@@ -72,11 +72,16 @@ class Builder:
         for f in faces:
             self.face([v[i] for i in f], m)
 
-    def finish(self):
+    def finish(self, smooth=None):
+        if smooth: bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts[:], dist=0.0004)
         bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces])
         self.bm.to_mesh(self.mesh)
         self.bm.free()
         for p in self.mesh.polygons: p.use_smooth = False
+        if smooth:      # rounded shapes: edges flatter than this (degrees) shade smoothly
+            bpy.ops.object.select_all(action='DESELECT'); self.obj.select_set(True); bpy.context.view_layer.objects.active = self.obj
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth))
+            for md in list(self.obj.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
         return self.obj
 
 
@@ -123,18 +128,25 @@ def pitwall_segment():
     export("pitwall_segment", [b.finish(), f.finish()])
 
 
-def engineer(b, x, y, deck, team, skin, dark, headset):
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import figure as fig  # noqa: E402
+
+
+def engineer(b, x, y, deck, team, skin, dark, headset, hair):
     """Seated engineer facing the track (-Y): stool, legs, torso in team kit, head with headset."""
     b.box((x, y + 0.05, deck + 0.38), (0.36, 0.36, 0.06), dark)                # stool seat
     b.box((x, y + 0.05, deck + 0.18), (0.06, 0.06, 0.36), dark)                # stool post
-    b.box((x, y - 0.15, deck + 0.44), (0.34, 0.42, 0.14), dark)                # thighs
-    b.box((x, y - 0.36, deck + 0.22), (0.30, 0.12, 0.44), dark)                # shins
-    b.box((x, y + 0.05, deck + 0.75), (0.42, 0.26, 0.56), team)                # torso
-    b.box((x, y - 0.10, deck + 0.82), (0.50, 0.22, 0.14), team)                # arms on the desk
-    b.box((x, y + 0.02, deck + 1.18), (0.22, 0.24, 0.26), skin)                # head
-    b.box((x, y + 0.04, deck + 1.32), (0.26, 0.06, 0.05), headset)             # headband
-    for sx in (-1, 1):
-        b.box((x + sx * 0.13, y + 0.03, deck + 1.18), (0.06, 0.14, 0.14), headset)  # ear cups
+    hip = deck + 0.44
+    y += 0.05
+    fig.column(b.face, [(y, hip - 0.02, 0.17, 0.13), (y, hip + 0.07, 0.17, 0.115)], dark, 10, x, 2.5)
+    fig.torso(b.face, hip, team, 10, 1.0, x, y)
+    for s in (-1, 1):
+        fig.tube(b.face, [((x + s * 0.09, y, hip + 0.04), 0.085), ((x + s * 0.10, y - 0.32, hip + 0.04), 0.072), ((x + s * 0.10, y - 0.40, hip - 0.02), 0.064), ((x + s * 0.10, y - 0.38, hip - 0.20), 0.058), ((x + s * 0.10, y - 0.36, deck + 0.05), 0.048)], dark, 7)
+        fig.shoe(b.face, x + s * 0.10, dark, 7, y - 0.38, deck)
+        fig.arm(b.face, (x + s * 0.255, y, hip + 0.48), (x + s * 0.28, y - 0.14, hip + 0.24), (x + s * 0.12, y - 0.40, hip + 0.34), team, team, skin, 7)
+    b.bm.verts.ensure_lookup_table()
+    fig.head(b.face, hip + 0.745, skin, hair, 11, 8, y - 0.01, x)
+    fig.headset(b.face, hip + 0.745, headset, y - 0.01, x)
 
 
 def pitwall_stand():
@@ -170,9 +182,10 @@ def pitwall_stand():
         b.box((x, y0 + 0.2, deck + 1.02), (0.6, 0.06, 0.44), desk)
         b.face([(x + 0.27, y0 + 0.235, deck + 0.83), (x - 0.27, y0 + 0.235, deck + 0.83),
                 (x - 0.27, y0 + 0.235, deck + 1.21), (x + 0.27, y0 + 0.235, deck + 1.21)], screen)
+    hairs = [material("Hair%d" % k, c, 0.9) for k, c in enumerate(((0.03, 0.02, 0.015), (0.16, 0.08, 0.035), (0.02, 0.018, 0.016), (0.34, 0.22, 0.10)))]
     # engineers (four seats, two empty desks)
     for k, x in enumerate((-2.1, -0.7, 0.7, 2.1)):
-        engineer(b, x, 1.15, deck, team, skin, desk, headset)
+        engineer(b, x, 1.15, deck, team, skin, desk, headset, hairs[k])
     # back rail (pit lane side) and side screens
     b.box((0, y1 - 0.03, deck + 0.55), (W, 0.05, 0.05), steel)
     b.box((0, y1 - 0.03, deck + 1.05), (W, 0.05, 0.05), steel)
@@ -198,7 +211,7 @@ def pitwall_stand():
     # GPS / radio mast with a dome
     b.box((-W / 2 + 0.4, y1 - 0.3, roof + 0.85), (0.05, 0.05, 1.2), steel)
     b.box((-W / 2 + 0.4, y1 - 0.3, roof + 1.5), (0.18, 0.18, 0.12), white)
-    export("pitwall_stand", [b.finish()])
+    export("pitwall_stand", [b.finish(48)])
 
 
 pitwall_segment()

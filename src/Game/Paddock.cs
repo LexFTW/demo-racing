@@ -675,7 +675,7 @@ public sealed partial class Paddock : Node3D
             foreach (float d in _flyaway ? new[] { cases } : new[] { TruckRow - 1.9f, TruckRow - 0.6f })
                 Put("tyre_rack", Lying(At(gap + ((float)_rng.NextDouble() - 0.5f) * 0.2f, d), _away));
             for (int m = 0; m < 2; m++)
-                Person(At(gap + (m - 0.5f) * 0.7f, (_flyaway ? cases + 0.55f : TruckRow + 0.5f) + (float)_rng.NextDouble() * (_flyaway ? 0.3f : 1.2f)), m == 0 ? toTrack : _away, m == 0 ? "crew_work" : "crew_stand", tint, 1.2f);
+                Person(At(gap + (m - 0.5f) * 0.7f, (_flyaway ? cases + 0.55f : TruckRow + 0.5f) + (float)_rng.NextDouble() * (_flyaway ? 0.3f : 1.2f)), m == 0 ? toTrack : _away, m == 0 ? "staff_work" : "staff_stand", tint, 1.2f);
             // Every other team, a table under its parasol on the edge of the walkway.
             if (k % 2 == 0 && !_site.CasesByGarages) Put("table_set", Lying(At(gap, WalkFrom + 0.25f), toTrack), tint);
 
@@ -693,7 +693,7 @@ public sealed partial class Paddock : Node3D
                 Sign(home, sign, new Vector3(0, 3.95f, villa ? 3.80f : 3.76f), Vector3.Right, Vector3.Up, villa ? 7.3f : 8.4f);
                 Sign(home, sign, new Vector3(0, villa ? 3.95f : 4.1f, villa ? -4.60f : -4.33f), Vector3.Left, Vector3.Up, villa ? 7.3f : 8.4f);
                 if (design == "cabin_a") Sign(home, sign, new Vector3(0, 7.45f, 1.4f), Vector3.Right, Vector3.Forward, 7.6f);
-                Person(home * new Vector3(-2.3f, 0.15f, 3.9f), toTrack, "crew_stand", tint);
+                Person(home * new Vector3(-2.3f, 0.15f, 3.9f), toTrack, "staff_stand", tint);
                 Person(home * new Vector3(2.6f, 0.15f, 3.9f), toTrack, "fan_standing", Guest(), 1.5f);
                 for (int g = 0; g < 3 && design != "cabin_a"; g++)
                 {
@@ -709,7 +709,7 @@ public sealed partial class Paddock : Node3D
             if (design == "motorhome_a") Sign(home, sign, new Vector3(0, 10.05f, 0.2f), Vector3.Right, Vector3.Forward, 8.8f);
 
             // On its deck and terrace: guests, and somebody from the team.
-            Person(home * new Vector3(-2.6f, 0.15f, 4.4f), toTrack, "crew_stand", tint);
+            Person(home * new Vector3(-2.6f, 0.15f, 4.4f), toTrack, "staff_stand", tint);
             Person(home * new Vector3(2.9f, 0.15f, 4.4f), toTrack, "fan_standing", Guest(), 1.5f);
             float terrace = design switch { "motorhome_a" => 10.05f, "motorhome_b" => 7.9f, _ => 9.0f };
             for (int g = 0; g < 3; g++)
@@ -845,7 +845,7 @@ public sealed partial class Paddock : Node3D
         for (int k = 0; k < 4; k++)
         {
             float side = k % 2 == 0 ? 1 : -1;
-            Person(At(from + 1.5f + k * (to - from - 3) / 3, mid + side * 0.62f), side * _away, "crew_work", new Color(_teams[(k * 3 + 1) % _teams.Count].Color), 0.2f);
+            Person(At(from + 1.5f + k * (to - from - 3) / 3, mid + side * 0.62f), side * _away, "staff_work", new Color(_teams[(k * 3 + 1) % _teams.Count].Color), 0.2f);
         }
         var arch = Upright(to + 0.4f, mid, _along, 0);
         Put("arch", arch);
@@ -883,9 +883,9 @@ public sealed partial class Paddock : Node3D
         for (int k = 0; k < 3; k++)
         {
             float x = (k - 1) * 3.2f;
-            Person(pen * new Vector3(x, 0.06f, -1.5f), facing, "crew_stand", new Color(Teams.All[stars[k]].Color), 0.2f);
+            Person(pen * new Vector3(x, 0.06f, -1.5f), facing, "staff_stand", new Color(Teams.All[stars[k]].Color), 0.2f);
             foreach (float dx in new[] { -0.9f, 0.7f }) Person(pen * new Vector3(x + dx, 0.06f, 0.15f), -facing, "fan_standing", Guest(), 0.3f);
-            Person(pen * new Vector3(x + (k == 0 ? 0f : 0.1f), 0.06f, 1.65f), -facing, "crew_work", new Color("#1b1b1f"), 0.1f);
+            Person(pen * new Vector3(x + (k == 0 ? 0f : 0.1f), 0.06f, 1.65f), -facing, "staff_work", new Color("#1b1b1f"), 0.1f);
         }
 
         // The media centre behind the motorhomes, facing them across the service road.
@@ -918,7 +918,7 @@ public sealed partial class Paddock : Node3D
         for (int k = 0; k < 3; k++) Put("ob_truck", Lying(At(_site.Television.X + (k - 1) * 1.9f, _site.Television.Y), k == 1 ? _away : toTrack));
         for (int k = 0; k < 3; k++) Put("dish", Lying(At(_site.Television.X + (k - 1) * 1.9f, _site.DishRow), new Vector3(0, 0, 1)));
         Put("mast", Upright(_site.Mast.X, _site.Mast.Y, toTrack, 0));
-        for (int k = 0; k < 3; k++) Person(At(_site.Television.X - 1f + k * 1.9f, _site.Television.Y + (OneRow ? -2.5f : 2.4f)), k == 1 ? _along : toTrack, "crew_stand", new Color("#1d4f9c"), 1.5f);
+        for (int k = 0; k < 3; k++) Person(At(_site.Television.X - 1f + k * 1.9f, _site.Television.Y + (OneRow ? -2.5f : 2.4f)), k == 1 ? _along : toTrack, "staff_stand", new Color("#1d4f9c"), 1.5f);
     }
 
     private void AddServices()
