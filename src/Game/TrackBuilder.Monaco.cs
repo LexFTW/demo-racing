@@ -287,7 +287,7 @@ void fragment() {
     {
         var (from, to, side) = l.Waterfront!.Value;
         int a = l.IndexOf(from), count = (int)(RaceMath.ForwardProgressDistance(from, to) * l.N);
-        float inner = l.HalfWidth - 0.15f, edge = l.HalfWidth + TrackLayout.QuayWidth;
+        float inner = l.HalfWidth - 0.15f;
         float bottom = l.WaterLevel - 1.6f;
         var pave = Pavement();
         var stone = new StandardMaterial3D { AlbedoColor = new Color("#c4b9a2"), Roughness = 0.95f };
@@ -313,10 +313,11 @@ void fragment() {
             var si = l.Side[i] * side; var sj = l.Side[j] * side;
             float yi = ci.Y - 0.035f, yj = cj.Y - 0.035f;
             Vector3 P(Vector3 c, Vector3 s, float lat, float y) => new(c.X + s.X * lat, y, c.Z + s.Z * lat);
-            Both(top, P(ci, si, inner, yi), P(cj, sj, inner, yj), P(cj, sj, edge, yj), P(ci, si, edge, yi));
-            Both(wall, P(ci, si, edge, yi), P(cj, sj, edge, yj), P(cj, sj, edge, bottom), P(ci, si, edge, bottom));
-            Both(caps, P(ci, si, edge - 0.18f, yi + 0.06f), P(cj, sj, edge - 0.18f, yj + 0.06f), P(cj, sj, edge + 0.02f, yj + 0.06f), P(ci, si, edge + 0.02f, yi + 0.06f));
-            Both(caps, P(ci, si, edge + 0.02f, yi + 0.06f), P(cj, sj, edge + 0.02f, yj + 0.06f), P(cj, sj, edge + 0.02f, yj - 0.1f), P(ci, si, edge + 0.02f, yi - 0.1f));
+            float ei = l.QuayEdge(i), ej = l.QuayEdge(j);
+            Both(top, P(ci, si, inner, yi), P(cj, sj, inner, yj), P(cj, sj, ej, yj), P(ci, si, ei, yi));
+            Both(wall, P(ci, si, ei, yi), P(cj, sj, ej, yj), P(cj, sj, ej, bottom), P(ci, si, ei, bottom));
+            Both(caps, P(ci, si, ei - 0.18f, yi + 0.06f), P(cj, sj, ej - 0.18f, yj + 0.06f), P(cj, sj, ej + 0.02f, yj + 0.06f), P(ci, si, ei + 0.02f, yi + 0.06f));
+            Both(caps, P(ci, si, ei + 0.02f, yi + 0.06f), P(cj, sj, ej + 0.02f, yj + 0.06f), P(cj, sj, ej + 0.02f, yj - 0.1f), P(ci, si, ei + 0.02f, yi - 0.1f));
         }
         var mesh = new ArrayMesh();
         foreach (var (st, mat) in new[] { (top, (Material)pave), (wall, stone), (caps, cap) })
@@ -675,6 +676,8 @@ void fragment() {
     private static void AddYachts(Node3D yachtRoot, TrackLayout l, List<Structure> structures, SeededRandom rng)
     {
         if (!l.HasWater) return;
+        // A marina's yachts at Yas, not Monaco's superyachts: those stood over the track like buildings.
+        float size = IsYasMarina(l.Def) ? YachtScale * 0.62f : YachtScale;
         var models = new[] { ("yacht_large.glb", 70f, 12.6f), ("yacht_medium.glb", 48f, 8.6f), ("yacht_dark.glb", 56f, 10f), ("boat_white.glb", 14f, 4f), ("boat_navy.glb", 14f, 4f) };
         var placed = new List<(Vector3 P, float R)>();
         foreach (var st in structures) placed.Add((st.Position, st.Size * 0.5f));
@@ -689,14 +692,13 @@ void fragment() {
                 placed.Add((l.Center[i] + l.Side[i] * (zside * (SandOuter(l) + 0.3f)), 1.0f));
             }
         }
-        float edge = l.HalfWidth + TrackLayout.QuayWidth;
-        var yachts = new Dictionary<string, List<Transform3D>>();
+                var yachts = new Dictionary<string, List<Transform3D>>();
 
         // Each boat is a row of circles along its hull; boats may not overlap or touch the quay.
         var hulls = new List<(Vector3 P, float R)>();
         bool Try(Vector3 pos, Vector3 bow, (string File, float Len, float Beam) m)
         {
-            float len = m.Len * YachtScale, beam = m.Beam * YachtScale;
+            float len = m.Len * size, beam = m.Beam * size;
             var circles = new List<(Vector3 P, float R)>();
             // Bow and stern tips must be in open water too (the circles stop short of them).
             foreach (float end in new[] { -0.5f, 0.5f })
@@ -734,8 +736,8 @@ void fragment() {
             int i = (from + k) % l.N;
             var m = models[(int)(rng.Next() * 3) % 3];
             var outward = l.Side[i] * waterSide;
-            float len = m.Item2 * YachtScale;
-            var pos = l.Center[i] + outward * (edge + 0.5f + len / 2);
+            float len = m.Item2 * size;
+            var pos = l.Center[i] + outward * (l.QuayEdge(i) + 0.5f + len / 2);
             Try(pos, outward, m);
         }
         // Anchored out in the harbour and the bay.
@@ -751,7 +753,7 @@ void fragment() {
             var bow = new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw));
             if (Try(pos, bow, models[(int)(rng.Next() * models.Length) % models.Length])) anchored++;
         }
-        foreach (var (file, list) in yachts) AddMultiChunked(yachtRoot, MonacoDir + file, YachtScale, list, 24, castShadow: false);
+        foreach (var (file, list) in yachts) AddMultiChunked(yachtRoot, MonacoDir + file, size, list, 24, castShadow: false);
     }
 
     /// <summary>Palms along the quays and the boulevards.</summary>

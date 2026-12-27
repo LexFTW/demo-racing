@@ -67,6 +67,8 @@ public sealed partial class Paddock : Node3D
         public Vector3? TrucksBelow { get; init; }
         /// <summary>Stairs down from the deck: where they leave it.</summary>
         public Vector2? Stairs { get; init; }
+        /// <summary>A membrane roof over the walkway (Interlagos's).</summary>
+        public bool Canopy { get; init; }
         /// <summary>Paved ground outside the fence, in (a, d): service roads, the television compound.</summary>
         public Rect2[] Yards { get; init; } = Array.Empty<Rect2>();
     }
@@ -229,7 +231,7 @@ public sealed partial class Paddock : Node3D
             {
                 new(left, BackWall), new(left, WalkFrom - 0.45f), new(left, WalkTo + 0.45f), new(left, HomeRow + 2.2f), new(first - 2.4f, HomeRow + 2.2f), new(first - 0.4f, back + 3.8f), new(last - 18f, back + 6f), new(last - 7f, back + 6f),
                 new(last - 5f, HomeRow + 1.8f), new(end, HomeRow + 1.8f), new(end, BackWall),
-            }) { PenByGarages = true, Designs = new[] { "cabin_a", "cabin_b" }, GateFirst = true };
+            }) { PenByGarages = true, Designs = new[] { "cabin_a", "cabin_b" }, GateFirst = true, Canopy = true };
     }
 
     /// <summary>Across a hall (make_paddock.py hall(): 33.4 x 32 m), along the walkway and from the pit building's back wall.</summary>
@@ -699,6 +701,12 @@ public sealed partial class Paddock : Node3D
 
     private void AddIslands()
     {
+        const float cover = 9.6f * S;
+        for (float a = _site.Homes[0] - 1.8f + cover / 2; _site.Canopy && a < _site.Homes[^1] + 2; a += cover)
+        {
+            var over = Upright(a, (BackWall + WalkTo) / 2 - 0.05f, _away, 0);
+            Put("canopy", over);
+        }
         foreach (var bed in _site.Islands)
         {
             var island = Upright(bed.X, bed.Y, _along, 0);

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c4akecyh252n5"
-path="res://.godot/imported/kerb_arc_f1_r13.glb-8942ea27f13bbc417816024e03470a4b.scn"
+uid="uid://bkq4wdks3regt"
+path="res://.godot/imported/canopy.glb-1f2e815952452a994e33a9920e318fe7.scn"
 
 [deps]
 
-source_file="res://assets/props/kerb_arcs/kerb_arc_f1_r13.glb"
-dest_files=["res://.godot/imported/kerb_arc_f1_r13.glb-8942ea27f13bbc417816024e03470a4b.scn"]
+source_file="res://assets/props/paddock/canopy.glb"
+dest_files=["res://.godot/imported/canopy.glb-1f2e815952452a994e33a9920e318fe7.scn"]
 
 [params]
 

@@ -35,20 +35,21 @@ public static class AustriaLandmarks
         (0.9323, 3.0),
     };
 
-    public const double PitExit = 0.0578;
-    public const double T1 = 0.0766;
-    public const double T1Exit = 0.0881;
-    public const double T2 = 0.2170;
-    public const double T3 = 0.2954;
-    public const double T3Exit = 0.3080;
-    public const double T4 = 0.4846;
-    public const double T4Exit = 0.4993;
-    public const double T5 = 0.5211;
-    public const double T6 = 0.6045;
-    public const double T7 = 0.6768;
-    public const double T8 = 0.7197;
-    public const double T9 = 0.8483;
-    public const double T10 = 0.8977;
-    public const double T10Exit = 0.9095;
-    public const double PitEntry = 0.9109;
+    // The start line was moved 116 m down the straight so the whole grid fits on it: these count from there.
+    public const double PitExit = 0.0310;
+    public const double T1 = 0.0498;
+    public const double T1Exit = 0.0613;
+    public const double T2 = 0.1902;
+    public const double T3 = 0.2686;
+    public const double T3Exit = 0.2812;
+    public const double T4 = 0.4578;
+    public const double T4Exit = 0.4725;
+    public const double T5 = 0.4943;
+    public const double T6 = 0.5777;
+    public const double T7 = 0.6500;
+    public const double T8 = 0.6929;
+    public const double T9 = 0.8215;
+    public const double T10 = 0.8709;
+    public const double T10Exit = 0.8827;
+    public const double PitEntry = 0.8841;
 }

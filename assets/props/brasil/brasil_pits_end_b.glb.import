@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://2bev2crnpgr4"
-path="res://.godot/imported/kerb_arc_f1_r10.glb-178950d0887d6a40a1cb26deb329ff07.scn"
+uid="uid://7owtgltuk52c"
+path="res://.godot/imported/brasil_pits_end_b.glb-53f89f940cb5892d1ea010a128126706.scn"
 
 [deps]
 
-source_file="res://assets/props/kerb_arcs/kerb_arc_f1_r10.glb"
-dest_files=["res://.godot/imported/kerb_arc_f1_r10.glb-178950d0887d6a40a1cb26deb329ff07.scn"]
+source_file="res://assets/props/brasil/brasil_pits_end_b.glb"
+dest_files=["res://.godot/imported/brasil_pits_end_b.glb-53f89f940cb5892d1ea010a128126706.scn"]
 
 [params]
 

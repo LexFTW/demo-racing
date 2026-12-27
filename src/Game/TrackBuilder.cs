@@ -49,6 +49,7 @@ public static partial class TrackBuilder
     /// if there is one. The baker passes false to export the generated version.</param>
     public static Node3D Build(TrackLayout layout, bool useBaked)
     {
+        ulong started = Time.GetTicksMsec();
         _street = IsStreet(layout.Def);
         var root = new Node3D { Name = "Track" };
         // A circuit built by hand in Blender (tools/blender/tracks/bahrain) replaces every generator: its file
@@ -110,6 +111,7 @@ public static partial class TrackBuilder
         crowd.Build(root);
         if (useBaked && manual == null) UseBakedScenery(root, layout);
         _manual = false;
+        GD.Print($"[track] {layout.Def.Id} built in {Time.GetTicksMsec() - started} ms");
         return root;
     }
 
@@ -452,9 +454,8 @@ public static partial class TrackBuilder
     {
         bool monaco = _street && ResourceLoader.Exists(MonacoKerb);
         var piece = PieceAt(monaco ? MonacoKerb : F1Kerb);
-        string arcStyle = monaco ? "monaco" : "f1";
         float edge = (0.5f - Verge) * unit;
-        const float taper = 1.2f, fine = 0.12f, minWidth = 0.18f;
+        const float taper = 2.8f, fine = 0.12f, minWidth = 0.02f;
         float lap = l.LapLength;
         foreach (var (from, to, sign) in MergedBends(l, KerbRadius))
         {
@@ -476,53 +477,18 @@ public static partial class TrackBuilder
                     float t = span > 1e-6f ? Mathf.Clamp((d - arc[k - 1]) / span, 0, 1) : 0;
                     return (pts[k - 1].Lerp(pts[k], t), norms[k - 1].Lerp(norms[k], t).Normalized(), Mathf.Lerp(room[k - 1], room[k], t));
                 }
-                // The tight part of the corner gets ready-made curved kerbs; the rest the straight kerb, bent.
-                var arcs = ArcKerbs(arcStyle, pts, norms, room, arc);
-                foreach (var a in arcs)
-                    foreach (var (file, c, y0, sc, beta) in a.Pieces)
-                    {
-                        var asset = PieceAt(file);
-                        batch.Add(asset, v =>
-                        {
-                            float r = new Vector2(v.X, v.Z).Length() * sc, ang = Mathf.Atan2(v.Z, v.X) + beta;
-                            return new Vector3(c.X + r * Mathf.Cos(ang), y0 + v.Y, c.Z + r * Mathf.Sin(ang));
-                        });
-                    }
-                var gaps = new List<(float A, float B)>();
-                float cursor = 0;
-                foreach (var a in arcs.OrderBy(a => a.DFrom))
                 {
-                    if (a.DFrom > cursor) gaps.Add((cursor, a.DFrom));
-                    cursor = Mathf.Max(cursor, a.DTo);
-                }
-                if (cursor < length) gaps.Add((cursor, length));
-                foreach (var (g0, g1) in gaps)
-                {
-                    float glen = g1 - g0;
-                    if (glen < 0.3f) continue;
-                    int pieces = Mathf.Max(1, Mathf.RoundToInt(glen / F1KerbSegment));
-                    float step = glen / pieces;
-                    // Next to a curved piece the bent kerb takes its width, so the two meet edge to edge.
-                    float Join(float d, float w)
-                    {
-                        foreach (var a in arcs)
-                        {
-                            float near = Mathf.Min(Mathf.Abs(d - a.DFrom), Mathf.Abs(d - a.DTo));
-                            if (near < 1.0f) w = Mathf.Lerp(Mathf.Min(w, a.Width), w, near);
-                        }
-                        return w;
-                    }
+                    int pieces = Mathf.Max(1, Mathf.RoundToInt(length / F1KerbSegment));
+                    float step = length / pieces;
                     for (int p = 0; p < pieces; p++)
                     {
-                        float a = g0 + p * step;
+                        float a = p * step;
                         if (Mathf.Min(At(a).W, Mathf.Min(At(a + step * 0.5f).W, At(a + step).W)) < minWidth) continue;   // no room: no kerb
                         batch.Add(piece, v =>
                         {
                             float d = a + v.Z * step;
                             var (at, n, w) = At(d);
-                            w = Join(d, w);
-                            // Tapered only at the real ends of the kerb, not where it meets a curved piece.
-                            float t = Mathf.Clamp(Mathf.Min(d, length - d) / taper, 0.3f, 1f);
+                            float t = Mathf.SmoothStep(0, 1, Mathf.Clamp(Mathf.Min(d, length - d) / taper + 0.12f, 0, 1));
                             float across = v.X / F1KerbModelWidth * w * t;
                             float y = v.Y > KerbBase ? KerbBase + (v.Y - KerbBase) * t * Mathf.Clamp(w / F1KerbWidth, 0.5f, 1f) : v.Y;
                             return at + n * across + Vector3.Up * y;
@@ -531,82 +497,6 @@ public static partial class TrackBuilder
                 }
             }
         }
-    }
-
-    /// <summary>Road-side radii (game units) of the curved kerb pieces (tools/blender/make_kerb_arcs.py).</summary>
-    private static readonly float[] KerbArcRadii = { 1.0f, 1.3f, 1.7f, 2.2f, 2.8f, 3.6f, 4.6f, 5.8f, 7.4f };
-
-    /// <summary>A run of curved kerb pieces: one per stripe pair, each anchored on the kerb's path.</summary>
-    private sealed record KerbArc(List<(string File, Vector3 Centre, float Y, float Scale, float Start)> Pieces, float Theta, float DFrom, float DTo, float Width)
-    {
-        public int Count => Pieces.Count;
-    }
-
-    /// <summary>
-    /// Where the kerb's path curves tightly towards its own side (the inside of a hairpin or slow corner), the
-    /// curved pieces: one stripe pair at a time along the path, each the piece whose radius is nearest the
-    /// path's own there, set on the path (its road side on the road's edge, turning the way the path turns).
-    /// </summary>
-    private static List<KerbArc> ArcKerbs(string style, Vector3[] P, Vector3[] N, float[] W, float[] A)
-    {
-        var result = new List<KerbArc>();
-        int count = P.Length - 1;
-        const float tight = 8f;
-        var radius = new float[count + 1];
-        for (int q = 0; q <= count; q++)
-        {
-            radius[q] = float.MaxValue;
-            int a = Math.Max(0, q - 5), b = Math.Min(count, q + 5);
-            if (b - a < 4) continue;
-            var ta = (P[a + 1] - P[a]).FlatY().Normalized();
-            var tb = (P[b] - P[b - 1]).FlatY().Normalized();
-            float turn = Mathf.Abs(Mathf.Atan2(ta.Cross(tb).Y, ta.Dot(tb)));
-            float dist = A[b] - A[a];
-            if (turn < 1e-3f || dist < 1e-4f || (tb - ta).Dot(N[q]) <= 0) continue;   // straight, or curving away from the kerb
-            radius[q] = dist / turn;
-        }
-        int At(float d)
-        {
-            int k = Array.BinarySearch(A, d);
-            return Mathf.Clamp(k < 0 ? ~k : k, 0, count);
-        }
-        for (int q = 0; q <= count;)
-        {
-            if (radius[q] > tight || W[q] < 0.18f) { q++; continue; }
-            int e = q;
-            while (e <= count && radius[e] <= tight && W[e] >= 0.18f) e++;
-            float dA = A[q], dB = A[e - 1];
-            q = e;
-            if (dB - dA < 0.9f) continue;
-            // Whole stripe pairs, centred on the stretch.
-            int pieces = Mathf.FloorToInt(dB - dA);
-            float d0 = (dA + dB) / 2 - pieces / 2f;
-            var list = new List<(string, Vector3, float, float, float)>();
-            float width = float.MaxValue;
-            for (int k = 0; k < pieces; k++)
-            {
-                float d = d0 + k, dm = d + 0.5f;
-                int i0 = At(d), i1 = At(d + 1f), im = At(dm);
-                float r = Mathf.Min(radius[im], tight);
-                float best = KerbArcRadii.OrderBy(x => Mathf.Abs(x - r)).First();
-                string file = PropsDir + $"kerb_arcs/kerb_arc_{style}_r{Mathf.RoundToInt(best * 10)}.glb";
-                if (!ResourceLoader.Exists(file)) { list.Clear(); break; }
-                float scale = Mathf.Clamp(r / best, 0.85f, 1.15f);
-                // The piece's start on the path, its centre a radius away on the kerb's side.
-                var p0 = P[i0];
-                var centre = p0 + N[i0] * (best * scale);
-                float start = Mathf.Atan2(p0.Z - centre.Z, p0.X - centre.X);
-                var grows = new Vector3(-Mathf.Sin(start), 0, Mathf.Cos(start));   // direction of increasing angle at the start
-                var along = (P[i1] - p0).FlatY();
-                float theta = 1f / best;
-                if (along.Dot(grows) < 0) start -= theta * (along.Length() / Mathf.Max(0.001f, best * scale * theta));
-                list.Add((file, centre, (P[i0].Y + P[i1].Y) / 2, scale, start));
-                width = Mathf.Min(width, Mathf.Min(style == "monaco" ? 0.57f : 0.8f, 0.72f * best) * scale);
-            }
-            if (list.Count == 0) continue;
-            result.Add(new KerbArc(list, 0, d0, d0 + pieces, width));
-        }
-        return result;
     }
 
     /// <summary>
@@ -621,48 +511,15 @@ public static partial class TrackBuilder
         float lap = l.LapLength;
         float Wrap(float s) => ((s % lap) + lap) % lap;
         int steps = Mathf.Max(2, Mathf.CeilToInt((s1 - s0) / fine));
-        // The edge as a true offset of the centre line (raw: not clamped). On the inside of a bend tighter
-        // than the road is wide it forms a loop; the loop is cut out at the point where the line crosses itself,
-        // which is the inner corner of the road there, so the kerb runs into it along one leg and out along
-        // the other.
-        var raw = new List<(Vector3 P, float S)>();
+        // The road's own edge, rounded where the bend is tighter than the road is wide (see TrackLayout.OffsetLine).
+        var pts = new Vector3[steps + 1];
+        var ss = new float[steps + 1];
         for (int k = 0; k <= steps; k++)
         {
-            float s = s0 + (s1 - s0) * k / steps;
-            var p = l.PointAt(Wrap(s), side * edge, raw: true);
-            p.Y = l.PointAt(Wrap(s), side * edge).Y;
-            raw.Add((p, s));
+            ss[k] = s0 + (s1 - s0) * k / steps;
+            pts[k] = l.PointAt(Wrap(ss[k]), side * edge);
         }
-        static bool Cross(Vector3 a, Vector3 b, Vector3 c, Vector3 d, out float t)
-        {
-            float d1x = b.X - a.X, d1z = b.Z - a.Z, d2x = d.X - c.X, d2z = d.Z - c.Z;
-            float den = d1x * d2z - d1z * d2x;
-            t = 0;
-            if (Mathf.Abs(den) < 1e-9f) return false;
-            float u = ((c.X - a.X) * d2z - (c.Z - a.Z) * d2x) / den;
-            float v = ((c.X - a.X) * d1z - (c.Z - a.Z) * d1x) / den;
-            t = u;
-            return u >= 0 && u <= 1 && v >= 0 && v <= 1;
-        }
-        for (int a = 0; a < raw.Count - 3; a++)
-        {
-            // The farthest later segment this one crosses: everything between is the loop.
-            for (int b = raw.Count - 2; b > a + 1; b--)
-            {
-                if (!Cross(raw[a].P, raw[a + 1].P, raw[b].P, raw[b + 1].P, out float t)) continue;
-                var x = raw[a].P.Lerp(raw[a + 1].P, t);
-                float sx = (raw[a].S + raw[b + 1].S) / 2;
-                raw.RemoveRange(a + 1, b - a);
-                raw.Insert(a + 1, (x, sx));
-                break;
-            }
-        }
-        if (raw.Count < 3) return null;
-        // Smooth (ends fixed): the cusp at the apex becomes a curve.
-        var pts = raw.Select(r => r.P).ToArray();
-        var ss = raw.Select(r => r.S).ToArray();
-        // Enough passes to round the inner corner of a hairpin to a radius the kerb can follow (~1 unit).
-        for (int pass = 0; pass < 40; pass++)
+        for (int pass = 0; pass < 6; pass++)
         {
             var next = (Vector3[])pts.Clone();
             for (int k = 1; k < pts.Length - 1; k++) next[k] = pts[k - 1] * 0.25f + pts[k] * 0.5f + pts[k + 1] * 0.25f;
@@ -722,8 +579,11 @@ public static partial class TrackBuilder
             // Turning towards N (the side the kerb grows on)?
             var bend = (tb - ta);
             if (bend.Dot(N[q]) > 0 && Mathf.Abs(kappa) > 1e-4f)
-                W[q] = Mathf.Min(W[q], 0.75f / Mathf.Abs(kappa));
+                W[q] = Mathf.Min(W[q], 0.62f / Mathf.Abs(kappa));
         }
+        // Narrowing gradually to wherever it has to stop.
+        for (int q = 1; q <= count; q++) W[q] = Mathf.Min(W[q], W[q - 1] + 0.45f * (A[q] - A[q - 1]));
+        for (int q = count - 1; q >= 0; q--) W[q] = Mathf.Min(W[q], W[q + 1] + 0.45f * (A[q + 1] - A[q]));
         return (P, N, W, A);
     }
 
@@ -786,12 +646,24 @@ public static partial class TrackBuilder
         {
             if (CoveredByStart(i)) continue;
             int j = (i + 1) % n;
-            batch.Add(road, v =>
+            // In corners the road is laid in shorter pieces, so its edges are curves and not a chain of straights.
+            int pieces = Mathf.Max(Mathf.Abs(l.CurvatureAt(i)), Mathf.Abs(l.CurvatureAt(j))) > 1f / 45f ? TrackLayout.Sub : 1;
+            for (int piece = 0; piece < pieces; piece++)
             {
-                float lateral = (v.X - 0.5f) * unit;
-                float t = Mathf.Clamp(-v.Z, 0f, 1f);
-                return l.EdgePoint(i, VergeOnPitSide(i, lateral)).Lerp(l.EdgePoint(j, VergeOnPitSide(j, lateral)), t) + Vector3.Up * (v.Y * Thickness);
-            });
+                float from = i * TrackLayout.Sub + (float)piece * TrackLayout.Sub / pieces, span = (float)TrackLayout.Sub / pieces;
+                Vector3 At(float station, float lateral)
+                {
+                    float t = (station - i * TrackLayout.Sub) / TrackLayout.Sub;
+                    float moved = Mathf.Lerp(VergeOnPitSide(i, lateral), VergeOnPitSide(j, lateral), t);
+                    return moved == lateral ? l.EdgeAt(station, lateral) : l.PointAt(l.ArcAt(i) + l.SegmentLength(i) * t, moved, raw: true);
+                }
+                batch.Add(road, v =>
+                {
+                    float lateral = (v.X - 0.5f) * unit;
+                    float t = Mathf.Clamp(-v.Z, 0f, 1f);
+                    return At(from, lateral).Lerp(At(from + span, lateral), t) + Vector3.Up * (v.Y * Thickness);
+                });
+            }
         }
 
         // Kerbs on both sides of every real bend: F1-style kerbs made in Blender (kit corner borders as fallback).
@@ -813,10 +685,24 @@ public static partial class TrackBuilder
             if (hi - lo < 3) continue;
             float s0 = l.ArcAt(lo), s1 = l.ArcAt(hi);
             if (s1 < s0) s1 += lap;
-            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc));
+            int pieces = Mathf.Max(1, Mathf.RoundToInt((s1 - s0) / pieceArc * 3));      // short, to follow the crests
             float step = (s1 - s0) / pieces;
+            // Its far edge comes in towards the road at both ends instead of being cut square.
+            float inside = (0.5f - Verge) * unit, ease = Mathf.Min(5f, (s1 - s0) * 0.35f);
             for (int p = 0; p < pieces; p++)
-                batch.Add(sand, CornerByArc(l, s0 + p * step, s0 + (p + 1) * step, outside, new Vector2(2, 0), 1.5f + Verge, unit, lift: -0.04f));
+            {
+                float a = s0 + p * step, b = a + step;
+                batch.Add(sand, v =>
+                {
+                    float dx = v.X - 2, r = Mathf.Sqrt(dx * dx + v.Z * v.Z);
+                    float angle = Mathf.RadToDeg(Mathf.Atan2(-v.Z, dx));
+                    if (angle < 0) angle += 360f;
+                    float s = Mathf.Lerp(a, b, (angle - 90f) / 90f), off = (r - 1.5f - Verge) * unit;
+                    float t = Mathf.SmoothStep(0, 1, Mathf.Clamp(Mathf.Min(s - s0, s1 - s) / ease, 0, 1));
+                    if (off > inside) off = Mathf.Lerp(inside + (off - inside) * 0.12f, off, t);
+                    return l.PointAt(s, outside * off) + Vector3.Up * (v.Y * Thickness - 0.04f);
+                });
+            }
         }
 
         // Pit lane: kit pit pieces along the (tapered) pit path, garage boxes on the pit straight.
@@ -1151,61 +1037,51 @@ public static partial class TrackBuilder
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
         int n = l.N, quads = 0;
-        _shelf[0] = new bool[n];
-        _shelf[1] = new bool[n];
-        float roadEdge = RoadUnit(l) * 0.5f, sand = SandOuter(l), pitHalf = PitPieceWidth(l) * 0.5f;
+        _shelf[0] = new bool[l.Stations];
+        _shelf[1] = new bool[l.Stations];
+        float roadEdge = RoadUnit(l) * 0.5f, pitHalf = PitPieceWidth(l) * 0.5f;
         const float run = 1.8f, minGap = 0.05f;
-        var reach = SurfaceReach(l);
-        var escape = new float[n];
-        foreach (var zone in l.Def.EscapeZones)
-        {
-            float sign = l.EscapeSign(zone);
-            for (int i = 0; i < n; i++)
-                if (RaceMath.ProgressInRange((double)i / n, zone.EntryProgress - 0.004, zone.ExitProgress + 0.004)) escape[i] = sign;
-        }
         // The bank of another stretch of the circuit stops short of the pit lane (it lay across Barcelona's exit).
         var pitLine = Enumerable.Range(0, n).Where(i => l.PitBlend((double)i / n) > 0).Select(i => (Index: i, At: l.Center[i] + l.Side[i] * l.PitLateral((double)i / n))).ToList();
         bool OnPitLane(int i, Vector3 q) => pitLine.Any(o => Math.Min(((o.Index - i) % n + n) % n, ((i - o.Index) % n + n) % n) > 25
             && new Vector2(o.At.X - q.X, o.At.Z - q.Z).Length() < pitHalf + 0.15f);
-        Vector3 ClearOfPitLane(int i, Vector3 from, Vector3 to)
-        {
-            for (float t = 1; t > 0.01f; t -= 0.1f)
-                if (!OnPitLane(i, from.Lerp(to, t))) return from.Lerp(to, t);
-            return from;
-        }
-        float Outer(int i, float side)
-        {
-            double p = (double)i / n;
-            float edge = escape[i] == side ? sand : roadEdge;
-            if (side == l.PitSign && l.PitBlend(p) > 0) edge = Mathf.Max(edge, Mathf.Abs(l.PitLateral(p)) + pitHalf);
-            return edge;
-        }
+        // Level with the road out to just beyond the barrier (it stands on it), then the slope down to the ground.
+        int m = l.Stations;
         foreach (float side in new[] { -1f, 1f })
-            for (int i = 0; i < n; i++)
+        {
+            var walls = WallDistances(l, side);
+            float[] Beyond(float d) => walls.Select(w => w + d).ToArray();
+            var shelf = l.OffsetLine(Beyond(0.6f), side, 1.7f);
+            var foot = l.OffsetLine(Beyond(0.6f + run), side, 1.7f);
+            var level = new Vector3[m];
+            var slope = new Vector3[m];
+            for (int k = 0; k < m; k++)
             {
-                int j = (i + 1) % n;
-                float oi = Outer(i, side), oj = Outer(j, side);
-                // A level shelf out to just beyond the barrier (it stands on it), then the slope down to the ground.
-                float wi = Mathf.Max(oi, WallDistance(l, reach, i, side) + 0.6f), wj = Mathf.Max(oj, WallDistance(l, reach, j, side) + 0.6f);
-                // Not on the inside of a bend tighter than the embankment is wide (it would fold over the road),
-                // nor where it would reach another stretch of the circuit.
-                if (wi + run > l.InnerRoom(i, side) || wj + run > l.InnerRoom(j, side)) continue;
-                var ti = l.EdgePoint(i, side * oi) - Vector3.Up * 0.03f;
-                var tj = l.EdgePoint(j, side * oj) - Vector3.Up * 0.03f;
-                var si = l.Center[i] + l.Side[i] * (side * wi); si.Y = ti.Y;
-                var sj = l.Center[j] + l.Side[j] * (side * wj); sj.Y = tj.Y;
-                if (OnPitLane(i, si) || OnPitLane(j, sj)) continue;
-                var bi = ClearOfPitLane(i, si, l.Center[i] + l.Side[i] * (side * (wi + run)));
-                var bj = ClearOfPitLane(j, sj, l.Center[j] + l.Side[j] * (side * (wj + run)));
-                bi.Y = l.TerrainHeight(bi.X, bi.Z) - 0.1f;
-                bj.Y = l.TerrainHeight(bj.X, bj.Z) - 0.1f;
+                int i = k / TrackLayout.Sub;
+                float keep = roadEdge + 0.3f;
+                bool Taken(Vector3 q) => OnPitLane(i, q) || OnOtherStretch(l, i, q, keep);
+                var inner = l.EdgeAt(k, side * roadEdge);
+                // Another stretch of the circuit close by: as far as there is room for both.
+                Vector3 Room(Vector3 from, Vector3 to)
+                {
+                    if (!Taken(to)) return to;
+                    for (float t = 0.9f; t > 0.01f; t -= 0.1f)
+                        if (!Taken(from.Lerp(to, t))) return from.Lerp(to, t);
+                    return from;
+                }
+                level[k] = Room(inner, shelf[k] with { Y = inner.Y }) - Vector3.Up * 0.12f;
+                slope[k] = Room(level[k], foot[k]);
+                slope[k].Y = Mathf.Min(l.TerrainHeight(slope[k].X, slope[k].Z) - 0.1f, level[k].Y - 0.05f);
+            }
+            for (int k = 0; k < m; k += 2)
+            {
+                int j = (k + 2) % m;
+                var ti = l.EdgeAt(k, side * roadEdge) - Vector3.Up * 0.12f;
+                var tj = l.EdgeAt(j, side * roadEdge) - Vector3.Up * 0.12f;
+                var (si, sj, bi, bj) = (level[k], level[j], slope[k], slope[j]);
                 float gi = Mathf.Max(ti.Y - l.TerrainHeight(ti.X, ti.Z), si.Y - l.TerrainHeight(si.X, si.Z));
                 float gj = Mathf.Max(tj.Y - l.TerrainHeight(tj.X, tj.Z), sj.Y - l.TerrainHeight(sj.X, sj.Z));
                 if (gi < minGap && gj < minGap) continue;
-                if (l.DistanceSqToLine(bi, 1) < (wi + run) * (wi + run) * 0.8f || l.DistanceSqToLine(bj, 1) < (wj + run) * (wj + run) * 0.8f) continue;
-                // Never climb: where the ground beyond is higher than the shelf the slope just meets it.
-                bi.Y = Mathf.Min(bi.Y, si.Y - 0.05f);
-                bj.Y = Mathf.Min(bj.Y, sj.Y - 0.05f);
                 void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
                 {
                     var nrm = (b - a).Cross(c - a).Normalized();
@@ -1219,9 +1095,10 @@ public static partial class TrackBuilder
                 }
                 Quad(ti, tj, si, sj);
                 Quad(si, sj, bi, bj);
-                _shelf[side < 0 ? 0 : 1][i] = _shelf[side < 0 ? 0 : 1][j] = true;
+                for (int q = k; q <= k + 2; q++) _shelf[side < 0 ? 0 : 1][q % m] = true;
                 quads++;
             }
+        }
         if (quads == 0) return null;
         var mesh = st.Commit();
         if (grassMat != null) mesh.SurfaceSetMaterial(0, grassMat);
@@ -1452,7 +1329,7 @@ public static partial class TrackBuilder
     /// <summary>What the paddock occupies: it stands on its own ground, without foundations.</summary>
     private static readonly HashSet<Structure> _paddockSites = new();
 
-    /// <summary>Where <see cref="BuildEmbankments"/> laid a shelf for the barrier, level with the road (left, right side; by sample).</summary>
+    /// <summary>Where <see cref="BuildEmbankments"/> laid a shelf for the barrier, level with the road (left, right side; by station).</summary>
     private static readonly bool[][] _shelf = { Array.Empty<bool>(), Array.Empty<bool>() };
 
     private static bool AddTrackWalls(Node3D root, TrackLayout layout, List<Structure> structures)
@@ -1471,104 +1348,144 @@ public static partial class TrackBuilder
         var baysWhite = new List<Transform3D>();
         WallBays.Clear();
         int count = 0;
-        // The barrier stands on the ground (not level with the road where that is lower) and closes the short
-        // breaks between runs. Its signs are placed at runtime, so it goes with a new bake of the circuit:
-        // the ones baked before keep the old line.
-        bool grounded = Paddock.Has(def);
-        var banks = structures.Where(o => o.Height > 0 && !o.OwnBase && !_paddockSites.Contains(o)).ToList();
-        foreach (float side in new[] { -1f, 1f })
-        {
-            Vector3? last = null;
-            Vector3? lastDir = null;
-            Vector3? end = null;                   // where the last bay ended
-            // The foot of the barrier at a point beside sample i: the embankment's shelf if there is one, or the ground.
-            float Foot(int i, Vector3 at)
-            {
-                float y = layout.TerrainHeight(at.X, at.Z);
-                if (_shelf[side < 0 ? 0 : 1] is { Length: > 0 } shelf && shelf[i]) y = Mathf.Max(y, at.Y - 0.03f);
-                foreach (var o in banks)
-                    if (new Vector2(o.Position.X - at.X, o.Position.Z - at.Z).Length() < o.Size * 2.2f) y = Mathf.Max(y, FoundationHeight(layout, reach, o, at));
-                return y;
-            }
-            // Going from one to the other it sinks a little into the higher one rather than breaking off.
-            float Grounded(float s, Vector3 at)
-            {
-                float y = float.MaxValue;
-                for (int k = -6; k <= 6; k++)
-                {
-                    float ds = k * bay * 0.25f;
-                    var (j, _) = layout.AtArc(Mathf.PosMod(s + ds, layout.LapLength));
-                    float d = WallDistance(layout, reach, j, side);
-                    var q = k == 0 ? at : layout.Center[j] + layout.Side[j] * (side * d) + Vector3.Up * layout.BankLift(j, side * d);
-                    y = Mathf.Min(y, Foot(j, q) + Mathf.Abs(ds) * 0.6f);
-                }
-                return Mathf.Max(y, Foot(layout.AtArc(s % layout.LapLength).Item1, at) - 0.15f);
-            }
-            void Lay(Vector3 from, Vector3 to, int i, float s, float dist)
-            {
-                var mid = (from + to) / 2;
-                var along = (to - from).Normalized();
-                // Track side of the model is +Z: point it back towards the circuit.
-                var toward = (layout.Center[i] - to) with { Y = 0 };
-                var z = (toward - along * toward.Dot(along)).Normalized();
-                var x = Vector3.Up.Cross(z).Normalized();
-                var basis = new Basis(x * (from.DistanceTo(to) / bay), Vector3.Up, z);
-                // Tyre walls alternate every bay; the guardrail's advertising runs in blocks of three.
-                bool first = _street ? (count++ / 3) % 2 == 0 : count++ % 2 == 0;
-                (first ? bays : baysWhite).Add(new Transform3D(basis, mid));
-                WallBays.Add((s % layout.LapLength, side, dist, new Transform3D(new Basis(x, Vector3.Up, z), mid)));
-            }
-            void Close(Vector3 from, Vector3 to, int i, float s, float dist)
-            {
-                float gap = from.DistanceTo(to);
-                if (gap < 0.5f || gap > 5.5f) return;
-                if (side == layout.PitSign && layout.PitBlend((double)i / n) > 0) return;      // the way in and out of the pits
-                float keep = roadEdge + 0.35f;
-                for (float t = 0; t <= 1.001f; t += 0.1f)
-                {
-                    var q = from.Lerp(to, t);
-                    if (layout.DistanceSqToLine(q, 1) < keep * keep || structures.Any(o => o.Height > 0 && o.Position.DistanceTo(q) < o.Size * 0.5f)) return;
-                }
-                int pieces = Mathf.Max(1, Mathf.RoundToInt(gap / bay));
-                for (int k = 0; k < pieces; k++) Lay(from.Lerp(to, (float)k / pieces), from.Lerp(to, (k + 1f) / pieces), i, s, dist);
-            }
-            for (float s = 0; s <= layout.LapLength + bay; s += bay * 0.25f)
-            {
-                var (i, _) = layout.AtArc(s % layout.LapLength);
-                double p = (double)i / n;
-                // Where the pit wall stands the track is open to the pit lane; along the entry and exit tapers the
-                // barrier runs on the far side of the pit lane (SurfaceReach includes it).
-                if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f) { last = null; lastDir = null; continue; }
-                float dist = WallDistance(layout, reach, i, side);
-                // Street circuits: along the pit entry and exit tapers the guardrail runs on the far side of the
-                // pit lane, not across it (it stood at the road edge and walled the lane off).
-                if (_street && side == layout.PitSign && layout.PitBlend(p) > 0)
-                    dist = Mathf.Max(dist, Mathf.Abs(layout.PitLateral(p)) + PitPieceWidth(layout) * 0.5f + 0.32f);
-                var pos = layout.Center[i] + layout.Side[i] * (side * dist) + Vector3.Up * layout.BankLift(i, side * dist);
-                bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
-                    || structures.Any(o => o.Height > 0 && o.Position.DistanceTo(pos) < o.Size * 0.5f);   // (height 0: open ground, the paddock)
-                if (blocked) { last = null; lastDir = null; continue; }
-                pos.Y = grounded ? Grounded(s, pos) : Mathf.Max(pos.Y, layout.TerrainHeight(pos.X, pos.Z));
-                if (last is not { } from) { last = pos; continue; }
-                float length = from.DistanceTo(pos);
-                if (length < bay) continue;
-                if (length > bay * 2.5f) { last = pos; continue; } // a jump (wrapped or cut): start a new run
-                // A step up or down the ground steeper than the barrier can follow, or a sharp change of direction
-                // (around a building, the end of the pit wall): start a new run rather than a bay across the gap.
-                float rise = Mathf.Abs(pos.Y - from.Y);
-                var flat = new Vector3(pos.X - from.X, 0, pos.Z - from.Z).Normalized();
-                if (rise > length * (grounded ? 0.7f : 0.35f) || (lastDir is { } ld && flat.Dot(ld) < 0.64f)) { last = pos; lastDir = null; continue; }
-                if (grounded && lastDir == null && end is { } e) Close(e, from, i, s, dist);
-                lastDir = flat;
-                Lay(from, pos, i, s, dist);
-                end = pos;
-                last = pos;
-            }
-        }
-        if (!_street && grounded) ClosePitTaper();
+        if (!_street) LayTyreWalls(); else LayGuardrail();
+        if (!_street) ClosePitTaper();
         AddMultiChunked(root, red, scale, bays);
         AddMultiChunked(root, white, scale, baysWhite);
         return true;
+
+        // Tyre barriers: one line along each side of the lap, rounded in the corners, cut into runs where a building,
+        // the pit wall or another stretch of the circuit is in the way, and each run divided into whole bays.
+        void LayTyreWalls()
+        {
+            int m = layout.Stations;
+            float step = layout.LapLength / m;
+            var banks = structures.Where(o => o.Height > 0 && !o.OwnBase && !_paddockSites.Contains(o)).ToList();
+            var solid = structures.Where(o => o.Height > 0).ToList();                 // (height 0: open ground, the paddock)
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var distances = WallDistances(layout, side);
+                var line = layout.OffsetLine(distances, side, 1.7f);
+                var shelf = _shelf[side < 0 ? 0 : 1];
+                var blocked = new bool[m];
+                for (int k = 0; k < m; k++)
+                {
+                    int i = k / TrackLayout.Sub;
+                    double p = (double)k / m;
+                    var at = line[k];
+                    // Where the pit wall stands the track is open to the pit lane; along the entry and exit tapers the
+                    // barrier runs on the far side of the pit lane (WallDistance includes it).
+                    blocked[k] = side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f
+                        || OnOtherStretch(layout, i, at, distances[k] - 0.4f)
+                        || solid.Any(o => o.Position.DistanceTo(at) < o.Size * 0.5f);
+                    // On the embankment's shelf if there is one, or on the ground.
+                    float y = layout.TerrainHeight(at.X, at.Z);
+                    if (shelf.Length > 0 && shelf[k]) y = Mathf.Max(y, at.Y - 0.12f);
+                    foreach (var o in banks)
+                        if (new Vector2(o.Position.X - at.X, o.Position.Z - at.Z).Length() < o.Size * 2.2f) y = Mathf.Max(y, FoundationHeight(layout, reach, o, at));
+                    line[k].Y = y;
+                }
+                // It climbs and falls gently: where the ground jumps it leaves it, a little sunk on the high side.
+                var top = layout.Eased(line.Select(q => q.Y).ToArray(), 0.35f);
+                int reachOf = Mathf.CeilToInt(1.2f / step);
+                for (int k = 0; k < m; k++)
+                {
+                    float sum = 0;
+                    for (int d = -reachOf; d <= reachOf; d++) sum += top[Mathf.PosMod(k + d, m)];
+                    line[k].Y = Mathf.Max(sum / (2 * reachOf + 1), top[k] - 0.12f);
+                }
+                int start = Array.IndexOf(blocked, true);
+                if (start < 0) start = 0;
+                for (int q = 0; q < m;)
+                {
+                    if (blocked[(start + q) % m]) { q++; continue; }
+                    int e = q;
+                    var pts = new List<Vector3>();
+                    var stations = new List<int>();
+                    while (e < m && !blocked[(start + e) % m]) { pts.Add(line[(start + e) % m]); stations.Add((start + e) % m); e++; }
+                    if (e == m && !blocked[start]) { pts.Add(line[start]); stations.Add(start); }           // all the way round
+                    q = e;
+                    var along = new float[pts.Count];
+                    for (int k = 1; k < pts.Count; k++) along[k] = along[k - 1] + (pts[k] - pts[k - 1]).FlatY().Length();
+                    int pieces = Mathf.RoundToInt(along[^1] / bay);
+                    if (pieces < 2) continue;
+                    var last = pts[0];
+                    for (int k = 1, h = 1; k <= pieces; k++)
+                    {
+                        float d = along[^1] * k / pieces;
+                        while (h < pts.Count - 1 && along[h] < d) h++;
+                        float span = along[h] - along[h - 1];
+                        var to = pts[h - 1].Lerp(pts[h], span > 1e-6f ? Mathf.Clamp((d - along[h - 1]) / span, 0, 1) : 1);
+                        var (centre, _) = layout.StationAt(stations[h]);
+                        var x = (to - last).Normalized();
+                        var inwards = (centre - to) with { Y = 0 };
+                        var z = x.Cross(Vector3.Up).Normalized();
+                        if (z.Dot(inwards) < 0) z = -z;                              // the model's track side is +Z
+                        var flat = Vector3.Up.Cross(z).Normalized();
+                        // Leaning along the slope, its posts upright.
+                        var run = (to - last) * Mathf.Sign((to - last).Dot(flat)) / bay;
+                        var mid = (last + to) / 2;
+                        (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(new Basis(run, Vector3.Up, z), mid));
+                        WallBays.Add((layout.LapLength * stations[h] / m, side, distances[stations[h]], new Transform3D(new Basis(flat, Vector3.Up, z), mid)));
+                        last = to;
+                    }
+                }
+            }
+        }
+
+        // A street circuit's steel guardrail, right at the edge of the road.
+        void LayGuardrail()
+        {
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Vector3? last = null;
+                Vector3? lastDir = null;
+                void Lay(Vector3 from, Vector3 to, int i, float s, float dist)
+                {
+                    var mid = (from + to) / 2;
+                    var along = (to - from).Normalized();
+                    // Track side of the model is +Z: point it back towards the circuit.
+                    var toward = (layout.Center[i] - to) with { Y = 0 };
+                    var z = (toward - along * toward.Dot(along)).Normalized();
+                    var x = Vector3.Up.Cross(z).Normalized();
+                    var basis = new Basis(x * (from.DistanceTo(to) / bay), Vector3.Up, z);
+                    // The guardrail's advertising runs in blocks of three.
+                    bool first = (count++ / 3) % 2 == 0;
+                    (first ? bays : baysWhite).Add(new Transform3D(basis, mid));
+                    WallBays.Add((s % layout.LapLength, side, dist, new Transform3D(new Basis(x, Vector3.Up, z), mid)));
+                }
+                for (float s = 0; s <= layout.LapLength + bay; s += bay * 0.25f)
+                {
+                    var (i, _) = layout.AtArc(s % layout.LapLength);
+                    double p = (double)i / n;
+                    // Where the pit wall stands the track is open to the pit lane; along the entry and exit tapers the
+                    // barrier runs on the far side of the pit lane (SurfaceReach includes it).
+                    if (side == layout.PitSign && RaceMath.ProgressInRange(p, pit.EntryProgress - 0.012, pit.ExitProgress + 0.025) && layout.PitBlend(p) >= 0.98f) { last = null; lastDir = null; continue; }
+                    float dist = WallDistance(layout, reach, i, side);
+                    // Street circuits: along the pit entry and exit tapers the guardrail runs on the far side of the
+                    // pit lane, not across it (it stood at the road edge and walled the lane off).
+                    if (side == layout.PitSign && layout.PitBlend(p) > 0)
+                        dist = Mathf.Max(dist, Mathf.Abs(layout.PitLateral(p)) + PitPieceWidth(layout) * 0.5f + 0.32f);
+                    var pos = layout.Center[i] + layout.Side[i] * (side * dist) + Vector3.Up * layout.BankLift(i, side * dist);
+                    bool blocked = layout.DistanceSqToLine(pos, 1) < (dist - 0.4f) * (dist - 0.4f)
+                        || structures.Any(o => o.Height > 0 && o.Position.DistanceTo(pos) < o.Size * 0.5f);   // (height 0: open ground, the paddock)
+                    if (blocked) { last = null; lastDir = null; continue; }
+                    pos.Y = Mathf.Max(pos.Y, layout.TerrainHeight(pos.X, pos.Z));
+                    if (last is not { } from) { last = pos; continue; }
+                    float length = from.DistanceTo(pos);
+                    if (length < bay) continue;
+                    if (length > bay * 2.5f) { last = pos; continue; } // a jump (wrapped or cut): start a new run
+                    // A step up or down the ground steeper than the barrier can follow, or a sharp change of direction
+                    // (around a building, the end of the pit wall): start a new run rather than a bay across the gap.
+                    float rise = Mathf.Abs(pos.Y - from.Y);
+                    var flat = new Vector3(pos.X - from.X, 0, pos.Z - from.Z).Normalized();
+                    if (rise > length * 0.35f || (lastDir is { } ld && flat.Dot(ld) < 0.64f)) { last = pos; lastDir = null; continue; }
+                    lastDir = flat;
+                    Lay(from, pos, i, s, dist);
+                    last = pos;
+                }
+            }
+        }
 
         // Along the way out of the pits the barrier stops where the one of the next stretch of the circuit comes too
         // close for both: a last piece joins them, instead of leaving its end standing in the grass.
@@ -1593,6 +1510,32 @@ public static partial class TrackBuilder
                 (count++ % 2 == 0 ? bays : baysWhite).Add(new Transform3D(new Basis(Vector3.Up.Cross(z).Normalized() * (gap / pieces / bay), Vector3.Up, z), at));
             }
         }
+    }
+
+    /// <summary>How far out the tyre barrier stands, station by station: it moves out to a run-off and back in gradually.</summary>
+    private static float[] WallDistances(TrackLayout l, float side)
+    {
+        var reach = SurfaceReach(l);
+        var own = Enumerable.Range(0, l.N).Select(i => WallDistance(l, reach, i, side)).ToArray();
+        var eased = l.Eased(own, 0.3f);
+        // Moving out early only where there is room for it.
+        for (int i = 0; i < l.N; i++) eased[i] = Mathf.Min(eased[i], Mathf.Max(own[i], l.ClearanceAt(i) - 0.3f));
+        return Enumerable.Range(0, l.Stations).Select(k => Mathf.Lerp(eased[k / TrackLayout.Sub], eased[(k / TrackLayout.Sub + 1) % l.N], (float)(k % TrackLayout.Sub) / TrackLayout.Sub)).ToArray();
+    }
+
+    /// <summary>Whether a point beside sample <paramref name="i"/> is within a distance of another stretch of the circuit (or on this one's road).</summary>
+    private static bool OnOtherStretch(TrackLayout l, int i, Vector3 q, float distance)
+    {
+        int n = l.N, own = Mathf.CeilToInt(26f / (l.LapLength / n));
+        float road = RoadUnit(l) * 0.5f + 0.1f;
+        for (int j = 0; j < n; j++)
+        {
+            float dx = l.Center[j].X - q.X, dz = l.Center[j].Z - q.Z, d = dx * dx + dz * dz;
+            if (d < road * road) return true;
+            int gap = Math.Abs(i - j);
+            if (d < distance * distance && Math.Min(gap, n - gap) > own) return true;
+        }
+        return false;
     }
 
     /// <summary>How far out from the centre line the barrier stands at sample <paramref name="i"/> on a side.</summary>
@@ -2459,7 +2402,7 @@ public static partial class TrackBuilder
     /// <summary>Sponsor billboards along the DRS straights, on whichever side is free.</summary>
     private static void AddBillboards(Node3D root, TrackLayout layout, List<Structure> structures)
     {
-        var reach = SurfaceReach(layout);
+        var walls = new[] { -1f, 1f }.ToDictionary(side => side, side => WallDistances(layout, side));
         foreach (var zone in layout.Def.DrsZones)
         {
             float s0 = layout.ArcAt(layout.IndexOf(zone.Start)), s1 = layout.ArcAt(layout.IndexOf(zone.End));
@@ -2470,8 +2413,9 @@ public static partial class TrackBuilder
                 var (i, _) = layout.AtArc(s % layout.LapLength);
                 foreach (float side in new[] { -layout.PitSign, layout.PitSign })
                 {
-                    var probe = layout.Center[i] + layout.Side[i] * (side * (RoadUnit(layout) * 0.5f));
-                    float dist = reach(probe + layout.Side[i] * side * 0.5f) + 1.6f;
+                    // Well behind the barrier, all along the board: it moves out before a run-off.
+                    float dist = 0;
+                    for (int d = -3; d <= 3; d++) dist = Mathf.Max(dist, walls[side][Mathf.PosMod(i + d, layout.N) * TrackLayout.Sub] + 1.5f);
                     var pos = layout.Center[i] + layout.Side[i] * (side * dist);
                     if (!Clear(layout, structures, pos, 2.2f) || layout.DistanceSqToLine(pos, 1) < (dist - 0.5f) * (dist - 0.5f)) continue;
                     string model = k % 2 == 0 ? "billboardLow.glb" : "billboard.glb";
@@ -2491,7 +2435,7 @@ public static partial class TrackBuilder
     /// </summary>
     private static void AddFloodlights(Node3D root, TrackLayout layout, List<Structure> structures)
     {
-        var reach = SurfaceReach(layout);
+        var walls = new[] { -1f, 1f }.ToDictionary(side => side, side => WallDistances(layout, side));
         bool night = layout.Def.TimeOfDay is TimeOfDay.Night or TimeOfDay.Twilight;
         float spacing = night ? 26f : 42f, height = night ? 9f : 10f;
         bool own = ResourceLoader.Exists(PropsDir + "floodlight_mast.glb");
@@ -2506,8 +2450,7 @@ public static partial class TrackBuilder
             // (whether or not a mast fits there), so the circuit is lit end to end (see FloodlightPools).
             LightSources.Add(new Vector4(layout.Center[i].X, layout.Center[i].Y, layout.Center[i].Z, spacing * 0.9f));
             float side = k % 2 == 0 ? 1 : -1;
-            var edge = layout.Center[i] + layout.Side[i] * (side * RoadUnit(layout) * 0.5f);
-            float dist = reach(edge + layout.Side[i] * side * 0.5f) + 1.0f;
+            float dist = walls[side][i * TrackLayout.Sub] + (_street ? 0.6f : 0.95f);
             var pos = layout.Center[i] + layout.Side[i] * (side * dist);
             if (layout.DistanceSqToLine(pos, 1) < (dist - 0.5f) * (dist - 0.5f)) continue; // another part of the track is closer
             var target = layout.Center[i];
@@ -2527,7 +2470,7 @@ public static partial class TrackBuilder
             mast.Rotation = new Vector3(0, yaw, 0);
             holder.AddChild(mast);
             ModelLibrary.MakeEmissive(mast, "pylon", new Color("#fff4d6"), 4f);
-            structures.Add(new Structure(pos, 0, 1.2f, 1.2f, false));
+            structures.Add(new Structure(pos, 0, 1.0f, 1.2f, false));
         }
         FloodlightMaterial = ModelLibrary.EmissiveMaterial("pylon", new Color("#fff4d6"), 4f);
         AddStandLights(holder, layout, structures);

@@ -34,16 +34,12 @@ Si falla la exportación, lo habitual es una ruta mal puesta del JDK/SDK o que f
 ## Suelo en las cuestas, terraplenes y pianos en las horquillas
 
 - **Suelo bajo la pista en las subidas** (`TrackLayout.Slab`): el terreno se ajustaba a la pista con un radio alrededor de cada punto de la línea central, así que en una cuesta cada celda tomaba la altura de un punto unos metros más arriba o más abajo y luego otra la recortaba: en la subida a Remus el suelo quedaba más de un metro por debajo del asfalto (y casi tres en Raidillon, en Spa). Ahora cada celda toma la altura del tramo de pista que tiene al lado (su sección transversal, con la pendiente) y solo del tramo más cercano. Huecos máximos en el borde: Austria 1,5 → 0,6 m, Spa 2,7 → 1,3 m, Barcelona 1,1 → 0,9 m.
-- **Terraplenes** (`BuildEmbankments`): una franja de hierba desde el borde de las superficies (arcén, escapatoria, pit lane) hasta el suelo, solo donde el suelo queda por debajo, para que nunca se vea el hueco bajo el borde de la pista. No en Mónaco (ahí están los muros de contención).
-- **Pianos en las horquillas** (`AddF1Kerbs`, `KerbPath`): cada piano sigue su propio trazado, no un desplazamiento de la línea central. Antes, por dentro de las curvas muy cerradas el piano se cortaba justo en el vértice.
-  - El borde del asfalto se calcula como un desplazamiento real de la línea central. Por dentro de una horquilla más cerrada que el ancho de la pista ese borde forma un bucle, que se recorta por el punto donde se cruza: ahí está la esquina interior de la pista.
-  - Ese trazado se suaviza para redondear la esquina, se vuelve a muestrear por su propia longitud y las franjas se reparten a lo largo de él.
-  - El ancho se mantiene por debajo del radio de la curva del propio piano, así que el borde exterior nunca se pliega, y su orientación sigue el trazado sin invertirse.
-  - El piano rodea la curva por cerrada que sea. Solo se corta donde otro tramo de pista queda justo detrás o donde corre el pit lane.
-  - **Piezas curvas para las curvas cerradas** (`assets/props/kerb_arcs`, `tools/blender/make_kerb_arcs.py`, `ArcKerbs`): donde el trazado del piano gira con un radio de menos de 8 unidades hacia su lado (el interior de las horquillas y de las curvas lentas), no se dobla el piano recto. En su lugar se colocan arcos de piano modelados ya curvos, rígidos: un par de franjas (rojo y blanco) por pieza, con el perfil y las estrías del piano F1, o planos en Mónaco.
-    - Hay 9 radios, de 1 a 7,4 unidades por el lado de la pista. En los más cerrados el piano es más estrecho (como máximo 0,72 veces el radio), para que el lado de la hierba no acabe en punta.
-    - Cada pieza se elige por el radio del trazado en ese punto (con un escalado de ±15 %) y se apoya sobre el borde de la pista, girando en el mismo sentido que el trazado. El piano recto continúa antes y después, con el ancho de la pieza curva en la unión.
-  - Vale para todos los circuitos, incluido Mónaco (rehorneado) con sus pianos planos.
+- **Bordes de la pista** (`TrackLayout.Edges.cs`): muchas curvas lentas son más cerradas que el ancho de la pista, y por dentro un desplazamiento normal de la línea central se pliega. `OffsetLine` recorta el pliegue por el punto donde la línea se cruza consigo misma y redondea la esquina que queda. De ahí salen asfalto, líneas blancas, arcenes, pianos, terraplenes y barreras, así que todo rodea la curva a la par. En las curvas la pista se monta en piezas cuatro veces más cortas (`Sub`), para que el borde sea una curva y no una cadena de rectas.
+- **Terraplenes** (`BuildEmbankments`): una franja de hierba a la altura de la pista desde el arcén hasta pasada la barrera, y de ahí un talud hasta el suelo, solo donde el suelo queda por debajo. Si hay otro tramo de pista al lado, llega hasta donde cabe. No en Mónaco (ahí están los muros de contención).
+- **Pianos** (`AddF1Kerbs`, `KerbPath`): siguen el borde de la pista, con el ancho por debajo del radio de la curva para que no se plieguen, y se estrechan poco a poco al acabar, donde no caben o donde corre el pit lane.
+- **Escapatorias**: la grava se estrecha hacia la pista en los dos extremos en vez de acabar cortada.
+- **Barreras** (`AddTrackWalls`, `LayTyreWalls`): una línea a cada lado de la vuelta, con las esquinas redondeadas. Se aparta poco a poco antes de una escapatoria (`WallDistances`) y se corta solo donde hay un edificio, el muro de boxes u otro tramo de pista. La altura también cambia poco a poco, así que no quedan trozos sueltos ni caídos. Las vallas publicitarias y los focos se ponen siempre por detrás.
+- Mónaco conserva su escena horneada y su guardarraíl (`LayGuardrail`).
 - Las sombras no eran la causa: el asfalto y el suelo no proyectan sombra (solo la reciben) y con o sin sombras se veía igual.
 
 ## Accidentes y safety car (`IncidentModel`)
@@ -153,7 +149,7 @@ En la salida de boxes de Barcelona el césped tapaba el carril: el talud de la c
 - **Arco de salida** (`StartLightsGantry.MovePylon`): donde la meta cae en la rampa del pit lane, el poste de ese lado va al otro lado del carril (en Yas Marina y Brasil estaba en medio). La tabla y las luces siguen sobre la pista.
 - **Meta en la rampa**: ahí no se pone la pieza de salida del kit (traía su propio arcén y le faltaba una línea blanca), sino la pista normal con la línea de meta pintada.
 - **Carteles** (`TracksideSigns`): los de frenada y los de modo ya no se colocan sobre el pit lane.
-- Lo llevan todos los circuitos menos Mónaco, que no cambia. En Baréin, `sustituir` quita los pianos generados al cambiar Pista, porque los suyos están hechos a mano (`Decorado/Pianos`).
+- Lo llevan todos los circuitos menos Mónaco, que no cambia.
 
 ## Gradas con base propia (sin césped de relleno)
 
@@ -547,17 +543,13 @@ Para recrear un `.blend` desde el juego (por ejemplo, de un circuito nuevo):
 3. `blender -b -P tools/blender/tracks/track_blend.py -- crear <id> /tmp/<id>.glb /tmp/<id>.trazado.json`
 4. Copia el `.trazado.json` a `tools/blender/tracks`.
 
-## Pianos y barreras de Bahréin (`tools/blender/tracks/bahrain/pianos_barreras.py`)
+## Barreras de Bahréin (`tools/blender/tracks/bahrain/pianos_barreras.py`)
 
-Los pianos y las barreras de Bahréin están rehechos en su `.blend`, en la colección Decorado (así no se pierden si se regenera Generado):
-- **Pianos** (`Decorado/Pianos`): las caras de piano que llevaba la malla de la pista se quitan, y en los mismos tramos va un piano continuo.
-  - Sigue el borde de la pista muestra a muestra y empieza unos centímetros sobre el asfalto.
-  - Su altura se mide sobre la pista que tiene debajo, así que no flota ni se hunde.
-  - Tiene un perfil redondeado, franjas rojas y blancas y termina en punta. En las horquillas no se pliega.
+Las barreras de Bahréin están hechas en su `.blend`, en Decorado. Después de `regenerar` hay que volver a ejecutar el script (antes de `exportar`), o salen también las generadas. Los pianos son ya los del juego.
 - **Barreras** (`Decorado/Barreras nuevas`): los muros de neumáticos generados marcan la línea (la misma distancia a la pista, así que comisarios y carteles siguen detrás) y se quitan. En su lugar van piezas nuevas de una sola tirada, sin huecos en las curvas:
   - un muro pintado de rojo y blanco por el lado de la pista (blanco por arriba y por detrás) y, detrás de él, neumáticos negros modelados en 3D: pilas sueltas de cinco neumáticos (columna de seis lados con sombreado suave, el de arriba con el borde redondeado y el agujero hundido, goma mate), en dos filas al tresbolillo y un poco giradas cada una. Todas comparten una malla (`Neumatico`), así que el juego las agrupa en multimeshes. Las pilas asoman un poco por encima del muro;
   - una valla de seguridad con postes y malla con transparencia, con la parte de arriba inclinada hacia dentro.
-- Las guías del trazado (`bahrain-circuit.guides.json`) y dónde estaban los pianos y las barreras generados (`bahrain-circuit.pianos_barreras.json`) están junto al script. Se puede volver a ejecutar cuando se quiera.
+- La línea se toma de las barreras generadas, tramo a tramo, y se guarda en `bahrain-circuit.barreras.json`.
 
 ## Bahréin v2 (archivado)
 
@@ -675,7 +667,7 @@ En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interio
 - **Spa** (`DeckSite`): el paddock de arriba, alargado desde los boxes hacia la chicane sobre una plataforma con columnas, a la altura de los garajes. Los camiones de los equipos aparcan debajo, junto al borde, y una escalera une los dos niveles. En la realidad los motorhomes están repartidos entre los dos; aquí van todos arriba. Televisión y servicios, en el suelo, fuera de los tornos. Fuentes: [Autosport](https://www.autosport.com/general/news/spa-treatment-5078416) y [Red Bull](https://www.redbullracing.com/int-en/bulls-guide-to-the-paddock).
 - **Baréin** (`OasisSite`): edificios de equipo permanentes a los dos lados de un paseo ancho, con isletas de cuatro palmeras y guirnaldas de luces en medio (`palm_island`). En el juego la pista pasa pegada por detrás de los boxes, así que van al lado y no detrás; el material de carga sí queda tras los garajes. Fuente: diario del paddock de RaceFans, 2022.
 - **Austin** (`InfieldSite`): módulos temporales en la franja entre los boxes y el último sector, al pie de la torre. Los boxes suben con la recta y el paddock con ellos. Televisión y servicios, detrás de la grada.
-- **Interlagos** (`LaneSite`): el más apretado, un pasillo estrecho entre los garajes y los módulos, cerrado al final, donde están los últimos equipos.
+- **Interlagos** (`LaneSite`): el más apretado, un pasillo estrecho entre los garajes y los módulos, cerrado al final, donde están los últimos equipos. Encima, la cubierta de lona del paddock (`canopy`). El edificio de boxes (`tools/blender/make_brasil.py`) sustituye a los garajes de Kenney: persianas grises entre pórticos blancos, una planta acristalada encima y un tejado fino sobre el pit lane con el canto verde y amarillo.
 
 - `src/Game/Paddock.cs` lo monta al cargar el circuito (no va en el glb horneado): los colores salen de `Teams` y el orden de `PitBoxes`. Todo se coloca en los ejes del edificio de boxes: `a` a lo largo, `d` alejándose de la pista.
 - Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock`. El material `Team` toma el color de cada equipo.
@@ -711,7 +703,7 @@ Sustituye al circuito inventado Summit como GP de Estados Unidos (25 de octubre)
 
 Rehecho desde cero con el trazado real (`tools/austria/make_austria.py`), con el mismo método que Spa, Bahrain, Barcelona y Silverstone:
 
-- **Trazado**: línea central real de 4,318 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido horario, spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales (radio mínimo 30 m). La meta está a mitad de la recta principal, 330 m antes de la T1. Lo más lento son las horquillas de Remus (T3) y Schlossgold (T4).
+- **Trazado**: línea central real de 4,318 km, del GeoJSON de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, OpenStreetMap). Sentido horario, spline Catmull-Rom, 1,3 unidades/m y velocidades con los radios reales (radio mínimo 30 m). La meta está en la recta principal, unos 215 m antes de la T1: se adelantó 116 m para que quepa la parrilla, y `AustriaLandmarks` cuenta desde ahí. Lo más lento son las horquillas de Remus (T3) y Schlossgold (T4).
 - **Altimetría real** (unos 63 m): desde la T10 (lo más bajo) la recta principal sube hasta la Niki Lauda (T1) y se sigue subiendo por toda la recta del kink de la T2 hasta Remus (lo más alto); a partir de ahí la vuelta es cuesta abajo: la recta hacia Schlossgold, la 5, las izquierdas largas 6 (Rauch) y 7 (Würth), la 8 y las dos últimas derechas, la 9 (Jochen Rindt) y la 10. Las curvas están en `AustriaLandmarks`.
 - **Boxes**: pit lane en el interior de la recta principal; entra después de la T10 y sale antes de la T1 (la salida real se incorpora después, por dentro de la curva). Tres zonas de adelantamiento: la recta principal, la subida de la T1 a Remus y la bajada hacia Schlossgold. Escapatorias en T1, T3, T4, T6, T7, T9 y T10. Gradas: Start-Ziel en la recta, Steiermark en la T1, Remus, Schönberg en Schlossgold, Rauch y la bajada de la T9-T10.
 - **Escenario** (`TrackBuilder.Austria.cs`, modelos en `assets/props/austria`, generados con `tools/blender/make_austria.py`):

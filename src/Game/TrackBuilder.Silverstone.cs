@@ -43,9 +43,13 @@ public static partial class TrackBuilder
 
     private static readonly PitBuildingSpec Wing = new(SilverstoneDir, SilverstoneScale, 12f, 13f, 15f, "wing_bay.glb", "wing_end_a.glb", "wing_end_b.glb", 20f) { DoorM = 4.8f, LedgeM = 1.3f, EaveM = 18.7f, EaveHeightM = 18.6f };
 
+    /// <summary>Interlagos's rebuilt pits (tools/blender/make_brasil.py).</summary>
+    private static readonly PitBuildingSpec BrasilPits = new("res://assets/props/brasil/", SilverstoneScale, 12f, 9f, 9f,
+        "brasil_pits_bay.glb", "brasil_pits_end_a.glb", "brasil_pits_end_b.glb", 11f) { DoorM = 4.4f, LedgeM = 0.0f, EaveM = 14.0f, EaveHeightM = 10.7f };
+
     private static PitBuildingSpec? PitBuildingFor(TrackDefinition def)
     {
-        var spec = def.Id switch { "silverstone-circuit" => Wing, "barcelona-circuit" => BarcelonaPits, "bahrain-circuit" => BahrainPits, "spa-circuit" => SpaPits, "austria-circuit" => AustriaPits, "madring-circuit" => MadringPits, "yasmarina-circuit" => YasPits, "monaco-circuit" => MonacoPits, "melbourne-circuit" => MelbournePits, "austin-circuit" => AustinPits, _ => null };
+        var spec = def.Id switch { "silverstone-circuit" => Wing, "barcelona-circuit" => BarcelonaPits, "bahrain-circuit" => BahrainPits, "spa-circuit" => SpaPits, "austria-circuit" => AustriaPits, "madring-circuit" => MadringPits, "yasmarina-circuit" => YasPits, "monaco-circuit" => MonacoPits, "melbourne-circuit" => MelbournePits, "austin-circuit" => AustinPits, "brasil-circuit" => BrasilPits, _ => null };
         return spec != null && ResourceLoader.Exists(spec.Dir + spec.Bay) ? spec : null;
     }
 

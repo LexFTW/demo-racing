@@ -12,7 +12,7 @@ namespace DemoRacing.Game;
 /// and provides a smooth terrain height field around the asphalt. Shared by the track builder and
 /// the car views so both agree on the geometry.
 /// </summary>
-public sealed class TrackLayout
+public sealed partial class TrackLayout
 {
     /// <summary>Metres per track-space unit (a 1000-unit circuit becomes ~100 m across).</summary>
     public const float Scale = 0.1f;
@@ -233,6 +233,41 @@ public sealed class TrackLayout
     /// <summary>Width (world units) of the quay between the barrier and the water.</summary>
     public const float QuayWidth = 1.6f;
 
+    private float[]? _quayEdge;
+
+    /// <summary>
+    /// How far from the centre line the quay ends at a sample. At Yas Marina, with a verge, run-off and tyre barriers
+    /// beside the road, it reaches a promenade beyond the barrier; in Monaco the guardrail stands on the quay itself.
+    /// </summary>
+    public float QuayEdge(int i)
+    {
+        if (Def.Id != "yasmarina-circuit") return HalfWidth + QuayWidth;
+        if (_quayEdge == null)
+        {
+            var wall = new float[N];
+            for (int k = 0; k < N; k++) wall[k] = TrackBuilder.RoadUnit(this) * 0.5f + 0.9f;
+            foreach (var zone in Def.EscapeZones)
+                for (int k = 0; k < N; k++)
+                    if (RaceMath.ProgressInRange((double)k / N, zone.EntryProgress - 0.012, zone.ExitProgress + 0.012)) wall[k] = TrackBuilder.SandOuter(this) + 0.8f;
+            _quayEdge = Eased(wall, 0.25f);
+            for (int k = 0; k < N; k++) _quayEdge[k] += 2.4f;
+        }
+        return _quayEdge[Mathf.PosMod(i, N)];
+    }
+
+    /// <summary>Distances along the lap (one per sample, or per station) that change no faster than a slope: wide places are approached gradually.</summary>
+    public float[] Eased(float[] values, float slope)
+    {
+        int m = values.Length;
+        var eased = (float[])values.Clone();
+        float step = LapLength / m * slope;
+        for (int lap = 0; lap < 2; lap++)
+            for (int k = 0; k < m; k++) eased[(k + 1) % m] = Mathf.Max(eased[(k + 1) % m], eased[k] - step);
+        for (int lap = 0; lap < 2; lap++)
+            for (int k = m - 1; k >= 0; k--) eased[k] = Mathf.Max(eased[k], eased[(k + 1) % m] - step);
+        return eased;
+    }
+
     /// <summary>
     /// Monaco: water lies on the outside of the circuit from Portier (the tunnel runs along the shore)
     /// round the harbour to La Rascasse, beyond a quay; everything else is town.
@@ -266,7 +301,7 @@ public sealed class TrackLayout
         var c = Center[best];
         float lateral = (x - c.X) * Side[best].X + (z - c.Z) * Side[best].Z;
         if (Mathf.Sign(lateral) != side) return -1000;
-        return Mathf.Abs(lateral) - (HalfWidth + QuayWidth);
+        return Mathf.Abs(lateral) - QuayEdge(best);
     }
     public int N { get; }
     /// <summary>Centre-line points in world space, including elevation.</summary>
@@ -294,23 +329,8 @@ public sealed class TrackLayout
     public int IndexOf(double progress) => (int)(RaceMath.WrapProgress(progress) * N) % N;
 
     /// <summary>
-    /// Sideways offset at sample <paramref name="i"/>, limited so geometry never folds on the inside
-    /// of a bend and (beyond the asphalt) never reaches a neighbouring part of the circuit.
-    /// </summary>
-    public float ClampLateral(int i, float lateral)
-    {
-        i = ((i % N) + N) % N;
-        float a = Mathf.Abs(lateral);
-        if (Mathf.Sign(lateral) == _innerSign[i] && a > _innerLimit[i]) a = _innerLimit[i];
-        float roadEdge = HalfWidth + KerbWidth;
-        if (a > roadEdge) a = Mathf.Max(roadEdge, Mathf.Min(a, _clearance[i]));
-        return Mathf.Sign(lateral) * a;
-    }
-
-    /// <summary>
     /// How far from the centre line a surface may reach on side <paramref name="side"/> (+1 / -1) at sample
-    /// <paramref name="i"/>: on the inside of a tight bend, short of the centre of the bend (see
-    /// <see cref="ClampLateral"/>); elsewhere unlimited.
+    /// <paramref name="i"/>: on the inside of a tight bend, short of the centre of the bend ; elsewhere unlimited.
     /// </summary>
     /// <summary>Half the distance (world units) from sample <paramref name="i"/> to the nearest other stretch of the circuit.</summary>
     public float ClearanceAt(int i) => _clearance[((i % N) + N) % N];
@@ -355,9 +375,10 @@ public sealed class TrackLayout
     public Vector3 PointAt(float s, float lateral, bool raw = false)
     {
         var (i, t) = AtArc(s);
+        if (!raw) return EdgeAt((i + t) * Sub, lateral);
         int j = (i + 1) % N;
-        var a = raw ? Center[i] + Side[i] * lateral + Vector3.Up * BankLift(i, lateral) : EdgePoint(i, lateral);
-        var b = raw ? Center[j] + Side[j] * lateral + Vector3.Up * BankLift(j, lateral) : EdgePoint(j, lateral);
+        var a = Center[i] + Side[i] * lateral + Vector3.Up * BankLift(i, lateral);
+        var b = Center[j] + Side[j] * lateral + Vector3.Up * BankLift(j, lateral);
         return a.Lerp(b, t);
     }
 
@@ -368,13 +389,8 @@ public sealed class TrackLayout
         return (i + t) / N;
     }
 
-    /// <summary>Point offset sideways from centre-line sample <paramref name="i"/> (clamped, with elevation and banking).</summary>
-    public Vector3 EdgePoint(int i, float lateral)
-    {
-        i = ((i % N) + N) % N;
-        float clamped = ClampLateral(i, lateral);
-        return Center[i] + Side[i] * clamped + Vector3.Up * BankLift(i, clamped);
-    }
+    /// <summary>Point beside centre-line sample <paramref name="i"/> (see <see cref="EdgeAt"/>), with elevation and banking.</summary>
+    public Vector3 EdgePoint(int i, float lateral) => EdgeAt(i * Sub, lateral);
 
     /// <summary>How far up the banking the surface is at <paramref name="lateral"/> from sample <paramref name="i"/>:
     /// pivoting on the inside edge (which stays at the road's height), rising across the road and kerb to the

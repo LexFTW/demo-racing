@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b6x7wfu2u75c0"
-path="res://.godot/imported/kerb_arc_monaco_r17.glb-bbb6277763b688dd9eb0714585ce8590.scn"
+uid="uid://x0q672suj0ue"
+path="res://.godot/imported/brasil_pits_bay.glb-a62d52c8aa89283c86189f42426698cc.scn"
 
 [deps]
 
-source_file="res://assets/props/kerb_arcs/kerb_arc_monaco_r17.glb"
-dest_files=["res://.godot/imported/kerb_arc_monaco_r17.glb-bbb6277763b688dd9eb0714585ce8590.scn"]
+source_file="res://assets/props/brasil/brasil_pits_bay.glb"
+dest_files=["res://.godot/imported/brasil_pits_bay.glb-a62d52c8aa89283c86189f42426698cc.scn"]
 
 [params]
 
