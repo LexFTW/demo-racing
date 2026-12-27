@@ -230,12 +230,12 @@ public sealed class CrowdBuilder
 
     private static ShaderMaterial? _still, _cheer, _runner;
 
-    // The legs swing from the hip, the arms from the shoulder, each side against the other.
+    // The legs swing from the hip, the arms from the shoulder, each side against the other (UV.y says which is which).
     private const string RunCode = @"
     float swing = (COLOR.r - 0.5) * 2.0;
     float hinge = -1.0, turn = 0.0;
-    if (abs(VERTEX.x) < 0.212 && VERTEX.y < 0.87) { hinge = 0.86; turn = swing * sign(VERTEX.x) * 0.75; }
-    else if (COLOR.g > 0.5 && abs(VERTEX.x) > 0.205 && VERTEX.y < 1.30) { hinge = 1.38; turn = -swing * sign(VERTEX.x) * 0.8; }
+    if (UV.y < 0.3) { hinge = 0.88; turn = swing * sign(VERTEX.x) * 0.62; }
+    else if (COLOR.g > 0.5 && UV.y > 0.7) { hinge = 1.41; turn = -swing * sign(VERTEX.x) * 0.7; }
     if (hinge > 0.0) {
         float c = cos(turn), s = sin(turn), y = VERTEX.y - hinge, z = VERTEX.z;
         VERTEX.y = hinge + c * y - s * z;

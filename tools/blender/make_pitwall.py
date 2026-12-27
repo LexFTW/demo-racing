@@ -138,15 +138,14 @@ def engineer(b, x, y, deck, team, skin, dark, headset, hair):
     b.box((x, y + 0.05, deck + 0.18), (0.06, 0.06, 0.36), dark)                # stool post
     hip = deck + 0.44
     y += 0.05
-    fig.column(b.face, [(y, hip - 0.02, 0.17, 0.13), (y, hip + 0.07, 0.17, 0.115)], dark, 10, x, 2.5)
+    fig.column(b.face, [(y, hip - 0.03, 0.15, 0.13), (y, hip + 0.07, 0.162, 0.115)], dark, 10, x, 2.3)
     fig.torso(b.face, hip, team, 10, 1.0, x, y)
     for s in (-1, 1):
-        fig.tube(b.face, [((x + s * 0.09, y, hip + 0.04), 0.085), ((x + s * 0.10, y - 0.32, hip + 0.04), 0.072), ((x + s * 0.10, y - 0.40, hip - 0.02), 0.064), ((x + s * 0.10, y - 0.38, hip - 0.20), 0.058), ((x + s * 0.10, y - 0.36, deck + 0.05), 0.048)], dark, 7)
+        fig.tube(b.face, [((x + s * 0.085, y, hip + 0.035), 0.082), ((x + s * 0.095, y - 0.22, hip + 0.04), 0.076), ((x + s * 0.10, y - 0.36, hip + 0.03), 0.064), ((x + s * 0.10, y - 0.41, hip - 0.03), 0.057), ((x + s * 0.10, y - 0.385, hip - 0.16), 0.058), ((x + s * 0.10, y - 0.36, deck + 0.05), 0.046)], dark, 7)
         fig.shoe(b.face, x + s * 0.10, dark, 7, y - 0.38, deck)
-        fig.arm(b.face, (x + s * 0.255, y, hip + 0.48), (x + s * 0.28, y - 0.14, hip + 0.24), (x + s * 0.12, y - 0.40, hip + 0.34), team, team, skin, 7)
-    b.bm.verts.ensure_lookup_table()
-    fig.head(b.face, hip + 0.745, skin, hair, 11, 8, y - 0.01, x)
-    fig.headset(b.face, hip + 0.745, headset, y - 0.01, x)
+        fig.arm(b.face, (x + s * fig.SHOULDER_X, y, hip + fig.SHOULDER), (x + s * 0.255, y - 0.12, hip + 0.31), (x + s * 0.13, y - 0.33, hip + 0.35), team, team, skin, 7)
+    fig.head(b.face, hip + fig.HEAD_Z, skin, hair, 11, 8, y - 0.012, x)
+    fig.headset(b.face, hip + fig.HEAD_Z, headset, y - 0.012, x)
 
 
 def pitwall_stand():
