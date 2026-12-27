@@ -8,6 +8,9 @@ The paddock behind the pit building (src/Game/Paddock.cs places it), built proce
 - gate, fence    : the turnstiles at the end of the walkway and the fence around it all.
 - hall, expo_hall, padel : Madring's: an IFEMA hall open to the motorhomes inside it (frames, glass and metal
                    roof with a skylight), the closed one between them, and the padel court.
+- cabin_a/b, boardwalk, freight, barrier, arch : the races overseas, without trucks. Two-floor modular units (8.8 m
+                   wide), Melbourne's deck over the lake, flight cases, and the fans' walk with its arch.
+- villa_a/b      : Yas Marina's permanent team villas, with a roof terrace; they look both ways.
 - buggy, table, planter, medical_centre, ambulance, helipad, helicopter.
 
 Everything that takes the team's colour uses the material "Team" (white here): the game multiplies it by the
@@ -540,6 +543,148 @@ def padel():
     export("padel", [b.finish()])
 
 
+# ---------------------------------------------------------------- overseas: cabins and villas (8.8 x 8.6 m)
+
+CW, CF, CB = 4.4, -3.5, 4.3          # half width, front and back walls (a 0.8 m deck in front)
+
+
+def cabin_base(b):
+    b.box((0, CF - 0.4, -0.9), (2 * CW, 0.8, 2.1), DECK())
+
+
+def cabin_a():
+    """Two floors of modules: glass below, a white upper floor with the team's band, and a balcony at the back."""
+    b = Builder("cabin_a")
+    team, white, glass, steel, dark = TEAM(), WHITE(), GLASS(), STEEL(), DARK()
+    b.box((0, 0.4, 0.6), (2 * CW, CB - CF, 5.2), white)
+    glazing(b, -4.1, 4.1, CF - 0.02, 0.2, 2.8, dark, glass)
+    door(b, CF)
+    b.box((0, CF - 0.12, 3.95), (2 * CW, 0.24, 1.5), team)                     # sign band (sign at y -3.75)
+    b.box((0, 0.4, 5.9), (2 * CW, CB - CF, 2.6), white)
+    glazing(b, -4.1, 4.1, CF - 0.02, 5.0, 6.8, team, glass, 2.05)
+    b.box((0, 0.1, 7.3), (2 * CW + 0.5, CB - CF + 1.2, 0.24), team)
+    b.quad2([(-4.0, CB + 0.02, 0.5), (4.0, CB + 0.02, 0.5), (4.0, CB + 0.02, 2.8), (-4.0, CB + 0.02, 2.8)], glass)
+    b.quad2([(-4.0, CB + 0.02, 5.4), (4.0, CB + 0.02, 5.4), (4.0, CB + 0.02, 6.9), (-4.0, CB + 0.02, 6.9)], glass)
+    for x in (-2.4, 0.6): b.box((x, 1.6, 7.8), (1.5, 1.2, 0.7), steel)
+    b.box((0, CF - 1.5, 3.05), (2 * CW, 2.4, 0.1), team)                       # awning
+    for x in (-CW + 0.1, CW - 0.1): b.box((x, CF - 2.6, 1.5), (0.08, 0.08, 3.0), steel)
+    cabin_base(b)
+    export("cabin_a", [b.finish()])
+
+
+def cabin_b():
+    """One floor and a half: a coloured block upstairs and an open terrace beside it."""
+    b = Builder("cabin_b")
+    team, white, glass, steel, dark = TEAM(), WHITE(), GLASS(), STEEL(), DARK()
+    b.box((0, 0.4, 0.6), (2 * CW, CB - CF, 5.2), dark)
+    glazing(b, -4.1, 4.1, CF - 0.02, 0.2, 2.8, white, glass)
+    door(b, CF)
+    b.box((0, CF - 0.12, 3.95), (2 * CW, 0.24, 1.5), team)                     # sign band (sign at y -3.75)
+    b.box((-2.3, 0.5, 5.9), (4.2, CB - CF - 0.2, 3.0), team)
+    b.quad2([(-4.0, CF - 0.02 + 0.2, 5.0), (-0.6, CF - 0.02 + 0.2, 5.0), (-0.6, CF - 0.02 + 0.2, 6.9), (-4.0, CF - 0.02 + 0.2, 6.9)], glass)
+    b.quad2([(-0.18, -2.4, 4.9), (-0.18, 3.6, 4.9), (-0.18, 3.6, 6.9), (-0.18, -2.4, 6.9)], glass)
+    b.box((-2.3, 0.5, 7.5), (4.6, CB - CF + 0.3, 0.22), white)
+    rail(b, -0.1, CW - 0.1, CF + 0.1, 3.2 + 1.5 - 1.5, steel, h=2.4)
+    rail_y(b, CW - 0.1, CF + 0.1, CB - 0.1, 3.2, steel)
+    rail(b, -0.1, CW - 0.1, CB - 0.1, 3.2, steel)
+    for y in (-1.0, 2.2): parasol(b, 2.2, y, 3.2, white, r=1.15); table(b, 2.2, y, 3.2, 3)
+    b.quad2([(-4.0, CB + 0.02, 0.5), (4.0, CB + 0.02, 0.5), (4.0, CB + 0.02, 2.8), (-4.0, CB + 0.02, 2.8)], glass)
+    cabin_base(b)
+    export("cabin_b", [b.finish()])
+
+
+def boardwalk():
+    """A timber terrace on piles behind a cabin, out over the water (9.5 m wide, 12 m deep, its deck at 0.15)."""
+    b = Builder("boardwalk")
+    deck_m, steel, pile = DECK(), STEEL(), PAINT("Pile", (0.16, 0.11, 0.07))
+    b.box((0, 0, 0.0), (9.5, 12.0, 0.3), deck_m, skip_bottom=False)
+    for k in range(12): b.box((0, -5.5 + k, 0.155), (9.5, 0.06, 0.02), pile)
+    for x in (-4.3, 0, 4.3):
+        for y in (-1.0, 2.4, 5.6): b.ring(-9.0, 0.0, 0.2, 0.2, pile, seg=6, cx=x, cy=y)
+    rail(b, -4.75, 4.75, 5.9, 0.15, steel)
+    export("boardwalk", [b.finish()])
+
+
+def freight():
+    """Flight cases and wrapped air pallets behind a garage (4.4 x 3 m)."""
+    b = Builder("freight")
+    team, dark, steel, white = TEAM(), DARK(), STEEL(), WHITE()
+    def case(x, y, w, d, h, m, z=0.12):
+        b.box((x, y, z + h / 2), (w, d, h), m)
+        for sx in (-1, 1): b.box((x + sx * w / 2, y, z + h / 2), (0.05, d + 0.04, h + 0.04), steel)
+        b.box((x, y, z + h), (w + 0.04, d + 0.04, 0.05), steel)
+    case(-1.4, 0.4, 1.3, 1.9, 1.5, team); case(0.0, 0.5, 1.2, 1.7, 1.1, dark); case(1.4, 0.3, 1.2, 2.0, 1.7, team)
+    case(0.0, 0.6, 1.1, 1.3, 0.7, team, 1.25); case(-1.3, -1.0, 1.1, 0.7, 0.9, dark); case(1.3, -1.1, 0.9, 0.6, 0.8, white)
+    export("freight", [b.finish()])
+
+
+def barrier():
+    """2.5 m of crowd barrier (along X)."""
+    b = Builder("barrier")
+    m = STEEL()
+    for z in (0.2, 1.1): b.box((0, 0, z), (2.4, 0.05, 0.05), m)
+    for k in range(9): b.box((-1.2 + 0.3 * k, 0, 0.65), (0.03, 0.03, 0.9), m)
+    for x in (-0.9, 0.9): b.box((x, 0, 0.04), (0.08, 0.7, 0.05), m)
+    export("barrier", [b.finish()])
+
+
+def arch():
+    """An arch over a walk 7 m wide (along X), with room for a sign on both faces (y -0.42 and 0.42, z 4.6)."""
+    b = Builder("arch")
+    blue, white = PAINT("ArchBlue", (0.01, 0.08, 0.25)), WHITE()
+    for x in (-4.0, 4.0): b.box((x, 0, 1.7), (0.7, 0.7, 5.4), blue)
+    b.box((0, 0, 4.6), (9.6, 0.8, 1.9), white)
+    export("arch", [b.finish()])
+
+
+def pergola(b, x0, x1, y0, y1, z, m, h=2.5):
+    for x in (x0, x1):
+        for y in (y0, y1): b.box((x, y, z + h / 2), (0.14, 0.14, h), m)
+    n = max(3, round((x1 - x0) / 0.45))
+    for k in range(n + 1): b.box((x0 + (x1 - x0) * k / n, (y0 + y1) / 2, z + h + 0.08), (0.12, y1 - y0 + 0.6, 0.16), m, skip_bottom=False)
+
+
+def screen(b, x0, x1, y, z0, z1, m, step=0.42):
+    """A pierced screen: a lattice standing off the wall."""
+    nx, nz = max(2, round((x1 - x0) / step)), max(2, round((z1 - z0) / step))
+    for k in range(nx + 1): b.box((x0 + (x1 - x0) * k / nx, y, (z0 + z1) / 2), (0.09, 0.08, z1 - z0), m)
+    for k in range(nz + 1): b.box(((x0 + x1) / 2, y, z0 + (z1 - z0) * k / nz), (x1 - x0, 0.08, 0.09), m)
+
+
+def villa(name, tower):
+    b = Builder(name)
+    team, glass, dark = TEAM(), GLASS(), DARK()
+    sand, pale, wood = PAINT("Sand", (0.66, 0.52, 0.36)), PAINT("PaleStone", (0.85, 0.78, 0.66)), PAINT("Teak", (0.30, 0.17, 0.08))
+    b.box((0, 0.4, 2.35), (2 * CW, CB - CF, 8.7), pale)
+    for x in (-1, 1): b.box((x * (CW - 0.35), 0.3, 2.6), (0.7, CB - CF + 0.7, 9.2), sand)
+    for y, s in ((CF, -1), (CB, 1)):                                           # both fronts: glass, screens, eaves
+        b.quad2([(-3.6, y + s * 0.02, 0.2), (3.6, y + s * 0.02, 0.2), (3.6, y + s * 0.02, 2.9), (-3.6, y + s * 0.02, 2.9)], glass)
+        for x in (-3.6, -1.8, 1.8, 3.6): b.box((x, y + s * 0.05, 1.55), (0.1, 0.1, 2.7), wood)
+        b.box((0, y + s * 0.14, 3.95), (7.4, 0.28, 1.5), team)                 # sign bands (signs at y -3.79 and 4.59)
+        b.quad2([(-3.6, y + s * 0.02, 5.0), (3.6, y + s * 0.02, 5.0), (3.6, y + s * 0.02, 6.4), (-3.6, y + s * 0.02, 6.4)], glass)
+        screen(b, -3.6, -1.3 if tower else -0.4, y + s * 0.14, 5.0, 6.4, wood)
+        if not tower: screen(b, 0.4, 3.6, y + s * 0.14, 5.0, 6.4, wood)
+    door(b, CF - 0.05)
+    for x in (-1, 1): rail_y(b, x * (CW - 0.5), CF + 0.3, CB - 0.3, 7.0, wood, h=0.8)
+    if tower:                                                                  # a wind tower on one corner
+        b.box((2.7, 2.5, 8.4), (2.4, 2.4, 3.4), sand)
+        for z in (8.4, 9.2): b.box((2.7, 2.5, z), (2.5, 1.5, 0.35), dark); b.box((2.7, 2.5, z), (1.5, 2.5, 0.35), dark)
+        b.box((2.7, 2.5, 10.2), (2.8, 2.8, 0.3), pale)
+        pergola(b, -3.4, 1.0, -2.6, 2.8, 6.7, wood)
+        for y in (-1.2, 1.6): table(b, -1.2, y, 6.7, 3)
+    else:
+        pergola(b, -3.4, 3.4, -0.6, 3.2, 6.7, wood)
+        for x in (-2.0, 1.8): table(b, x, 1.2, 6.7, 3)
+    b.box((0, CF - 0.4, -0.9), (2 * CW, 0.8, 2.1), pale)
+    export(name, [b.finish()])
+
+
+def villa_a(): villa("villa_a", False)
+
+
+def villa_b(): villa("villa_b", True)
+
+
 # ---------------------------------------------------------------- dressing
 
 def buggy():
@@ -627,6 +772,7 @@ def helicopter():
 
 
 for make in (truck, tyre_rack, motorhome_a, motorhome_b, motorhome_c, media_centre, interview_pen, ob_truck, dish, mast, gate, fence, hall, expo_hall, padel,
+             cabin_a, cabin_b, boardwalk, freight, barrier, arch, villa_a, villa_b,
              buggy, table_set, planter, medical_centre, ambulance, helipad, helicopter):
     reset()
     make()

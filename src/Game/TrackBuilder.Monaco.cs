@@ -270,7 +270,7 @@ void fragment() {
         root.AddChild(water);
     }
 
-    private static ShaderMaterial WaterMaterial(Color? deep, Color? shallow)
+    internal static ShaderMaterial WaterMaterial(Color? deep, Color? shallow)
     {
         var m = new ShaderMaterial { Shader = new Shader { Code = WaterShader } };
         if (deep is { } d) m.SetShaderParameter("deep", d);
@@ -666,6 +666,10 @@ void fragment() {
     /// <summary>Superyachts moored stern-to along the harbour quays (Tabac to La Rascasse), more anchored
     /// out in the harbour and small motor boats between.</summary>
     /// <summary>Boats are a little smaller than the buildings' scale so the harbour isn't all hull.</summary>
+    /// <summary>Yachts moored elsewhere than at Monaco: one model at the given places.</summary>
+    internal static void AddFleet(Node3D root, string model, float scale, List<Transform3D> places) =>
+        AddMultiChunked(root, model, scale, places, 60, castShadow: false);
+
     private const float YachtScale = 0.27f;
 
     private static void AddYachts(Node3D yachtRoot, TrackLayout l, List<Structure> structures, SeededRandom rng)

@@ -275,17 +275,21 @@ def drop_kerbs():
 
 def clear_paddock():
     """Removes the Decorado objects standing on the paddock's ground (or right at its fence)."""
-    ground = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("SueloPaddock")), None)
+    grounds = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("SueloPaddock")]      # and its harbour
     dressing = bpy.data.collections.get(DECORADO)
-    if ground is None or dressing is None:
+    if not grounds or dressing is None:
         return
-    down = ground.matrix_world.inverted()
-    size = 1.5 * max(ground.scale)
+    size = 1.5
+
+    def over(ground, q):
+        down = ground.matrix_world.inverted()
+        return ground.ray_cast(down @ Vector((q.x, q.y, 500)), down.to_3x3() @ Vector((0, 0, -1)))[0]
+
     n = 0
     for o in list(dressing.all_objects):
         p = o.matrix_world.translation
         near = [p] + [p + Vector((dx, dy, 0)) for dx, dy in ((size, 0), (-size, 0), (0, size), (0, -size))]
-        if any(ground.ray_cast(down @ Vector((q.x, q.y, 500)), down.to_3x3() @ Vector((0, 0, -1)))[0] for q in near):
+        if any(over(g, q) for g in grounds for q in near):
             print(f"[track_blend] paddock: removed {o.name}")
             bpy.data.objects.remove(o, do_unlink=True)
             n += 1

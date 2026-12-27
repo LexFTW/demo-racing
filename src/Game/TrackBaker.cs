@@ -91,6 +91,8 @@ public static class TrackBaker
             var reference = scenery.GetNodeOrNull<Node3D>("Referencia") ?? new Node3D { Name = "Referencia" };
             if (reference.GetParent() == null) scenery.AddChild(reference);
             reference.AddChild(new MeshInstance3D { Name = "SueloPaddock", Mesh = paddock.Mesh, MaterialOverride = paddock.MaterialOverride });
+            if (paddock.GetParent().FindChild("Marina", true, false) is MeshInstance3D marina)
+                reference.AddChild(new MeshInstance3D { Name = "SueloPaddockPuerto", Mesh = marina.Mesh, Transform = marina.Transform, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#2a7f95") } });
         }
         host.AddChild(scenery);
         var doc = new GltfDocument();

@@ -15,7 +15,8 @@ ART = os.path.join(REPO, "assets/others/yvuiwcbjkczvamggskvt/teams")
 FONT = os.path.join(REPO, "assets/fonts/TitilliumWeb-Black.ttf")
 W, H, BADGE = 1024, 176, 288            # a row, and the width of its badge panel
 EXTRA = [("PADDOCK", "#15181b", "#ffffff"), ("MEDIA CENTRE", "#ffffff", "#15181b"), ("MEDICAL CENTRE", "#ffffff", "#0b8f4d"),
-         ("INTERVIEWS", "#e10600", "#ffffff"), ("IFEMA MADRID", "#ffffff", "#1a4794")]
+         ("INTERVIEWS", "#e10600", "#ffffff"), ("IFEMA MADRID", "#ffffff", "#1a4794"),
+         ("MELBOURNE WALK", "#0b4f8a", "#ffffff")]
 PANEL = {"mercedes": "#15181b", "racingbulls": "#ffffff"}   # white unless the badge needs a dark panel
 
 
@@ -50,7 +51,9 @@ def main():
     for k, (text, back, ink) in enumerate(EXTRA):
         y = (len(teams) + k) * H
         draw.rectangle((0, y, W, y + H - 1), fill=back)
-        draw.text((W / 2, y + H / 2), text, font=ImageFont.truetype(FONT, 128), fill=ink, anchor="mm")
+        size = 128
+        while (font := ImageFont.truetype(FONT, size)).getlength(text) > W - 100: size -= 4
+        draw.text((W / 2, y + H / 2), text, font=font, fill=ink, anchor="mm")
     out = os.path.join(REPO, "assets/props/paddock/team_signs.png")
     sheet.save(out)
     print(out, sheet.size, len(teams))
