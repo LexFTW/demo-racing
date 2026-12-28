@@ -589,6 +589,7 @@ public sealed partial class LocalGameApi
             else team.DriverIds.Add(d.DriverId);
         }
         team.Finances.DriverPayroll.Committed += salary - d.Salary;
+        d.AcademyTeamId = null;
         d.Salary = salary;
         d.ContractUntil = until;
         d.Leaving = false;

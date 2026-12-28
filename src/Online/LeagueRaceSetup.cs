@@ -34,7 +34,6 @@ public static class LeagueRaceSetup
         if (cars is not { Count: > 0 }) return null;
         var weights = CarDevelopment.EraWeights(track.SpeedKmh, era);
         var pace = CarDevelopment.GridPace(cars.Select(c => (c.CarId, (IReadOnlyDictionary<CarStat, double>)StatsOf(c), c.SimulatorLevel)).ToList(), weights, era);
-        foreach (var c in cars) pace[c.CarId] *= Eras.AcademyPace(Level(c, Facility.YouthAcademy), era);
         return pace;
     }
 

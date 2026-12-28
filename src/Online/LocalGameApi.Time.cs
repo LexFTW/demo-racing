@@ -226,7 +226,6 @@ public sealed partial class LocalGameApi
         {
             Drivers.UseLineup(lineup, TrainedOf(league.Id));
             var pace = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
-            foreach (var t in teams) foreach (int slot in new[] { 1, 2 }) pace[$"{t.TeamId}-{slot}"] *= Eras.AcademyPace(Level(t, Facility.YouthAcademy), era);
             Teams.CarOverride = pace;
             Teams.Traits = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", T: new CarTraits(Eras.MedicalNoise(Level(t, Facility.Medical), era), Eras.TyreWearFactor(Level(t, Facility.DataCentre), era)))))
                 .ToDictionary(x => x.Id, x => x.T);

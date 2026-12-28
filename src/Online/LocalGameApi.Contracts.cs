@@ -138,7 +138,7 @@ public sealed partial class LocalGameApi
             r.ClosesInSeconds = Math.Max(0, (long)(closes - now).TotalSeconds);
         }
         r.Mine = team.DriverIds.Select(id => ContractView(league, team, LeagueDriver(league.Id, id), appeal, window)).ToList();
-        var others = _s.Drivers.Where(d => d.LeagueId == league.Id && !team.DriverIds.Contains(d.DriverId) && d.RetiredSeason == 0 && !(window && d.Retiring));
+        var others = _s.Drivers.Where(d => d.LeagueId == league.Id && !team.DriverIds.Contains(d.DriverId) && OnMarket(d) && !(window && d.Retiring));
         // During the season only free agents are on the market; in the window, everyone.
         r.Market = others.Select(d => ContractView(league, team, d, appeal, window))
             .Where(c => window || c.Free)
@@ -167,6 +167,7 @@ public sealed partial class LocalGameApi
             return Done(Conflict<ContractsResponse>("Las ofertas a pilotos se hacen en la ventana de contratos, al acabar la temporada"));
         var d = _s.Drivers.FirstOrDefault(x => x.LeagueId == leagueId && x.DriverId == req.DriverId);
         if (d == null) return Done(NotFound<ContractsResponse>("Piloto"));
+        if (d.AcademyTeamId != null || d.LoanFrom != null) return Done(Conflict<ContractsResponse>($"{DriverName(d)} pertenece a la Academia de otro equipo"));
         if (d.Retiring || d.RetiredSeason > 0) return Done(Conflict<ContractsResponse>($"{DriverName(d)} se retira: no busca equipo"));
         var holder = TeamOfDriver(leagueId, d.DriverId);
         bool renewal = holder?.Id == team!.Id;
@@ -402,13 +403,15 @@ public sealed partial class LocalGameApi
                     ReleaseDriverId = release, Day = league.ProcessedDay, Season = league.SeasonNumber,
                 });
             }
-            foreach (var d in team.DriverIds.Select(id => LeagueDriver(league.Id, id)).Where(d => Expiring(league, d) && !d.Retiring && !Pending(d.DriverId)).ToList())
+            foreach (var d in team.DriverIds.Select(id => LeagueDriver(league.Id, id)).Where(d => Expiring(league, d) && !d.Retiring && d.LoanFrom == null && !Pending(d.DriverId)).ToList())
                 if (!_s.DriverOffers.Any(o => o.LeagueTeamId == team.Id && o.DriverId == d.DriverId && o.Season == league.SeasonNumber) // once: a no is a no
                     && (d.Overall >= 80 || Roll($"{league.Id}{league.SeasonNumber}{d.DriverId}keep") < 0.5))
                     Offer(d, 1.0);
             int free = 2 - Committed(league, team).Count - _s.DriverOffers.Count(o => o.LeagueTeamId == team.Id && o.Status == DriverOfferStatus.Pending);
+            // A seat for the best of its academy, if he is ready for it.
+            free -= CadetsOf(team).Count(d => d.Age >= Academy.DebutAge && Prospect(d) >= 82);
             if (free <= 0) continue;
-            var wanted = _s.Drivers.Where(d => d.LeagueId == league.Id && d.RetiredSeason == 0 && !d.Retiring && !team.DriverIds.Contains(d.DriverId) && !Pending(d.DriverId)
+            var wanted = _s.Drivers.Where(d => d.LeagueId == league.Id && OnMarket(d) && !d.Retiring && !team.DriverIds.Contains(d.DriverId) && !Pending(d.DriverId)
                     && (TeamOfDriver(league.Id, d.DriverId) == null || Expiring(league, d))
                     && !_s.DriverOffers.Any(o => o.LeagueTeamId == team.Id && o.DriverId == d.DriverId && o.Season == league.SeasonNumber))
                 .OrderByDescending(Prospect).ThenBy(d => Roll(team.Id + d.DriverId)).Take(3).ToList();

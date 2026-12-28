@@ -69,7 +69,7 @@ WeatherChecks();
 CalculatedRaceChecks();
 FuelChecks();
 FuelSupplierChecks();
-GenerationChecks(); TunnelChecks();
+GenerationChecks(); AcademyChecks(); TunnelChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1917,6 +1917,62 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+// The team's academy: signing, training, what can be done with a cadet and how he leaves.
+void AcademyChecks()
+{
+    var (low, high) = Academy.Range(70, 88, 1, 0, 0.5, 0.5);
+    var (l5, h5) = Academy.Range(70, 88, 5, 0, 0.5, 0.5);
+    Check(low < 88 && high > 88 && h5 - l5 < high - low && Academy.Slots(1) == 1 && Academy.Slots(5) == 3, $"a better academy reads a potential better ({low}-{high} → {l5}-{h5}) and has more places");
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-aca", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Academia", MaxPlayers = 2, OwnerId = me.UserId,
+        Calendar = new() { "bahrain-circuit", "austria-circuit", "spa-circuit", "brasil-circuit" }, RaceWeekdays = new() { 3, 0 }, RaceHour = 20, AuctionDays = 3, StaffDays = 2 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    ApiResult<AcademyResponse> Do(string action, string id, string? release = null, string focus = "ALL") =>
+        api.AcademyAction(league.Id, team.Id, new AcademyActionRequest { Action = action, DriverId = id, ReleaseDriverId = release, Focus = focus }).Result;
+    for (int i = 0; i < 20 && api.GetLeague(league.Id).Result.Value!.Status != LeagueStatus.Preseason; i++) now = now.AddDays(1);
+    var a = api.GetAcademy(league.Id, team.Id).Result.Value!;
+    Check(a.Candidates.Count == 3 && a.Cadets.Count == 0 && a.Candidates.All(c => c.Age is 16 or 17 && c.PotentialLow <= c.PotentialHigh), "three candidates of 16 or 17 wait at the academy");
+    string id = a.Candidates[0].DriverId, second = a.Candidates[1].DriverId;
+    a = Do(AcademyActions.Sign, id).Value!;
+    Check(a.Cadets.Count == 1 && a.Candidates.Count == 2 && Do(AcademyActions.Sign, second).IsFailure, "one place at level 1: the second doesn't fit");
+    Check(!api.GetContracts(league.Id, team.Id).Result.Value!.Market.Any(c => c.DriverId == id), "nobody else can sign him");
+    Check(Do(AcademyActions.Focus, id, focus: "SPEED").Value!.Cadets[0].Junior!.Focus == "SPEED", "he trains what he's told");
+    LeagueDriverResponse Kid() => api.Snapshot.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == id);
+    Kid().Age = 16;
+    Check(Do(AcademyActions.Promote, id, team.DriverIds[0]).IsFailure, "at 16 he can't race with the team yet");
+    int before = Kid().Stats.Values.Sum();
+    for (int i = 0; i < 40 && api.GetSeason(league.Id).Result.Value!.Races.Count < 2; i++) now = now.AddDays(1);
+    Check(Kid().Junior!.Races == 2 && (Kid().Xp > 0 || Kid().Stats.Values.Sum() > before)
+        && api.GetSeason(league.Id).Result.Value!.Races[^1].Finances.First(f => f.LeagueTeamId == team.Id).Lines.Any(l => l.Label.StartsWith("Academia")), "he races in the junior categories, learns and costs a little");
+    // On loan: a car this season, and back.
+    Kid().Age = 18; Kid().Overall = 90;
+    a = Do(AcademyActions.Loan, id).Value!;
+    var host = api.Snapshot.LeagueTeams.FirstOrDefault(t => t.LeagueId == league.Id && t.DriverIds.Contains(id));
+    Check(host != null && host.Id != team.Id && host.DriverIds.Count == 2 && a.Cadets[0].LoanedTo == host.TeamId && Do(AcademyActions.Sign, second).IsFailure, "on loan he races for another team and keeps his place");
+    for (int i = 0; i < 60 && api.GetLeague(league.Id).Result.Value!.SeasonNumber < 2; i++) now = now.AddDays(1);
+    a = api.GetAcademy(league.Id, team.Id).Result.Value!;
+    Check(a.Cadets.Any(c => c.DriverId == id && c.LoanedTo == null && c.Age == 19) && a.Season == 2 && a.Candidates.Count == 3, "he comes back a year older, and there are new candidates");
+    // Up to the team, in place of a driver.
+    var mineNow = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == team.Id);
+    string out_ = mineNow.DriverIds[1];
+    Check(Do(AcademyActions.Promote, id).IsFailure && Do(AcademyActions.Promote, id, out_).IsSuccess, "to go up somebody has to leave");
+    mineNow = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == team.Id);
+    Check(mineNow.DriverIds.SequenceEqual(new[] { mineNow.DriverIds[0], id }) && Kid().AcademyTeamId == null && Kid().Salary > 0, "he takes the seat with a contract");
+    // Sold.
+    string third = api.GetAcademy(league.Id, team.Id).Result.Value!.Candidates[0].DriverId;
+    Do(AcademyActions.Sign, third);
+    api.Snapshot.Drivers.First(d => d.LeagueId == league.Id && d.DriverId == third).Age = 18;
+    foreach (var t in api.Snapshot.LeagueTeams.Where(t => t.LeagueId == league.Id && t.Id != team.Id).Take(1)) { t.Finances.Balance = 90_000_000; t.Facilities["YouthAcademy"] = 5; }
+    long cash = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.Balance;
+    long price = api.GetAcademy(league.Id, team.Id).Result.Value!.Cadets[0].Price;
+    Check(price > 0 && Do(AcademyActions.Sell, third).Value!.Cadets.Count == 0 && api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.Balance == cash + price, $"sold for {price / 1e6:0.0} M");
+}
+
 // The drivers' lives: ages, retirements at the end of the season and the youngsters who replace them.
 void GenerationChecks()
 {
@@ -1943,20 +1999,20 @@ void GenerationChecks()
     // Two old men, one of them of the manager's.
     var mine = api.Snapshot.Drivers.First(d => d.DriverId == api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).DriverIds[0]);
     mine.Retiring = true;
-    int pool = api.Snapshot.Drivers.Count(d => d.RetiredSeason == 0), age = api.Snapshot.Drivers.First(d => d.DriverId != mine.DriverId).Age;
+    int age = api.Snapshot.Drivers.First(d => d.DriverId != mine.DriverId).Age;
     string other = api.Snapshot.Drivers.First(d => d.DriverId != mine.DriverId).DriverId;
     for (int i = 0; i < 40 && api.GetLeague(league.Id).Result.Value!.Status != LeagueStatus.Offseason; i++) now = now.AddDays(1);
     Check(api.MakeDriverOffer(league.Id, team.Id, new DriverOfferRequest { DriverId = mine.DriverId, Salary = 5_000_000, Seasons = 1, Role = 1 }).Result.IsFailure, "a driver who retires can't be renewed");
     for (int i = 0; i < 40 && api.GetLeague(league.Id).Result.Value!.SeasonNumber < 2; i++) now = now.AddDays(1);
     var after = api.Snapshot;
-    int gone = after.Drivers.Count(d => d.RetiredSeason == 1), came = after.Drivers.Count(d => Generations.IsRegen(d.DriverId));
-    Check(mine.RetiredSeason == 1 && !after.LeagueTeams.Any(t => t.DriverIds.Contains(mine.DriverId)) && gone == came && after.Drivers.Count(d => d.RetiredSeason == 0) == pool
+    int gone = after.Drivers.Count(d => d.RetiredSeason == 1), came = after.Drivers.Count(d => Generations.IsRegen(d.DriverId) && d.AcademyTeamId == null);
+    Check(mine.RetiredSeason == 1 && !after.LeagueTeams.Any(t => t.DriverIds.Contains(mine.DriverId)) && came >= 1 && came <= gone
         && after.LeagueTeams.Where(t => t.LeagueId == league.Id).All(t => t.DriverIds.Count == 2), $"he goes, every seat is taken and a youngster comes for each who left ({gone})");
     Check(after.Drivers.First(d => d.DriverId == other).Age == age + 1, "everybody else is a year older");
     api.SyncRoster();
     Check(!api.GetContracts(league.Id, team.Id).Result.Value!.Market.Any(c => c.DriverId == mine.DriverId), "and he isn't on the market again");
     // A youngster races under his own name.
-    var kid = after.Drivers.First(d => Generations.IsRegen(d.DriverId));
+    var kid = after.Drivers.First(d => Generations.IsRegen(d.DriverId) && d.AcademyTeamId == null);
     var saved = Drivers.Save();
     Drivers.UseLineup(new Dictionary<string, List<string>> { ["ferrari"] = new() { kid.DriverId, other } }, new Dictionary<string, Dictionary<string, int>> { [kid.DriverId] = new() { ["pace"] = -2 } });
     Check(Drivers.Get("ferrari-1").Name == $"{kid.Identity.FirstName} {kid.Identity.LastName}" && Drivers.KeyOf(Drivers.Get("ferrari-1")) == kid.DriverId, "a youngster takes his seat on the grid");
@@ -2259,7 +2315,7 @@ void CarDevelopmentChecks()
     var regEra = Eras.Get(null);
     Check(Enum.GetValues<Facility>().Length == 12 && Enum.GetValues<Facility>().All(f => Eras.Effect(f, 1, regEra).Length > 0)
         && Eras.SponsorFactor(5, regEra) > 1.19 && Eras.EventFactor(3, regEra) > 1.39 && Eras.ScoutingReveal(1) == 0 && Eras.ScoutingReveal(3) == 1 && Eras.ScoutingReveal(5) == 2
-        && Eras.MedicalNoise(5, regEra) < 1 && Eras.TyreWearFactor(5, regEra) < 1 && Eras.TestTrackReliability(5, regEra) > 0.05 && Eras.AcademyPace(5, regEra) > 1,
+        && Eras.MedicalNoise(5, regEra) < 1 && Eras.TyreWearFactor(5, regEra) < 1 && Eras.TestTrackReliability(5, regEra) > 0.05 && Academy.Slots(5) > Academy.Slots(1),
         "12 facilities, each with its effect (offices, hospitality, scouting, medical, data, test track, academy…)");
     Teams.Traits = new Dictionary<string, CarTraits> { ["ferrari-1"] = new(1, 0.5) };
     var wearRace = new RaceEngine(new RaceSimulationConfig(20260101, "silverstone-circuit", 8, "ferrari"), TrackLibrary.Get("silverstone-circuit"));

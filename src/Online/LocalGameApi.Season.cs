@@ -113,6 +113,7 @@ public sealed partial class LocalGameApi
                 SponsorRace(team, cars));
             // The fuel contract: the supplier pays, or the team pays it.
             if (SupplierOf(team) is { PerRace: not 0 } fuel) lines.Add(new RaceEconomy.Line($"Combustible · {fuel.Name}", fuel.PerRace));
+            if (AcademyCost(team) is > 0 and var school) lines.Add(new RaceEconomy.Line("Academia de pilotos", -school));
             long net = lines.Sum(l => l.Amount);
             team.Finances.Balance += net;
             finances.Add(new TeamRaceFinances
@@ -138,6 +139,7 @@ public sealed partial class LocalGameApi
         AnalyseRace(league, next, req.TrackId, classification);
         GrantTunnelHours(league);
         AwardExperience(league, classification);
+        RunAcademies(league, next);
         // Form eases back after every race; then the people in each team have their say about it.
         EaseForm(leagueId);
         PostRaceMessages(league, next, classification);

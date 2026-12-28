@@ -30,6 +30,9 @@ public sealed partial class LocalGameApi
         return list;
     }
 
+    /// <summary>Drivers a league keeps on the market, seats included.</summary>
+    private const int PoolSize = 34;
+
     /// <summary>What a team sees in a driver: his rating and, if he is young, part of what he may become.</summary>
     private static double Prospect(LeagueDriverResponse d) =>
         d.Overall + (AgeOf(d) <= 24 ? 0.25 * Math.Max(0, d.Potential - d.Overall) : 0) - (d.Retiring ? 3 : 0);
@@ -80,7 +83,14 @@ public sealed partial class LocalGameApi
             if (AgeAYear(league, d) is { } what) news[d.DriverId] = what;
 
         var arrived = new List<LeagueDriverResponse>();
-        foreach (var d in retired)
+        NewAcademyYear(league, news);
+        // As many come as are missing: those who leave the academies count too, and if there are too many for the
+        // seats, the ones nobody wants look for a career elsewhere.
+        int market = active.Except(retired).Count(OnMarket), missing = Math.Clamp(PoolSize - market, 0, retired.Count);
+        var seated = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).SelectMany(t => t.DriverIds).ToHashSet();
+        foreach (var d in active.Except(retired).Where(d => OnMarket(d) && !seated.Contains(d.DriverId) && d.Age >= 22).OrderBy(Prospect).Take(Math.Max(0, market - PoolSize - 2)))
+            d.RetiredSeason = league.SeasonNumber - 1;
+        foreach (var d in retired.OrderByDescending(d => d.Overall).Take(missing))
         {
             // The youngster takes after him in what he did best.
             string best = DriverStatKeys.OrderByDescending(k => d.Stats.GetValueOrDefault(k)).First();
@@ -119,7 +129,7 @@ public sealed partial class LocalGameApi
         foreach (string k in DriverStatKeys)
         {
             int value = d.Stats.GetValueOrDefault(k), potential = d.PotentialStats.GetValueOrDefault(k);
-            double change = Generations.YearChange(k, d.Age, value, potential, longevity, d.Salary > 0);
+            double change = Generations.YearChange(k, d.Age, value, potential, longevity, d.Salary > 0 || d.AcademyTeamId != null);
             // The fraction is a chance of one more point.
             int points = (int)Math.Truncate(change);
             if (Roll($"{league.Id}|{league.SeasonNumber}|{d.DriverId}|{k}|year") < Math.Abs(change - points)) points += Math.Sign(change);

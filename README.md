@@ -1210,6 +1210,17 @@ API: `POST /leagues/{id}/drivers/{driverId}/train`.
 - **Regen**: por cada retirado llega un joven de 17-18 años como agente libre. Todo él (nombre, país, habilidades y potencial) sale de su clave `regen-<semilla>-<habilidad heredada>`, así que servidor, móvil y carrera ven siempre al mismo sin enviar nada más. Destaca en lo mejor del que se fue. Cuatro de cada diez tienen un potencial de 79-84; un 5 %, de 92 o más. En el mercado se ve su potencial como una horquilla.
 - La IA valora parte del potencial de los menores de 25 al fichar.
 
+### Academia de pilotos
+
+`Academy` (src/Domain), `LocalGameApi.Academy` y Equipo › Academia. Cada equipo forma a sus juveniles; el nivel de la **Academia** de la sede da las plazas (1, 2 desde el nivel 3, 3 en el 5), los candidatos (3, 4 desde el 4), su calidad, lo fina que es la horquilla de potencial y la formación (+8 % por nivel). Ya no da ritmo directo a los titulares.
+
+- **Candidatos** (`EnsureCandidates`): cada temporada, de 16-17 años; ficharlos cuesta 800 K y 100 K por Gran Premio. Son jóvenes de `Generations` con algo menos de potencial (`Rough`), para que once academias no llenen la parrilla de estrellas.
+- **Curso** (`RunAcademies`, tras cada GP): corren en categorías inferiores (`JuniorPosition`: su media frente a lo normal a su edad, con mucha suerte), ganan experiencia y la gastan solos según lo que entrenan (completo, velocidad, cuerpo a cuerpo o cabeza).
+- **Desde los 18**: **subirlo** (contrato de esta temporada y dos más; con los dos asientos ocupados, alguien sale), **cederlo** a un equipo de la IA hasta final de temporada (gratis si es tan bueno como su peor piloto; si está verde, 300 K por punto de diferencia desde el tercero, hasta 12) o **venderlo** a la academia de un equipo de la IA con caja. A los **21** queda libre; se avisa a dos carreras del final.
+- Un cadete es un `LeagueDriverResponse` con `AcademyTeamId` (fuera del mercado) o `LoanFrom` (cedido). El mercado se mantiene en unos 34 pilotos: los regen cubren lo que falte, y si sobran, los libres que nadie quiere lo dejan.
+- La IA ficha a quien pueda llegar a 86, y sube a los suyos cuando le queda un asiento y son mejores que lo que hay libre.
+- API: `GET` y `POST /leagues/{id}/teams/{teamId}/academy` (`AcademyActionRequest`).
+
 ### El coche cambia con el desarrollo (`CarKits`)
 
 Como en Motorsport Manager, cada pieza tiene tres aspectos según su generación (`CarDevelopment.VisualTier`: Mk1-2 el coche de serie, Mk3-4 nivel 2, Mk5 en adelante nivel 3). Los niveles 2 y 3 son kits hechos en Blender con el propio coche (`tools/blender/make_car_hd.py`, que proyecta las piezas sobre su carrocería), en `assets/others/car/kits_hd/<Pieza>_<nivel>.glb`:
@@ -1258,7 +1269,7 @@ Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se 
   - Fábrica: unidades un 8 % más baratas por nivel y, a nivel 3, un tercer diseño a la vez.
   - **Oficinas:** los patrocinadores de cada carrera pagan un 5 % más por nivel.
   - **Hospitality:** el acto de patrocinador semanal paga un 20 % más por nivel.
-  - **Academia:** +0,08 % de ritmo de tus pilotos por nivel (formación).
+  - **Academia:** tus juveniles (ver «Academia de pilotos»).
   - **Ojeadores:** en las subastas ves una ronda por delante a nivel 3 y dos a nivel 5.
   - **Centro de rendimiento:** vueltas un 6 % más regulares por nivel (menos ruido en el ritmo).
   - **Centro de datos:** un 2 % menos de desgaste de neumáticos por nivel.

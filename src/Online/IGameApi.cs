@@ -106,6 +106,8 @@ public interface IGameApi
     Task<ApiResult<TeamMessageResponse>> ProposeRaise(string leagueId, string leagueTeamId, string messageId, RaiseProposalRequest req); // POST /league-teams/{id}/{teamId}/messages/{messageId}/raise
 
     // Driver contracts: the screen, and offers in the contract window (drivers choose every midnight).
+    Task<ApiResult<AcademyResponse>> GetAcademy(string leagueId, string leagueTeamId);                       // GET    /leagues/{id}/teams/{teamId}/academy
+    Task<ApiResult<AcademyResponse>> AcademyAction(string leagueId, string leagueTeamId, AcademyActionRequest req); // POST /leagues/{id}/teams/{teamId}/academy
     Task<ApiResult<ContractsResponse>> GetContracts(string leagueId, string leagueTeamId);                   // GET    /leagues/{id}/teams/{teamId}/contracts
     Task<ApiResult<ContractsResponse>> MakeDriverOffer(string leagueId, string leagueTeamId, DriverOfferRequest req); // POST /leagues/{id}/teams/{teamId}/contracts/offers
     Task<ApiResult<ContractsResponse>> WithdrawDriverOffer(string leagueId, string leagueTeamId, string offerId); // DELETE /leagues/{id}/teams/{teamId}/contracts/offers/{offerId}

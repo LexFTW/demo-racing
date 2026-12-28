@@ -135,7 +135,7 @@ public static class Eras
         Facility.Simulator => "tus pilotos ganan más experiencia en cada carrera",
         Facility.Factory => "abarata las unidades y, a nivel 3, permite un tercer diseño a la vez",
         Facility.Offices => "ofertas de patrocinio más ricas",
-        Facility.YouthAcademy => "forma a tus pilotos: más ritmo en carrera",
+        Facility.YouthAcademy => "forma a tus propios pilotos (Equipo › Academia): más plazas y mejores candidatos",
         Facility.Scouting => "descubre antes los datos de los pilotos en subasta",
         Facility.Medical => "forma física y concentración: vueltas más regulares",
         Facility.DataCentre => "telemetría de neumáticos y previsión del agua en pista: menos desgaste y ves venir la lluvia",
@@ -149,7 +149,7 @@ public static class Eras
         Facility.Simulator => $"+{(SimulatorXp(level, era) - 1) * 100:0} % de experiencia",
         Facility.Factory => $"unidades −{(1 - UnitCostFactor(level, era)) * 100:0} %, {MaxProjects(level)} diseños a la vez",
         Facility.Offices => $"ofertas de patrocinio +{(SponsorFactor(level, era) - 1) * 100:0} %",
-        Facility.YouthAcademy => $"+{(AcademyPace(level, era) - 1) * 100:0.00} % de ritmo",
+        Facility.YouthAcademy => $"{Academy.Slots(level)} plaza{(Academy.Slots(level) > 1 ? "s" : "")}, {Academy.Candidates(level)} candidatos, formación +{(Academy.Training(level) - 1) * 100:0} %",
         Facility.Scouting => ScoutingReveal(level) == 0 ? "sin ventaja en las subastas" : $"ve {ScoutingReveal(level)} ronda{(ScoutingReveal(level) > 1 ? "s" : "")} por delante en las subastas",
         Facility.Medical => $"−{(1 - MedicalNoise(level, era)) * 100:0} % de irregularidad",
         Facility.DataCentre => $"−{(1 - TyreWearFactor(level, era)) * 100:0} % de desgaste de neumáticos, {(ForecastLaps(level) == 0 ? "sin previsión del agua en pista" : $"previsión del agua en pista a {ForecastLaps(level)} vueltas")}{(level >= 4 ? " con la lluvia" : "")}{(level >= 5 ? ", exacta" : "")}",
@@ -192,8 +192,6 @@ public static class Eras
     public static double SponsorFactor(int level, Era era) => 1 + 0.05 * Steps(level, era, Facility.Offices);
     /// <summary>Hospitality: the weekly sponsor event pays +20 % per level above 1.</summary>
     public static double EventFactor(int level, Era era) => 1 + 0.2 * Steps(level, era, Facility.Hospitality);
-    /// <summary>Youth academy: the team's drivers +0.08 % pace per level above 1.</summary>
-    public static double AcademyPace(int level, Era era) => 1 + 0.0008 * Steps(level, era, Facility.YouthAcademy);
     /// <summary>Scouting: auction rounds seen ahead (one at level 3, two at level 5).</summary>
     public static int ScoutingReveal(int level) => (level - StartLevel) / 2;
     /// <summary>Medical and performance centre: lap-to-lap noise −6 % per level above 1.</summary>

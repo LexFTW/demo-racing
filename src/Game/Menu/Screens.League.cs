@@ -15,7 +15,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen : MenuScreen
 {
-    public enum Page { Report, Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket, Board }
+    public enum Page { Report, Preseason, Summary, Messages, Calendar, Cars, Personal, Standings, Market, Auctions, Finances, Factory, Facilities, Rules, Drivers, Sponsors, Livery, DriverMarket, Board, Academy }
 
     /// <summary>
     /// The six sections of the bottom bar, each with its pages (the first one opens by default). The driver
@@ -25,7 +25,7 @@ public partial class LeagueScreen : MenuScreen
     {
         ("Paddock", "home", new[] { Page.Summary, Page.Messages, Page.Report, Page.Preseason }),
         ("Coche", "car", new[] { Page.Cars, Page.Factory, Page.Livery }),
-        ("Equipo", "users", new[] { Page.Drivers, Page.Personal }),
+        ("Equipo", "users", new[] { Page.Drivers, Page.Academy, Page.Personal }),
         ("Mercado", "market", new[] { Page.DriverMarket, Page.Market }),
         ("Campeonato", "trophy", new[] { Page.Calendar, Page.Standings, Page.Rules }),
         ("Sede", "factory", new[] { Page.Facilities, Page.Sponsors, Page.Finances, Page.Board }),
@@ -37,6 +37,7 @@ public partial class LeagueScreen : MenuScreen
         Page.Factory => "Fábrica",
         Page.Drivers => "Pilotos",
         Page.Personal => "Personal",
+        Page.Academy => "Academia",
         Page.Market => "Personal",
         Page.DriverMarket => "Pilotos",
         Page.Auctions => "Subastas",
@@ -162,6 +163,7 @@ public partial class LeagueScreen : MenuScreen
     {
         if (_page == Page.Sponsors) await LoadSponsors();
         if (_page == Page.DriverMarket) await LoadMarket();
+        if (_page == Page.Academy) await LoadAcademy();
         if (_page == Page.Report) await LoadReport();
         if (AuctionPhase) await LoadAuctions();
     }
@@ -172,7 +174,7 @@ public partial class LeagueScreen : MenuScreen
     {
         if (_league == null) { await Refresh(); return; }
         bool fresh = Fresh;
-        if (_page is Page.Sponsors or Page.DriverMarket or Page.Report) await LoadPageData();
+        if (_page is Page.Sponsors or Page.DriverMarket or Page.Academy or Page.Report) await LoadPageData();
         Build();
         if (!fresh) await Refresh();
     }
@@ -339,6 +341,7 @@ public partial class LeagueScreen : MenuScreen
             case Page.Facilities: break;
             case Page.Rules: BuildRules(); break;
             case Page.Personal: BuildPersonal(); break;
+            case Page.Academy: BuildAcademy(); break;
             case Page.Market: BuildMarket(); break;
             case Page.DriverMarket: BuildDriverMarket(); break;
             case Page.Finances: BuildFinances(); break;

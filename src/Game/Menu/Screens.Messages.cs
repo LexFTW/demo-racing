@@ -32,6 +32,7 @@ public partial class LeagueScreen
     private static (string Label, Page Page)? LinkOf(TeamMessageResponse m) => m.Link switch
     {
         "cars" => ("IR A COCHES", Page.Cars),
+        "academy" => ("IR A LA ACADEMIA", Page.Academy),
         "drivers" => ("VER MIS PILOTOS", Page.Drivers),
         "facilities" => ("IR A LA SEDE", Page.Facilities),
         "sponsors" => ("IR A PATROCINADORES", Page.Sponsors),

@@ -365,6 +365,10 @@ app.MapPost("/league-teams/{id}/{teamId}/messages/{messageId}/raise", (HttpConte
 
 // ---------- Driver contracts ----------
 
+app.MapGet("/leagues/{id}/teams/{teamId}/academy", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.GetAcademy(id, teamId))));
+app.MapPost("/leagues/{id}/teams/{teamId}/academy", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.AcademyAction(id, teamId, await Body<AcademyActionRequest>(ctx)))));
 app.MapGet("/leagues/{id}/teams/{teamId}/contracts", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.GetContracts(id, teamId))));
 app.MapPost("/leagues/{id}/teams/{teamId}/contracts/offers", (HttpContext ctx, string id, string teamId) =>

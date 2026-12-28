@@ -203,6 +203,9 @@ public sealed class LeagueTeamResponse
     public string? AssignedPlayerId { get; set; }
     /// <summary>Facility → level (1..5); missing = 1.</summary>
     public Dictionary<string, int> Facilities { get; set; } = new();
+    /// <summary>The academy's candidates of <see cref="AcademySeason"/> (driver keys).</summary>
+    public List<string> AcademyCandidates { get; set; } = new();
+    public int AcademySeason { get; set; }
     /// <summary>Facility works in progress, or null.</summary>
     public FacilityWorks? Works { get; set; }
     /// <summary>Spent this season on designs, repairs and transition work (what the budget cap limits).</summary>
@@ -417,6 +420,69 @@ public sealed class DriverIdentity
     public string DateOfBirth { get; set; } = "";
 }
 
+/// <summary>A youngster in an academy: what he works on and his season in the junior categories.</summary>
+public sealed class JuniorRecord
+{
+    /// <summary><see cref="DemoRacing.Domain.Academy.Focuses"/>: ALL, SPEED, RACING or HEAD.</summary>
+    public string Focus { get; set; } = "ALL";
+    /// <summary>The season he joined.</summary>
+    public int Since { get; set; }
+    public int Races { get; set; }
+    public int Points { get; set; }
+    public int Wins { get; set; }
+    public int Podiums { get; set; }
+    /// <summary>Where he finished the last race (0 = none yet).</summary>
+    public int Last { get; set; }
+}
+
+public static class AcademyActions
+{
+    public const string Sign = "SIGN", Focus = "FOCUS", Promote = "PROMOTE", Loan = "LOAN", Sell = "SELL", Release = "RELEASE";
+}
+
+public sealed class AcademyActionRequest
+{
+    public string Action { get; set; } = "";
+    public string DriverId { get; set; } = "";
+    public string Focus { get; set; } = "ALL";
+    /// <summary>Promote with both seats taken: who leaves.</summary>
+    public string? ReleaseDriverId { get; set; }
+}
+
+/// <summary>A cadet, or a candidate, as his team sees him: his potential is only a range.</summary>
+public sealed class CadetView
+{
+    public string DriverId { get; set; } = "";
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public string Country { get; set; } = "";
+    public int Age { get; set; }
+    public int Overall { get; set; }
+    public int PotentialLow { get; set; }
+    public int PotentialHigh { get; set; }
+    public Dictionary<string, int> Stats { get; set; } = new();
+    public JuniorRecord? Junior { get; set; }
+    /// <summary>Team (id) he is on loan to.</summary>
+    public string? LoanedTo { get; set; }
+    /// <summary>Team that would buy him now and what it pays; team that would take him on loan (null = nobody).</summary>
+    public string? Buyer { get; set; }
+    public long Price { get; set; }
+    public string? LoanTo { get; set; }
+    /// <summary>What it asks for the seat (0 = nothing).</summary>
+    public long LoanFee { get; set; }
+}
+
+/// <summary>GET/POST /leagues/{id}/teams/{teamId}/academy</summary>
+public sealed class AcademyResponse
+{
+    public int Level { get; set; }
+    public int Slots { get; set; }
+    public int Season { get; set; }
+    public long Balance { get; set; }
+    public List<CadetView> Cadets { get; set; } = new();
+    public List<CadetView> Candidates { get; set; } = new();
+}
+
 public sealed class LeagueDriverResponse
 {
     public string Id { get; set; } = "";
@@ -439,6 +505,12 @@ public sealed class LeagueDriverResponse
     public bool Retiring { get; set; }
     /// <summary>The last season he raced (0 = still active). Retired drivers stay for the records.</summary>
     public int RetiredSeason { get; set; }
+    /// <summary>The league team whose academy he is in (null = none): he isn't on the market.</summary>
+    public string? AcademyTeamId { get; set; }
+    /// <summary>The league team that has lent him this season: he goes back to its academy.</summary>
+    public string? LoanFrom { get; set; }
+    /// <summary>His time in an academy (null if he has never been in one).</summary>
+    public JuniorRecord? Junior { get; set; }
     /// <summary>Learning rate in % (100 = normal), set by age and the driver.</summary>
     public int XpRate { get; set; }
     /// <summary>Improvement points earned and not yet spent.</summary>

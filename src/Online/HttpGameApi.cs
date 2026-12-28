@@ -162,6 +162,10 @@ public sealed class HttpGameApi : IGameApi
         Send<TeamMessageResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages/{E(messageId)}/answer", req);
     public Task<ApiResult<TeamMessageResponse>> ProposeRaise(string leagueId, string leagueTeamId, string messageId, RaiseProposalRequest req) =>
         Send<TeamMessageResponse>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/messages/{E(messageId)}/raise", req);
+    public Task<ApiResult<AcademyResponse>> GetAcademy(string leagueId, string leagueTeamId) =>
+        Send<AcademyResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/academy");
+    public Task<ApiResult<AcademyResponse>> AcademyAction(string leagueId, string leagueTeamId, AcademyActionRequest req) =>
+        Send<AcademyResponse>(HttpMethod.Post, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/academy", req);
     public Task<ApiResult<ContractsResponse>> GetContracts(string leagueId, string leagueTeamId) =>
         Send<ContractsResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/contracts");
     public Task<ApiResult<ContractsResponse>> MakeDriverOffer(string leagueId, string leagueTeamId, DriverOfferRequest req) =>

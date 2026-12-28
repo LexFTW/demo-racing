@@ -37,7 +37,7 @@ public sealed partial class LocalGameApi
     private IEnumerable<LeagueDriverResponse> FreeAgents(string leagueId)
     {
         var seated = _s.LeagueTeams.Where(t => t.LeagueId == leagueId).SelectMany(t => t.DriverIds).ToHashSet();
-        return _s.Drivers.Where(d => d.LeagueId == leagueId && d.RetiredSeason == 0 && !seated.Contains(d.DriverId));
+        return _s.Drivers.Where(d => d.LeagueId == leagueId && OnMarket(d) && !seated.Contains(d.DriverId));
     }
 
     /// <summary>What a computer-run team wants for one of its drivers: more for its better one.</summary>
@@ -48,6 +48,7 @@ public sealed partial class LocalGameApi
     }
 
     private string? Locked(LeagueDriverResponse d, int round) =>
+        d.LoanFrom != null ? "Está cedido: vuelve con su equipo al acabar la temporada" :
         d.MovedAtRound == round ? "Acaba de cambiar de equipo: no puede volver a moverse hasta la próxima carrera" : null;
 
     /// <summary>Offers made before the last race lapse.</summary>
@@ -124,6 +125,7 @@ public sealed partial class LocalGameApi
         d.Salary = 0;
         ClearContract(d);
         team.DriverIds.Remove(driverId);
+        BackFromLoan(d);
     }
 
     private static void ClearContract(LeagueDriverResponse d)
@@ -142,6 +144,7 @@ public sealed partial class LocalGameApi
         ClearContract(d);
         int seat = team.DriverIds.IndexOf(driverId);
         team.DriverIds.RemoveAt(seat);
+        BackFromLoan(d);
     }
 
     /// <summary>Seats a driver where another left (same car), or in the free seat.</summary>
@@ -297,7 +300,7 @@ public sealed partial class LocalGameApi
         if (!MarketOpen(league)) return false;
         bool any = false;
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && (only == null || t == only)))
-            while (team.DriverIds.Count < 2 && FreeAgents(league.Id).OrderByDescending(Prospect).FirstOrDefault() is { } d)
+            while (team.DriverIds.Count < 2 && FreeAgents(league.Id).Concat(IsAiTeam(team) ? CadetsOf(team).Where(c => c.Age >= Academy.DebutAge) : Array.Empty<LeagueDriverResponse>()).OrderByDescending(Prospect).FirstOrDefault() is { } d)
             {
                 Seat(team, d.DriverId);
                 d.MovedAtRound = RacesOf(league.Id).Count;
