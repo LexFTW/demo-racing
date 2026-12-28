@@ -67,6 +67,9 @@ void fragment() {
     private float _yawOffset;
     private float _pitch;
     private double _coolDownDistance;
+    private CarContactFx _contact = null!;
+    /// <summary>How hard this car was hit since last asked (0 = not hit), for the camera.</summary>
+    public float TakeImpact() => _contact.TakeImpact();
     private bool _placed;
 
     public CarView(Node3D parent, TrackLayout layout, Driver driver, Team team, IReadOnlyDictionary<CarPartType, int>? parts = null)
@@ -90,6 +93,7 @@ void fragment() {
         }
         Root.Name = driver.Id;
         parent.AddChild(Root);
+        _contact = new CarContactFx(Root);
         // Engine: a 3D loop on the car, pitched by speed (GameAudio.EnginePitch).
         if (GameAudio.Load("engine_loop", true) is { } engine)
         {
@@ -498,7 +502,8 @@ void fragment() {
         _lastPosition = pos;
 
         Root.Position = pos + Vector3.Up * _jacks;
-        Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset, 0);
+        _contact.Update(curr, TrackLayout.SideOf(heading), new Vector3((float)Math.Cos(heading), 0, (float)Math.Sin(heading)), forwardVelocity, frameSimSeconds, delta);
+        Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset + _contact.Yaw, _contact.Roll);
         // On banking, roll the car with the road surface.
         float bankGrade = _layout.BankGradientAt(progress, _lateral);
         if (bankGrade != 0)
@@ -582,17 +587,17 @@ void fragment() {
     {
         if (_wheels.Count < 4) return;
         bool lockUp = mistake == MistakeKind.LockUp;
-        bool sliding = mistake is MistakeKind.RunWide or MistakeKind.OffTrack;
+        bool sliding = mistake is MistakeKind.RunWide or MistakeKind.OffTrack or MistakeKind.Spin;
         bool moving = travelled > 0.0005f && travelled < 5f;
 
         // Smoke from the front axle (dust when off the track).
-        if ((lockUp || mistake == MistakeKind.OffTrack) && moving)
+        if ((lockUp || mistake is MistakeKind.OffTrack or MistakeKind.Spin) && moving)
         {
             _smoke ??= CreateSmoke();
             var front = _wheels.Where(w => w.Name.ToString().StartsWith("F")).ToList();
             var at = front.Count > 0 ? front.Aggregate(Vector3.Zero, (a, w) => a + w.GlobalPosition) / front.Count : Root.GlobalPosition;
             _smoke.GlobalPosition = at - Vector3.Up * _wheelRadius * 0.6f;
-            _smoke.Color = lockUp ? new Color(0.92f, 0.92f, 0.92f) : new Color(0.62f, 0.55f, 0.42f);
+            _smoke.Color = lockUp || mistake == MistakeKind.Spin ? new Color(0.92f, 0.92f, 0.92f) : new Color(0.62f, 0.55f, 0.42f);
             _smoke.Emitting = true;
         }
         else if (_smoke != null) _smoke.Emitting = false;

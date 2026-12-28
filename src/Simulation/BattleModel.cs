@@ -40,6 +40,8 @@ public static class BattleModel
         MistakeKind.LockUp => (1.4, 0.72, 0.015),
         MistakeKind.RunWide => (2.0, 0.72, 0.004),
         MistakeKind.OffTrack => (2.8, 0.55, 0.006),
+        // Round and back on its way: about three seconds lost, and flat-spotted tyres.
+        MistakeKind.Spin => (5.0, 0.35, 0.03),
         _ => (0, 1, 0),
     };
 
@@ -56,7 +58,7 @@ public static class BattleModel
 
     public static double PaceFactor(RaceCarState car)
     {
-        if (car.Mistake == MistakeKind.None) return 1;
+        if (car.Mistake == MistakeKind.None) return car.ContactTime > 0 ? IncidentModel.RubPace : 1;
         var (seconds, pace, _) = Effect(car.Mistake);
         // Ease in and out (a car doesn't lose half its speed in a tenth of a second, and the cars behind
         // need to be able to react): full loss in the middle of the mistake.
@@ -78,6 +80,7 @@ public static class BattleModel
         {
             var car = byPosition[i];
             if (car.MistakeCooldown > 0) car.MistakeCooldown -= dt;
+            if (car.ContactTime > 0) car.ContactTime -= dt;
             if (car.Mistake != MistakeKind.None)
             {
                 car.MistakeTime -= dt;

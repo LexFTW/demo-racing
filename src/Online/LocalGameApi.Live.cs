@@ -300,7 +300,7 @@ public sealed partial class LocalGameApi
                 | (c.Status == CarStatus.Finished ? LiveCarFlags.Finished : 0) | (c.OffTrack ? LiveCarFlags.OffTrack : 0) | (c.Limping ? LiveCarFlags.Limping : 0)
                 | (c.BlueFlag ? LiveCarFlags.BlueFlag : 0) | (c.OvertakeActive ? LiveCarFlags.Overtake : 0) | (c.Passing ? LiveCarFlags.Passing : 0)
                 | (c.Defending ? LiveCarFlags.Defending : 0) | (c.Eliminated ? LiveCarFlags.Eliminated : 0) | (c.PitRequested ? LiveCarFlags.PitRequested : 0);
-            f.Cars.Add(new[] { c.Position, c.Lap, c.Progress, c.Lateral, c.Speed, c.GapToLeader, c.GapToCarAhead, (double)flags, (double)c.Mistake });
+            f.Cars.Add(new[] { c.Position, c.Lap, c.Progress, c.Lateral, c.Speed, c.GapToLeader, c.GapToCarAhead, (double)flags, (double)c.Mistake, c.Contacts, c.ContactForce });
         }
         if (full)
         {

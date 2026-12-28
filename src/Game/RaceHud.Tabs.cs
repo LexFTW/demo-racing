@@ -310,7 +310,7 @@ public partial class RaceHud
 
     private static string MistakeName(MistakeKind m) => m switch
     {
-        MistakeKind.LockUp => "BLOQUEO", MistakeKind.RunWide => "SE ABRE", MistakeKind.OffTrack => "FUERA", _ => "",
+        MistakeKind.LockUp => "BLOQUEO", MistakeKind.RunWide => "SE ABRE", MistakeKind.OffTrack => "FUERA", MistakeKind.Spin => "TROMPO", _ => "",
     };
 
     /// <summary>Called from FillCard: tab strip state and the page being shown.</summary>

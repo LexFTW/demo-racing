@@ -180,6 +180,18 @@ def lockup():
     save("lockup", fade(x, 0.0, 0.2), 0.8)
 
 
+def impact():
+    # Two cars touching: a dull thump, the crack of carbon fibre and a rattle of bits.
+    sec = 0.7
+    t = t_axis(sec)
+    thump = np.sin(2 * np.pi * np.cumsum(95 * np.exp(-t * 9) + 45) / SR) * np.exp(-t * 14)
+    noise = rng.standard_normal(len(t))
+    crack = bandpass(noise, 1200, 5200) * np.exp(-t * 38)
+    rattle = bandpass(rng.standard_normal(len(t)), 2200, 7000) * (rng.random(len(t)) > 0.985) * np.exp(-t * 7)
+    x = thump + 1.1 * crack / np.max(np.abs(crack)) + 0.5 * rattle / (np.max(np.abs(rattle)) + 1e-9)
+    save("impact", fade(x, 0.0, 0.1), 0.9)
+
+
 def light_beep():
     t = t_axis(0.18)
     x = np.sin(2 * np.pi * 880 * t) * np.exp(-t * 8)
@@ -193,4 +205,5 @@ crowd_loop()
 crowd_cheer()
 pa_announcement()
 lockup()
+impact()
 light_beep()

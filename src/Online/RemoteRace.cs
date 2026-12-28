@@ -173,6 +173,8 @@ public sealed class RemoteRace : IRaceSession
             c.Eliminated = flags.HasFlag(LiveCarFlags.Eliminated);
             c.PitRequested = flags.HasFlag(LiveCarFlags.PitRequested);
             c.Mistake = (MistakeKind)(int)vb[8];
+            // (A server from before contacts sends nine values.)
+            if (vb.Length > 10) { c.Contacts = (int)vb[9]; c.ContactForce = vb[10]; }
             cars.Add(c);
         }
         var d = b.Data;

@@ -956,7 +956,7 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
         maxCar = Math.Max(maxCar, e.LastSnapshot!.Cars.Max(c => c.Mistakes));
     }
     double perRace = (double)total / races;
-    Check(perRace >= 2 && perRace <= 17 && maxCar <= 6 && seen.Count == 3 && attackerErrors > 0 && defenderErrors > 0,
+    Check(perRace >= 2 && perRace <= 17 && maxCar <= 6 && seen.Count >= 3 && attackerErrors > 0 && defenderErrors > 0,
         $"battle mistakes (and opening-lap spins): {perRace:0.0} per 30-lap race (max {maxCar} for one car), kinds {string.Join("/", seen)}, attackers {attackerErrors} / defenders {defenderErrors}");
 }
 
@@ -1265,6 +1265,40 @@ foreach (var id in new[] { "barcelona-circuit", "bahrain-circuit", "madring-circ
     bool other = snap.Leagues.Any(l => l.Id == kept.Id) && snap.LeagueTeams.Any(t => t.LeagueId == kept.Id) && snap.Drivers.Any(d => d.LeagueId == kept.Id);
     Check(deleted && clean && other && api.GetLeague(gone.Id).Result.IsFailure && api.DeleteLeague(gone.Id).Result.IsFailure,
         "an offline league is deleted with everything in it (the other league stays)");
+}
+
+{
+    // Collisions: cars are solid (two of them never share a piece of road), and they only hit each other when their
+    // bodywork meets. Most contacts are wheels rubbing.
+    int races = 0, shared = 0, apart = 0, rubs = 0, hard = 0;
+    foreach (var id in TrackLibrary.All.Keys)
+    {
+        var def = TrackLibrary.Get(id);
+        var e = new RaceEngine(new RaceSimulationConfig(77 + (uint)races, id, 20, "ferrari"), def);
+        e.Start();
+        races++;
+        var seen = new Dictionary<string, int>();
+        for (int g = 0; g < 60000 && !e.IsFinished; g++)
+        {
+            e.Tick();
+            var cars = e.LastSnapshot!.Cars.Where(c => !c.Retired && !c.PitLane && !c.OffTrack && c.Status == CarStatus.Racing).OrderByDescending(RaceMath.RaceDistance).ToList();
+            var hit = cars.Where(c => c.Contacts > seen.GetValueOrDefault(c.CarId)).ToList();
+            for (int i = 0; i + 1 < cars.Count; i++)
+                if ((RaceMath.RaceDistance(cars[i]) - RaceMath.RaceDistance(cars[i + 1])) * def.Length < 18 && Math.Abs(cars[i].Lateral - cars[i + 1].Lateral) < 10.5) shared++;
+            foreach (var c in hit)
+            {
+                seen[c.CarId] = c.Contacts;
+                if (Math.Abs(c.ContactForce) < 0.4) rubs++; else hard++;
+                // (Two cars that have just hit each other are still within a car's length, whatever the shove.)
+                if (!hit.Any(o => o != c && Math.Abs(o.Lateral - c.Lateral) < 18 && Math.Abs(RaceMath.RaceDistance(o) - RaceMath.RaceDistance(c)) % 1 * def.Length < 45)) apart++;
+            }
+        }
+    }
+    Check(shared == 0, $"cars are solid: no two of them on the same piece of road in {races} races");
+    // (A car that crashes out in the same instant is no longer in the list with the one it hit.)
+    Check(apart <= hard, $"contacts happen between cars that meet on the road ({apart} without the other car beside it, {rubs + hard} in all)");
+    Check(rubs / 2.0 / races is > 2 and < 14 && hard / 2.0 / races is > 0.7 and < 6 && rubs > hard,
+        $"contacts a race: {rubs / 2.0 / races:0.0} wheels rubbing, {hard / 2.0 / races:0.0} harder ones");
 }
 
 {
