@@ -201,7 +201,7 @@ Los circuitos horneados **no se rehacen**: llevan las plantas del kit y, al carg
 - **Lo que crece solo** (`Wilds.cs`): al cargar un circuito horneado, un mapa de casillas de una unidad marca lo ocupado (pista, edificios, caminos, paddock, agua) y en lo libre se siembran hierba alta, flores, helechos, arbustos, troncos, rocas y más árboles, de las mismas especies que ya tiene el circuito; en el desierto, acacias, palmeras, agaves y buganvillas. Es siempre igual para cada circuito. Con gráficos en BAJA hay menos sotobosque. Modelos `wild_*` y `desert_*`.
 - **Suelo a manchas:** `Greenery.PaintGround` pinta tonos de hierba o arena en los vértices del terreno.
 - **Lejos:** los árboles pasan a la versión ligera a 42 unidades; arbustos y hierba dejan de dibujarse a 170 y 95.
-- **Color:** un único shader da a cada planta su tono según su posición y un balanceo suave. `Greenery.Recolour` cambia el turquesa de las rocas y el verde grisáceo del suelo de los kits.
+- **Color:** un único shader da a cada planta su tono según su posición y un balanceo suave. `Greenery.Recolour` cambia el turquesa de las rocas, el verde grisáceo del suelo y la arena casi blanca de los kits.
 
 ## Público, mecánicos y comisarios (v29)
 

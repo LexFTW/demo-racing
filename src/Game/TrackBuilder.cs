@@ -236,7 +236,7 @@ public static partial class TrackBuilder
         AddTvCrews(root, layout, baked, structures, marshals);
         WeldPitBuilding(baked, layout);
         var wilds = Wilds.Build(root, layout, baked, structures.Select(o => (o.Position, o.Size)).ToList());
-        root.AddChild(Reinstance(baked));
+        root.AddChild(Reinstance(baked, layout.Def.Biome == TrackBiome.Desert));
         root.AddChild(wilds);
     }
 
@@ -514,7 +514,7 @@ public static partial class TrackBuilder
     /// guardrail bays) are gathered into multimeshes in chunks of nearby instances, so the draw calls stay those
     /// of the generated circuit.
     /// </summary>
-    private static Node3D Reinstance(Node3D baked)
+    private static Node3D Reinstance(Node3D baked, bool desert = false)
     {
         var meshes = new List<MeshInstance3D>();
         void Walk(Node n, Transform3D parent)
@@ -533,7 +533,7 @@ public static partial class TrackBuilder
             var plant = Greenery.For(group.Key);
             if (plant == null)
             {
-                Greenery.Recolour(group.Key);
+                Greenery.Recolour(group.Key, desert);
                 foreach (var mi in list)
                     if (((string)mi.Name).StartsWith("Ground") || ((string)mi.Name).StartsWith("Embankments")) Greenery.PaintGround(mi);
             }

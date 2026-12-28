@@ -92,7 +92,7 @@ public static class Greenery
             if (material is StandardMaterial3D { AlbedoTexture: null } m && (grass || m.ResourceName.StartsWith("sand")))
             {
                 var c = m.AlbedoColor;
-                var (plain, deep, dry) = grass ? (c, new Color("#688c49"), new Color("#a8a55c")) : (c, c.Lerp(new Color("#c08a55"), 0.45f), c.Lerp(new Color("#fff6e0"), 0.6f));
+                var (plain, deep, dry) = grass ? (c, new Color("#688c49"), new Color("#a8a55c")) : (c, new Color("#9a7149"), new Color("#c4a87c"));
                 var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
                 var colours = new Color[points.Length];
                 for (int k = 0; k < points.Length; k++)
@@ -128,12 +128,13 @@ public static class Greenery
     }
 
     /// <summary>The kits' turquoise grass (on rocks and clods) and grey-green ground, in the plants' greens.</summary>
-    public static void Recolour(Mesh mesh)
+    public static void Recolour(Mesh mesh, bool desert)
     {
         for (int s = 0; s < mesh.GetSurfaceCount(); s++)
             if (mesh.SurfaceGetMaterial(s) is StandardMaterial3D { AlbedoTexture: null } m)
             {
-                if (Is(m.AlbedoColor, 0.452f, 0.930f, 0.866f)) m.AlbedoColor = new Color("#7f9a4a");
+                if (Is(m.AlbedoColor, 0.452f, 0.930f, 0.866f)) m.AlbedoColor = new Color(desert ? "#a98459" : "#7f9a4a");
+                else if (m.ResourceName.StartsWith("sand")) m.AlbedoColor = new Color(desert ? "#b08e64" : "#bfae88");   // (the kits' is almost white in the sun)
                 else if (Is(m.AlbedoColor, 0.586f, 0.774f, 0.688f)) m.AlbedoColor = new Color("#789a57");
             }
     }
