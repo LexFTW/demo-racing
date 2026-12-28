@@ -1201,6 +1201,15 @@ que gasta un punto en +1, hasta su potencial (los jóvenes tienen más margen: `
 habilidad). Los equipos de la IA gastan sus puntos al momento (`AiPick`: ritmo, frenada y pilotaje primero).
 API: `POST /leagues/{id}/drivers/{driverId}/train`.
 
+### Edad, retiro y nuevas generaciones
+
+`Generations` (src/Domain) y `LocalGameApi.Generations`: los pilotos cumplen un año por temporada (los reales empiezan con su edad de verdad, por la fecha de nacimiento de `drivers.json`; la primera temporada es 2026).
+
+- **Al empezar cada temporada** (`TurnOfTheYear`): hasta los 28 avanzan parte del camino a su potencial (un 22 % con 19 o menos, un 8 % a los 28), luego se mantienen y desde los 33-36, según cada uno, bajan: primero ritmo y salidas, lo último la regularidad y los neumáticos. Lo que quitan los años baja también el potencial. Se guarda como puntos entrenados (`Trained`, que puede ser negativo). También cambia su `XpRate`.
+- **Retiro** (`RetireChance`, `AnnounceRetirements`): a mitad de temporada anuncian si es la última. Desde los 35 (un 8 %) y cada vez más; mucho menos si va entre los cinco primeros, más si no tiene asiento o ya no rinde, la mitad en la primera temporada de la liga. Sin asiento pueden dejarlo desde los 30. Corren hasta el final y no se pueden renovar. Quedan en `Drivers` con `RetiredSeason` para los históricos.
+- **Regen**: por cada retirado llega un joven de 17-18 años como agente libre. Todo él (nombre, país, habilidades y potencial) sale de su clave `regen-<semilla>-<habilidad heredada>`, así que servidor, móvil y carrera ven siempre al mismo sin enviar nada más. Destaca en lo mejor del que se fue. Cuatro de cada diez tienen un potencial de 79-84; un 5 %, de 92 o más. En el mercado se ve su potencial como una horquilla.
+- La IA valora parte del potencial de los menores de 25 al fichar.
+
 ### El coche cambia con el desarrollo (`CarKits`)
 
 Como en Motorsport Manager, cada pieza tiene tres aspectos según su generación (`CarDevelopment.VisualTier`: Mk1-2 el coche de serie, Mk3-4 nivel 2, Mk5 en adelante nivel 3). Los niveles 2 y 3 son kits hechos en Blender con el propio coche (`tools/blender/make_car_hd.py`, que proyecta las piezas sobre su carrocería), en `assets/others/car/kits_hd/<Pieza>_<nivel>.glb`:

@@ -42,6 +42,8 @@ public sealed record Driver(string Id, string TeamId, string Name, int Number, d
 	public string Key { get; init; } = "";
 	/// <summary>Points on every stat for a league's first season (from the roster: the last real season).</summary>
 	public int SeasonBonus { get; init; }
+	/// <summary>Year of birth (from the roster; 0 = unknown).</summary>
+	public int BirthYear { get; init; }
 }
 
 /// <summary>
@@ -132,7 +134,7 @@ public static class Drivers
 	public static IReadOnlyList<Driver> Pool => _pool;
 
 	/// <summary>A driver by key (<see cref="KeyOf"/>), from any grid or roster seen so far.</summary>
-	public static Driver? Find(string key) => _known.TryGetValue(key, out var d) ? d : null;
+	public static Driver? Find(string key) => _known.TryGetValue(key, out var d) ? d : Generations.AsDriver(key);
 
 	public static IReadOnlyList<Driver> All => _all;
 
@@ -240,7 +242,7 @@ public static class Drivers
 					Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
 					Abilities: r.ToAbilities(),
 					Country: r.CountryCode,
-					Overall: r.Overall) { RosterId = r.Id, Key = r.Id, SeasonBonus = r.SeasonBonus });
+					Overall: r.Overall) { RosterId = r.Id, Key = r.Id, BirthYear = r.BirthYear, SeasonBonus = r.SeasonBonus });
 			}
 			else
 			{
@@ -273,7 +275,7 @@ public static class Drivers
 				Id: $"res-{k + 1}", TeamId: "", Name: $"{r.FirstName} {r.LastName}",
 				Number: r.DorsalNumber is > 0 && !usedNumbers.Contains(r.DorsalNumber.Value) ? r.DorsalNumber.Value : NextFree(),
 				Skill: r.Skill, Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
-				Abilities: r.ToAbilities(), Country: r.CountryCode, Overall: r.Overall) { RosterId = r.Id, Key = r.Id })
+				Abilities: r.ToAbilities(), Country: r.CountryCode, Overall: r.Overall) { RosterId = r.Id, Key = r.Id, BirthYear = r.BirthYear })
 			.ToList();
 		foreach (var d in spareRoster) takenSurnames.Add(d.Name.Split(' ')[^1]);
 		_reserves = spareRoster.Concat(GeneratedReserves(takenSurnames).Take(ReserveCount - spareRoster.Count)).ToList();
@@ -286,7 +288,7 @@ public static class Drivers
 				Id: $"pool-{++extra}", TeamId: "", Name: $"{r.FirstName} {r.LastName}",
 				Number: r.DorsalNumber is > 0 ? r.DorsalNumber.Value : 60 + extra,
 				Skill: r.Skill, Riskiness: Math.Clamp((100 - r.Stats.Composure) / 40.0, 0.1, 1.0),
-				Abilities: r.ToAbilities(), Country: r.CountryCode, Overall: r.Overall) { RosterId = r.Id, Key = r.Id, SeasonBonus = r.SeasonBonus })
+				Abilities: r.ToAbilities(), Country: r.CountryCode, Overall: r.Overall) { RosterId = r.Id, Key = r.Id, BirthYear = r.BirthYear, SeasonBonus = r.SeasonBonus })
 			.ToList();
 		Remember(_pool);
 		Remember(_all);
@@ -338,7 +340,8 @@ public static class Drivers
 			var keys = lineup.TryGetValue(team.Id, out var k) ? k : new List<string>();
 			for (int seat = 0; seat < 2; seat++)
 			{
-				Driver? d = seat < keys.Count && byKey.TryGetValue(keys[seat], out var found) && used.Add(keys[seat]) ? found : null;
+				var found = seat < keys.Count ? byKey.TryGetValue(keys[seat], out var known) ? known : Generations.AsDriver(keys[seat]) : null;
+				Driver? d = found != null && used.Add(keys[seat]) ? found : null;
 				seats.Add((team, seat, d));
 			}
 		}

@@ -26,7 +26,8 @@ public sealed partial class LocalGameApi
         };
         int overall = d.Overall > 0 ? d.Overall : (int)Math.Round(stats["pace"] * 0.4 + stats.Values.Average() * 0.6);
         string key = Drivers.KeyOf(d);
-        int age = 19 + (int)(Roll(key + "age") * 18);
+        // His real age if the roster knows it.
+        int age = d.BirthYear > 0 ? Generations.FirstYear - d.BirthYear : 19 + (int)(Roll(key + "age") * 18);
         var parts = d.Name.Split(' ', 2);
         // Stand-in drivers have no nationality in the grid: give them one, stable per driver.
         string[] fallback = { "ES", "IT", "GB", "DE", "FR", "BR", "JP", "AU", "NL", "US", "MX", "CA" };
@@ -41,8 +42,9 @@ public sealed partial class LocalGameApi
                 FirstName = parts[0],
                 LastName = parts.Length > 1 ? parts[1] : "",
                 Country = new Country { Code = country, Name = country },
-                DateOfBirth = $"{DateTime.UtcNow.Year - age}-06-01",
+                DateOfBirth = $"{Generations.FirstYear - age}-06-01",
             },
+            Age = age,
             Stats = stats,
             PotentialStats = stats.ToDictionary(kv => kv.Key, kv => Math.Min(99, kv.Value + Room(age, Roll(key + kv.Key + "room")))),
             Overall = overall,
@@ -106,7 +108,7 @@ public sealed partial class LocalGameApi
     {
         if (!_s.Leagues.Any(l => l.Id == leagueId)) return Done(NotFound<List<LeagueDriverResponse>>("Liga"));
         var list = _s.Drivers.Where(d => d.LeagueId == leagueId).ToList();
-        foreach (var d in list) EnsureProgression(d);
+        foreach (var d in list) { EnsureAge(d); EnsureProgression(d); }
         return Done(ApiResult<List<LeagueDriverResponse>>.Ok(list));
     }
 
@@ -118,8 +120,7 @@ public sealed partial class LocalGameApi
         if (d.BaseOverall == 0) d.BaseOverall = d.Overall;
         if (d.XpRate == 0)
         {
-            int age = DateTime.UtcNow.Year - (int.TryParse(d.Identity.DateOfBirth.Split('-')[0], out var y) ? y : DateTime.UtcNow.Year - 27);
-            d.XpRate = DriverProgression.XpRate(age, Roll(d.DriverId + "xp"));
+            d.XpRate = DriverProgression.XpRate(AgeOf(d), Roll(d.DriverId + "xp"));
         }
     }
 
@@ -292,7 +293,7 @@ public sealed partial class LocalGameApi
             3 => Range(d.Overall, 6, "ovr"),
             _ => new StatReveal { State = "exact", Value = d.Overall },
         };
-        int age = DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4]);
+        int age = AgeOf(d);
         var mine = leagueTeamId == null ? null : a.Bids.Where(b => b.LeagueTeamId == leagueTeamId).OrderByDescending(b => b.Amount).FirstOrDefault();
         bool revealed = phase >= 4;
         DateTime? ends = closed ? null : RoundEndsAt(a.LeagueId);

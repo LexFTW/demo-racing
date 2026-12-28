@@ -433,6 +433,12 @@ public sealed class LeagueDriverResponse
     public int BaseOverall { get; set; }
     /// <summary>Experience towards the next improvement point (0..DriverProgression.XpPerPoint).</summary>
     public int Xp { get; set; }
+    /// <summary>His age this season (0 in leagues saved before drivers aged, until the server works it out).</summary>
+    public int Age { get; set; }
+    /// <summary>He has announced that this season is his last.</summary>
+    public bool Retiring { get; set; }
+    /// <summary>The last season he raced (0 = still active). Retired drivers stay for the records.</summary>
+    public int RetiredSeason { get; set; }
     /// <summary>Learning rate in % (100 = normal), set by age and the driver.</summary>
     public int XpRate { get; set; }
     /// <summary>Improvement points earned and not yet spent.</summary>

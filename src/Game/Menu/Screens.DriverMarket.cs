@@ -25,8 +25,7 @@ public partial class LeagueScreen
 
     private LeagueDriverResponse? LeagueDriverOf(string id) => _drivers.FirstOrDefault(d => d.DriverId == id);
 
-    private static int AgeOf(LeagueDriverResponse d) =>
-        int.TryParse(d.Identity.DateOfBirth.Length >= 4 ? d.Identity.DateOfBirth[..4] : "", out int y) ? DateTime.UtcNow.Year - y : 0;
+    private static int AgeOf(LeagueDriverResponse d) => LocalGameApi.AgeOf(d);
 
     private static string FullName(LeagueDriverResponse d) => $"{d.Identity.FirstName} {d.Identity.LastName}";
     private static string ShortName(LeagueDriverResponse d) => d.Identity.FirstName.Length > 0 ? $"{d.Identity.FirstName[0]}. {d.Identity.LastName}" : d.Identity.LastName;
@@ -201,7 +200,8 @@ public partial class LeagueScreen
         var n = Cell(teamName != null ? ShortName(d) : FullName(d), 0, 22, Ui.Text, Ui.Bold);
         n.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.AddChild(n);
-        if (teamName != null) name.AddChild(Cell(teamName, 0, 15, Ui.TextSecondary));
+        string? under = d.Retiring ? "Se retira al acabar la temporada" : teamName ?? (AgeOf(d) <= 23 ? $"Promesa · {LocalGameApi.PotentialText(d)}" : null);
+        if (under != null) name.AddChild(Cell(under, 0, 15, d.Retiring ? Ui.Warning : Ui.TextSecondary));
         h.AddChild(name);
         h.AddChild(Cell(LocalGameApi.RaceOverall(d).ToString(), 70, 26, Ui.Text, Ui.Black, HorizontalAlignment.Center));
         h.AddChild(Cell(AgeOf(d).ToString(), 60, 20, Ui.TextSecondary, null, HorizontalAlignment.Center));
@@ -236,7 +236,7 @@ public partial class LeagueScreen
 
     private Control MyDriverCard(LeagueTeamResponse mine, ContractsResponse c, ContractDriverResponse cd, LeagueDriverResponse d)
     {
-        bool renew = c.Window && cd.Expiring;
+        bool renew = c.Window && cd.Expiring && !d.Retiring;
         var card = Ui.Card(Ui.Panel, renew || cd.Leaving ? Ui.Warning : Ui.Border, 16, 12);
         var v = Ui.VBox(8, card);
         var h = Ui.HBox(14, v);
@@ -245,7 +245,8 @@ public partial class LeagueScreen
         h.AddChild(t);
         t.AddChild(Ui.Label(ShortName(d).ToUpperInvariant(), 28, Ui.Text, Ui.Black));
         t.AddChild(Ui.Label($"{AgeOf(d)} años · media {LocalGameApi.RaceOverall(d)} · {Ui.Money(cd.Salary)}/temp. · nº {Math.Max(1, cd.Role)}", 18, Ui.TextSecondary));
-        h.AddChild(cd.Leaving ? Pill("SE VA AL FINAL DE TEMPORADA", Ui.Warning)
+        h.AddChild(d.Retiring ? Pill("SE RETIRA AL ACABAR LA TEMPORADA", Ui.Warning)
+            : cd.Leaving ? Pill("SE VA AL FINAL DE TEMPORADA", Ui.Warning)
             : cd.Expiring ? Pill(c.Window ? "ACABA CONTRATO" : "ACABA ESTA TEMPORADA", Ui.Warning)
             : Pill($"HASTA LA T{cd.ContractUntil}", Ui.TextSecondary));
         if (renew)

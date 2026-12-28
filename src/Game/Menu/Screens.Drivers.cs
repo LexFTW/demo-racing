@@ -127,11 +127,12 @@ public partial class LeagueScreen
         int race = LocalGameApi.RaceOverall(d);
         ovr.AddChild(Ui.Label(race.ToString(), 52, Ui.Tone((race - 60) * 3), Ui.Black, HorizontalAlignment.Right));
         ovr.AddChild(Ui.Label(race != d.Overall ? $"MEDIA · BASE {d.Overall}" : "MEDIA", 16, race > d.Overall ? Ui.Warning : race < d.Overall ? Ui.Danger : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
-        iv.AddChild(Ui.Label($"{d.Identity.Country.Code} · {DateTime.UtcNow.Year - int.Parse(d.Identity.DateOfBirth[..4])} años", 19, Ui.TextSecondary));
+        iv.AddChild(Ui.Label($"{d.Identity.Country.Code} · {LocalGameApi.AgeOf(d)} años", 19, Ui.TextSecondary));
         var chips = Ui.HBox(6, iv);
         int form = d.Form.Values.Sum();
         chips.AddChild(Tag(form > 0 ? $"FORMA ▲ +{form}" : form < 0 ? $"FORMA ▼ −{-form}" : "FORMA —", form > 0 ? Ui.Success : form < 0 ? Ui.Danger : Ui.TextSecondary));
         chips.AddChild(Tag($"VALOR {Ui.Money(d.MarketValue)}", Ui.TextSecondary));
+        if (d.Retiring) chips.AddChild(Tag("SE RETIRA", Ui.Warning));
         if (d.SeasonBonus > 0) chips.AddChild(Tag($"BONUS +{d.SeasonBonus}", Ui.Warning));
 
         // The switch between the two drivers.

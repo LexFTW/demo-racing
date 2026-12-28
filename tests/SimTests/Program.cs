@@ -69,7 +69,7 @@ WeatherChecks();
 CalculatedRaceChecks();
 FuelChecks();
 FuelSupplierChecks();
-TunnelChecks();
+GenerationChecks(); TunnelChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1917,6 +1917,52 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+// The drivers' lives: ages, retirements at the end of the season and the youngsters who replace them.
+void GenerationChecks()
+{
+    string key = Generations.KeyFor(0.4321, "braking");
+    var y = Generations.Create(key)!;
+    Check(Generations.Create(key)!.Now.SequenceEqual(y.Now) && Drivers.Find(key) is { } same && same.Name == $"{y.FirstName} {y.LastName}" && y.Age is 17 or 18 && y.Potential > y.Overall,
+        $"a youngster comes whole out of his key ({y.FirstName} {y.LastName}, {y.Age}, {y.Overall} → {y.Potential})");
+    Check(Generations.Create("regen-zz-1") == null && Generations.Create("nobody") == null, "a key that isn't a youngster's gives nobody");
+    var spread = Enumerable.Range(0, 2000).Select(i => Generations.Create(Generations.KeyFor(i / 2000.0, "pace"))!.Potential).ToList();
+    Check(spread.Count(p => p >= 92) is > 20 and < 260 && spread.Average() is > 80 and < 88, $"few stars among them ({spread.Count(p => p >= 92) / 20.0:0.0} % reach 92; average {spread.Average():0.0})");
+    Check(Generations.YearChange("pace", 19, 70, 90, 0.5, true) > 4 && Generations.YearChange("pace", 30, 85, 90, 0.5, true) == 0 && Generations.YearChange("pace", 39, 90, 90, 0.5, true) < -1
+        && Generations.RetireChance(30, true, 85, 10, 3) == 0 && Generations.RetireChance(42, true, 85, 10, 3) > Generations.RetireChance(42, true, 85, 1, 3), "they grow young, hold in their prime, fade and retire (later at the front)");
+
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    var me = api.RegisterUser("user-gen", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Generaciones", MaxPlayers = 2, OwnerId = me.UserId,
+        Calendar = new() { "bahrain-circuit", "austria-circuit", "spa-circuit", "brasil-circuit" }, RaceWeekdays = new() { 3, 0 }, RaceHour = 20, AuctionDays = 3, StaffDays = 2 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    for (int i = 0; i < 40 && api.GetSeason(league.Id).Result.Value!.Races.Count < 1; i++) now = now.AddDays(1);
+    // Two old men, one of them of the manager's.
+    var mine = api.Snapshot.Drivers.First(d => d.DriverId == api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).DriverIds[0]);
+    mine.Retiring = true;
+    int pool = api.Snapshot.Drivers.Count(d => d.RetiredSeason == 0), age = api.Snapshot.Drivers.First(d => d.DriverId != mine.DriverId).Age;
+    string other = api.Snapshot.Drivers.First(d => d.DriverId != mine.DriverId).DriverId;
+    for (int i = 0; i < 40 && api.GetLeague(league.Id).Result.Value!.Status != LeagueStatus.Offseason; i++) now = now.AddDays(1);
+    Check(api.MakeDriverOffer(league.Id, team.Id, new DriverOfferRequest { DriverId = mine.DriverId, Salary = 5_000_000, Seasons = 1, Role = 1 }).Result.IsFailure, "a driver who retires can't be renewed");
+    for (int i = 0; i < 40 && api.GetLeague(league.Id).Result.Value!.SeasonNumber < 2; i++) now = now.AddDays(1);
+    var after = api.Snapshot;
+    int gone = after.Drivers.Count(d => d.RetiredSeason == 1), came = after.Drivers.Count(d => Generations.IsRegen(d.DriverId));
+    Check(mine.RetiredSeason == 1 && !after.LeagueTeams.Any(t => t.DriverIds.Contains(mine.DriverId)) && gone == came && after.Drivers.Count(d => d.RetiredSeason == 0) == pool
+        && after.LeagueTeams.Where(t => t.LeagueId == league.Id).All(t => t.DriverIds.Count == 2), $"he goes, every seat is taken and a youngster comes for each who left ({gone})");
+    Check(after.Drivers.First(d => d.DriverId == other).Age == age + 1, "everybody else is a year older");
+    api.SyncRoster();
+    Check(!api.GetContracts(league.Id, team.Id).Result.Value!.Market.Any(c => c.DriverId == mine.DriverId), "and he isn't on the market again");
+    // A youngster races under his own name.
+    var kid = after.Drivers.First(d => Generations.IsRegen(d.DriverId));
+    var saved = Drivers.Save();
+    Drivers.UseLineup(new Dictionary<string, List<string>> { ["ferrari"] = new() { kid.DriverId, other } }, new Dictionary<string, Dictionary<string, int>> { [kid.DriverId] = new() { ["pace"] = -2 } });
+    Check(Drivers.Get("ferrari-1").Name == $"{kid.Identity.FirstName} {kid.Identity.LastName}" && Drivers.KeyOf(Drivers.Get("ferrari-1")) == kid.DriverId, "a youngster takes his seat on the grid");
+    Drivers.Restore(saved);
+}
+
 void TunnelChecks()
 {
     // Wind tunnel hours: the sliding scale, what they do to a wing's forecast, and the correlation when it's built.

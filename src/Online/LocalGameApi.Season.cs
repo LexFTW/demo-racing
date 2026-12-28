@@ -147,6 +147,7 @@ public sealed partial class LocalGameApi
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });
         CloseEraVoteIfDue(league, next);
         RaiseRequests(league, next);
+        if (next == (league.Calendar.Count + 1) / 2) AnnounceRetirements(league);
         if (next == league.Calendar.Count - 2) NotifyExpiringSoon(league);
         if (next == league.Calendar.Count)
         {
