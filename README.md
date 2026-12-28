@@ -210,6 +210,8 @@ Los circuitos horneados **no se rehacen**: llevan las plantas del kit y, al carg
 - **Sombras solo de lo que cuenta:** no proyectan el suelo, la pista (salvo con tramos elevados), lo que mide menos de 0,8 unidades, los postes de los focos ni las piezas interiores del coche.
 - **Lo pequeño no se dibuja a lo lejos** (`Reinstance.Thin`).
 
+**Desenfoque del fondo** (`RaceCamera`, opción «Desenfoque» del menú de carrera; activado salvo en calidad baja, y se guarda la elección): el de Godot necesita leer la profundidad, que el renderizador móvil no da con MSAA, y emborronaba todo. En su lugar hay tres láminas a distintas distancias que repintan, cada vez más suave, solo lo que tienen detrás. No actúa en la vista de mapa.
+
 Triángulos por fotograma, sombras incluidas (recta de boxes / media vuelta), en calidad alta de escritorio:
 
 | Circuito | Antes | Ahora |

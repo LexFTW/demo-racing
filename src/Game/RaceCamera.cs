@@ -31,53 +31,68 @@ public partial class RaceCamera : Camera3D
     public Vector3 TrackCenter { get; set; }
     public Vector3 TrackSize { get; set; } = new(100, 0, 100);
 
-    // Off by default: on the Mobile renderer the blur leaves halos/ghosting around cars and props.
-    private readonly CameraAttributesPractical _dof = new()
+    // Our own depth of field. The engine's needs to read the depth of the picture, which the Mobile renderer doesn't give
+    // with MSAA: everything came out blurred, cars included. These are sheets standing in the scene, each further and
+    // softer than the one before, that repaint only what is behind them, as any see-through thing would. They go before
+    // the rest of what is see-through, so fences, smoke and rain stay sharp.
+    private const int Sheets = 3;
+    private static readonly Shader BlurShader = new()
     {
-        DofBlurFarEnabled = false,
-        DofBlurNearEnabled = false,
-        DofBlurAmount = 0.1f,
-    };
+        Code = """
+            shader_type spatial;
+            render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+            uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+            uniform float from = 40.0;
+            uniform float radius = 0.004;
 
-    /// <summary>Depth of field on/off (it costs a little GPU on low-end phones).</summary>
-    public bool DepthOfField
-    {
-        get => _dof.DofBlurFarEnabled;
-        set => _dof.DofBlurFarEnabled = _dof.DofBlurNearEnabled = value;
-    }
+            void vertex() {
+                vec4 p = PROJECTION_MATRIX * vec4(0.0, 0.0, -from, 1.0);
+                POSITION = vec4(VERTEX.xy, p.z / p.w, 1.0);
+            }
+
+            void fragment() {
+                float lod = clamp(log2(radius * VIEWPORT_SIZE.y * 0.6), 0.0, 2.0);
+                vec2 reach = vec2(VIEWPORT_SIZE.y / VIEWPORT_SIZE.x, 1.0) * radius;
+                vec3 sum = textureLod(screen, SCREEN_UV, lod * 0.5).rgb;
+                for (int i = 0; i < 6; i++) {
+                    float turn = float(i) * 1.0472 + 0.3;
+                    sum += textureLod(screen, SCREEN_UV + vec2(cos(turn), sin(turn)) * reach, lod).rgb;
+                }
+                ALBEDO = sum / 7.0;
+            }
+            """,
+    };
+    private readonly MeshInstance3D[] _sheets = new MeshInstance3D[Sheets];
+
+    /// <summary>A soft background, broadcast-style, that also hides how simple the distant scenery is. Never in the map view.</summary>
+    public bool DepthOfField { get; set; }
 
     public override void _Ready()
     {
         Fov = 55;
         Near = 0.2f;
         Far = 800;
-        Attributes = _dof;
+        for (int i = 0; i < Sheets; i++)
+        {
+            var material = new ShaderMaterial { Shader = BlurShader, RenderPriority = (int)Material.RenderPriorityMin + i };
+            material.SetShaderParameter("radius", 0.0022f * (i + 1));
+            AddChild(_sheets[i] = new MeshInstance3D
+            {
+                Name = "Blur", Mesh = new QuadMesh { Size = new Vector2(2, 2) }, MaterialOverride = material, Position = new Vector3(0, 0, -1),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 16000, Visible = false,
+            });
+        }
         Current = true;
         DopplerTracking = DopplerTrackingEnum.IdleStep;
     }
 
-    /// <summary>
-    /// Keeps the focus plane on the subject: the followed car in Chase/TV (background and the
-    /// nearest foreground melt away, broadcast-style), or a tilt-shift band in the map view that
-    /// makes the circuit read like a miniature.
-    /// </summary>
+    /// <summary>The blur starts well past the followed car, so its rivals, the kerbs and the barriers stay sharp, and grows from there.</summary>
     private void UpdateFocus(float focusDistance)
     {
-        if (Mode == CameraMode.Overview)
+        for (int i = 0; i < Sheets; i++)
         {
-            _dof.DofBlurFarDistance = focusDistance * 1.35f;
-            _dof.DofBlurFarTransition = focusDistance * 0.8f;
-            _dof.DofBlurNearDistance = focusDistance * 0.55f;
-            _dof.DofBlurNearTransition = focusDistance * 0.3f;
-            _dof.DofBlurAmount = 0.035f;
-        }
-        else
-        {
-            _dof.DofBlurFarDistance = focusDistance * 1.6f + 8f;
-            _dof.DofBlurFarTransition = focusDistance * 4f + 25f;
-            _dof.DofBlurNearDistance = Mathf.Max(focusDistance * 0.3f, 0.5f);
-            _dof.DofBlurNearTransition = Mathf.Max(focusDistance * 0.25f, 0.5f);
-            _dof.DofBlurAmount = Mode == CameraMode.Chase ? 0.025f : 0.035f;
+            _sheets[i].Visible = DepthOfField && Mode != CameraMode.Overview;
+            ((ShaderMaterial)_sheets[i].MaterialOverride).SetShaderParameter("from", focusDistance * 1.15f + 10f + i * 13f);
         }
     }
 
@@ -276,11 +291,7 @@ public partial class RaceCamera : Camera3D
         _smoothedTarget = car.Origin;
         _hasTarget = true;
         SubjectDistance = 0.5f;
-        // If depth of field is on, keep the road ahead sharp and only soften the far distance.
-        _dof.DofBlurFarDistance = 120f;
-        _dof.DofBlurFarTransition = 80f;
-        _dof.DofBlurNearDistance = 0.05f;
-        _dof.DofBlurNearTransition = 0.05f;
+        UpdateFocus(28f);
     }
 
     public override void _UnhandledInput(InputEvent @event)

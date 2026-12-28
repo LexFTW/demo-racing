@@ -198,6 +198,8 @@ public partial class RaceController : Node3D
         _hud.QualitySelected += quality =>
         {
             GraphicsSettings.SetQuality(quality);
+            _camera.DepthOfField = GraphicsSettings.DepthOfField;
+            _hud.SetDepthOfField(_camera.DepthOfField);
             _hud.SetGraphics(GraphicsSettings.Quality, GraphicsSettings.Fps);
         };
         _hud.FpsSelected += fps =>
@@ -207,9 +209,11 @@ public partial class RaceController : Node3D
         };
         _hud.SetGraphics(GraphicsSettings.Quality, GraphicsSettings.Fps);
         _hud.SetSound(!GameAudio.Muted);
+        _camera.DepthOfField = GraphicsSettings.DepthOfField;
         _hud.SetDepthOfField(_camera.DepthOfField);
         _hud.DepthOfFieldSelected += on =>
         {
+            GraphicsSettings.SetDepthOfField(on);
             _camera.DepthOfField = on;
             _hud.SetDepthOfField(_camera.DepthOfField);
         };

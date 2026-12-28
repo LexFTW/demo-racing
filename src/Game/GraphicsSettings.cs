@@ -16,6 +16,9 @@ public static class GraphicsSettings
 
     public static GraphicsQuality Quality { get; private set; } = GraphicsQuality.High;
     public static int Fps { get; private set; } = 60;
+    /// <summary>Soft backgrounds: what the player chose or, if nothing yet, on except in the low preset.</summary>
+    public static bool DepthOfField => _depthOfField ?? Quality != GraphicsQuality.Low;
+    private static bool? _depthOfField;
     public static readonly int[] FpsOptions = { 30, 60, 90, 120 };
 
     /// <summary>Current 3D render scale (fraction of the screen resolution).</summary>
@@ -47,6 +50,7 @@ public static class GraphicsSettings
         int defaultFps = Mobile ? (screenHz >= 110 ? 120 : screenHz >= 85 ? 90 : 60) : 0;
         Quality = (GraphicsQuality)(int)cfg.GetValue("graphics", "quality", (int)GraphicsQuality.High);
         Fps = (int)cfg.GetValue("graphics", "fps", defaultFps);
+        _depthOfField = cfg.HasSectionKey("graphics", "depth_of_field") ? (bool)cfg.GetValue("graphics", "depth_of_field") : null;
     }
 
     private static void Save()
@@ -55,6 +59,7 @@ public static class GraphicsSettings
         cfg.Load(Path);
         cfg.SetValue("graphics", "quality", (int)Quality);
         cfg.SetValue("graphics", "fps", Fps);
+        if (_depthOfField is { } chosen) cfg.SetValue("graphics", "depth_of_field", chosen);
         cfg.Save(Path);
     }
 
@@ -66,6 +71,12 @@ public static class GraphicsSettings
         Quality = quality;
         Save();
         if (_viewport != null) Apply(_viewport);
+    }
+
+    public static void SetDepthOfField(bool on)
+    {
+        _depthOfField = on;
+        Save();
     }
 
     public static void CycleFps()
