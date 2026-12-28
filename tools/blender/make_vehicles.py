@@ -201,14 +201,141 @@ class Model:
     def export(self, path, scale=1.0, angle=36):
         # Closed parts turn their faces outwards; panels already look out.
         self.bm.verts.ensure_lookup_table()
+        layer = self.bm.faces.layers.int.get("skin")
+        if layer:
+            fs = [f for f in self.bm.faces if f[layer]]; edges = list({e for f in fs for e in f.edges}); verts = list({v for f in fs for v in f.verts})
+            bmesh.ops.dissolve_limit(self.bm, angle_limit=math.radians(1.6), verts=verts, edges=edges, delimit={"MATERIAL", "UV"})
         me = bpy.data.meshes.new(self.name); o = bpy.data.objects.new(self.name, me); bpy.context.scene.collection.objects.link(o)
         for v in self.bm.verts: v.co *= scale
         self.bm.to_mesh(me)
         for m in self.mats: me.materials.append(m)
         bpy.context.view_layer.objects.active = o; o.select_set(True)
         bpy.ops.object.shade_smooth_by_angle(angle=math.radians(angle))
+        if getattr(self, "skins", None):
+            tag = me.attributes["skin"].data; nor = [Vector(c.vector) for c in me.corner_normals]
+            for p in me.polygons:
+                if tag[p.index].value != 1: continue
+                for i in p.loop_indices: nor[i] = self.skins[0].normal(me.vertices[me.loops[i].vertex_index].co / scale)
+            me.normals_split_custom_set(nor)
+            me.attributes.remove(me.attributes["skin"])
         bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True)
         print("VEHICLE", self.name, sum(len(p.vertices) - 2 for p in me.polygons), "tris", [round(c, 2) for c in o.dimensions], len(self.mats), "materials")
+
+
+class Skin:
+    """A one-piece body whose glass, lamps, seams and wheel arches are cut out of the sheet itself, not laid on it.
+
+    stations: rows of (y, [control points (x, z) from the underside's middle, up the flank, to the middle of the top]).
+    Smooth along and across; the shading is the uncut body's, so the cuts leave no mark on it."""
+
+    def __init__(self, model, stations, ys, steps, m):
+        self.b, bm = model, model.bm
+        self.layer = bm.faces.layers.int.get("skin") or bm.faces.layers.int.new("skin")
+        n = len(stations[0][1])
+        flat = [(y, *(c for p in pts for c in p)) for y, pts in stations]
+        rings = []
+        for y in ys:
+            v = pchip(flat, y); pts = [(v[2 * k], v[2 * k + 1]) for k in range(n)]; half = []
+            for k in range(n - 1):
+                p1, p2 = pts[k], pts[k + 1]
+                p0 = pts[k - 1] if k else (-pts[1][0], pts[1][1]); p3 = pts[k + 2] if k + 2 < n else (-pts[n - 2][0], pts[n - 2][1])
+                def tangent(a, q, c):                                            # by chord, so short sides keep tight
+                    l, r = math.dist(a, q) or 1e-6, math.dist(q, c) or 1e-6
+                    return [((q[i] - a[i]) / l * r + (c[i] - q[i]) / r * l) / (l + r) for i in (0, 1)]
+                d = math.dist(p1, p2); t1, t2 = tangent(p0, p1, p2), tangent(p1, p2, p3)
+                for j in range(steps[k]):
+                    t = j / steps[k]; h = (2 * t**3 - 3 * t**2 + 1, t**3 - 2 * t**2 + t, 3 * t**2 - 2 * t**3, t**3 - t**2)
+                    half.append(tuple(h[0] * p1[i] + h[1] * d * t1[i] + h[2] * p2[i] + h[3] * d * t2[i] for i in (0, 1)))
+            half.append(pts[-1])
+            rings.append([(x, y, z) for x, z in half] + [(-x, y, z) for x, z in reversed(half[1:-1])])
+        before = set(bm.faces)
+        model.loft(rings, m, caps=(m, m))
+        new = [f for f in bm.faces if f not in before]
+        for f in new: f.normal_update()
+        if sum(f.normal.x * f.calc_center_median().x * f.calc_area() for f in new) < 0:
+            for f in new: f.normal_flip()
+        vs = list({v for f in new for v in f.verts}); at = {v: i for i, v in enumerate(vs)}
+        nor = [Vector() for _ in vs]
+        for f in new:
+            f.normal_update(); end = abs(f.normal.y) > 0.97 and len(f.verts) > 4
+            f[self.layer] = 2 if end else 1
+            if not end:
+                for v in f.verts: nor[at[v]] += f.normal * f.calc_area() ** 0.5
+        self.nor = [v.normalized() for v in nor]
+        self.polys = [[at[v] for v in f.verts] for f in new]; self.co = [v.co.copy() for v in vs]
+        self.tree = BVHTree.FromPolygons(self.co, self.polys)
+        model.body = self.tree; model.skins = getattr(model, "skins", []) + [self]
+        self.first = len(model.skins)
+
+    def normal(self, p):
+        q, face_n, i, _ = self.tree.find_nearest(p)
+        w = [1 / max((self.co[k] - q).length, 1e-5) ** 2 for k in self.polys[i]] if len(self.polys[i]) != 4 else None
+        ids = self.polys[i]
+        if w is None:                                                            # bilinear would do; inverse distance over the quad's edges is enough
+            from mathutils.interpolate import poly_3d_calc
+            w = poly_3d_calc([self.co[k] for k in ids], q)
+        return sum((self.nor[k] * c for k, c in zip(ids, w)), Vector()).normalized()
+
+    def region(self, outline, d, facing=0.2, only=None):
+        """The faces within a convex outline looked at along d, cut out exactly."""
+        bm = self.b.bm; d = Vector(d).normalized(); pts = [Vector(p) for p in outline]
+        mid = sum(pts, Vector()) / len(pts)
+        faces = [f for f in bm.faces if f[self.layer] and (f.normal_update() or True) and f.normal.dot(d) < -facing and (only is None or only(f.calc_center_median()))]
+        for a, c in zip(pts, pts[1:] + pts[:1]):
+            no = (c - a).cross(d)
+            if no.length < 1e-7 or not faces: continue
+            no.normalize()
+            if no.dot(mid - a) > 0: no = -no                                     # points outwards
+            keep = [f for f in faces if any((v.co - a).dot(no) < -1e-5 for v in f.verts)]
+            split = [f for f in keep if any((v.co - a).dot(no) > 1e-5 for v in f.verts)]
+            if split:
+                tags = {f: f[self.layer] for f in split}
+                geom = list({e for f in split for e in f.edges}) + list({v for f in split for v in f.verts}) + split
+                out = bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=a, plane_no=no)
+                split = [g for g in out["geom"] if isinstance(g, bmesh.types.BMFace)]
+            whole = [f for f in keep if f.is_valid and f not in set(split)]
+            faces = whole + [f for f in split if f.is_valid and (f.calc_center_median() - a).dot(no) < 0]
+        return list(dict.fromkeys(faces))
+
+    def cut(self, outline, d, m, rnd=0.0, uv=None, **k):
+        """That region in another material. uv: (origin, x axis, y axis) of a picture over it."""
+        if rnd: outline = rounded(outline, rnd)
+        faces = self.region(outline, d, **k)
+        if not faces: raise ValueError(f"{self.b.name}: nothing to cut at {[tuple(round(c, 2) for c in p) for p in outline[:2]]}")
+        for f in faces:
+            f.material_index = self.b.mat(m)
+            if uv:
+                o, ax, ay = (Vector(q) for q in uv)
+                for loop in f.loops: q = loop.vert.co - o; loop[self.b.uv].uv = (q.dot(ax) / ax.dot(ax), q.dot(ay) / ay.dot(ay))
+        return faces
+
+    def flanks(self, outline, m, **k):
+        for s in (-1, 1): self.cut([(s, y, z) for y, z in outline], (-s, 0, 0), m, only=lambda c, s=s: c.x * s > 0, **k)
+
+    def arch(self, y, z, r, m, depth=0.42, seg=22):
+        """A wheel arch: the sheet cut away, and the well behind it."""
+        bm = self.b.bm
+        for s in (-1, 1):
+            ring = [(s, y + r * math.cos(t), z + r * math.sin(t)) for t in (2 * math.pi * k / seg for k in range(seg))]
+            faces = self.region(ring, (-s, 0, 0), facing=-2, only=lambda c: c.x * s > 0.25 and c.z < z + r + 0.1)
+            inside = set(faces); edges = {e for f in faces for e in f.edges if sum(g in inside for g in e.link_faces) == 1}
+            rim = [e for e in edges if e.is_valid and all(abs((v.co - Vector((v.co.x, y, z))).length - r) < 0.05 * r for v in e.verts)]
+            pts = sorted({v for e in rim for v in e.verts if abs(v.co.x) > 0.3}, key=lambda v: math.atan2(v.co.z - z, v.co.y - y) % (2 * math.pi) if v.co.z >= z else (math.atan2(v.co.z - z, v.co.y - y) if v.co.y > y else 2 * math.pi + math.atan2(v.co.z - z, v.co.y - y)))
+            outer = [v.co.copy() for v in pts]
+            bmesh.ops.delete(bm, geom=faces, context="FACES")
+            a = self.b.verts(outer); c = self.b.verts([(math.copysign(abs(p.x) - depth, p.x), p.y, p.z) for p in outer])
+            for k in range(len(a) - 1): self.b.face((a[k], a[k + 1], c[k + 1], c[k]) if s < 0 else (a[k + 1], a[k], c[k], c[k + 1]), m)
+            f = self.b.face(c, m); f.normal_update(); f.normal.x * s < 0 and f.normal_flip()
+
+
+def rounded(outline, r, n=3):
+    """A convex outline with its corners taken round."""
+    pts = [Vector(p) for p in outline]; out = []
+    for k, p in enumerate(pts):
+        a, c = pts[k - 1] - p, pts[(k + 1) % len(pts)] - p
+        d = min(r, a.length * 0.45, c.length * 0.45); a, c = p + a.normalized() * d, p + c.normalized() * d
+        for j in range(n + 1): t = j / n; out.append(a * (1 - t) ** 2 + p * 2 * t * (1 - t) + c * t * t)
+    return out
 
 
 def frange(a, b, n): return [a + (b - a) * k / n for k in range(n + 1)]
@@ -227,70 +354,93 @@ def text_image():
 
 
 def safety_car():
-    """A front-engined GT: long bonnet, cabin set back, fastback, wide haunches, wing. 4.73 m."""
+    """A front-engined GT: long bonnet, low cabin set back, fastback into a ducktail, wide haunches. 4.72 m by 2.0 by 1.35."""
     b = Model("SafetyCar")
-    paint = material("Paint", (0.50, 0.53, 0.57), 0.28, 0.35); glass = GLASS(); trim = material("Trim", (0.02, 0.021, 0.024), 0.5)
-    red = material("Stripe", (0.68, 0.02, 0.035), 0.35); rim = material("Rim", (0.13, 0.135, 0.15), 0.35, 0.5)
+    paint = material("Paint", (0.66, 0.68, 0.71), 0.32, 0.1); glass = GLASS(); trim = material("Trim", (0.018, 0.019, 0.022), 0.5)
+    red = material("Stripe", (0.72, 0.015, 0.03), 0.35); rim = material("Rim", (0.30, 0.31, 0.33), 0.35, 0.3)
     lights = material("SCLights", (1.0, 0.50, 0.0), 0.4, 0, 1.0); head = material("Headlights", (0.9, 0.95, 1.0), 0.2, 0, 1.0); tail = material("Taillights", (0.85, 0.02, 0.02), 0.3, 0, 0.8)
-    F, R, WR = -1.46, 1.36, 0.355                                              # axles and wheel radius
-    #        y     low   mid   up    z0    zmid  top   radius crown
-    keys = [(-2.37, 0.56, 0.62, 0.52, 0.27, 0.44, 0.60, 0.10, 0.00), (-2.30, 0.74, 0.80, 0.70, 0.20, 0.45, 0.66, 0.13, 0.015), (-2.10, 0.86, 0.91, 0.80, 0.17, 0.48, 0.73, 0.17, 0.03),
-            (-1.46, 0.90, 0.985, 0.90, 0.16, 0.52, 0.83, 0.17, 0.05), (-0.85, 0.90, 0.93, 0.86, 0.16, 0.52, 0.89, 0.16, 0.05), (-0.30, 0.90, 0.92, 0.84, 0.16, 0.52, 0.92, 0.15, 0.03),
-            (0.60, 0.90, 0.935, 0.86, 0.16, 0.54, 0.96, 0.17, 0.02), (1.36, 0.92, 1.01, 0.93, 0.17, 0.58, 1.00, 0.24, 0.02), (1.90, 0.88, 0.95, 0.85, 0.22, 0.58, 1.00, 0.20, 0.02),
-            (2.24, 0.78, 0.85, 0.75, 0.30, 0.60, 0.97, 0.14, 0.015), (2.36, 0.68, 0.74, 0.66, 0.38, 0.62, 0.92, 0.10, 0.01)]
-    ys = [-2.37, -2.33, -2.25] + frange(-2.10, 2.05, 16) + [2.20, 2.31, 2.36]
-    b.hull(keys, paint, ys, seg=4, caps=(paint, paint)); body = b.body
-    # The glasshouse: all dark glass, with the roof's skin and the pillars laid on it.
-    cab = [(-0.88, 0.60, 0.61, 0.56, 0.70, 0.80, 0.885, 0.05, 0.03), (-0.45, 0.76, 0.755, 0.62, 0.70, 0.90, 1.11, 0.11, 0.035), (-0.10, 0.79, 0.78, 0.63, 0.70, 0.92, 1.265, 0.14, 0.03),
-           (0.30, 0.80, 0.79, 0.64, 0.70, 0.93, 1.315, 0.15, 0.03), (0.80, 0.80, 0.78, 0.61, 0.70, 0.94, 1.27, 0.15, 0.03), (1.30, 0.75, 0.73, 0.55, 0.70, 0.95, 1.14, 0.12, 0.03),
-           (1.75, 0.62, 0.60, 0.46, 0.70, 0.94, 1.01, 0.05, 0.03)]
-    b.hull(cab, glass, frange(-0.88, 1.75, 14), seg=4)
-    b.panel([(-0.60, -0.06, 2), (0.60, -0.06, 2), (0.55, 0.92, 2), (-0.55, 0.92, 2)], (0, 0, -1), paint, 6, 5, 0.018)
-    for s in (-1, 1):
-        for p in ([(0.49, -0.86), (0.55, -0.86), (0.62, -0.04), (0.54, -0.04)], [(0.50, 0.90), (0.62, 0.90), (0.60, 1.72), (0.40, 1.74)]):      # pillars, seen from above
-            b.panel([(s * x, y, 2) for x, y in p], (0, 0, -1), paint, 5, 10, 0.020)
-        b.panel([(s, 0.93, 0.98), (s, 1.02, 0.98), (s, 0.90, 1.19), (s, 0.82, 1.19)], (-s, 0, 0), paint, 2, 6, 0.020)
-    roof = b.body
-    b.body = roof                                                               # the bar, on the roof
-    z = roof.ray_cast(Vector((0, 0.32, 5)), Vector((0, 0, -1)))[0].z
-    b.box((0, 0.32, z + 0.045), (1.06, 0.24, 0.05), trim, 0.02)
-    for x in (-0.40, -0.135, 0.135, 0.40): b.box((x, 0.32, z + 0.105), (0.24, 0.20, 0.085), lights, 0.025)
-    b.body = body
+    F, R, WR = -1.44, 1.32, 0.36
+    def row(y, z0, sill, mid, zm, sh, zs, belt, zb, rail, zr, top):              # one section, from the floor to the roof
+        return (y, [(0, z0), (sill - 0.07, z0), (sill, z0 + 0.07), (mid, zm), (sh, zs), (belt, zb), (rail, zr), (rail * 0.62, top - (top - zr) * 0.22), (0, top)])
+    skin = Skin(b, [
+        #    y     floor  sill   mid    z    shoulder z   belt   z     rail   z     top
+        row(-2.36, 0.250, 0.60, 0.640, 0.35, 0.600, 0.42, 0.52, 0.465, 0.36, 0.495, 0.505),
+        row(-2.31, 0.190, 0.74, 0.780, 0.36, 0.735, 0.47, 0.64, 0.530, 0.44, 0.565, 0.580),
+        row(-2.18, 0.160, 0.87, 0.900, 0.39, 0.860, 0.56, 0.73, 0.615, 0.50, 0.640, 0.660),
+        row(-1.90, 0.150, 0.92, 0.960, 0.44, 0.925, 0.69, 0.77, 0.725, 0.53, 0.730, 0.755),
+        row(F,     0.150, 0.93, 0.985, 0.48, 0.945, 0.775, 0.78, 0.825, 0.54, 0.825, 0.845),
+        row(-0.95, 0.150, 0.92, 0.955, 0.48, 0.920, 0.775, 0.79, 0.865, 0.56, 0.885, 0.905),
+        row(-0.74, 0.150, 0.92, 0.945, 0.48, 0.915, 0.775, 0.795, 0.885, 0.60, 0.925, 0.945),
+        row(-0.42, 0.150, 0.92, 0.945, 0.48, 0.915, 0.780, 0.80, 0.900, 0.615, 1.070, 1.115),
+        row(-0.05, 0.150, 0.92, 0.945, 0.49, 0.920, 0.790, 0.805, 0.915, 0.605, 1.215, 1.275),
+        row(0.30,  0.150, 0.92, 0.950, 0.50, 0.930, 0.805, 0.81, 0.930, 0.600, 1.265, 1.330),
+        row(0.70,  0.150, 0.93, 0.965, 0.51, 0.950, 0.830, 0.81, 0.950, 0.585, 1.240, 1.310),
+        row(1.05,  0.155, 0.94, 0.985, 0.52, 0.965, 0.850, 0.795, 0.965, 0.560, 1.160, 1.230),
+        row(R,     0.160, 0.945, 1.000, 0.53, 0.970, 0.860, 0.775, 0.970, 0.540, 1.075, 1.140),
+        row(1.70,  0.180, 0.92, 0.975, 0.55, 0.940, 0.850, 0.73, 0.950, 0.530, 0.985, 1.020),
+        row(2.02,  0.230, 0.88, 0.930, 0.57, 0.890, 0.840, 0.70, 0.935, 0.500, 0.960, 0.975),
+        row(2.25,  0.290, 0.82, 0.870, 0.59, 0.830, 0.840, 0.67, 0.940, 0.480, 0.965, 0.980),
+        row(2.34,  0.330, 0.78, 0.825, 0.60, 0.785, 0.830, 0.64, 0.925, 0.460, 0.950, 0.965),
+        row(2.36,  0.360, 0.74, 0.780, 0.60, 0.745, 0.810, 0.61, 0.895, 0.440, 0.918, 0.932),
+    ], [-2.36, -2.345, -2.31, -2.25, -2.18, -2.05, -1.9, -1.72, -1.56, F, -1.3, -1.12, -0.95, -0.84, -0.74, -0.6, -0.42, -0.24, -0.05, 0.12, 0.30, 0.5, 0.70, 0.88, 1.05, 1.18, R, 1.5, 1.70, 1.86, 2.02, 2.14, 2.25, 2.31, 2.34, 2.36],
+        (1, 1, 3, 3, 3, 3, 2, 2), paint)
+    down, back, fore = (0, 0, -1), (0, 1, 0), (0, -1, 0)
+    # Glass: the screen, a side window that follows the roof down to a point, the rear screen. The roof itself is dark too.
+    skin.cut([(-0.665, -0.76, 2), (0.665, -0.76, 2), (0.505, -0.10, 2), (-0.505, -0.10, 2)], down, glass, rnd=0.05)
+    skin.cut([(-0.47, 1.00, 2), (0.47, 1.00, 2), (0.50, 1.72, 2), (-0.50, 1.72, 2)], down, glass, rnd=0.07)
+    skin.cut([(-0.505, -0.06, 2), (0.505, -0.06, 2), (0.475, 0.96, 2), (-0.475, 0.96, 2)], down, trim, rnd=0.05)
+    skin.flanks([(-0.56, 0.955), (-0.36, 1.045), (-0.08, 1.155), (0.25, 1.215), (0.60, 1.200), (0.92, 1.125), (1.24, 1.010), (1.10, 0.990), (0.55, 0.970)], glass, facing=0.05)
+    # The dark lower edge all round, then the arches.
+    skin.flanks([(-2.2, 0.0), (2.2, 0.0), (2.2, 0.255), (-2.2, 0.235)], trim, facing=-0.2)
+    for y in (F, R): skin.arch(y, WR, WR + 0.045, trim)
     for y in (F, R):
-        for s in (-1, 1):
-            b.disc(y, WR, WR + 0.055, trim, s, 24, 0.020)
-            b.wheel(s * (1.0 if y == F else 1.025), y, WR, 0.29, rim, 18, spokes=10)
-    # Nose: a wide dark mouth with slats, side intakes, lamps swept over the wings; a splitter below.
-    b.panel([(-0.50, 0, 0.32), (0.50, 0, 0.32), (0.44, 0, 0.54), (-0.44, 0, 0.54)], (0, 1, 0), trim, 6, 2, 0.012, 0.12)
-    for k in range(5): b.panel([(-0.32 + 0.16 * k - 0.012, 0, 0.35), (-0.32 + 0.16 * k + 0.012, 0, 0.35), (-0.32 + 0.16 * k + 0.012, 0, 0.51), (-0.32 + 0.16 * k - 0.012, 0, 0.51)], (0, 1, 0), rim, 1, 1, 0.022)
+        for s in (-1, 1): b.wheel(s * (0.965 if y == F else 0.985), y, WR, 0.29, rim, 20, spokes=10)
+    # Nose: one low wide mouth, two side intakes, slim lamps.
+    skin.cut([(-0.50, -3, 0.225), (0.50, -3, 0.225), (0.43, -3, 0.455), (-0.43, -3, 0.455)], back, trim, rnd=0.05, facing=0.1)
+    for k in range(3): b.panel([(-0.42, 0, 0.275 + 0.055 * k), (0.42, 0, 0.275 + 0.055 * k), (0.42, 0, 0.286 + 0.055 * k), (-0.42, 0, 0.286 + 0.055 * k)], back, rim, 6, 1, 0.006)
     for s in (-1, 1):
-        b.panel([(s * 0.60, 0, 0.30), (s * 0.80, 0, 0.30), (s * 0.80, 0, 0.44), (s * 0.62, 0, 0.47)], (0, 1, 0), trim, 3, 1, 0.012)
-        b.panel([(s * 0.50, -2.24, 2), (s * 0.70, -2.18, 2), (s * 0.80, -1.86, 2), (s * 0.62, -2.05, 2)], (0, 0, -1), head, 3, 2, 0.012)
-        # Bonnet vents, door and bonnet seams, sill, mirror.
-        b.panel([(s * 0.26, -1.42, 2), (s * 0.42, -1.42, 2), (s * 0.46, -1.10, 2), (s * 0.34, -1.10, 2)], (0, 0, -1), trim, 2, 2, 0.010)
-        b.panel([(s * 0.50, -2.05, 2), (s * 0.512, -2.05, 2), (s * 0.672, -0.95, 2), (s * 0.66, -0.95, 2)], (0, 0, -1), trim, 1, 6, 0.008)
-        for y in (-0.72, 0.66): b.panel([(s, y, 0.30), (s, y + 0.014, 0.30), (s, y + 0.014, 0.86), (s, y, 0.86)], (-s, 0, 0), trim, 1, 4, 0.008)
-        b.panel([(s, -1.00, 0.18), (s, 0.90, 0.18), (s, 0.90, 0.28), (s, -1.00, 0.26)], (-s, 0, 0), trim, 6, 1, 0.012)
-        b.panel([(s, 0.45, 0.72), (s, 0.60, 0.72), (s, 0.60, 0.75), (s, 0.45, 0.75)], (-s, 0, 0), trim, 1, 1, 0.012)
-        b.tube([(s * 0.80, -0.52, 0.93), (s * 0.97, -0.55, 0.99)], 0.018, trim, 5)
-        b.box((s * 1.02, -0.55, 1.01), (0.17, 0.10, 0.11), paint, 0.035)
-        b.panel([(s * 0.42, 0, 0.83), (s * 0.80, 0, 0.80), (s * 0.80, 0, 0.86), (s * 0.42, 0, 0.88)], (0, -1, 0), tail, 5, 1, 0.012)
-        for x in (0.42, 0.55): b.tube([(s * x, 2.20, 0.34), (s * x, 2.40, 0.34)], 0.05, rim, 10)
-        # The red flash along the flank, between the wheels.
-        b.panel([(s, -0.98, 0.74), (s, 0.88, 0.80), (s, 0.88, 0.83), (s, -0.98, 0.79)], (-s, 0, 0), red, 8, 1, 0.010)
-        sign = material("SafetyCarText", (1, 1, 1), 0.45, image=text_image()) if s < 0 else bpy.data.materials["SafetyCarText"]
-        ends = [(s, -0.66, 0.42), (s, 0.60, 0.42), (s, 0.60, 0.655), (s, -0.66, 0.655)]
-        b.panel(ends if s > 0 else [ends[1], ends[0], ends[3], ends[2]], (-s, 0, 0), sign, 6, 2, 0.012, uv=True)
-    b.panel([(-0.10, -2.2, 2), (0.10, -2.2, 2), (0.16, -0.96, 2), (-0.16, -0.96, 2)], (0, 0, -1), red, 2, 8, 0.010)
-    b.panel([(0.36, 0, 0.62), (-0.36, 0, 0.62), (-0.36, 0, 0.755), (0.36, 0, 0.755)], (0, -1, 0), sign, 4, 1, 0.012, uv=True)
-    b.panel([(-0.66, 0, 0.42), (0.66, 0, 0.42), (0.60, 0, 0.56), (-0.60, 0, 0.56)], (0, -1, 0), trim, 6, 1, 0.012)
-    b.box((0, -2.24, 0.155), (1.66, 0.34, 0.035), trim, 0.012); b.box((0, 2.18, 0.26), (1.36, 0.30, 0.16), trim, 0.03)
-    # The wing.
-    foil = [(-0.15, 0.0), (-0.08, 0.030), (0.05, 0.032), (0.15, 0.045), (0.05, 0.010), (-0.08, -0.006)]
-    b.loft([[(x, 2.06 + y, 1.235 + z) for y, z in foil] for x in (-0.78, 0.78)], trim, caps=(trim, trim))
+        side = dict(only=lambda c, s=s: c.x * s > 0)
+        skin.cut([(s * 0.57, -3, 0.225), (s * 0.88, -3, 0.225), (s * 0.88, -3, 0.410), (s * 0.60, -3, 0.350)], back, trim, rnd=0.03, facing=0.1, **side)
+        def lamp(pts, m): skin.cut([(s * x, y, 2) for x, y in pts], down, m, **side)
+        lamp([(0.50, -2.275), (0.70, -2.215), (0.845, -1.93), (0.80, -1.82), (0.70, -1.90), (0.56, -2.12)], trim)
+        lamp([(0.55, -2.245), (0.69, -2.195), (0.745, -2.085), (0.725, -2.075), (0.665, -2.155), (0.55, -2.205)][:5], head)
+        lamp([(0.755, -2.055), (0.825, -1.925), (0.795, -1.865), (0.735, -2.045)], head)
+        # Bonnet: its shut line and a vent on each side.
+        skin.cut([(s * 0.50, -2.05, 2), (s * 0.509, -2.05, 2), (s * 0.669, -0.86, 2), (s * 0.660, -0.86, 2)], down, trim, **side)
+        skin.cut([(s * 0.30, -1.50, 2), (s * 0.44, -1.50, 2), (s * 0.48, -1.22, 2), (s * 0.36, -1.22, 2)], down, trim, rnd=0.03, **side)
+        # Tail: a lamp across the corner, the vents under it.
+        skin.cut([(s * 0.30, 3, 0.800), (s * 0.92, 3, 0.755), (s * 0.92, 3, 0.815), (s * 0.30, 3, 0.850)], fore, tail, **side)
+        for x in (0.40, 0.53): b.tube([(s * x, 2.20, 0.33), (s * x, 2.375, 0.33)], 0.048, rim, 12)
+        # Mirror, on the door where the window starts.
+        b.tube([(s * 0.83, -0.40, 0.905), (s * 0.955, -0.43, 0.965)], 0.02, trim, 6)
+        b.box((s * 1.02, -0.43, 0.985), (0.19, 0.11, 0.115), paint, 0.04, Matrix.Rotation(-s * 0.18, 3, "Z"), seg=3)
+        b.box((s * 1.015, -0.372, 0.985), (0.15, 0.02, 0.082), glass, 0.006, Matrix.Rotation(-s * 0.18, 3, "Z"))
+    # Doors: shut lines, handle; the red flash that rises along the flank, and the name.
+    for y, q in ((-0.62, 0.02), (0.62, 0.10)): skin.flanks([(y, 0.255), (y + 0.009, 0.255), (y + q + 0.009, 0.93), (y + q, 0.93)], trim)
+    skin.flanks([(-1.04, 0.700), (1.02, 0.745), (1.02, 0.785), (-1.04, 0.725)], red)
+    skin.flanks([(0.44, 0.835), (0.57, 0.840), (0.57, 0.858), (0.44, 0.853)], trim)
+    sign = material("SafetyCarText", (1, 1, 1), 0.45, image=text_image())
     for s in (-1, 1):
-        b.box((s * 0.79, 2.07, 1.225), (0.022, 0.34, 0.13), paint, 0.008)
-        b.tube([(s * 0.44, 1.98, 0.98), (s * 0.44, 2.05, 1.24)], 0.022, trim, 6)
+        o, ax = ((s, -0.585, 0.42), (0, 1.17, 0)) if s > 0 else ((s, 0.585, 0.42), (0, -1.17, 0))
+        skin.cut([(s, -0.585, 0.42), (s, 0.585, 0.42), (s, 0.585, 0.64), (s, -0.585, 0.64)], (-s, 0, 0), sign, uv=(o, ax, (0, 0, 0.22)), only=lambda c, s=s: c.x * s > 0)
+    skin.cut([(-0.34, 3, 0.62), (0.34, 3, 0.62), (0.34, 3, 0.748), (-0.34, 3, 0.748)], fore, sign, uv=((0.34, 3, 0.62), (-0.68, 0, 0), (0, 0, 0.128)))
+    skin.cut([(-0.68, 3, 0.36), (0.68, 3, 0.36), (0.60, 3, 0.52), (-0.60, 3, 0.52)], fore, trim)
+    for x0, x1 in ((-0.13, -0.03), (0.03, 0.13)): skin.cut([(x0, -2.26, 2), (x1, -2.26, 2), (x1 * 1.3, -0.80, 2), (x0 * 1.3, -0.80, 2)], down, red)
+    # Splitter, diffuser, wing.
+    lip = [(-0.60, -2.40), (0.60, -2.40), (0.86, -2.26), (0.90, -2.02), (-0.90, -2.02), (-0.86, -2.26)]
+    b.loft([[(x, y, 0.135) for x, y in lip], [(x, y, 0.165) for x, y in lip]], trim, caps=(trim, trim))
+    b.box((0, 2.12, 0.30), (1.30, 0.42, 0.14), trim, 0.03)
+    for x in (-0.33, -0.11, 0.11, 0.33): b.box((x, 2.27, 0.27), (0.02, 0.24, 0.16), trim)
+    foil = [(-0.14, 0.0), (-0.09, 0.022), (0.03, 0.026), (0.14, 0.040), (0.03, 0.006), (-0.08, -0.008)]
+    b.loft([[(x, 2.14 + y - 0.05 * (x / 0.8) ** 2, 1.150 + z) for y, z in foil] for x in frange(-0.80, 0.80, 6)], trim, caps=(trim, trim))
+    for s in (-1, 1):
+        b.box((s * 0.805, 2.10, 1.145), (0.018, 0.30, 0.11), red, 0.006)
+        b.box((s * 0.40, 2.12, 1.055), (0.022, 0.13, 0.20), trim, 0.006)
+    # The light bar: a slim dark base on two feet, rounded, with the lamps along it.
+    z = skin.tree.ray_cast(Vector((0, 0.36, 5)), Vector((0, 0, -1)))[0].z
+    b.box((0, 0.36, z + 0.030), (1.02, 0.17, 0.035), trim, 0.015)
+    for x in (-0.44, 0.44): b.box((x, 0.36, z - 0.005), (0.07, 0.12, 0.06), trim, 0.01)
+    for x, w in ((-0.37, 0.27), (-0.115, 0.215), (0.115, 0.215), (0.37, 0.27)): b.box((x, 0.36, z + 0.078), (w - 0.012, 0.155, 0.062), lights, 0.024, seg=3)
     b.export(os.path.join(PROPS, "safety_car.glb"), 0.41)
 
 
@@ -373,31 +523,62 @@ def ob_truck():
 
 
 def ambulance():
+    """A tall modern van: short sloping nose, big screen, low sills. 5.5 m by 2.0 by 2.7 with the beacons."""
     b = Model("ambulance"); white, dark, glass, steel = WHITE(), DARK(), GLASS(), STEEL()
-    orange, beacon = material("PaintOrange", (0.90, 0.20, 0.015), 0.4), material("PaintBeacon", (0.02, 0.14, 0.95), 0.3, 0, 0.8)
-    keys = [(-2.74, 0.72, 0.76, 0.66, 0.42, 0.75, 1.02, 0.10, 0.01), (-2.62, 0.90, 0.93, 0.82, 0.36, 0.75, 1.18, 0.14, 0.02), (-2.30, 0.97, 0.99, 0.86, 0.34, 0.80, 1.34, 0.16, 0.03), (-1.92, 0.98, 1.0, 0.86, 0.34, 0.90, 1.52, 0.16, 0.03),
-            (-1.45, 0.98, 1.0, 0.85, 0.34, 1.00, 2.08, 0.20, 0.03), (-1.02, 0.98, 1.0, 0.86, 0.34, 1.10, 2.48, 0.22, 0.03), (-0.55, 0.98, 1.0, 0.88, 0.34, 1.15, 2.60, 0.20, 0.03), (2.45, 0.98, 1.0, 0.89, 0.34, 1.15, 2.62, 0.20, 0.03),
-            (2.64, 0.95, 0.97, 0.86, 0.38, 1.15, 2.58, 0.20, 0.02), (2.70, 0.90, 0.92, 0.81, 0.42, 1.15, 2.52, 0.18, 0.02)]
-    b.hull(keys, white, [-2.74, -2.70, -2.62, -2.46, -2.3, -2.1, -1.92, -1.68, -1.45, -1.22, -1.02, -0.8, -0.55, 0.5, 2.45, 2.62, 2.70], seg=4, caps=(white, white))
-    b.panel([(-0.80, -1.88, 3), (0.80, -1.88, 3), (0.72, -1.06, 3), (-0.72, -1.06, 3)], (0, 0, -1), glass, 6, 4, 0.014, 0.08)
-    b.sides([(-1.66, 1.42), (-0.62, 1.42), (-0.62, 2.12), (-1.24, 2.12)], glass, nu=3, nv=2, lift=0.014, rnd=0.07)
-    b.sides([(0.30, 1.50), (1.30, 1.50), (1.30, 2.12), (0.30, 2.12)], glass, nu=1, nv=2, lift=0.014, rnd=0.08)
-    b.sides([(-2.40, 0.98), (2.55, 0.98), (2.55, 1.27), (-2.05, 1.27)], orange, nu=8, lift=0.010)
-    for k in range(8): b.sides([(-1.5 + 0.46 * k, 0.98), (-1.35 + 0.46 * k, 0.98), (-1.20 + 0.46 * k, 1.27), (-1.35 + 0.46 * k, 1.27)], white, nu=1, lift=0.016)
-    for y in (-0.58, 0.16, 1.46): b.sides([(y, 0.52), (y + 0.014, 0.52), (y + 0.014, 2.20), (y, 2.20)], dark, nu=1, nv=3, lift=0.018)
-    front = (0, 1, 0)
-    b.panel([(-0.52, 0, 0.72), (0.52, 0, 0.72), (0.56, 0, 0.94), (-0.56, 0, 0.94)], front, dark, 4, 1, 0.012, 0.1)
-    b.panel([(-0.80, 0, 0.46), (0.80, 0, 0.46), (0.80, 0, 0.62), (-0.80, 0, 0.62)], front, dark, 6, 1, 0.02)
+    yellow, green, red = material("PaintYellow", (0.86, 0.72, 0.02), 0.45), material("PaintGreen", (0.01, 0.30, 0.10), 0.45), material("PaintRed", (0.70, 0.015, 0.02), 0.4)
+    beacon = material("PaintBeacon", (0.02, 0.14, 0.95), 0.3, 0, 0.8)
+    F, R, WR = -1.78, 1.62, 0.385
+    def row(y, z0, low, mid, belt, zb, rail, zr, top, zm=0.80):
+        return (y, [(0, z0), (low - 0.08, z0), (low, z0 + 0.08), (mid, zm), (belt, zb), (rail, zr), (rail - 0.13, top - 0.012), (0, top)])
+    skin = Skin(b, [
+        row(-2.74, 0.36, 0.66, 0.70, 0.66, 0.90, 0.58, 0.965, 1.000, 0.62), row(-2.70, 0.30, 0.80, 0.83, 0.79, 0.98, 0.70, 1.060, 1.095, 0.64), row(-2.58, 0.27, 0.91, 0.94, 0.90, 1.05, 0.79, 1.150, 1.185, 0.68),
+        row(-2.30, 0.26, 0.96, 0.99, 0.95, 1.12, 0.83, 1.255, 1.295, 0.74), row(-2.02, 0.26, 0.97, 1.00, 0.965, 1.18, 0.85, 1.360, 1.400, 0.78), row(-1.86, 0.26, 0.97, 1.00, 0.970, 1.22, 0.86, 1.480, 1.530),
+        row(-1.40, 0.26, 0.97, 1.00, 0.970, 1.45, 0.86, 1.940, 2.010), row(-0.98, 0.26, 0.97, 1.00, 0.960, 1.80, 0.88, 2.270, 2.385), row(-0.62, 0.26, 0.97, 1.00, 0.955, 1.95, 0.89, 2.390, 2.530), row(-0.10, 0.26, 0.97, 1.00, 0.955, 2.00, 0.90, 2.430, 2.575),
+        row(2.50, 0.26, 0.97, 1.00, 0.955, 2.00, 0.90, 2.430, 2.575), row(2.66, 0.28, 0.965, 0.993, 0.948, 2.00, 0.892, 2.415, 2.560), row(2.73, 0.31, 0.93, 0.955, 0.910, 1.97, 0.855, 2.375, 2.515), row(2.745, 0.34, 0.90, 0.925, 0.880, 1.94, 0.825, 2.345, 2.480),
+    ], [-2.74, -2.73, -2.70, -2.65, -2.58, -2.45, -2.30, -2.15, -2.02, -1.94, -1.86, -1.72, -1.56, -1.40, -1.18, -0.98, -0.80, -0.62, -0.38, -0.10, 1.2, 2.50, 2.60, 2.66, 2.70, 2.73, 2.745],
+        (1, 1, 3, 2, 3, 3, 1), white)
+    down, back, fore = (0, 0, -1), (0, 1, 0), (0, -1, 0)
+    skin.cut([(-0.86, -1.92, 3), (0.86, -1.92, 3), (0.74, -0.96, 3), (-0.74, -0.96, 3)], down, glass, rnd=0.09)
+    skin.flanks([(-1.66, 1.42), (-0.52, 1.36), (-0.52, 2.12), (-1.06, 2.12)], glass, rnd=0.08)
+    skin.flanks([(0.34, 1.52), (1.36, 1.52), (1.36, 2.12), (0.34, 2.12)], glass, rnd=0.10)
+    # Livery: two rows of chequers along the flank, a red line over them, the dark sill.
+    skin.flanks([(-2.4, 0.0), (2.72, 0.0), (2.72, 0.40), (-2.4, 0.40)], dark, facing=-0.2)
+    ys = frange(-1.30, 2.66, 9)
+    for k, (a, c) in enumerate(zip(ys, ys[1:])):
+        for j, (z0, z1) in enumerate(((0.80, 1.03), (1.03, 1.26))): skin.flanks([(a, z0), (c, z0), (c, z1), (a, z1)], yellow if (k + j) % 2 else green)
+    skin.flanks([(-1.95, 1.285), (2.72, 1.285), (2.72, 1.325), (-1.95, 1.285 + 0.03)], red)
+    for y in (F, R): skin.arch(y, WR, WR + 0.055, dark)
+    for y in (-0.44, 0.24, 1.50): skin.flanks([(y, 0.42), (y + 0.012, 0.42), (y + 0.012, 2.24), (y, 2.24)], dark)
+    skin.flanks([(1.50, 1.40), (2.66, 1.40), (2.66, 1.418), (1.50, 1.418)], dark)                       # the sliding door's rail
+    for y in (-0.62, 0.30): skin.flanks([(y, 1.345), (y + 0.15, 1.345), (y + 0.15, 1.375), (y, 1.375)], dark)
+    # Nose: grille and bumper in dark plastic, lamps running back into the wings.
+    skin.cut([(-0.50, -4, 0.74), (0.50, -4, 0.74), (0.56, -4, 0.93), (-0.56, -4, 0.93)], back, dark, rnd=0.05)
+    skin.cut([(-0.90, -4, 0.20), (0.90, -4, 0.20), (0.90, -4, 0.56), (-0.90, -4, 0.56)], back, dark, facing=0.05)
+    for k in range(2): b.panel([(-0.47, 0, 0.795 + 0.06 * k), (0.47, 0, 0.795 + 0.06 * k), (0.48, 0, 0.812 + 0.06 * k), (-0.48, 0, 0.812 + 0.06 * k)], back, steel, 6, 1, 0.006)
+    b.panel([(-0.22, 0, 0.40), (0.22, 0, 0.40), (0.22, 0, 0.49), (-0.22, 0, 0.49)], back, white, 2, 1, 0.008)
     for s in (-1, 1):
-        b.panel([(s * 0.62, 0, 0.80), (s * 0.84, 0, 0.84), (s * 0.80, 0, 1.02), (s * 0.64, 0, 0.98)], front, LAMP(), 2, 1, 0.014)
-        b.box((s * 1.10, -1.60, 1.52), (0.16, 0.12, 0.24), dark, 0.04)
-        b.panel([(s * 0.03, 0, 1.45), (s * 0.70, 0, 1.45), (s * 0.68, 0, 2.15), (s * 0.03, 0, 2.15)], (0, -1, 0), glass, 2, 1, 0.012, 0.08)
-        b.panel([(s * 0.76, 0, 0.90), (s * 0.86, 0, 0.90), (s * 0.84, 0, 1.40), (s * 0.76, 0, 1.40)], (0, -1, 0), REDLAMP(), 1, 1, 0.012)
-        # A cross on the flank, and the beacons on the roof.
-        for w, h in ((0.44, 0.14), (0.14, 0.44)): b.panel([(s, 1.95 - w / 2, 1.82 - h / 2), (s, 1.95 + w / 2, 1.82 - h / 2), (s, 1.95 + w / 2, 1.82 + h / 2), (s, 1.95 - w / 2, 1.82 + h / 2)], (-s, 0, 0), orange, 1, 1, 0.014 if w > h else 0.018)
-        b.box((s * 0.40, -0.70, 2.74), (0.56, 0.24, 0.15), beacon, 0.045); b.box((s * 0.62, 2.40, 2.72), (0.26, 0.18, 0.12), beacon, 0.04)
-        for y in (-1.84, 1.62): b.disc(y, 0.37, 0.45, dark, s, 14, 0.012); b.wheel(s * 1.02, y, 0.37, 0.26, seg=14)
-    b.box((0, -0.70, 2.70), (0.30, 0.22, 0.12), dark, 0.03)
+        side = dict(only=lambda c, s=s: c.x * s > 0)
+        skin.cut([(s * 0.575, -2.75, 0.77), (s * 0.80, -2.68, 0.77), (s * 0.98, -2.32, 0.955), (s * 0.90, -2.32, 1.115), (s * 0.64, -2.68, 0.99)], (-s * 0.55, 0.83, 0), dark, facing=0.1, **side)
+        skin.cut([(s * 0.60, -2.75, 0.80), (s * 0.80, -2.68, 0.80), (s * 0.965, -2.36, 0.98), (s * 0.90, -2.36, 1.08), (s * 0.66, -2.68, 0.96)], (-s * 0.55, 0.83, 0), LAMP(), facing=0.1, **side)
+        skin.cut([(s * 0.555, -2.62, 3), (s * 0.565, -2.62, 3), (s * 0.80, -1.98, 3), (s * 0.79, -1.98, 3)], down, dark, **side)
+        # Mirrors on their arms, at the foot of the front window.
+        b.tube([(s * 0.96, -1.42, 1.44), (s * 1.12, -1.50, 1.50)], 0.03, dark, 6)
+        b.box((s * 1.16, -1.50, 1.60), (0.18, 0.13, 0.34), dark, 0.05, seg=3)
+        b.box((s * 1.155, -1.432, 1.60), (0.14, 0.02, 0.28), glass, 0.006)
+        # The back doors.
+        skin.cut([(s * 0.04, 4, 1.48), (s * 0.72, 4, 1.48), (s * 0.68, 4, 2.14), (s * 0.04, 4, 2.14)], fore, glass, rnd=0.07, **side)
+        skin.cut([(s * 0.05, 4, 0.80), (s * 0.70, 4, 0.80), (s * 0.70, 4, 1.26), (s * 0.05, 4, 1.26)], fore, yellow, **side)
+        for x in (-0.14, 0.24): skin.cut([(s * max(x, 0.05), 4, 0.80 + max(0.05 - x, 0)), (s * (x + 0.19), 4, 0.80), (s * min(x + 0.65, 0.70), 4, min(1.26, 0.80 + 0.70 - x - 0.19)), (s * min(x + 0.46, 0.70), 4, 1.26), (s * max(x, 0.05), 4, 0.80 + max(0.05 - x, 0) + 0.002)], fore, red, **side)
+        skin.cut([(s * 0.79, 4, 0.92), (s * 0.94, 4, 0.92), (s * 0.94, 4, 1.62), (s * 0.79, 4, 1.62)], fore, REDLAMP(), facing=0.1, **side)
+        # A cross on the flank, over the wheel.
+        for w, h in ((0.46, 0.15), (0.15, 0.46)): skin.cut([(s, 2.08 - w / 2, 1.88 - h / 2), (s, 2.08 + w / 2, 1.88 - h / 2), (s, 2.08 + w / 2, 1.88 + h / 2), (s, 2.08 - w / 2, 1.88 + h / 2)], (-s, 0, 0), green, **side)
+        for y in (F, R): b.wheel(s * 0.985, y, WR, 0.27, seg=18)
+        b.box((s * 0.60, 2.50, 2.605), (0.30, 0.16, 0.09), beacon, 0.035, seg=3)
+        b.box((s * 0.46, -0.52, 2.640), (0.60, 0.22, 0.105), beacon, 0.045, seg=3)
+    skin.cut([(-0.008, 4, 0.45), (0.008, 4, 0.45), (0.008, 4, 2.40), (-0.008, 4, 2.40)], fore, dark)
+    b.box((0, -0.52, 2.575), (1.50, 0.24, 0.06), dark, 0.02); b.box((0, -0.52, 2.635), (0.30, 0.19, 0.09), white, 0.03)
+    b.box((0, 2.75, 0.36), (1.76, 0.12, 0.11), dark, 0.03)
+    b.box((0, 0.95, 2.66), (0.95, 0.75, 0.17), white, 0.05)                                               # the air conditioning
     b.export(os.path.join(PROPS, "paddock", "ambulance.glb"))
 
 

@@ -1276,9 +1276,9 @@ Las carpetas de Kenney que no se usan (OBJ, FBX, STL, DAE y renders PNG de todos
 
 ## Safety car y vehículos del paddock
 
-Los hace un solo script, `tools/blender/make_vehicles.py` (con el módulo `bpy`; con un nombre detrás, solo ese), en el estilo del coche: carrocería redondeada (`hull`) y, pegados encima, los cristales, faros, juntas y franjas (`panel`).
-- **Safety car** (`assets/props/safety_car.glb`, ~5.200 triángulos): GT coupé de 4,73 m reales a la escala del F1, plateado con una franja roja, "SAFETY CAR" en las puertas y en la cola, y la barra de luces en el techo. Sin logotipos de ninguna marca. `SafetyCarView` hace parpadear la barra sustituyendo el material `SCLights` por el suyo. Si falta el `.glb`, vuelve al deportivo de Kenney.
-- **Paddock** (`assets/props/paddock/`): `truck`, `ob_truck`, `ambulance`, `buggy` y `helicopter`, en metros y con las medidas de los anteriores. Los costados (x 1,29) y el techo (z 4,06) del remolque son planos porque el juego pega ahí los rótulos del equipo.
+Los hace un solo script, `tools/blender/make_vehicles.py` (con el módulo `bpy`; con un nombre detrás, solo ese). El safety car y la ambulancia son una carrocería de una pieza (`Skin`) en la que se **recortan** cristales, faros, juntas, rotulación y pasos de rueda; los demás llevan los paneles pegados sobre un casco (`hull` y `panel`).
+- **Safety car** (`assets/props/safety_car.glb`, ~8.400 triángulos): GT coupé de 4,72 m reales a la escala del F1, blanco con franjas rojas y techo negro, "SAFETY CAR" en las puertas y en la cola, y la barra de luces en el techo. Sin logotipos de ninguna marca. `SafetyCarView` hace parpadear la barra sustituyendo el material `SCLights` por el suyo. Si falta el `.glb`, vuelve al deportivo de Kenney.
+- **Paddock** (`assets/props/paddock/`): `truck`, `ob_truck`, `ambulance`, `buggy` y `helicopter`, en metros. Los costados (x 1,29) y el techo (z 4,06) del remolque son planos porque el juego pega ahí los rótulos del equipo.
 
 ## Actualizaciones de la app
 
