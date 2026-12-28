@@ -19,7 +19,9 @@ public sealed class CrowdBuilder
     private const float PersonScale = 0.42f;
 
     /// <summary>Beyond this distance (world units) the crowd is drawn with its light models.</summary>
-    private const float NearRange = 26f;
+    // How far (from the middle of a cell) people are drawn in full, and in the light version; beyond, a handful of faces.
+    private const float NearRange = 14f, MidRange = 32f, FarRange = 260f;
+    private const float Cell = 20f;
 
     // Kenney grandstand seating (model units, after ModelLibrary centres it): front row lowest at +Z.
     private static readonly float[] RowHeight = { 0.245f, 0.283f, 0.341f, 0.400f, 0.458f, 0.516f, 0.574f };
@@ -65,7 +67,7 @@ public sealed class CrowdBuilder
         var fanModels = new[] { "fan_standing", "fan_cheering", "fan_standing_wide" };
         if (!ResourceLoader.Exists(PeopleDir + "fan_standing.glb")) return; // people not installed
 
-        // Fans: one MultiMesh per pose for every few neighbouring stands / modules (culled together).
+        // Fans: one MultiMesh per pose and square of the map (see Flush).
         var batches = new Dictionary<string, Batch>();
         int grouped = 0;
         var soundCentre = Vector3.Zero;
@@ -100,7 +102,7 @@ public sealed class CrowdBuilder
                     string model = fanModels[_rng.NextDouble() < 0.22 ? 1 : _rng.NextDouble() < 0.25 ? 2 : 0];
                     Add(batches, model, world, yaw, FanShirt(), Look());
                 }
-            if (++grouped % 6 == 0) { Flush(root, batches, "Crowd"); batches = new Dictionary<string, Batch>(); }
+            grouped++;
         }
         Flush(root, batches, "Crowd");
         if (soundCount > 0) GameAudio.AddCrowd(root, soundCentre / soundCount, grouped + 1);
@@ -127,46 +129,58 @@ public sealed class CrowdBuilder
         b.Custom.Add(new Color(shirt.R, shirt.G, shirt.B, look));
     }
 
+    /// <summary>
+    /// People by squares of the map, so only those in sight are drawn and each square at the detail its distance
+    /// asks for: in full, light, or (all the poses together) a figure of thirty faces.
+    /// </summary>
     private static void Flush(Node3D root, Dictionary<string, Batch> batches, string name)
     {
-        foreach (var (model, b) in batches)
+        var far = new Dictionary<(int, int), Batch>();
+        var distant = MeshOf("fan_far");
+        foreach (var (model, all) in batches)
         {
-            if (b.Transforms.Count == 0 || MeshOf(model) is not { } mesh) continue;
-            var mm = new MultiMesh
+            if (all.Transforms.Count == 0 || MeshOf(model) is not { } mesh) continue;
+            var light = MeshOf(model + "_low") ?? (model.StartsWith("staff") ? MeshOf("fan_standing_low") : null);
+            var cells = new Dictionary<(int, int), Batch>();
+            for (int i = 0; i < all.Transforms.Count; i++)
             {
-                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                UseCustomData = true,
-                Mesh = mesh,
-                InstanceCount = b.Transforms.Count,
-            };
-            for (int i = 0; i < b.Transforms.Count; i++)
-            {
-                mm.SetInstanceTransform(i, b.Transforms[i]);
-                mm.SetInstanceCustomData(i, b.Custom[i]);
+                var at = all.Transforms[i].Origin;
+                var key = (Mathf.FloorToInt(at.X / Cell), Mathf.FloorToInt(at.Z / Cell));
+                if (!cells.TryGetValue(key, out var cell)) cells[key] = cell = new Batch();
+                cell.Transforms.Add(all.Transforms[i]); cell.Custom.Add(all.Custom[i]);
+                if (light == null || distant == null) continue;
+                if (!far.TryGetValue(key, out var crowd)) far[key] = crowd = new Batch();
+                crowd.Transforms.Add(all.Transforms[i]); crowd.Custom.Add(all.Custom[i]);
             }
-            // Across the track, the same people with a fraction of the faces.
-            var far = MeshOf(model + "_low");
-            root.AddChild(new MultiMeshInstance3D
+            foreach (var cell in cells.Values)
             {
-                Name = $"{name}_{model}",
-                Multimesh = mm,
-                MaterialOverride = Material(model == "fan_cheering"),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                VisibilityRangeEnd = far != null ? NearRange : 260,
-            });
-            if (far == null) continue;
-            var low = (MultiMesh)mm.Duplicate();
-            low.Mesh = far;
-            root.AddChild(new MultiMeshInstance3D
-            {
-                Name = $"{name}_{model}_far",
-                Multimesh = low,
-                MaterialOverride = Material(model == "fan_cheering"),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                VisibilityRangeBegin = NearRange,
-                VisibilityRangeEnd = 260,
-            });
+                Draw(root, $"{name}_{model}", cell, mesh, model == "fan_cheering", 0, light != null ? NearRange : FarRange);
+                if (light != null) Draw(root, $"{name}_{model}_low", cell, light, model == "fan_cheering", NearRange, distant != null ? MidRange : FarRange);
+            }
         }
+        if (distant != null) foreach (var crowd in far.Values) Draw(root, $"{name}_far", crowd, distant, false, MidRange, FarRange);
+    }
+
+    private static void Draw(Node3D root, string name, Batch b, Mesh mesh, bool cheering, float from, float to)
+    {
+        var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = mesh, InstanceCount = b.Transforms.Count };
+        // One square of the map for every version of it, so all of them change over at the same distance.
+        var middle = Vector3.Zero;
+        for (int i = 0; i < b.Transforms.Count; i++)
+        {
+            mm.SetInstanceTransform(i, b.Transforms[i]);
+            mm.SetInstanceCustomData(i, b.Custom[i]);
+            middle += b.Transforms[i].Origin;
+        }
+        middle /= b.Transforms.Count;
+        var square = new Vector3(Mathf.FloorToInt(middle.X / Cell) * Cell, 0, Mathf.FloorToInt(middle.Z / Cell) * Cell);
+        var tall = mm.GetAabb();
+        root.AddChild(new MultiMeshInstance3D
+        {
+            Name = name, Multimesh = mm, MaterialOverride = Material(cheering), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            CustomAabb = new Aabb(new Vector3(square.X - 0.4f, tall.Position.Y, square.Z - 0.4f), new Vector3(Cell + 0.8f, tall.Size.Y, Cell + 0.8f)),
+            VisibilityRangeBegin = from, VisibilityRangeEnd = to,
+        });
     }
 
     // ---------------------------------------------------------------- looks

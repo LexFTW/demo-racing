@@ -202,7 +202,19 @@ def flag():
     return len(mesh.polygons)
 
 stats = {}
+def far():
+    """Anybody from the far side of the track: thirty faces with the colours in their place."""
+    m = Model("fan_far")
+    m.limb = BODY
+    fig.column(m, [(0, 0.0, 0.13, 0.07), (0, 0.88, 0.17, 0.11)], PANTS, 4, 0, 2.3)
+    fig.column(m, [(0, 0.88, 0.21, 0.12), (0, 1.36, 0.25, 0.12), (0, 1.52, 0.07, 0.06)], SHIRT, 4, 0, 2.3)
+    fig.column(m, [(0, 1.50, 0.085, 0.09), (0, 1.67, 0.095, 0.10)], SKIN, 4, 0, 2.3)
+    fig.column(m, [(0, 1.66, 0.105, 0.11), (0, 1.80, 0.05, 0.05)], HAIR, 4, 0, 2.3)
+    return m.export()
+
+
 stats["flag"] = flag()
+stats["fan_far"] = far()
 for name, arms, marshal, build in [
     ("fan_standing", "down", False, 1.0),
     ("fan_cheering", "up", False, 1.0),

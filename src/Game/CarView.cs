@@ -236,6 +236,13 @@ void fragment() {
         var made = new Dictionary<string, StandardMaterial3D>();
         Repaint(holder, paint, made);
         tyreStripe = made.GetValueOrDefault("Bloody_Red");
+        // The bodywork, wings and wheels make the car's shadow: what is inside their outline needn't be drawn for it.
+        foreach (var mi in holder.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            if (((string)mi.Name).Contains("Floor") || ((string)mi.Name).Contains("Tub") || ((string)mi.Name).Contains("Helmet") || ((string)mi.Name).Contains("Decal"))
+                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        if (holder.FindChild("Helmet", true, false) is { } head)
+            foreach (var mi in head.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) mi.VisibilityRangeEnd = 90;
+        foreach (var mi in holder.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) MeshFlattener.Flatten(mi);
         return holder;
     }
 

@@ -236,7 +236,7 @@ public static partial class TrackBuilder
         AddTvCrews(root, layout, baked, structures, marshals);
         WeldPitBuilding(baked, layout);
         var wilds = Wilds.Build(root, layout, baked, structures.Select(o => (o.Position, o.Size)).ToList());
-        root.AddChild(Reinstance(baked, layout.Def.Biome == TrackBiome.Desert));
+        root.AddChild(Reinstance(baked, layout.Def.Biome == TrackBiome.Desert, Enumerable.Range(0, layout.N).Any(layout.Aloft)));
         root.AddChild(wilds);
     }
 
@@ -514,7 +514,7 @@ public static partial class TrackBuilder
     /// guardrail bays) are gathered into multimeshes in chunks of nearby instances, so the draw calls stay those
     /// of the generated circuit.
     /// </summary>
-    private static Node3D Reinstance(Node3D baked, bool desert = false)
+    private static Node3D Reinstance(Node3D baked, bool desert = false, bool aloft = false)
     {
         var meshes = new List<MeshInstance3D>();
         void Walk(Node n, Transform3D parent)
@@ -531,12 +531,19 @@ public static partial class TrackBuilder
         {
             var list = group.ToList();
             var plant = Greenery.For(group.Key);
+            var mesh = group.Key;
+            string name = list[0].Name;
+            // The ground and the circuit itself: nothing is under them to be shaded (but under a deck in the air there is).
+            bool floor = name.StartsWith("Ground") || name.StartsWith("Embankments") || name.StartsWith("Fields") || name.StartsWith("Circuit") && !aloft;
             if (plant == null)
             {
                 Greenery.Recolour(group.Key, desert);
                 foreach (var mi in list)
                     if (((string)mi.Name).StartsWith("Ground") || ((string)mi.Name).StartsWith("Embankments")) Greenery.PaintGround(mi);
             }
+            if (plant == null && !name.StartsWith("Circuit") && list.All(m => m.MaterialOverride == null && Enumerable.Range(0, m.GetSurfaceOverrideMaterialCount()).All(k => m.GetSurfaceOverrideMaterial(k) == null)))
+                mesh = MeshFlattener.Flatten(mesh);
+            var extent = mesh.GetAabb().Size;
             if (plant == null && list.Count < 4)
             {
                 foreach (var mi in list)
@@ -544,18 +551,22 @@ public static partial class TrackBuilder
                     mi.GetParent()?.RemoveChild(mi);
                     foreach (var c in mi.GetChildren()) mi.RemoveChild(c);
                     mi.Transform = (Transform3D)mi.GetMeta("world");
+                    if (mesh != group.Key) mi.Mesh = mesh;
+                    if (floor) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                    Thin(mi, extent * mi.Transform.Basis.Scale.Abs().X, 0);
                     singles.AddChild(mi);
                 }
                 continue;
             }
             // Chunks of nearby instances (sorted along X then Z) so off-screen ones are culled.
             // (Plants in smaller ones: how far they are decides how they are drawn.)
-            int size = plant != null ? 28 : 40; float strip = plant != null ? 30f : 60f;
+            // (And what is only a handful of faces, in larger ones.)
+            int size = plant != null ? 28 : extent.X * extent.Z < 1.5f && extent.Y < 1.5f ? 160 : 40; float strip = plant != null ? 30f : 60f;
             var ordered = list.OrderBy(m => Mathf.Round(((Transform3D)m.GetMeta("world")).Origin.X / strip)).ThenBy(m => ((Transform3D)m.GetMeta("world")).Origin.Z).ToList();
             for (int start = 0; start < ordered.Count; start += size)
             {
                 var chunk = ordered.GetRange(start, Math.Min(size, ordered.Count - start));
-                var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = group.Key, InstanceCount = chunk.Count };
+                var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = chunk.Count };
                 for (int k = 0; k < chunk.Count; k++) mm.SetInstanceTransform(k, (Transform3D)chunk[k].GetMeta("world"));
                 if (plant != null)
                 {
@@ -566,11 +577,23 @@ public static partial class TrackBuilder
                     result.AddChild(new MultiMeshInstance3D { Multimesh = low, CastShadow = chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeBegin = plant.NearEnd, VisibilityRangeEnd = plant.End });
                     continue;
                 }
-                result.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = chunk[0].CastShadow, MaterialOverride = chunk[0].MaterialOverride });
+                var many = new MultiMeshInstance3D { Multimesh = mm, CastShadow = floor ? GeometryInstance3D.ShadowCastingSetting.Off : chunk[0].CastShadow, MaterialOverride = chunk[0].MaterialOverride };
+                float scale = chunk.Max(m => ((Transform3D)m.GetMeta("world")).Basis.Scale.Abs().X);
+                Thin(many, extent * scale, mm.GetAabb().Size.Length() / 2);
+                result.AddChild(many);
             }
         }
         baked.QueueFree();
+        MeshFlattener.Forget();
         return result;
+
+        // Small things aren't drawn once they are a few pixels, nor cast a shadow nobody would see.
+        static void Thin(GeometryInstance3D g, Vector3 size, float spread)
+        {
+            float length = size.Length();
+            if (length < 2.2f) g.VisibilityRangeEnd = Mathf.Max(60, length * 75) + spread;
+            if (size.Y < 0.35f || length < 0.8f) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
     }
 
     // ---------- Kit piece bending ----------
@@ -2802,6 +2825,8 @@ public static partial class TrackBuilder
             float yaw = Mathf.Atan2(target.Z - pos.Z, -(target.X - pos.X));
             mast.Position = pos;
             mast.Rotation = new Vector3(0, yaw, 0);
+            // (A post's shadow is a hair on the ground, and each mast is several draws of it.)
+            foreach (var part in mast.FindChildren("*", nameof(GeometryInstance3D), true, false).OfType<GeometryInstance3D>()) part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             holder.AddChild(mast);
             ModelLibrary.MakeEmissive(mast, "pylon", new Color("#fff4d6"), 4f);
             structures.Add(new Structure(pos, 0, 1.0f, 1.2f, false));
@@ -2809,6 +2834,7 @@ public static partial class TrackBuilder
         FloodlightMaterial = ModelLibrary.EmissiveMaterial("pylon", new Color("#fff4d6"), 4f);
         AddStandLights(holder, layout, structures);
         AddPitLights(holder);
+        MeshFlattener.Batch(holder);
     }
 
     /// <summary>

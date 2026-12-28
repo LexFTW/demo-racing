@@ -176,7 +176,7 @@ Antes cada módulo de grada llevaba un montículo de hierba que subía hasta el 
 ## Gradas modulares estilo F1 y entradas a boxes limpias (v33)
 
 - **Gradas por módulos** (`stand_open.glb`, `stand_roof.glb`, `stand_sails.glb`, ~300 triángulos cada uno, hechos con `make_circuit_props.py`): módulos de 8 m con antepecho elevado con banda roja, 12 filas de asientos azules en grada de hormigón, estructura de acero detrás y, según el tipo, sin techo, con tejado voladizo o con velas tipo jaima. Se encadenan uno al lado de otro a lo largo de todo el tramo de cada bloque de gradas, cada uno girado hacia la pista, así que forman tribunas tan largas como haga falta y siguen las curvas (`AddModularStand`). Los laterales van cerrados con el perfil de la grada. Tipos: `Open` → sin techo, `Covered`/`Awning` → tejado, `Sails` → velas. Si faltan los modelos se vuelve a las gradas de Kenney.
-- El público se reparte por las 12 filas de cada módulo (`CrowdBuilder.AddModuleStand`) y se agrupa cada 6 módulos para dibujarlo con pocas llamadas.
+- El público se reparte por las 12 filas de cada módulo (`CrowdBuilder.AddModuleStand`) y se agrupa por cuadros del mapa de 20 unidades (ver «Rendimiento de los circuitos»).
 - **Entrada y salida de boxes**: las rampas del pit lane ya no son piezas del kit (se veían la hierba de sus bordes y los cortes en diente de sierra). Ahora son una cinta de asfalto con líneas blancas generada a medida (`PitRibbon`), justo por debajo del asfalto del circuito: donde se solapan la tapa la pista y el pit lane sale limpio desde la línea del borde. En la zona de garajes siguen las piezas del kit.
 - `PitEntryMarker` / `PitExitMarker`: nodos vacíos en la entrada y salida de boxes, útiles para cámaras.
 
@@ -202,6 +202,22 @@ Los circuitos horneados **no se rehacen**: llevan las plantas del kit y, al carg
 - **Suelo a manchas:** `Greenery.PaintGround` pinta tonos de hierba o arena en los vértices del terreno.
 - **Lejos:** los árboles pasan a la versión ligera a 42 unidades; arbustos y hierba dejan de dibujarse a 170 y 95.
 - **Color:** un único shader da a cada planta su tono según su posición y un balanceo suave. `Greenery.Recolour` cambia el turquesa de las rocas, el verde grisáceo del suelo y la arena casi blanca de los kits.
+
+## Rendimiento de los circuitos
+
+- **Público por cuadros y con tres detalles** (`CrowdBuilder.Flush`): figura completa hasta 14 unidades del centro del cuadro, ligera (`_low`) hasta 32 y, más allá, `fan_far` (56 caras) para todas las poses.
+- **Piezas fundidas** (`MeshFlattener`): los materiales lisos de un modelo pasan a una sola superficie, con el color en los vértices y el metal y la rugosidad en una carta de 16×16. Lo que lleva textura, brilla o es transparente queda aparte. Se aplica al cargar a los decorados horneados y a los coches; `Batch` junta además focos y postes.
+- **Sombras solo de lo que cuenta:** no proyectan el suelo, la pista (salvo con tramos elevados), lo que mide menos de 0,8 unidades, los postes de los focos ni las piezas interiores del coche.
+- **Lo pequeño no se dibuja a lo lejos** (`Reinstance.Thin`).
+
+Triángulos por fotograma, sombras incluidas (recta de boxes / media vuelta), en calidad alta de escritorio:
+
+| Circuito | Antes | Ahora |
+| --- | --- | --- |
+| Yas Marina | 5,10 M / 3,62 M | 1,86 M / 0,99 M |
+| Brasil | 3,24 M / 4,24 M | 1,47 M / 1,10 M |
+| Baréin | 3,14 M / 2,73 M | 2,02 M / 1,80 M |
+| Qiddiya | 3,65 M / 2,77 M | 1,96 M / 1,29 M |
 
 ## Público, mecánicos y comisarios (v29)
 
