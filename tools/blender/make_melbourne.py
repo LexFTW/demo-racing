@@ -1,10 +1,9 @@
 """
 Albert Park (Melbourne) scenery for the game, built procedurally in Blender (bpy):
 
-- melbourne_pits_bay / _end_a / _end_b : the pit building on the lake side of the start straight: white
-                 garages with grey doors, a long glazed hospitality floor behind a band of slim blue-grey fins,
-                 a roof terrace, and a thin white canopy over the pit lane that lifts at its edge; glazed stair
-                 towers at the ends.
+- melbourne_pits_bay / _end_a / _end_b : the pit building on the lake side of the start straight, after the one
+                 being built since 2026: garages and walls of green precast concrete, and over them a glazed
+                 hospitality floor under a thin roof on exposed timber props and beams.
 - gum_tree      : a eucalyptus: a pale, forking trunk and loose clumps of grey-green leaves.
 - canary_palm   : the Canary Island date palms of Lakeside Drive: a thick trunk and a round crown of fronds.
 - terrace_row   : a row of four Victorian terrace houses of Middle Park and Albert Park: brick fronts, white
@@ -145,50 +144,100 @@ FRONT, BACK = -9.0, 9.0
 
 def pits_mats():
     return dict(
-        white=material("MelbWhite", (0.93, 0.94, 0.95), 0.4, 0.1),
-        door=material("MelbDoor", (0.36, 0.39, 0.43), 0.5, 0.3),
-        frame=material("MelbFrame", (0.13, 0.15, 0.18), 0.5, 0.4),
-        glass=material("MelbGlass", (0.10, 0.18, 0.24), 0.08, 0.5),
-        fin=material("MelbFin", (0.30, 0.42, 0.55), 0.5, 0.3),
+        precast=material("MelbPrecast", (0.215, 0.335, 0.225), 0.75),
+        rib=material("MelbRib", (0.160, 0.255, 0.170), 0.75),
+        door=material("MelbDoor", (0.095, 0.205, 0.125), 0.5, 0.1),
+        frame=material("MelbFrame", (0.045, 0.052, 0.050), 0.5, 0.2),
+        glass=material("MelbGlass", (0.060, 0.105, 0.120), 0.10, 0.3),
+        timber=material("MelbTimber", (0.520, 0.300, 0.135), 0.6),
+        beam=material("MelbBeam", (0.390, 0.210, 0.090), 0.6),
         rail=material("MelbRail", (0.72, 0.82, 0.86), 0.05, 0.2, alpha=0.35),
-        concrete=material("MelbConcrete", (0.70, 0.70, 0.68), 0.9),
+        concrete=material("MelbConcrete", (0.62, 0.62, 0.59), 0.9),
+        roof=material("MelbRoof", (0.70, 0.71, 0.70), 0.55),
         inner=material("MelbInner", (0.62, 0.64, 0.67), 0.6),
     )
 
 
-def pits_core(b, x0, x1, m):
-    w = x1 - x0
+EAVE, REAR = FRONT - 6.0, BACK + 1.6                                            # the roof's edges
+
+
+def roof_z(y):
+    """The underside of the roof: a thin wing that lifts towards the track."""
+    t = (REAR - y) / (REAR - EAVE)
+    return 9.75 + 0.35 * t + 0.95 * t ** 3
+
+
+def strut(b, p, q, w, m):
+    """A square glulam member from p to q."""
+    p, q = Vector(p), Vector(q); d = q - p
+    b.box((p + q) / 2, (w, w, d.length), m, rot=d.to_track_quat("Z", "Y").to_matrix(), skip_bottom=False)
+
+
+def ribs(b, x0, x1, y, z0, z1, m, step=0.42, out=-1):
+    """The grooves of a precast panel, standing out from the wall at y."""
+    n = max(1, round((x1 - x0) / step))
+    for k in range(n):
+        x = x0 + (x1 - x0) * (k + 0.5) / n
+        b.box((x, y + out * 0.05, (z0 + z1) / 2), (0.16, 0.10, z1 - z0), m)
+
+
+def pits_core(b, x0, x1, m, open_side=0):
+    w, mid = x1 - x0, (x0 + x1) / 2
     b.face([(x0, FRONT, -2), (x1, FRONT, -2), (x1, FRONT, 0), (x0, FRONT, 0)], m["concrete"])
+    # Garages: green doors between green precast piers.
     doors = max(1, round(w / 6.0)); dw = w / doors
     for k in range(doors):
+        a = x0 + k * dw; l, r = a + 0.6, a + dw - 0.6
+        for p, q in ((a, l), (r, a + dw)):
+            b.face([(p, FRONT, 0), (q, FRONT, 0), (q, FRONT, 5.0), (p, FRONT, 5.0)], m["precast"])
+            ribs(b, p + 0.06, q - 0.06, FRONT, 0.1, 4.95, m["rib"], 0.27)
+        yd = FRONT + 0.35
+        b.face([(l, yd, 0), (r, yd, 0), (r, yd, 4.1), (l, yd, 4.1)], m["door"])
+        for z in (0.82, 1.64, 2.46, 3.28): b.box(((l + r) / 2, yd - 0.015, z), (r - l, 0.03, 0.05), m["frame"])
+        b.face([(l, FRONT, 4.1), (r, FRONT, 4.1), (r, FRONT, 5.0), (l, FRONT, 5.0)], m["precast"])
+        for x in (l, r): b.quad2([(x, FRONT, 0), (x, yd, 0), (x, yd, 4.1), (x, FRONT, 4.1)], m["frame"])
+        b.quad2([(l, FRONT, 4.1), (r, FRONT, 4.1), (r, yd, 4.1), (l, yd, 4.1)], m["frame"])
+    # The floor above: a balcony with a glass rail, and glass from floor to roof between timber posts.
+    b.box((mid, FRONT - 0.15, 5.2), (w, 2.3, 0.4), m["concrete"], skip_bottom=False)
+    b.face([(x0, FRONT - 1.22, 5.4), (x1, FRONT - 1.22, 5.4), (x1, FRONT - 1.22, 6.45), (x0, FRONT - 1.22, 6.45)], m["rail"])
+    b.box((mid, FRONT - 1.22, 6.48), (w, 0.07, 0.07), m["beam"])
+    yg = FRONT + 1.0
+    b.face([(x0, yg, 5.4), (x1, yg, 5.4), (x1, yg, roof_z(yg)), (x0, yg, roof_z(yg))], m["glass"])
+    b.box((mid, yg - 0.06, 8.25), (w, 0.12, 0.16), m["beam"])
+    n = round(w / 2.0)
+    for k in range(n): b.box((x0 + w * (k + 0.5) / n, yg - 0.14, (5.4 + roof_z(yg)) / 2), (0.16, 0.34, roof_z(yg) - 5.4), m["timber"])
+    # Pairs of timber props from the balcony up to the edge of the roof.
+    for k in range(doors):
+        x = x0 + (k + 0.5) * dw
+        for s in (-1, 1): strut(b, (x + s * 0.25, FRONT - 0.85, 5.35), (x + s * 2.3, FRONT - 3.9, roof_z(FRONT - 3.9) - 0.25), 0.30, m["timber"])
+    # The roof: a thin pale wing, timber underneath, on beams that show.
+    ys = [REAR, BACK, 3.0, FRONT + 1.0, FRONT - 2.0, FRONT - 4.2, EAVE]
+    over = [x0 - (1.0 if open_side < 0 else 0), x1 + (1.0 if open_side > 0 else 0)]
+    for ya, yb in zip(ys, ys[1:]):
+        za, zb = roof_z(ya), roof_z(yb)
+        b.face([(over[0], ya, za), (over[1], ya, za), (over[1], yb, zb), (over[0], yb, zb)], m["timber"])
+        b.face([(over[0], yb, zb + 0.34), (over[1], yb, zb + 0.34), (over[1], ya, za + 0.34), (over[0], ya, za + 0.34)], m["roof"])
+        for x, flip in ((over[0], open_side < 0), (over[1], open_side > 0)):
+            if flip: b.quad2([(x, ya, za), (x, yb, zb), (x, yb, zb + 0.34), (x, ya, za + 0.34)], m["roof"])
+    for y in (EAVE, REAR):
+        b.quad2([(over[0], y, roof_z(y)), (over[1], y, roof_z(y)), (over[1], y, roof_z(y) + 0.34), (over[0], y, roof_z(y) + 0.34)], m["roof"])
+    beams = round(w / 2.4)
+    for k in range(beams):
+        x = x0 + w * (k + 0.5) / beams
+        for ya, yb in ((yg - 0.3, FRONT - 2.0), (FRONT - 2.0, FRONT - 4.2), (FRONT - 4.2, EAVE + 0.35), (REAR - 0.3, BACK)):
+            pa, pb = Vector((x, ya, roof_z(ya) - 0.20)), Vector((x, yb, roof_z(yb) - 0.20)); d = pb - pa
+            b.box((pa + pb) / 2, (0.22, d.length + 0.08, 0.42), m["beam"], rot=Matrix.Rotation(math.atan2(d.z, d.y) if d.y > 0 else math.atan2(-d.z, -d.y), 3, "X"), skip_bottom=False)
+    b.box((mid, FRONT - 3.9, roof_z(FRONT - 3.9) - 0.32), (w, 0.30, 0.34), m["beam"], skip_bottom=False)
+    for y in (-3.5, 3.0): b.box((mid, y, roof_z(y) + 0.42), (w * 0.72, 1.5, 0.16), m["glass"])            # rooflights
+    # The paddock side: precast below, timber posts and glass above.
+    b.face([(x1, BACK, -2), (x0, BACK, -2), (x0, BACK, 5.2), (x1, BACK, 5.2)], m["precast"])
+    b.face([(x1, BACK, 5.2), (x0, BACK, 5.2), (x0, BACK, roof_z(BACK)), (x1, BACK, roof_z(BACK))], m["glass"])
+    b.box((mid, BACK + 0.12, 5.2), (w, 0.35, 0.40), m["concrete"], skip_bottom=False)
+    for k in range(doors):
         a = x0 + k * dw
-        b.face([(a, FRONT, 0), (a + 0.45, FRONT, 0), (a + 0.45, FRONT, 5.0), (a, FRONT, 5.0)], m["white"])
-        b.face([(a + dw - 0.45, FRONT, 0), (a + dw, FRONT, 0), (a + dw, FRONT, 5.0), (a + dw - 0.45, FRONT, 5.0)], m["white"])
-        b.face([(a + 0.45, FRONT + 0.3, 0), (a + dw - 0.45, FRONT + 0.3, 0), (a + dw - 0.45, FRONT + 0.3, 3.9), (a + 0.45, FRONT + 0.3, 3.9)], m["door"])
-        b.face([(a + 0.45, FRONT + 0.3, 3.9), (a + dw - 0.45, FRONT + 0.3, 3.9), (a + dw - 0.45, FRONT + 0.3, 4.3), (a + 0.45, FRONT + 0.3, 4.3)], m["inner"])
-        b.face([(a + 0.45, FRONT, 4.3), (a + dw - 0.45, FRONT, 4.3), (a + dw - 0.45, FRONT, 5.0), (a + 0.45, FRONT, 5.0)], m["white"])
-        for xx in (a + 0.45, a + dw - 0.45):
-            b.face([(xx, FRONT, 0), (xx, FRONT + 0.3, 0), (xx, FRONT + 0.3, 4.3), (xx, FRONT, 4.3)], m["frame"])
-    # hospitality floor: glass set back behind slim fins, a balcony with a glass rail
-    b.box(((x0 + x1) / 2, FRONT - 0.5, 5.2), (w, 1.6, 0.4), m["white"])
-    b.face([(x0, FRONT + 1.0, 5.4), (x1, FRONT + 1.0, 5.4), (x1, FRONT + 1.0, 9.0), (x0, FRONT + 1.0, 9.0)], m["glass"])
-    b.face([(x0, FRONT - 1.25, 5.4), (x1, FRONT - 1.25, 5.4), (x1, FRONT - 1.25, 6.4), (x0, FRONT - 1.25, 6.4)], m["rail"])
-    n = max(2, round(w / 1.2))
-    for k in range(n):
-        x = x0 + w * (k + 0.5) / n
-        b.box((x, FRONT + 0.5, 7.2), (0.14, 0.7, 3.6), m["fin"])
-    # roof slab and the canopy over the pit lane, lifting at its edge
-    b.box(((x0 + x1) / 2, 0, 9.3), (w, BACK - FRONT, 0.4), m["white"])
-    prof = [(FRONT + 1.0, 9.5), (FRONT - 2.0, 9.9), (FRONT - 4.5, 10.6), (FRONT - 6.0, 11.3)]
-    for (ya, za), (yb, zb) in zip(prof, prof[1:]):
-        b.quad2([(x0, ya, za), (x1, ya, za), (x1, yb, zb), (x0, yb, zb)], m["white"])
-    b.face([(x0, FRONT - 6.0, 11.0), (x1, FRONT - 6.0, 11.0), (x1, FRONT - 6.0, 11.35), (x0, FRONT - 6.0, 11.35)], m["fin"])
-    # roof terrace rail
-    b.face([(x0, FRONT + 1.6, 9.5), (x1, FRONT + 1.6, 9.5), (x1, FRONT + 1.6, 10.5), (x0, FRONT + 1.6, 10.5)], m["rail"])
-    # paddock side
-    b.face([(x1, BACK, -2), (x0, BACK, -2), (x0, BACK, 9.3), (x1, BACK, 9.3)], m["white"])
-    for z in (1.4, 6.0):
-        b.face([(x1, BACK + 0.02, z), (x0, BACK + 0.02, z), (x0, BACK + 0.02, z + 2.2), (x1, BACK + 0.02, z + 2.2)], m["glass"])
+        b.face([(a + dw - 1.3, BACK + 0.03, 0.9), (a + 1.3, BACK + 0.03, 0.9), (a + 1.3, BACK + 0.03, 3.6), (a + dw - 1.3, BACK + 0.03, 3.6)], m["glass"])
+        for p, q in ((a, a + 1.2), (a + dw - 1.2, a + dw)): ribs(b, p, q, BACK, 0.0, 4.95, m["rib"], 0.40, out=1)
+    for k in range(n): b.box((x0 + w * (k + 0.5) / n, BACK + 0.14, (5.4 + roof_z(BACK)) / 2), (0.16, 0.28, roof_z(BACK) - 5.4), m["timber"])
 
 
 def pits_bay():
@@ -199,16 +248,31 @@ def pits_bay():
 
 
 def pits_end(name, side):
-    """End of the building: a glazed stair tower framed in white, a little taller."""
+    """End of the building: a gable of precast with the stairs behind glass, and a core behind timber slats over the roof."""
     reset()
     m = pits_mats()
     b = Builder("MelbournePitsEnd")
-    pits_core(b, -BAY / 2, BAY / 2, m)
-    cx = side * (BAY / 2 - 3.0)
-    b.box((cx, 0, 5.5), (6.0, BACK - FRONT, 15.0), m["white"])
-    b.face([(cx - 2.2, FRONT - 0.02, 0.8), (cx + 2.2, FRONT - 0.02, 0.8), (cx + 2.2, FRONT - 0.02, 12.6), (cx - 2.2, FRONT - 0.02, 12.6)], m["glass"])
-    for z in (4.2, 8.4):
-        b.box((cx, FRONT - 0.06, z), (4.6, 0.1, 0.25), m["fin"])
+    pits_core(b, -BAY / 2, BAY / 2, m, side)
+    x = side * BAY / 2
+    def wall(y0, y1, z0, z1, mat, off=0.0):
+        b.quad2([(x + side * off, y0, z0), (x + side * off, y1, z0), (x + side * off, y1, z1), (x + side * off, y0, z1)], mat)
+    wall(FRONT, BACK, -2, 5.2, m["precast"])
+    for k in range(14):
+        y = FRONT + (BACK - FRONT) * (k + 0.5) / 14
+        if not 1.5 < y < 6.0: b.box((x + side * 0.05, y, 2.5), (0.10, 0.22, 4.9), m["rib"])
+    wall(FRONT + 1.0, BACK, 5.2, 9.9, m["glass"])
+    wall(1.8, 5.7, 0.3, 5.2, m["glass"], 0.05)
+    for k in range(8):
+        y = FRONT + 1.2 + (BACK - FRONT - 1.4) * k / 7
+        b.box((x + side * 0.10, y, (5.4 + roof_z(y)) / 2), (0.26, 0.18, roof_z(y) - 5.4), m["timber"])
+    b.box((x + side * 0.10, 0, 5.2), (0.34, BACK - FRONT, 0.40), m["concrete"], skip_bottom=False)
+    # Lift and plant core on the roof, behind slats.
+    cx = side * (BAY / 2 - 3.2)
+    b.box((cx, 3.6, 11.4), (4.6, 5.4, 2.6), m["frame"])
+    for k in range(12):
+        t = (k + 0.5) / 12
+        for y in (0.82, 6.38): b.box((cx - 2.3 + 4.6 * t, y, 11.45), (0.16, 0.14, 2.9), m["timber"])
+        for s in (-1, 1): b.box((cx + s * 2.38, 0.9 + 5.4 * t, 11.45), (0.14, 0.16, 2.9), m["timber"])
     export(name, [b.finish()])
 
 

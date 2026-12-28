@@ -234,6 +234,7 @@ public static partial class TrackBuilder
                 if (mi.Mesh.SurfaceGetMaterial(k)?.ResourceName.StartsWith(PavementName) == true) mi.Mesh.SurfaceSetMaterial(k, Pavement());
         RefreshPitWallStands(baked);
         AddTvCrews(root, layout, baked, structures, marshals);
+        WeldPitBuilding(baked, layout);
         var wilds = Wilds.Build(root, layout, baked, structures.Select(o => (o.Position, o.Size)).ToList());
         root.AddChild(Reinstance(baked));
         root.AddChild(wilds);
@@ -269,6 +270,109 @@ public static partial class TrackBuilder
             }
             mi.Mesh = mesh;
         }
+    }
+
+    /// <summary>Circuits whose pit building has been modelled again since they were baked: the current model goes in.</summary>
+    private static readonly HashSet<string> NewPitBuildings = new() { "melbourne-circuit" };
+
+    /// <summary>
+    /// The pit building is a chain of straight bays along a pit lane that isn't quite straight, so the baked ones leave
+    /// cracks between them (or overlap). Each bay is bent a touch until its ends meet its neighbours' half-way, all of
+    /// it becomes one mesh, and a kerb of concrete covers the strip of grass at the foot of the doors.
+    /// </summary>
+    private static void WeldPitBuilding(Node3D baked, TrackLayout l)
+    {
+        if (PitBuildingFor(l.Def) is not { } spec) return;
+        var files = new[] { spec.Bay, spec.EndA, spec.EndB };
+        string Base(string file) => file[..^4];
+        var bays = new List<(MeshInstance3D Node, Transform3D At, string File)>();
+        void Walk(Node n, Transform3D parent)
+        {
+            var t = n is Node3D n3 ? parent * n3.Transform : parent;
+            if (n is MeshInstance3D { Mesh: not null } mi && files.FirstOrDefault(f => ((string)mi.Name).StartsWith(Base(f))) is { } file) bays.Add((mi, t, file));
+            foreach (var c in n.GetChildren()) Walk(c, t);
+        }
+        Walk(baked, Transform3D.Identity);
+        if (bays.Count < 2) return;
+        var ahead = bays.Select(b => b.At.Origin - bays[0].At.Origin).MaxBy(v => v.LengthSquared()).Normalized();
+        bays = bays.OrderBy(b => b.At.Origin.Dot(ahead)).ToList();
+        float half = spec.BayM * spec.Scale / 2;
+        // Each bay's axes in the world: along the chain, and out towards the track.
+        var along = bays.Select(b => b.At.Basis.X.Normalized() * (b.At.Basis.X.Dot(ahead) < 0 ? -1 : 1)).ToArray();
+        var outward = bays.Select(b => b.At.Basis.Z.Normalized()).ToArray();
+        // How the two ends of each bay move: by so much, and by so much more per unit out.
+        var ends = new (Vector3 Move, Vector3 Turn)[bays.Count, 2];
+        for (int k = 0; k + 1 < bays.Count; k++)
+        {
+            Vector3 a = bays[k].At.Origin + along[k] * half, b = bays[k + 1].At.Origin - along[k + 1] * half;
+            if (a.DistanceTo(b) > 1.2f) continue;
+            Vector3 meet = (a + b) / 2, way = (outward[k] + outward[k + 1]) / 2;
+            ends[k, 1] = (meet - a, way - outward[k]);
+            ends[k + 1, 0] = (meet - b, way - outward[k + 1]);
+        }
+        Vector3 Bend(int k, Vector3 p)
+        {
+            var from = p - bays[k].At.Origin;
+            float t = Mathf.Clamp((from.Dot(along[k]) + half) / (2 * half), 0, 1), z = from.Dot(outward[k]);
+            return p + (ends[k, 0].Move + ends[k, 0].Turn * z) * (1 - t) + (ends[k, 1].Move + ends[k, 1].Turn * z) * t;
+        }
+        var tools = new Dictionary<string, (SurfaceTool Tool, Material? Material)>();
+        SurfaceTool Tool(string key, Material? material)
+        {
+            if (tools.TryGetValue(key, out var found)) return found.Tool;
+            var st = new SurfaceTool();
+            st.Begin(Mesh.PrimitiveType.Triangles);
+            tools[key] = (st, material);
+            return st;
+        }
+        var kerb = new StandardMaterial3D { AlbedoColor = new Color("#a9a8a1"), Roughness = 0.9f };
+        for (int k = 0; k < bays.Count; k++)
+        {
+            var (node, at, file) = bays[k];
+            var mesh = node.Mesh;
+            var t = at;
+            if (NewPitBuildings.Contains(l.Def.Id))
+            {
+                var source = GD.Load<PackedScene>(spec.Dir + file).Instantiate<Node3D>();
+                if ((source as MeshInstance3D ?? source.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().FirstOrDefault())?.Mesh is { } current)
+                {
+                    mesh = current;
+                    t = at * new Transform3D(Basis.Identity.Scaled(Vector3.One * spec.Scale / at.Basis.X.Length()), Vector3.Zero);
+                }
+                source.Free();
+            }
+            for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+            {
+                var material = node.GetSurfaceOverrideMaterialCount() > s && mesh == node.Mesh ? node.GetActiveMaterial(s) : mesh.SurfaceGetMaterial(s);
+                var st = Tool((material?.ResourceName ?? "").TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'), material);
+                var arrays = mesh.SurfaceGetArrays(s);
+                var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+                var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+                var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                foreach (int i in indices.Length > 0 ? indices : Enumerable.Range(0, points.Length).ToArray())
+                {
+                    st.SetNormal((t.Basis * normals[i]).Normalized());
+                    st.SetUV(uv.Length > i ? uv[i] : Vector2.Zero);
+                    st.AddVertex(Bend(k, t * points[i]));
+                }
+            }
+            // The kerb: from the doors to the edge of the pit lane's paint.
+            float front = spec.FrontM * spec.Scale * at.Basis.Z.Length() / at.Basis.X.Length(), edge = front + Verge * PitPieceWidth(l) + 0.2f;
+            Vector3 Foot(float u, float z, float y) => Bend(k, at.Origin + along[k] * u + outward[k] * z + Vector3.Up * y);
+            Vector3 p0 = Foot(-half, front - 0.02f, 0.06f), p1 = Foot(half, front - 0.02f, 0.06f), p2 = Foot(half, edge, 0.05f), p3 = Foot(-half, edge, 0.05f);
+            AddTri(Tool("PitKerb", kerb), p0, p1, p2);
+            AddTri(Tool("PitKerb", kerb), p0, p2, p3);
+        }
+        var welded = new ArrayMesh();
+        foreach (var (tool, material) in tools.Values)
+        {
+            tool.Index();
+            tool.Commit(welded);
+            welded.SurfaceSetMaterial(welded.GetSurfaceCount() - 1, material);
+        }
+        foreach (var (node, _, _) in bays) { node.GetParent().RemoveChild(node); node.Free(); }
+        baked.AddChild(new MeshInstance3D { Name = "PitBuilding", Mesh = welded });
     }
 
     /// <summary>
