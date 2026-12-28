@@ -209,10 +209,12 @@ public sealed class TeamRadio
             if (car.Mistakes != s.Mistakes)
             {
                 s.Mistakes = car.Mistakes;
-                string text = car.Mistake == MistakeKind.OffTrack
+                string text = car.Mistake == MistakeKind.Spin
+                    ? Pick(car, "spin", "¡Me han tocado! He trompeado, sigo.", "¡Contacto! Me ha dado la vuelta el coche.")
+                    : car.Mistake == MistakeKind.OffTrack
                     ? Pick(car, "off", "¡Me he salido! Vuelvo a pista.", "¡Fuera! Perdón, perdón.")
                     : Pick(car, "wide", "Me he ido largo, perdón.", "Bloqueo en la frenada, he perdido tiempo.", "Error mío, me he pasado de frenada.");
-                Say(car, now, RadioSpeaker.Driver, "mistake", text, urgent: car.Mistake == MistakeKind.OffTrack);
+                Say(car, now, RadioSpeaker.Driver, "mistake", text, urgent: car.Mistake is MistakeKind.OffTrack or MistakeKind.Spin);
             }
 
             // Damage.

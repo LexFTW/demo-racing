@@ -21,8 +21,8 @@ public sealed record ContactReport(string AttackerId, string VictimId, int Lap, 
 /// <item>A driver who goes off (a <see cref="MistakeKind.OffTrack"/> from <see cref="BattleModel"/>: battling,
 /// or alone in the wet) usually rejoins; sometimes he finds the barrier. That is much likelier where the corner
 /// has no run-off (walls) and the faster the corner, and twice as likely in the wet.</item>
-/// <item>The opening lap: a bunched field into the first braking zones. Cars right behind another can touch:
-/// most are just a spin, some a crash out.</item>
+/// <item>Contact: only between cars that physically meet on the road (<see cref="TrafficModel.Touches"/>), side by
+/// side or nose to tail. Most only rub wheels; the harder ones are a touch, a spin, damage or a crash out.</item>
 /// <item>Race control: a car parked in a gravel trap mostly needs only a local yellow while the marshals
 /// recover it; one in the barrier or in the middle of the road calls a VSC or the safety car; the opening lap
 /// (debris, a bunched field) and rain make the safety car likelier.</item>
@@ -37,15 +37,6 @@ public static class IncidentModel
     public const double RunOffCrash = 0.12;
     /// <summary>Chance that an off where there is none (walls, a street circuit) ends in the barrier.</summary>
     public const double WallCrash = 0.30;
-    /// <summary>Per braking zone on the opening lap: chance of contact for a car right on the tail of another.</summary>
-    public const double OpeningContact = 0.02;
-    /// <summary>Gap (s) to the car ahead within which opening-lap contact can happen.</summary>
-    public const double ContactGap = 0.35;
-    /// <summary>Opening lap braking zones in which contact can happen (the first corners, where the pack is tight).</summary>
-    public const int OpeningCorners = 4;
-    /// <summary>Of the contacts, how many put the car out (the rest are a spin).</summary>
-    public const double ContactCrash = 0.4;
-
     /// <summary>Chance an off ends in a crash out.</summary>
     /// <param name="inRunOff">The corner has run-off (gravel, asphalt) where the car goes.</param>
     /// <param name="kmh">Speed through the corner.</param>
@@ -59,28 +50,28 @@ public static class IncidentModel
         return Math.Clamp((inRunOff ? RunOffCrash : WallCrash) * speed * wet * skill, 0, 0.8);
     }
 
-    /// <summary>Chance of contact for a car into an opening-lap braking zone <paramref name="gap"/> s behind another.</summary>
-    public static double ContactChance(double gap, double aggression, int cornerIndex)
-    {
-        if (gap >= ContactGap || cornerIndex >= OpeningCorners) return 0;
-        double close = 1 - gap / ContactGap;
-        double first = cornerIndex == 0 ? 1.8 : 1;   // Turn 1 is where it all happens
-        return OpeningContact * close * first * (0.6 + aggression / 100.0);
-    }
-
-    /// <summary>Per braking zone in a battle: chance of contact for an attacker alongside or right behind.</summary>
-    public const double BattleContact = 0.012;
+    /// <summary>When two cars' bodywork meets: chance that it is a contact, and not a matter of centimetres.</summary>
+    public const double TouchChance = 0.04;
 
     /// <summary>
-    /// Chance that an attack into a braking zone ends in contact: closer, more aggressive, against a car that
-    /// moves to cover the inside, and in the wet, it is likelier.
+    /// Chance that two cars that have come together (<see cref="TrafficModel.Touches"/>) do hit each other: into a
+    /// braking zone, with an aggressive driver, in the wet and in the opening lap's crowd it is likelier; teammates take care.
     /// </summary>
-    public static double BattleContactChance(double gap, double aggression, bool defended, double wetness)
-    {
-        if (gap >= ContactGap + 0.15) return 0;
-        double close = 1 - gap / (ContactGap + 0.15);
-        return BattleContact * close * (0.5 + aggression / 100.0) * (defended ? 1.8 : 1) * (1 + Math.Clamp(wetness, 0, 1));
-    }
+    public static double ContactChance(double aggression, bool braking, bool rear, double wetness, bool opening, bool teammates) =>
+        Math.Clamp(TouchChance * (0.5 + aggression / 100.0) * (braking ? 1.6 : 1) * (rear ? 0.6 : 1) * (1 + Math.Clamp(wetness, 0, 1))
+            * (opening ? 1.25 : 1) * (teammates ? 0.25 : 1), 0, 0.6);
+
+    /// <summary>
+    /// Of the contacts, the chance of a hard one (<see cref="Outcome"/>) rather than wheels rubbing: the faster the
+    /// cars come together (track units per simulated second), under braking and if the other car moved to cover.
+    /// </summary>
+    public static double HardChance(double closing, bool braking, bool rear, bool defended, double wetness) =>
+        Math.Clamp(0.12 + 0.006 * Math.Min(closing, 30) + (braking ? 0.10 : 0) + (rear ? 0.12 : 0) + (defended ? 0.10 : 0) + 0.10 * Math.Clamp(wetness, 0, 1), 0, 0.8);
+
+    /// <summary>Rubbing wheels: how long it upsets both cars (simulated seconds), their pace meanwhile and the damage.</summary>
+    public const double RubSeconds = 1.6, RubPace = 0.90, RubDamage = 0.012;
+    /// <summary>Sideways speed the cars are thrown apart at, in track units per simulated second: rubbing, and at the hardest.</summary>
+    public const double RubShove = 14, HardShove = 34;
 
     /// <summary>What a contact does (<paramref name="roll"/> uniform 0..1): mostly a touch or a spin, sometimes damage or out.</summary>
     public static ContactOutcome Outcome(double roll) =>

@@ -20,10 +20,19 @@ public sealed class TrafficModel
     /// <summary>Real width of the 3D car over its wheels, with no margin: what has to fit inside the white lines.</summary>
     private const double WheelTrack = 11;
     /// <summary>
-    /// Sideways overlap below which two cars are in line (one can only follow the other). Cars a bit further
-    /// apart are wheel to wheel: they sort themselves out sideways instead of the rear one stopping dead.
+    /// Sideways overlap below which two cars are in line (one can only follow the other): the width of the
+    /// bodywork, so cars side by side never share the same piece of road. A bit further apart they are wheel to
+    /// wheel (see <see cref="Touches"/>): they sort themselves out sideways instead of the rear one stopping dead.
     /// </summary>
-    public const double InLineWidth = CarWidth * 0.7;
+    public const double InLineWidth = WheelTrack - 0.2;
+    /// <summary>Closer than this sideways, and overlapping lengthways, two cars rub wheels.</summary>
+    public const double TouchWidth = InLineWidth + 1.2;
+    /// <summary>Length of the 3D car, without the margin of <see cref="CarLength"/>.</summary>
+    private const double BodyLength = 22.5;
+    /// <summary>Simulated seconds two cars have to be apart before they can touch again.</summary>
+    private const double TouchRearm = 2.5;
+    /// <summary>How quickly the shove of a contact dies out (simulated seconds).</summary>
+    private const double ShoveFade = 0.35;
     /// <summary>Minimum centre-to-centre distance behind a car you overlap sideways.</summary>
     public const double MinGap = 27;
     /// <summary>How far ahead a held-up car looks when deciding to pull out.</summary>
@@ -279,6 +288,7 @@ public sealed class TrafficModel
         var applied = new Dictionary<string, double>(cars.Count);
         var order = cars.OrderByDescending(RaceDistance).ToList();
         var active = order.Where(c => !Ignored(c)).ToList();
+        foreach (var car in active) _lateralBefore[car.CarId] = car.Lateral;
 
         foreach (var car in order)
         {
@@ -383,7 +393,56 @@ public sealed class TrafficModel
             if (!moved) break;
         }
 
+        FindTouches(active, dt);
         return applied;
+    }
+
+    /// <summary>
+    /// Two cars whose bodywork has just met. <paramref name="Attacker"/> is the one that came across (or ran
+    /// into the back of the other); <paramref name="Closing"/> is how fast, in track units per simulated second.
+    /// </summary>
+    public readonly record struct Touch(RaceCarState Attacker, RaceCarState Victim, bool Rear, double Closing);
+
+    /// <summary>Cars that met in the last tick (once per encounter): <see cref="CarSimulator"/> decides what it did.</summary>
+    public List<Touch> Touches { get; } = new();
+
+    private readonly Dictionary<(string, string), double> _touching = new();
+    private readonly Dictionary<string, double> _lateralBefore = new();
+    private double _time;
+
+    private void FindTouches(List<RaceCarState> active, double dt)
+    {
+        Touches.Clear();
+        _time += dt;
+        if (dt <= 0) return;
+        for (int i = 0; i < active.Count; i++)
+        for (int j = i + 1; j < active.Count; j++)
+        {
+            RaceCarState front = active[i], rear = active[j];
+            double rel = Relative(rear, front);
+            if (Math.Abs(rel) > CarLength + 2) continue;
+            if (rel < 0) (front, rear, rel) = (rear, front, -rel);
+            double lateral = Math.Abs(front.Lateral - rear.Lateral);
+            bool side = rel < BodyLength && lateral < TouchWidth;
+            double catching = (_lastRate.GetValueOrDefault(rear.CarId) - _lastRate.GetValueOrDefault(front.CarId)) * _lapLength;
+            bool back = !side && lateral < InLineWidth * 0.8 && catching > 2;
+            if (!side && !back) continue;
+
+            var key = string.CompareOrdinal(front.CarId, rear.CarId) < 0 ? (front.CarId, rear.CarId) : (rear.CarId, front.CarId);
+            bool again = _touching.TryGetValue(key, out double last) && _time - last < TouchRearm;
+            _touching[key] = _time;
+            if (again) continue;
+            if (back)
+            {
+                Touches.Add(new Touch(rear, front, true, catching));
+                continue;
+            }
+            // Side by side: whoever came across the other's way.
+            double Towards(RaceCarState a, RaceCarState b) =>
+                (a.Lateral - _lateralBefore.GetValueOrDefault(a.CarId, a.Lateral)) / dt * Math.Sign(b.Lateral - a.Lateral);
+            double f = Towards(front, rear), r = Towards(rear, front);
+            Touches.Add(f > r ? new Touch(front, rear, false, Math.Max(0, f + r)) : new Touch(rear, front, false, Math.Max(0, f + r)));
+        }
     }
 
     private bool Steering(RaceCarState car) => Math.Abs(car.TargetLateral - car.Lateral) > 0.5;
@@ -408,7 +467,7 @@ public sealed class TrafficModel
             car.Passing = car.Defending = false;
             double k = SampleLoop(_curvature, WrapProgress(car.Progress + 0.004));
             double outside = k >= 0 ? -1 : 1;
-            double reach = car.Mistake switch { MistakeKind.OffTrack => _halfWidth + 16, MistakeKind.RunWide => _halfWidth + 7, _ => _lane + 3 };
+            double reach = car.Mistake switch { MistakeKind.OffTrack => _halfWidth + 16, MistakeKind.Spin => _halfWidth + 9, MistakeKind.RunWide => _halfWidth + 7, _ => _lane + 3 };
             car.TargetLateral = outside * reach;
             return;
         }
@@ -594,7 +653,10 @@ public sealed class TrafficModel
     private void Steer(RaceCarState car, List<RaceCarState> active, double dt)
     {
         double delta = car.TargetLateral - car.Lateral;
-        if (Math.Abs(delta) < 1e-6) return;
+        // Knocked sideways by a contact: the driver only gets the car back once the shove has died out.
+        bool shoved = Math.Abs(car.Shove) > 2;
+        if (!shoved) car.Shove = 0;
+        if (Math.Abs(delta) < 1e-6 && !shoved) return;
         double rate = car.Mistake != MistakeKind.None ? MistakeSpeed : car.Passing || car.Defending ? ManoeuvreSpeed : LateralSpeed;
         // On the racing line the car moves across as fast as the line does at its speed: the line swings from
         // edge to edge between bends, and a fixed steering speed would leave the car cutting every corner.
@@ -608,6 +670,11 @@ public sealed class TrafficModel
         }
         double step = Math.Sign(delta) * Math.Min(Math.Abs(delta), rate * dt);
         double next = car.Lateral + step;
+        if (shoved)
+        {
+            next = Math.Clamp(car.Lateral + car.Shove * dt, -_halfWidth - 6, _halfWidth + 6);
+            car.Shove *= Math.Exp(-dt / ShoveFade);
+        }
 
         foreach (var other in active)
         {

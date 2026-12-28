@@ -140,10 +140,6 @@ public sealed class CarSimulator
 	private const double LaunchSeconds = 8;
 	private readonly Dictionary<string, CrashState> _crashes = new();
 	private readonly Dictionary<string, int> _mistakesSeen = new();
-	/// <summary>Opening lap: the car's corner-entry count when it started the lap (to number the first corners).</summary>
-	private readonly Dictionary<string, int> _openingFirstCorner = new();
-	private readonly Dictionary<string, int> _contactCorner = new();
-	private readonly Dictionary<string, int> _battleCorner = new();
 	/// <summary>Contacts between cars since the engine last looked (for the stewards).</summary>
 	public List<ContactReport> Contacts { get; } = new();
 
@@ -717,8 +713,7 @@ public sealed class CarSimulator
 
 	/// <summary>
 	/// Crashes come only from what happens on track (<see cref="IncidentModel"/>): an off from a battle or the
-	/// rain sometimes ends in the barrier, and on the opening lap a car on the tail of another into the first
-	/// corners may touch it (a spin, or out).
+	/// rain sometimes ends in the barrier, and two cars that meet on the road may hit each other.
 	/// </summary>
 	private void UpdateIncidents(List<RaceCarState> byPosition, bool caution)
 	{
@@ -733,43 +728,55 @@ public sealed class CarSimulator
 			bool runOff = InRunOff(car.Progress);
 
 			// An off: usually rejoins, sometimes into the barrier.
-			if (car.Mistakes > seen && car.Mistake == MistakeKind.OffTrack
+			if (car.Mistakes > seen && (car.Mistake is MistakeKind.OffTrack or MistakeKind.Spin)
 				&& rng.Next() < IncidentModel.CrashChance(runOff, kmh, TrackWetness, _abilities[car.CarId].Consistency)
-					* BattleModel.ExperienceFactor(_abilities[car.CarId].Experience, car.Lap))
+					* BattleModel.ExperienceFactor(_abilities[car.CarId].Experience, car.Lap)
+					* (car.Mistake == MistakeKind.Spin ? 0.5 : 1)) // round on the road, mostly
 			{
 				Crash(car, runOff, kmh, contact: false);
 				continue;
 			}
-
-			// A battle: an attack into a braking zone, alongside or right behind, can end in contact.
-			if (!caution && i > 0 && car.Lap > 1 && car.Passing && car.InBrakingZone && car.PassTargetId == byPosition[i - 1].CarId
-				&& _battleCorner.GetValueOrDefault(car.CarId, -1) != car.CornerEntry)
-			{
-				_battleCorner[car.CarId] = car.CornerEntry;
-				var target = byPosition[i - 1];
-				if (!target.Retired && !target.PitLane && target.Status == CarStatus.Racing && !_crashes.ContainsKey(target.CarId) && target.TeamId != car.TeamId)
-				{
-					double battle = IncidentModel.BattleContactChance(car.GapToCarAhead, _abilities[car.CarId].Aggression, target.Defending, TrackWetness);
-					if (battle > 0 && rng.Next() < battle)
-					{
-						Contact(car, target, rng, runOff, kmh, opening: false);
-						continue;
-					}
-				}
-			}
-
-			// Opening lap: contact into the first braking zones of a bunched field.
-			if (caution || car.Lap != 1 || i == 0) continue;
-			if (!_openingFirstCorner.ContainsKey(car.CarId)) _openingFirstCorner[car.CarId] = car.CornerEntry;
-			int corner = car.CornerEntry - _openingFirstCorner[car.CarId] - 1;
-			if (corner < 0 || _contactCorner.GetValueOrDefault(car.CarId, -1) == corner || !car.InBrakingZone) continue;
-			_contactCorner[car.CarId] = corner;
-			var ahead = byPosition[i - 1];
-			if (ahead.Retired || ahead.PitLane) continue;
-			double chance = IncidentModel.ContactChance(car.GapToCarAhead, _abilities[car.CarId].Aggression, corner);
-			if (chance <= 0 || rng.Next() >= chance || _crashes.ContainsKey(ahead.CarId)) continue;
-			Contact(car, ahead, rng, runOff, kmh, opening: true);
 		}
+		if (caution) return;
+
+		// Contact: cars that met on the road in the last tick.
+		foreach (var touch in _traffic.Touches)
+		{
+			var (a, v) = (touch.Attacker, touch.Victim);
+			if (!CanTouch(a) || !CanTouch(v)) continue;
+			var rng = _rngByCarId[a.CarId];
+			bool opening = a.Lap <= 1, braking = a.InBrakingZone || v.InBrakingZone;
+			double aggression = _abilities[a.CarId].Aggression;
+			if (rng.Next() >= IncidentModel.ContactChance(aggression, braking, touch.Rear, TrackWetness, opening, a.TeamId == v.TeamId)) continue;
+			if (a.TeamId == v.TeamId || rng.Next() >= IncidentModel.HardChance(touch.Closing, braking, touch.Rear, v.Defending, TrackWetness)) Rub(a, v);
+			else Contact(a, v, rng, InRunOff(a.Progress), _speedKmh.Length > 0 ? SampleLoop(_speedKmh, a.Progress) : _maxKmh, opening);
+		}
+	}
+
+	private bool CanTouch(RaceCarState c) =>
+		!c.Retired && !c.PitLane && !c.InGarage && c.Status == CarStatus.Racing && !_crashes.ContainsKey(c.CarId);
+
+	/// <summary>Wheels rubbing side by side: both are thrown a little apart and lose a couple of tenths. Racing: nobody looks at it.</summary>
+	private static void Rub(RaceCarState a, RaceCarState b)
+	{
+		foreach (var c in new[] { a, b })
+		{
+			c.Damage = Math.Min(1, c.Damage + IncidentModel.RubDamage);
+			c.ContactTime = IncidentModel.RubSeconds;
+		}
+		Knock(a, b, 0.3, IncidentModel.RubShove);
+	}
+
+	/// <summary>Throws two cars apart sideways (the one hit further than the one hitting) and marks the hit for the view.</summary>
+	private static void Knock(RaceCarState attacker, RaceCarState victim, double force, double shove)
+	{
+		double side = attacker.Lateral >= victim.Lateral ? 1 : -1;
+		attacker.Shove = side * shove * 0.5;
+		victim.Shove = -side * shove;
+		attacker.Contacts++;
+		victim.Contacts++;
+		attacker.ContactForce = -side * force;
+		victim.ContactForce = side * force;
 	}
 
 	/// <summary>
@@ -781,6 +788,8 @@ public sealed class CarSimulator
 	{
 		var outcome = IncidentModel.Outcome(rng.Next());
 		double blame = IncidentModel.Blame(_abilities[attacker.CarId].Aggression, victim.Defending, opening, rng.Next());
+		double force = outcome switch { ContactOutcome.Touch => 0.5, ContactOutcome.Spin => 0.7, ContactOutcome.Damage => 0.85, _ => 1.0 };
+		Knock(attacker, victim, force, IncidentModel.HardShove * force);
 		switch (outcome)
 		{
 			case ContactOutcome.Touch:
@@ -807,7 +816,7 @@ public sealed class CarSimulator
 		Contacts.Add(new ContactReport(attacker.CarId, victim.CarId, Math.Max(1, attacker.Lap), outcome, blame, opening));
 	}
 
-	private static void Spin(RaceCarState car, MistakeKind kind = MistakeKind.OffTrack)
+	private static void Spin(RaceCarState car, MistakeKind kind = MistakeKind.Spin)
 	{
 		var effect = BattleModel.Effect(kind);
 		car.Mistake = kind;

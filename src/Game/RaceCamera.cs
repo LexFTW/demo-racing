@@ -101,6 +101,23 @@ public partial class RaceCamera : Camera3D
     /// <summary>Moves the camera towards where it should be for <paramref name="target"/> (a car pose) this frame.</summary>
     private Vector3 _smoothedForward;
 
+    private float _impact, _impactTime;
+
+    /// <summary>The followed car has been hit (0..1): a short shake, call every frame after placing the camera.</summary>
+    public void ShakeImpact(float force, float delta)
+    {
+        if (force > 0)
+        {
+            _impact = Mathf.Max(_impact, force);
+            _impactTime = 0;
+        }
+        _impactTime += delta;
+        _impact = _impact < 0.01f ? 0 : _impact * Mathf.Exp(-delta * 6f);
+        float size = _impact * (Mode == CameraMode.Onboard ? 0.05f : 0.12f);
+        HOffset = Mathf.Sin(_impactTime * 61f) * size;
+        VOffset = Mathf.Sin(_impactTime * 47f + 1f) * size;
+    }
+
     public void Follow(Vector3 target, double heading, float delta)
     {
         if (!_hasTarget || _smoothedTarget.DistanceTo(target) > 30)

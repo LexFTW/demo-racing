@@ -15,7 +15,7 @@ public enum SessionType { Practice, Qualifying, Race }
 public sealed record PlannedStop(int Lap, TyreCompound Compound);
 
 /// <summary>Driving errors under pressure in a battle.</summary>
-public enum MistakeKind { None, LockUp, RunWide, OffTrack }
+public enum MistakeKind { None, LockUp, RunWide, OffTrack, Spin }
 
 public enum RunPhase { Garage, OutLap, Flying, InLap }
 
@@ -235,6 +235,15 @@ public sealed class RaceCarState
     public bool InBrakingZone { get; set; }
     /// <summary>Corner entries counted this lap (for deterministic per-corner rolls).</summary>
     public int CornerEntry { get; set; }
+
+    /// <summary>Contacts with other cars this session: the view shows a hit each time it goes up.</summary>
+    public int Contacts { get; set; }
+    /// <summary>The last contact: its sign is the side it came from (positive = +lateral), its size how hard it was (0..1).</summary>
+    public double ContactForce { get; set; }
+    /// <summary>Sideways speed left from a contact, in track units per simulated second (see <see cref="TrafficModel"/>).</summary>
+    public double Shove { get; set; }
+    /// <summary>Simulated seconds left of the time lost getting the car straight after rubbing wheels.</summary>
+    public double ContactTime { get; set; }
 
     public RaceCarState Clone() => (RaceCarState)MemberwiseClone();
 }

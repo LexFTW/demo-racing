@@ -725,6 +725,9 @@ public partial class RaceController : Node3D
             _camera.FollowOnboard(followed.Root.GlobalTransform, followed.OnboardEye, (float)delta, followed.SpeedKmh, followed.Kerb, followed.Mistake != MistakeKind.None, _engine.IsRunning);
         else
             _camera.Follow(followed.Position, followed.Heading, (float)delta);
+        float impact = followed.TakeImpact();
+        foreach (var view in _views.Values) view.TakeImpact(); // (the others' hits don't wait for the camera)
+        _camera.ShakeImpact(_camera.Mode == CameraMode.Overview ? 0 : impact, (float)delta);
         UpdateFog();
         if (_curr != null) UpdateDayPhase(_curr);
         if (_curr != null) _weatherFx.UpdateWeather(_curr.Weather, _camera, delta);
