@@ -1,10 +1,9 @@
 """
 The paddock behind the pit building (src/Game/Paddock.cs places it), built procedurally in Blender (bpy):
 
-- truck          : a team's race truck (tractor and trailer), parked nose out behind its garage.
 - tyre_rack      : stacks of tyres between the trucks.
 - motorhome_a/b/c: three designs of team hospitality, two or three floors, with terraces.
-- media_centre, interview_pen, ob_truck, dish, mast : press and television.
+- media_centre, interview_pen, dish, mast : press and television.
 - gate, fence    : the turnstiles at the end of the walkway and the fence around it all.
 - hall, expo_hall, padel : Madring's: an IFEMA hall open to the motorhomes inside it (frames, glass and metal
                    roof with a skylight), the closed one between them, and the padel court.
@@ -12,7 +11,9 @@ The paddock behind the pit building (src/Game/Paddock.cs places it), built proce
                    wide), Melbourne's deck over the lake, flight cases, and the fans' walk with its arch.
 - villa_a/b      : Yas Marina's permanent team villas, with a roof terrace; they look both ways.
 - palm_island    : Bahrain's beds of four palms with fairy lights along the walkway.
-- buggy, table, planter, medical_centre, ambulance, helipad, helicopter.
+- table_set, planter, medical_centre, helipad.
+
+The vehicles (truck, ob_truck, ambulance, buggy, helicopter) are made by make_vehicles.py.
 
 Everything that takes the team's colour uses the material "Team" (white here): the game multiplies it by the
 colour of each instance. The signs with the badges are quads the game adds (tools/paddock/make_signs.py).
@@ -178,32 +179,6 @@ def table(b, x, y, z, seats=4):
 
 # ---------------------------------------------------------------- trucks and tyres
 
-def truck():
-    b = Builder("truck")
-    team, white, dark, glass, steel, rub = TEAM(), WHITE(), DARK(), GLASS(), STEEL(), RUBBER()
-    # Trailer: box body with a white band along the bottom, skirts, and its roof edge.
-    b.box((0, 1.9, 2.65), (2.55, 9.6, 2.7), team)
-    b.box((0, 1.9, 1.28), (2.58, 9.62, 0.34), white)
-    b.box((0, 2.6, 0.78), (2.3, 7.6, 0.7), dark)
-    b.box((0, 1.9, 4.02), (2.35, 9.4, 0.06), white)
-    b.box((0, 6.73, 2.6), (2.2, 0.05, 2.3), white)             # tail lift
-    for y in (4.2, 5.4):
-        for x in (-1.08, 1.08): wheel(b, x, y, 0.5, 0.4, rub, steel)
-    # Tractor: cab with its sleeper roof, windscreen, grille, sun visor and tanks.
-    prof = [(-3.35, 0.75), (-3.35, 3.55), (-4.2, 3.75), (-5.3, 3.15), (-5.62, 1.9), (-5.66, 0.75)]
-    b.extrude(prof, -1.22, 1.22, team, team)
-    b.quad2([(-1.08, -5.645, 1.98), (1.08, -5.645, 1.98), (1.02, -5.37, 3.02), (-1.02, -5.37, 3.02)], glass)
-    b.box((0, -5.66, 1.25), (1.7, 0.08, 0.75), dark)
-    b.box((0, -5.62, 0.62), (2.44, 0.35, 0.42), white)
-    b.box((0, -5.42, 3.22), (2.2, 0.35, 0.10), dark)
-    for x in (-1, 1):
-        b.box((x * 0.95, -5.72, 0.98), (0.36, 0.08, 0.2), LAMP())
-        b.quad2([(x * 1.235, -5.3, 1.95), (x * 1.235, -4.35, 1.95), (x * 1.235, -4.35, 2.85), (x * 1.235, -5.05, 2.85)], glass)
-        b.box((x * 1.42, -5.45, 2.35), (0.12, 0.16, 0.7), dark)
-        for y in (-4.75, -2.45): wheel(b, x * 1.05, y, 0.5, 0.36, rub, steel)
-        b.box((x * 1.0, -3.55, 0.72), (0.36, 1.1, 0.5), steel)
-    b.box((0, -3.0, 0.85), (1.0, 2.6, 0.3), dark)
-    export("truck", [b.finish()])
 
 
 def tyre_rack():
@@ -371,20 +346,6 @@ def interview_pen():
     export("interview_pen", [b.finish()])
 
 
-def ob_truck():
-    b = Builder("ob_truck")
-    white, dark, steel, rub = WHITE(), DARK(), STEEL(), RUBBER()
-    blue = PAINT("Blue", (0.03, 0.12, 0.40))
-    b.box((0, 0, 2.35), (2.6, 11.0, 3.0), white)
-    b.box((0, 0, 1.45), (2.63, 11.03, 0.55), blue)
-    b.box((0, 0, 0.6), (2.2, 9.5, 0.6), dark)
-    b.box((1.75, 1.0, 2.2), (0.95, 5.6, 2.5), white)                          # expanded side
-    for y in (-3.6, -2.0, 0.6): b.box((0, y, 4.1), (1.6, 1.1, 0.55), steel)
-    b.box((-1.45, 2.6, 1.0), (0.5, 1.4, 0.2), steel)
-    b.box((-1.32, 2.6, 2.3), (0.05, 0.9, 1.9), dark)
-    for y in (3.0, 4.2):
-        for x in (-1.1, 1.1): wheel(b, x, y, 0.5, 0.36, rub, steel)
-    export("ob_truck", [b.finish()])
 
 
 def dish():
@@ -730,18 +691,6 @@ def palm_island():
     export("palm_island", [b.finish()])
 
 
-def buggy():
-    b = Builder("buggy")
-    white, dark, steel, rub = WHITE(), DARK(), STEEL(), RUBBER()
-    b.box((0, 0, 0.42), (1.2, 2.5, 0.25), white)
-    b.extrude([(-1.3, 0.35), (-1.28, 0.75), (-0.85, 0.98), (-0.75, 0.5)], -0.58, 0.58, white, white)
-    for y in (0.05, 0.85):
-        b.box((0, y, 0.72), (1.1, 0.5, 0.2), dark); b.box((0, y + 0.27, 1.0), (1.1, 0.1, 0.5), dark)
-    for x in (-0.55, 0.55):
-        for y in (-0.85, 1.15): b.box((x, y, 1.35), (0.05, 0.05, 1.2), steel)
-        for y in (-0.85, 0.85): wheel(b, x, y, 0.25, 0.18, rub, steel, 8)
-    b.box((0, 0.15, 1.98), (1.25, 2.3, 0.08), white)
-    export("buggy", [b.finish()])
 
 
 def table_set():
@@ -770,16 +719,6 @@ def medical_centre():
     export("medical_centre", [b.finish()])
 
 
-def ambulance():
-    b = Builder("ambulance")
-    white, glass, orange, rub, steel = WHITE(), GLASS(), PAINT("Orange", (0.90, 0.25, 0.02)), RUBBER(), STEEL()
-    b.extrude([(2.7, 0.45), (2.7, 2.6), (-1.0, 2.6), (-1.9, 1.7), (-2.7, 1.35), (-2.75, 0.45)], -1.0, 1.0, white, white)
-    b.quad2([(-0.92, -1.10, 2.52), (0.92, -1.10, 2.52), (0.92, -1.92, 1.72), (-0.92, -1.92, 1.72)], glass)
-    b.box((0, 0.4, 1.35), (2.03, 4.4, 0.3), orange)
-    b.box((0, -0.7, 2.7), (1.5, 0.3, 0.18), PAINT("Beacon", (0.02, 0.10, 0.80)))
-    for x in (-0.92, 0.92):
-        for y in (-1.8, 1.7): wheel(b, x, y, 0.36, 0.24, rub, steel, 8)
-    export("ambulance", [b.finish()])
 
 
 def helipad():
@@ -795,27 +734,10 @@ def helipad():
     export("helipad", [b.finish()])
 
 
-def helicopter():
-    b = Builder("helicopter")
-    white, glass, red, dark = WHITE(), GLASS(), PAINT("Red", (0.60, 0.01, 0.01)), DARK()
-    def loop(y, r, z, sx=1.0, n=8): return [(sx * r * math.cos(2 * math.pi * (k + 0.5) / n), y, z + r * math.sin(2 * math.pi * (k + 0.5) / n)) for k in range(n)]
-    s = [loop(-2.9, 0.25, 1.25), loop(-2.3, 0.75, 1.4), loop(-1.2, 1.02, 1.6), loop(0.6, 1.05, 1.65), loop(1.6, 0.6, 1.9), loop(5.6, 0.18, 2.25)]
-    mats = [glass, glass, white, white, red]
-    for a, c, m in zip(s, s[1:], mats): b.loft(a, c, m)
-    b.face(s[0], glass); b.face(s[-1], red)
-    b.box((0, 5.5, 2.85), (0.10, 0.8, 1.5), red)
-    b.box((0, 5.0, 2.3), (1.9, 0.4, 0.06), red)
-    b.box((0, -0.2, 2.8), (0.8, 1.6, 0.35), white)
-    b.box((0, -0.2, 3.1), (0.14, 0.14, 0.5), dark)
-    for a in (0.5, 0.5 + math.pi / 2): b.box((0, -0.2, 3.36), (8.6, 0.24, 0.04), dark, rot=Matrix.Rotation(a, 3, "Z"), skip_bottom=False)
-    for x in (-0.95, 0.95):
-        b.box((x, -0.4, 0.06), (0.10, 3.4, 0.10), dark)
-        for y in (-1.3, 0.5): b.box((x * 0.8, y, 0.45), (0.08, 0.08, 0.75), dark, rot=Matrix.Rotation(-0.35 * x, 3, "Y"))
-    export("helicopter", [b.finish()])
 
 
-for make in (truck, tyre_rack, motorhome_a, motorhome_b, motorhome_c, media_centre, interview_pen, ob_truck, dish, mast, gate, fence, hall, expo_hall, padel,
+for make in (tyre_rack, motorhome_a, motorhome_b, motorhome_c, media_centre, interview_pen, dish, mast, gate, fence, hall, expo_hall, padel,
              cabin_a, cabin_b, boardwalk, freight, barrier, arch, villa_a, villa_b, palm_island,
-             buggy, table_set, planter, medical_centre, ambulance, helipad, helicopter):
+             table_set, planter, medical_centre, helipad):
     reset()
     make()

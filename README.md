@@ -713,7 +713,7 @@ En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interio
 - **Interlagos** (`LaneSite`): el más apretado, un pasillo estrecho entre los garajes y los módulos, cerrado al final, donde están los últimos equipos. Encima, la cubierta de lona del paddock (`canopy`). El edificio de boxes (`tools/blender/make_brasil.py`) sustituye a los garajes de Kenney: persianas grises entre pórticos blancos, una planta acristalada encima y un tejado fino sobre el pit lane con el canto verde y amarillo.
 
 - `src/Game/Paddock.cs` lo monta al cargar el circuito (no va en el glb horneado): los colores salen de `Teams` y el orden de `PitBoxes`. Todo se coloca en los ejes del edificio de boxes: `a` a lo largo, `d` alejándose de la pista.
-- Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock`. El material `Team` toma el color de cada equipo.
+- Modelos: `tools/blender/make_paddock.py` → `assets/props/paddock` (los vehículos, con `make_vehicles.py`). El material `Team` toma el color de cada equipo.
 - Rótulos: `tools/paddock/make_signs.py` junta en `team_signs.png` los escudos que ya usa el juego y los nombres. Hay que repetirlo si cambia un escudo, un nombre, un color o el orden de los equipos.
 - En el `.blend` del circuito, `Referencia/SueloPaddock` marca el terreno que ocupa: déjalo libre. `track_blend.py -- despejar <id>` quita lo que haya de `Decorado` encima.
 
@@ -1271,17 +1271,11 @@ node gen.mjs
 
 Las carpetas de Kenney que no se usan (OBJ, FBX, STL, DAE y renders PNG de todos los kits, y el kit de barcos entero) llevan un `.gdignore`: Godot no las importa y no engordan el APK. Si quieres usar alguna, borra su `.gdignore`.
 
-## Safety car (`assets/props/safety_car.glb`)
+## Safety car y vehículos del paddock
 
-Un GT coupé de dos puertas modelado con un script (`tools/blender/make_safety_car.py`, con el módulo `bpy` o con `blender -b -P`). Tiene capó largo, cabina retrasada, techo fastback, aletas traseras anchas y alerón fijo. Va en plateado con una franja roja, "SAFETY CAR" en las puertas y en la cola, y la barra de luces en el techo. No lleva logotipos de ninguna marca.
-- Mide 4,73 m reales a la misma escala que el F1 (~1,95 unidades) y tiene unas 950 caras.
-- `SafetyCarView` hace parpadear los pilotos de la barra mientras tiene las luces encendidas: sustituye el material `SCLights` por el suyo.
-- Si falta el `.glb`, vuelve al deportivo de Kenney con una barra encima.
-
-**Versión con el pack "ARCADE: FREE Racing Car" de la Asset Store** (`tools/blender/make_safety_car_arcade.py`):
-- Lee el `.unitypackage` de la caché de descargas de Unity (en Windows, `%AppData%/Unity/Asset Store-5.x/Mena/3D ModelsVehiclesLand/`). Lo pinta de plateado con las franjas del capó en rojo, le pone la barra de luces y "SAFETY CAR" en las puertas.
-- Escribe `assets/props/local/safety_car_arcade.glb`. Si existe, el juego usa ese en lugar del coupé.
-- La licencia de la Asset Store permite usarlo dentro del juego, pero no compartir los archivos, y el repo es público. Por eso `assets/props/local/` está en `.gitignore`: cada uno lo genera en su máquina con su propia descarga.
+Los hace un solo script, `tools/blender/make_vehicles.py` (con el módulo `bpy`; con un nombre detrás, solo ese), en el estilo del coche: carrocería redondeada (`hull`) y, pegados encima, los cristales, faros, juntas y franjas (`panel`).
+- **Safety car** (`assets/props/safety_car.glb`, ~5.200 triángulos): GT coupé de 4,73 m reales a la escala del F1, plateado con una franja roja, "SAFETY CAR" en las puertas y en la cola, y la barra de luces en el techo. Sin logotipos de ninguna marca. `SafetyCarView` hace parpadear la barra sustituyendo el material `SCLights` por el suyo. Si falta el `.glb`, vuelve al deportivo de Kenney.
+- **Paddock** (`assets/props/paddock/`): `truck`, `ob_truck`, `ambulance`, `buggy` y `helicopter`, en metros y con las medidas de los anteriores. Los costados (x 1,29) y el techo (z 4,06) del remolque son planos porque el juego pega ahí los rótulos del equipo.
 
 ## Actualizaciones de la app
 
