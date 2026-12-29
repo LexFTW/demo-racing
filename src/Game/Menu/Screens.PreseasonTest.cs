@@ -63,30 +63,63 @@ public partial class LeagueScreen
 
     // ---------- Day 1: the launch ----------
 
+    private bool _launchRivals;
+    /// <summary>When the cloth comes off (engine ms; null = nothing to unveil).</summary>
+    private ulong? _unveilAt;
+
+    /// <summary>The car under a cloth until its manager presents it; its concept and the event, or the rivals' cars, beside it.</summary>
     private Control LaunchStage(PreseasonResponse p)
     {
+        bool shown = p.Plan.Launched, unveiling = _unveilAt is { } at && Time.GetTicksMsec() < at + 2500;
         var row = Ui.HBox(14);
         var stage = Ui.Expand(new Control { ClipContents = true });
         row.AddChild(stage);
-        if (Teams.All.FirstOrDefault(t => t.Id == MyTeam!.TeamId) is { } team)
+        var color = TeamColor(MyTeam!.TeamId);
+        if (Teams.All.FirstOrDefault(t => t.Id == MyTeam.TeamId) is { } team)
         {
             var parts = _cars.FirstOrDefault(c => c.TeamId == team.Id && c.Slot == 1)?.Parts;
             var car = new Showroom(team, Drivers.All.FirstOrDefault(x => x.TeamId == team.Id) ?? Drivers.All[0], parts: parts != null ? CarKits.Generations(parts) : null);
             car.SetAnchorsPreset(LayoutPreset.FullRect);
+            car.Centre();
+            if (!shown || unveiling) car.Cover($"{team.Id}|{(parts != null ? string.Join(",", CarKits.Generations(parts).OrderBy(x => x.Key).Select(x => x.Value)) : "")}", color.V > 0.85f && color.S < 0.15f ? new Color("#2b3038") : color.Darkened(0.3f), shown ? _unveilAt : null);
             stage.AddChild(car);
         }
+        if (shown && _unveilAt != null) stage.AddChild(unveiling ? Enter(new Confetti(), 1.2f) : new Confetti());
+
+        var plate = Ui.Card(PanelBg, shown ? Gold : color, 24, 16);
+        plate.SetAnchorsPreset(LayoutPreset.TopLeft);
+        plate.Position = new Vector2(16, 16);
+        var pv = Ui.VBox(6, plate);
+        pv.AddChild(Ui.Label(shown ? "YA ES PÚBLICO" : "HOY SE PRESENTA", 17, shown ? Gold : Ui.TextSecondary, Ui.Black));
+        pv.AddChild(Ui.Title($"{Team(MyTeam.TeamId)?.Name} · T{p.Season}", 32));
+        if (shown)
+        {
+            pv.AddChild(Ui.Label($"Concepto: {p.Concepts.FirstOrDefault(c => c.Id == p.Plan.Concept)?.Name.ToLowerInvariant()}", 19, Ui.Text, Ui.Bold));
+            int hype = LocalGameApi.LaunchTerms(p.Plan.Launch).Hype;
+            pv.AddChild(Ui.Label(hype > 0 ? $"Los patrocinadores pagan un {hype * 10} % más esta temporada" : "Sin evento: los patrocinadores pagan lo de siempre", 18, hype > 0 ? Ui.Success : Ui.TextSecondary));
+        }
+        stage.AddChild(unveiling ? Enter(plate, 2.1f) : plate);
         var livery = Ui.Button("DECORACIÓN  ›", () => Go(Page.Livery), Ui.Variant.Ghost, 240, 56);
         livery.SetAnchorsPreset(LayoutPreset.BottomLeft);
         (livery.OffsetLeft, livery.OffsetTop, livery.OffsetRight, livery.OffsetBottom) = (16, -72, 256, -16);
         foreach (var st in new[] { "normal", "hover", "pressed" }) livery.AddThemeStyleboxOverride(st, Ui.Box(PanelBg, 8, 18, 8, Ui.TextMuted));
         stage.AddChild(livery);
 
+        var right = Ui.VBox(10);
+        right.CustomMinimumSize = new Vector2(880, 0);
+        row.AddChild(right);
+        var tabs = Ui.HBox(8, right);
+        foreach (var (name, rivals) in new[] { ("NUESTRO COCHE", false), ("LOS RIVALES", true) })
+        {
+            var chip = Ui.Chip(name, rivals == _launchRivals, () => { _launchRivals = rivals; Build(); }, 230);
+            chip.CustomMinimumSize = new Vector2(230, 50);
+            tabs.AddChild(chip);
+        }
         var side = Ui.VBox(10);
-        var scroll = Ui.Scroll(side);
-        scroll.CustomMinimumSize = new Vector2(860, 0);
-        scroll.SizeFlagsHorizontal = SizeFlags.Fill;
-        row.AddChild(scroll);
-        side.AddChild(Ui.Title("Concepto del coche", 28));
+        right.AddChild(Ui.Scroll(side));
+        if (_launchRivals) { RivalCars(side, p); return row; }
+
+        side.AddChild(Ui.Title("Concepto del coche", 26));
         side.AddChild(Ui.Paragraph("Para toda la temporada. Se puede cambiar hasta que salga a pista mañana.", 17, Ui.TextMuted));
         foreach (var o in p.Concepts)
         {
@@ -94,14 +127,63 @@ public partial class LeagueScreen
             var shift = LocalGameApi.ConceptShift(id).OrderByDescending(kv => kv.Value).Select(kv => ($"{CarDevelopment.Name(kv.Key)} {(kv.Value > 0 ? "+" : "−")}{Math.Abs(kv.Value):0.##}", kv.Value > 0 ? Ui.Success : Ui.Danger));
             side.AddChild(OptionCard(o.Name, o.Description, id == p.Plan.Concept, () => SavePreseason(new PreseasonRequest { Concept = id }), shift));
         }
-        side.AddChild(Ui.Title("Presentación", 28));
+        if (shown) return row;
+        // The event, always in sight over the button: how big, what it costs and what it brings.
+        right.AddChild(Ui.Title("El evento", 26));
+        var events = Ui.HBox(10, right);
         foreach (var o in p.Launches)
         {
             string id = o.Id;
-            side.AddChild(OptionCard(o.Name, o.Description, id == p.Plan.Launch, () => SavePreseason(new PreseasonRequest { Launch = id }),
-                new[] { (o.Cost > 0 ? $"Cuesta {Ui.Money(o.Cost)}" : "Gratis", o.Cost > 0 ? Ui.Warning : Ui.Success) }));
+            int hype = LocalGameApi.LaunchTerms(id).Hype;
+            var card = PressCard(o.Name, id == p.Plan.Launch, () => SavePreseason(new PreseasonRequest { Launch = id }), out var v, 14, 10);
+            v.AddChild(Fitted(Ui.Label(id switch { CarLaunch.Grand => "Gran evento", CarLaunch.Online => "Online", _ => "Sin evento" }, 20, Ui.Text, Ui.Black)));
+            v.AddChild(Fitted(Ui.Label(hype > 0 ? $"Patrocinios +{hype * 10} %" : "Sin extras", 17, hype > 0 ? Ui.Success : Ui.TextMuted, Ui.Bold)));
+            v.AddChild(Fitted(Ui.Label(o.Cost > 0 ? $"Cuesta {Ui.Money(o.Cost)}" : "Gratis", 17, o.Cost > 0 ? Ui.Warning : Ui.TextSecondary, Ui.Bold)));
+            events.AddChild(card);
         }
+        long cost = LocalGameApi.LaunchTerms(p.Plan.Launch).Cost;
+        right.AddChild(Ui.Button("DESTAPAR EL COCHE  ›" + (cost > 0 ? $"   {Ui.Money(cost)}" : ""), Unveil, Ui.Variant.Primary, 0, 76));
         return row;
+    }
+
+    private async void Unveil()
+    {
+        if (MyTeam is not { } mine) return;
+        var r = await Menu.Call(Menu.Api.SetPreseason(_leagueId, mine.Id, new PreseasonRequest { Present = true }));
+        if (r == null || !IsInsideTree()) return;
+        _preseason = r;
+        _unveilAt = Time.GetTicksMsec() + 700;
+        Build();
+    }
+
+    /// <summary>The rivals' cars as they presented them: how each looks and what it seems built for.</summary>
+    private void RivalCars(VBoxContainer side, PreseasonResponse p)
+    {
+        side.AddChild(Ui.Paragraph("Lo que han enseñado hasta ahora. Su concepto dice en qué circuitos serán más fuertes.", 17, Ui.TextMuted));
+        foreach (var t in _leagueTeams.Where(t => t.TeamId != MyTeam?.TeamId))
+        {
+            var seen = p.Launched.FirstOrDefault(l => l.TeamId == t.TeamId);
+            var color = TeamColor(t.TeamId);
+            var card = Ui.Card(PanelBg.Blend(new Color(color, 0.2f)), new Color(color, 0.7f), 18, 10);
+            side.AddChild(card);
+            var h = Ui.HBox(18, card);
+            if (seen != null && Teams.All.FirstOrDefault(x => x.Id == t.TeamId) is { } model)
+            {
+                var picture = CarLivery.Picture(CarLivery.For(model));
+                picture.CustomMinimumSize = new Vector2(250, 78);
+                h.AddChild(picture);
+            }
+            else h.AddChild(Cell("?", 250, 48, Ui.TextMuted, Ui.Black, HorizontalAlignment.Center));
+            var v = Ui.Expand(Ui.VBox(3, h));
+            v.Alignment = BoxContainer.AlignmentMode.Center;
+            v.AddChild(Fitted(Ui.Label(Team(t.TeamId)?.Name ?? t.TeamId, 22, Ui.Text, Ui.Black)));
+            v.AddChild(Fitted(Ui.Label(seen == null ? "Aún no lo ha presentado" : p.Concepts.FirstOrDefault(c => c.Id == seen.Concept)?.Name ?? "", 18, seen?.Concept switch
+            {
+                CarConcept.Downforce => Ui.Secondary, CarConcept.LowDrag => Ui.Warning, _ => Ui.TextSecondary,
+            }, Ui.Bold)));
+            if (seen != null) v.AddChild(Fitted(Ui.Label(seen.Concept switch { CarConcept.Downforce => "Fuerte en circuitos de curvas", CarConcept.LowDrag => "Fuerte en circuitos rápidos", _ => "Parecido en todos los circuitos" }, 17, Ui.TextMuted)));
+            if (seen?.Launch == CarLaunch.Grand) { var pill = Pill("GRAN EVENTO", Gold); pill.SizeFlagsVertical = SizeFlags.ShrinkCenter; h.AddChild(pill); }
+        }
     }
 
     /// <summary>A choice as a wide card: its name, what it means and its figures; lit when chosen.</summary>
@@ -195,7 +277,11 @@ public partial class LeagueScreen
         t.AddChild(Ui.Label(a.Clean ? "TODO VISTO" : $"{a.Evidence:0} %", 17, a.Clean ? Ui.Success : Ui.TextSecondary, Ui.Bold));
         v.AddChild(Ui.Meter(a.Evidence / 100, color));
         foreach (var i in a.Issues)
-            v.AddChild(Fitted(Ui.Label(i.Found ? $"✓ {i.Name}" : i.Name, 17, i.Found ? Ui.Success : Ui.Warning, Ui.Bold)));
+        {
+            var line = Ui.Paragraph(i.Found ? $"✓ {i.Name}" : i.Name, 17, i.Found ? Ui.Success : Ui.Warning);
+            line.AddThemeFontOverride("font", Ui.Bold);
+            v.AddChild(line);
+        }
         if (a.Issues.Count == 0) v.AddChild(Fitted(Ui.Label(a.Evidence <= 0 ? "Sin mirar todavía" : a.Clean ? "Sin problemas" : "Nada raro de momento", 17, Ui.TextMuted)));
         return card;
     }
@@ -497,34 +583,127 @@ public partial class LeagueScreen
 
     // ---------- Day 5: the board ----------
 
+    /// <summary>The meeting: the objective, one thing to ask for, and on the right the deal and how the car came out of the test.</summary>
     private Control BoardDay(PreseasonResponse p)
     {
-        var row = Ui.HBox(16);
-        var left = Ui.Expand(Ui.VBox(12));
-        var scroll = Ui.Scroll(left);
-        row.AddChild(scroll);
-        left.AddChild(Ui.Title("Reunión con la junta", 30));
-        if (p.Proposed != null)
+        var row = Ui.HBox(18);
+        var left = Ui.VBox(10);
+        row.AddChild(Ui.Scroll(left));
+        bool closed = p.Plan.Condition != BoardCondition.None;
+        left.AddChild(Ui.Title("1 · El objetivo", 26));
+        left.AddChild(Ui.Paragraph((p.TestPlace is { } tp ? $"En el test fuimos {tp:0.#}.º de media. " : "") + (p.Proposed != null ? $"La junta propone {LocalGameApi.ObjectiveName(p.Proposed).ToLowerInvariant()}." : ""), 18, Ui.TextSecondary));
+        var goals = Ui.HBox(10, left);
+        foreach (var o in p.Proposed != null ? p.Objectives : new())
         {
-            left.AddChild(Ui.Paragraph((p.TestPlace is { } tp ? $"En el test fuimos {tp:0.#}.º de media. " : "") + $"La junta propone: {LocalGameApi.ObjectiveName(p.Proposed).ToLowerInvariant()}." + (p.Open ? " Puedes ir un paso más allá o ser más prudente." : ""), 20, Ui.TextSecondary));
-            foreach (var o in p.Objectives)
-            {
-                string id = o.Id;
-                var figures = new List<(string, Color)> { ($"Premio {Ui.Money(o.Bonus)}", Ui.Success) };
-                if (o.Penalty > 0) figures.Add(($"Multa {Ui.Money(o.Penalty)}", Ui.Danger));
-                if (o.Advance > 0) figures.Add(($"Adelanta {Ui.Money(o.Advance)} para desarrollo", Ui.Secondary));
-                left.AddChild(OptionCard(o.Name + (id == p.Proposed ? " · propuesta de la junta" : ""), o.Description, id == p.Plan.Objective, () => { if (p.Open) SavePreseason(new PreseasonRequest { Objective = id }); }, figures));
-            }
+            string id = o.Id;
+            bool chosen = id == p.Plan.Objective;
+            var card = PressCard(o.Name, chosen, () => { if (p.Open && !closed) SavePreseason(new PreseasonRequest { Objective = id }); }, out var v, 18, 12);
+            card.Modulate = closed && !chosen ? new Color(1, 1, 1, 0.45f) : Colors.White;
+            v.AddChild(Ui.Label(o.Name, 26, Ui.Text, Ui.Black));
+            int step = Array.IndexOf(BoardObjective.All, p.Proposed) - Array.IndexOf(BoardObjective.All, id);
+            v.AddChild(Ui.Label(step > 0 ? "Más ambicioso" : step < 0 ? "Más prudente" : "Lo que propone la junta", 17, step > 0 ? Ui.Warning : step < 0 ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
+            v.AddChild(Ui.Label($"Premio {Ui.Money(o.Bonus)}", 17, Ui.Success, Ui.Bold));
+            v.AddChild(Ui.Label(o.Penalty > 0 ? $"Multa {Ui.Money(o.Penalty)}" : "Sin multa", 17, o.Penalty > 0 ? Ui.Danger : Ui.TextMuted, Ui.Bold));
+            goals.AddChild(card);
         }
-        if (p.Test is { } test)
+        if (p.Open && p.Conditions.Count > 0)
         {
-            var right = Ui.VBox(8);
-            right.CustomMinimumSize = new Vector2(760, 0);
-            row.AddChild(right);
-            right.AddChild(Ui.Title("Cómo sale el coche del test", 26));
-            foreach (var a in test.Areas) right.AddChild(AreaCard(a));
+            var ask = Ui.HBox(12, left);
+            ask.AddChild(Ui.Expand(Ui.Title("2 · Pide una condición", 26)));
+            ask.AddChild(Ui.Label(closed ? "TRATO CERRADO" : p.AsksLeft == 0 ? "La junta no escucha más" : p.AsksLeft == 1 ? "Te queda 1 intento" : $"Tienes {p.AsksLeft} intentos", 18, closed ? Ui.Success : p.AsksLeft == 0 ? Ui.Danger : Ui.Warning, Ui.Bold));
+            left.AddChild(Ui.Paragraph("Con un objetivo más ambicioso la junta es más generosa. Si acepta, el trato queda cerrado.", 17, Ui.TextMuted));
+            var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            grid.AddThemeConstantOverride("h_separation", 10);
+            grid.AddThemeConstantOverride("v_separation", 10);
+            left.AddChild(grid);
+            foreach (var c in p.Conditions) grid.AddChild(ConditionCard(p, c, closed));
         }
+
+        var right = Ui.VBox(10);
+        right.CustomMinimumSize = new Vector2(880, 0);
+        row.AddChild(right);
+        right.AddChild(Ui.Title("El trato", 26));
+        DealTiles(right, p.Agreed);
+        if (p.Test is not { } test) return row;
+        if (GridForecast(test) is { } forecast) right.AddChild(forecast);
+        right.AddChild(Ui.Title("Cómo sale el coche del test", 26));
+        var areas = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        areas.AddThemeConstantOverride("h_separation", 10);
+        areas.AddThemeConstantOverride("v_separation", 10);
+        right.AddChild(areas);
+        foreach (var a in test.Areas) areas.AddChild(Ui.Expand(AreaCard(a)));
         return row;
+    }
+
+    private Control ConditionCard(PreseasonResponse p, BoardConditionResponse c, bool closed)
+    {
+        bool mine = p.Plan.Condition == c.Id;
+        var card = PressCard(c.Name, mine, () => AskBoard(c), out var v, 18, 12);
+        if (!mine && (closed || c.Refused || p.AsksLeft == 0)) card.Modulate = new Color(1, 1, 1, 0.45f);
+        var h = Ui.HBox(10, v);
+        h.MouseFilter = MouseFilterEnum.Ignore;
+        h.AddChild(Fitted(Ui.Label(c.Name, 22, Ui.Text, Ui.Black)));
+        var pill = mine ? Pill("ACEPTADA", Ui.Success) : c.Refused ? Pill("RECHAZADA", Ui.Danger) : Pill($"{c.Chance} %", Ui.Tone(c.Chance));
+        pill.MouseFilter = MouseFilterEnum.Ignore;
+        h.AddChild(pill);
+        v.AddChild(Ui.Paragraph(c.Text, 17, Ui.TextSecondary));
+        var f = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore };
+        f.AddThemeConstantOverride("h_separation", 16);
+        void Fig(string text, Color tone) => f.AddChild(Ui.Label(text, 17, tone, Ui.Bold));
+        var now = LocalGameApi.ObjectiveTerms(p.Plan.Objective);
+        if (c.Terms.Advance != now.Advance) Fig($"Adelanto {Ui.Money(c.Terms.Advance)}", Ui.Secondary);
+        if (c.Terms.Bonus != now.Bonus) Fig($"Premio {Ui.Money(c.Terms.Bonus)}", c.Terms.Bonus > now.Bonus ? Ui.Success : Ui.Warning);
+        if (c.Terms.Penalty != now.Penalty) Fig($"Multa {Ui.Money(c.Terms.Penalty)}", c.Terms.Penalty > now.Penalty ? Ui.Danger : Ui.Success);
+        if (c.Terms.ChallengePrize > 0) Fig($"+{Ui.Money(c.Terms.ChallengePrize)} si sale, sin multa", Ui.Success);
+        v.AddChild(f);
+        return card;
+    }
+
+    private async void AskBoard(BoardConditionResponse c)
+    {
+        if (MyTeam is not { } mine || _preseason is not { Open: true, AsksLeft: > 0 } || c.Refused) return;
+        var r = await Menu.Call(Menu.Api.SetPreseason(_leagueId, mine.Id, new PreseasonRequest { Condition = c.Id }));
+        if (r == null || !IsInsideTree()) return;
+        _preseason = r;
+        bool yes = r.Plan.Condition == c.Id;
+        Menu.Toast(yes ? $"La junta acepta: {c.Name.ToLowerInvariant()}. Trato cerrado" : $"La junta dice que no a «{c.Name.ToLowerInvariant()}»", yes ? MainMenu.ToastKind.Success : MainMenu.ToastKind.Info);
+        Build();
+    }
+
+    /// <summary>What is at stake with the board, in figures (and the extra challenge, if there is one).</summary>
+    private static void DealTiles(VBoxContainer v, BoardTermsResponse t)
+    {
+        Tiles(v, ("Si se cumple", "+" + Ui.Money(t.Bonus), Ui.Success), ("Si no se cumple", t.Penalty > 0 ? "−" + Ui.Money(t.Penalty) : "Sin multa", t.Penalty > 0 ? Ui.Danger : Ui.TextSecondary),
+            ("Adelanto", t.Advance > 0 ? Ui.Money(t.Advance) : "—", t.Advance > 0 ? Ui.Secondary : Ui.TextSecondary));
+        if (t.Challenge == "") return;
+        var card = Ui.Card(Ui.Panel.Blend(new Color(Gold, 0.1f)), new Color(Gold, 0.6f), 20, 12);
+        v.AddChild(card);
+        var h = Ui.HBox(14, card);
+        var text = Ui.Expand(Ui.VBox(2, h));
+        text.AddChild(Ui.Label("RETO EXTRA", 16, Gold, Ui.Black));
+        text.AddChild(Fitted(Ui.Label(t.Challenge + (t.ChallengeProgress != "" ? $" · {t.ChallengeProgress}" : ""), 20, Ui.Text, Ui.Bold)));
+        h.AddChild(Ui.Label((t.ChallengeMet ? "✓ " : "") + "+" + Ui.Money(t.ChallengePrize), 24, t.ChallengeMet ? Ui.Success : Gold, Ui.Black));
+    }
+
+    /// <summary>The engineers' grid for the first race, from their estimates, and between what places we may be.</summary>
+    private Control? GridForecast(PreseasonTestResponse test)
+    {
+        if (test.Estimates.FirstOrDefault(e => e.TeamId == MyTeam?.TeamId) is not { } us) return null;
+        int best = 1 + test.Estimates.Count(e => e != us && e.HighMs < us.LowMs), worst = 1 + test.Estimates.Count(e => e != us && e.LowMs < us.HighMs);
+        var card = Ui.Card(Ui.Panel, Ui.Border, 18, 12);
+        var v = Ui.VBox(8, card);
+        v.AddChild(Fitted(Ui.Label(best == worst ? $"Según los ingenieros, somos el {best}.º coche" : $"Según los ingenieros, estamos entre el {best}.º y el {worst}.º coche", 20, Ui.Text, Ui.Bold)));
+        var row = Ui.HBox(5, v);
+        foreach (var e in test.Estimates)
+        {
+            bool ours = e == us;
+            var color = TeamColor(e.TeamId);
+            var tag = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 40) };
+            tag.AddThemeStyleboxOverride("panel", Ui.Box(new Color(color, ours ? 0.55f : 0.2f), 6, 2, 2, ours ? Colors.White : new Color(color, 0.7f)));
+            tag.AddChild(Ui.Label(Team(e.TeamId)?.Branding.Abbreviation ?? "?", 16, Ui.Text, ours ? Ui.Black : Ui.Bold, HorizontalAlignment.Center));
+            row.AddChild(tag);
+        }
+        return card;
     }
 }
 

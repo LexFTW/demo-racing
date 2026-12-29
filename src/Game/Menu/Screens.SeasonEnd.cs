@@ -246,7 +246,7 @@ public partial class LeagueScreen
                 ("Premio, ya en tu caja", Ui.Money(Eras.ConstructorsPrize(me.Position)), Ui.Success));
             if (_preseason?.CurrentObjective is { } objective)
             {
-                var terms = LocalGameApi.ObjectiveTerms(objective);
+                var terms = _preseason.Agreed;
                 bool met = me.Position <= terms.Place;
                 var tone = met ? Ui.Success : Ui.Danger;
                 var board = Ui.Card(Ui.Panel.Blend(new Color(tone, 0.1f)), new Color(tone, 0.6f), 22, 12);
@@ -255,6 +255,15 @@ public partial class LeagueScreen
                 bh.AddChild(Ui.Expand(Ui.Label($"La junta pedía {LocalGameApi.ObjectiveName(objective).ToLowerInvariant()}: {(met ? "cumplido" : "no cumplido")}", 20, Ui.Text, Ui.Bold)));
                 long money = met ? terms.Bonus : -terms.Penalty;
                 if (money != 0) bh.AddChild(Ui.Label(Signed(money), 26, tone, Ui.Black));
+                if (terms.Challenge != "")
+                {
+                    var won = terms.ChallengeMet ? Ui.Success : Ui.TextMuted;
+                    var extra = Ui.Card(Ui.Panel.Blend(new Color(won, 0.1f)), new Color(won, 0.6f), 22, 12);
+                    side.AddChild(extra);
+                    var eh = Ui.HBox(14, extra);
+                    eh.AddChild(Ui.Expand(Ui.Label($"Reto extra: {terms.Challenge.ToLowerInvariant()}", 20, Ui.Text, Ui.Bold)));
+                    eh.AddChild(Ui.Label(terms.ChallengeMet ? Signed(terms.ChallengePrize) : "no conseguido", terms.ChallengeMet ? 26 : 19, won, Ui.Black));
+                }
             }
         }
 

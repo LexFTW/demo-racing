@@ -89,8 +89,44 @@ public partial class Showroom : SubViewportContainer
         else cam.LookAtFromPosition(new Vector3(2.35f, 1.0f, 2.6f), new Vector3(-0.55f, 0.28f, 0), Vector3.Up);
     }
 
+    /// <summary>Frames the whole car in the middle, however narrow the picture is.</summary>
+    public void Centre()
+    {
+        Camera.KeepAspect = Camera3D.KeepAspectEnum.Width;
+        Camera.Fov = 48;
+        Camera.LookAtFromPosition(new Vector3(2.35f, 1.35f, 2.6f), new Vector3(0, 0.4f, 0), Vector3.Up);
+    }
+
+    private CarCover? _cover;
+    private ulong _coverOff;
+
+    /// <summary>What the cloth hides: out of sight until it moves, so nothing shows through.</summary>
+    private readonly System.Collections.Generic.List<Node3D> _under = new();
+
+    /// <summary>Covers the car (<paramref name="key"/>: which one) with a cloth in <paramref name="tint"/>; from <paramref name="offAt"/> (engine ms; null = never) it is pulled off.</summary>
+    public void Cover(string key, Color tint, ulong? offAt)
+    {
+        _cover = new CarCover(Car, key, tint);
+        _coverOff = offAt ?? ulong.MaxValue;
+        foreach (var n in Car.GetChildren())
+            if (n is Node3D { Visible: true } part) { _under.Add(part); part.Visible = false; }
+        Car.AddChild(_cover);
+    }
+
     public override void _Process(double delta)
     {
+        if (_cover != null)
+        {
+            ulong now = Time.GetTicksMsec();
+            float t = now <= _coverOff ? 0 : Mathf.Min(1, (now - _coverOff) / 1900f);
+            _cover.Pull = t * t * (3 - 2 * t);
+            if (t > 0 && _under.Count > 0)
+            {
+                foreach (var part in _under) part.Visible = true;
+                _under.Clear();
+            }
+            if (t >= 1) { _cover.QueueFree(); _cover = null; }
+        }
         if (_spin) _turntable.RotateY((float)delta * 0.22f);
     }
 }

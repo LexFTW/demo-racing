@@ -247,6 +247,13 @@ public partial class LeagueScreen : MenuScreen
                 _ = Refresh();
                 break;
             }
+            case "CarPresented":
+                if (message.Payload.TryGetProperty("teamId", out var shown) && shown.GetString() is { } presenter && presenter != MyTeam?.TeamId)
+                {
+                    Menu.Toast($"{Team(presenter)?.Name} ha presentado su coche", MainMenu.ToastKind.Info);
+                    if (_page == Page.Preseason) _ = Refresh();
+                }
+                break;
             case "PreseasonTestDay":
                 if (message.Payload.TryGetProperty("day", out var testDay)) Menu.Toast($"Test de pretemporada: tiempos del día {testDay.GetInt32()}", MainMenu.ToastKind.Info);
                 if (_page == Page.Preseason) _ = Refresh();

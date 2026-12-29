@@ -196,7 +196,6 @@ public partial class LeagueScreen
         }
         string objective = p.CurrentObjective ?? p.Plan.Objective;
         int target = LocalGameApi.ObjectiveTerms(objective).Place;
-        var terms = p.Objectives.FirstOrDefault(o => o.Id == objective);
         int? place = p.Open ? null : p.CurrentPlace;
         bool ok = place <= target;
         var rows = _season?.Teams ?? new List<StandingRow>();
@@ -211,13 +210,7 @@ public partial class LeagueScreen
         v.AddChild(Ui.Title(LocalGameApi.ObjectiveName(objective), 46));
         if (p.Proposed != null && p.Proposed != objective)
             v.AddChild(Ui.Label($"La junta proponía {LocalGameApi.ObjectiveName(p.Proposed).ToLowerInvariant()}.", 17, Ui.TextMuted));
-        if (terms != null)
-        {
-            var tiles = Ui.HBox(12, v);
-            tiles.AddChild(RuleTile("Si se cumple", "+" + Ui.Money(terms.Bonus), Ui.Success));
-            tiles.AddChild(RuleTile("Si no se cumple", terms.Penalty > 0 ? "−" + Ui.Money(terms.Penalty) : "Sin multa", terms.Penalty > 0 ? Ui.Danger : Ui.TextSecondary));
-            if (terms.Advance > 0) tiles.AddChild(RuleTile("Adelanto para desarrollo", Ui.Money(terms.Advance), Ui.Secondary));
-        }
+        DealTiles(v, p.Agreed);
 
         var prog = Ui.Card(place == null ? Ui.Panel : Ui.Panel.Blend(new Color(ok ? Ui.Success : Ui.Danger, 0.1f)), place == null ? Ui.Border : new Color(ok ? Ui.Success : Ui.Danger, 0.6f), 26, 18);
         left.AddChild(prog);

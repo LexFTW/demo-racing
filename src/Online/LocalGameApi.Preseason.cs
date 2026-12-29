@@ -100,7 +100,9 @@ public sealed partial class LocalGameApi
         {
             double r = Roll(team.Id + league.SeasonNumber + "pre");
             plan.Launch = r < 0.25 ? CarLaunch.Grand : r < 0.8 ? CarLaunch.Online : CarLaunch.None;
-            plan.Concept = CarConcept.All[(int)(Roll(team.Id + league.SeasonNumber + "concept") * 3)];
+            // Dealt out in a different order each season, so the grid always has cars of every kind.
+            double Order(string id) => Roll(id + league.SeasonNumber + "concept");
+            plan.Concept = CarConcept.All[_s.LeagueTeams.Count(t => t.LeagueId == league.Id && IsAiTeam(t) && Order(t.Id) < Order(team.Id)) % 3];
             for (int d = 1; d <= MaxTestDays; d++) plan.Programs[d] = TestProgram.All[(d - 1) % 3];
             plan.HidePace = Roll(team.Id + league.SeasonNumber + "hide") < 0.3;
         }
@@ -260,7 +262,7 @@ public sealed partial class LocalGameApi
             var plan = PlanOf(team, league);
             if (plan.Settled) continue;
             plan.Settled = true;
-            team.Finances.DevelopmentBudget += ObjectiveTerms(plan.Objective).Advance;
+            team.Finances.DevelopmentBudget += TermsWith(plan.Objective, plan.Condition).Advance;
         }
     }
 
@@ -271,14 +273,17 @@ public sealed partial class LocalGameApi
         {
             if (team.Preseason is not { Settled: true, Judged: false } plan || plan.Season != league.SeasonNumber) continue;
             plan.Judged = true;
-            var terms = ObjectiveTerms(plan.Objective);
+            var terms = TermsView(league, team, plan.Objective, plan.Condition, season);
             int place = season.Teams.FirstOrDefault(t => t.Id == team.TeamId)?.Position ?? 99;
             bool met = place <= terms.Place;
             team.Finances.Balance += met ? terms.Bonus : -terms.Penalty;
+            if (terms.ChallengeMet) team.Finances.Balance += terms.ChallengePrize;
+            string extra = terms.Challenge == "" ? "" : terms.ChallengeMet ? $" El reto extra ({terms.Challenge.ToLowerInvariant()}) también: {Ui(terms.ChallengePrize)} más." : $" El reto extra ({terms.Challenge.ToLowerInvariant()}) no ha salido.";
             if (!IsAiTeam(team))
                 Notify(team, "board", "Junta directiva", met ? "Objetivo cumplido" : "Objetivo no cumplido",
-                    met ? $"Terminamos {place}.º en constructores y el objetivo era {ObjectiveName(plan.Objective).ToLowerInvariant()}: la junta paga {Ui(terms.Bonus)}."
-                        : $"Terminamos {place}.º en constructores y el objetivo era {ObjectiveName(plan.Objective).ToLowerInvariant()}" + (terms.Penalty > 0 ? $": la junta retira {Ui(terms.Penalty)}." : "."),
+                    (met ? $"Terminamos {place}.º en constructores y el objetivo era {ObjectiveName(plan.Objective).ToLowerInvariant()}: la junta paga {Ui(terms.Bonus)}."
+                        : $"Terminamos {place}.º en constructores y el objetivo era {ObjectiveName(plan.Objective).ToLowerInvariant()}" + (terms.Penalty > 0 ? $": la junta retira {Ui(terms.Penalty)}." : "."))
+                        + extra,
                     "finances");
         }
     }
@@ -375,6 +380,12 @@ public sealed partial class LocalGameApi
                 },
             }).ToList(),
         };
+        // The computer's cars are out from the first morning; a manager's, once he presents it (or at midnight).
+        if (open) r.Launched = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).Select(t => (Team: t, Plan: PlanOf(t, league))).Where(x => x.Plan.Launched || IsAiTeam(x.Team) && !OldTest(league))
+            .Select(x => new CarLaunchResponse { TeamId = x.Team.TeamId, Launch = x.Plan.Launch, Concept = x.Plan.Concept }).ToList();
+        if (open && plan.Proposed != null) r.Conditions = ConditionsView(league, team, plan);
+        r.AsksLeft = open ? AsksLeft(plan) : 0;
+        r.Agreed = TermsView(league, team, plan.Objective, plan.Condition, open ? null : BuildSeason(league));
         if (!open && plan.Season == league.SeasonNumber && plan.Settled)
         {
             r.CurrentObjective = plan.Objective;
@@ -402,13 +413,24 @@ public sealed partial class LocalGameApi
             if (preDay < LaunchDayOf(league)) return Done(Conflict<PreseasonResponse>("La presentación es el día 4, tras el test"));
             plan.Launch = request.Launch;
         }
+        if (request.Present == true)
+        {
+            if (old || preDay != LaunchDay) return Done(Conflict<PreseasonResponse>("Hoy no es la presentación"));
+            if (plan.Launched) return Done(Conflict<PreseasonResponse>("El coche ya se ha presentado"));
+            if (LaunchTerms(plan.Launch).Cost > team.Finances.Balance) return Done(Conflict<PreseasonResponse>("No hay dinero en caja para ese evento"));
+            plan.Launched = true;
+            team.Finances.Balance -= LaunchTerms(plan.Launch).Cost;
+            Publish(leagueId, "CarPresented", new { teamId = team.TeamId });
+        }
         if (request.Objective != null)
         {
             if (plan.Proposed == null) return Done(Conflict<PreseasonResponse>("La junta se reúne el día 5"));
             if (!AcceptedObjectives(plan.Proposed).Contains(request.Objective))
                 return Done(Invalid<PreseasonResponse>("La junta solo acepta su propuesta, una más ambiciosa o una más prudente"));
+            if (plan.Condition != BoardCondition.None) return Done(Conflict<PreseasonResponse>("El trato con la junta ya está cerrado"));
             plan.Objective = request.Objective;
         }
+        if (request.Condition != null && AskBoard(league, team, plan, request.Condition) is { } no) return Done(no);
         if (request.Concept != null)
         {
             if (!CarConcept.All.Contains(request.Concept)) return Done(Invalid<PreseasonResponse>("Concepto desconocido"));

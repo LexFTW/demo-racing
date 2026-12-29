@@ -16,6 +16,47 @@ public static class BoardObjective
     public static readonly string[] All = { Title, Podium, Top5, Top8 };
 }
 
+/// <summary>What a manager may ask the board for at its meeting, one thing a season (it may say no).</summary>
+public static class BoardCondition
+{
+    public const string None = "NONE", Money = "MONEY", Safety = "SAFETY", Stake = "STAKE", Challenge = "CHALLENGE";
+    public static readonly string[] All = { Money, Safety, Stake, Challenge };
+}
+
+/// <summary>What is agreed with the board (or would be): the objective's money and the extra challenge.</summary>
+public sealed class BoardTermsResponse
+{
+    public int Place { get; set; }
+    public long Advance { get; set; }
+    public long Bonus { get; set; }
+    public long Penalty { get; set; }
+    /// <summary>The extra challenge ("" = none), its prize, how it is going and whether it is met (known all season).</summary>
+    public string Challenge { get; set; } = "";
+    public long ChallengePrize { get; set; }
+    public string ChallengeProgress { get; set; } = "";
+    public bool ChallengeMet { get; set; }
+}
+
+/// <summary>Something to ask the board for: how likely it is to agree and what the deal would be.</summary>
+public sealed class BoardConditionResponse
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary>Chance of a yes (%), with the objective chosen now.</summary>
+    public int Chance { get; set; }
+    public bool Refused { get; set; }
+    public BoardTermsResponse Terms { get; set; } = new();
+}
+
+/// <summary>A team's car once presented: what everyone saw.</summary>
+public sealed class CarLaunchResponse
+{
+    public string TeamId { get; set; } = "";
+    public string Launch { get; set; } = "";
+    public string Concept { get; set; } = "";
+}
+
 /// <summary>The car's philosophy for the season: downforce, low drag or balanced.</summary>
 public static class CarConcept
 {
@@ -45,6 +86,9 @@ public sealed class PreseasonPlan
     public bool Launched { get; set; }
     /// <summary>What the board proposed at its meeting (from the test).</summary>
     public string? Proposed { get; set; }
+    /// <summary>What the board agreed to besides the objective (the objective is then fixed), and what it refused.</summary>
+    public string Condition { get; set; } = BoardCondition.None;
+    public List<string> Refused { get; set; } = new();
     /// <summary>Set when the season starts: the board's objective is fixed and its advance paid.</summary>
     public bool Settled { get; set; }
     /// <summary>The objective was judged at the end of the season.</summary>
@@ -198,6 +242,12 @@ public sealed class PreseasonResponse
     public string TestTrackId { get; set; } = "";
     /// <summary>The test session by session (null: this preseason began with the older, simpler test: days 1–3, launch on day 4).</summary>
     public PreseasonTestResponse? Test { get; set; }
+    /// <summary>The cars presented so far (the rivals' and ours).</summary>
+    public List<CarLaunchResponse> Launched { get; set; } = new();
+    /// <summary>What can be asked of the board at its meeting, how many times more, and the deal as it stands.</summary>
+    public List<BoardConditionResponse> Conditions { get; set; } = new();
+    public int AsksLeft { get; set; }
+    public BoardTermsResponse Agreed { get; set; } = new();
     /// <summary>The objective of the season in course (shown all season), and whether it is being met.</summary>
     public string? CurrentObjective { get; set; }
     public int? CurrentPlace { get; set; }
@@ -211,6 +261,10 @@ public sealed class PreseasonRequest
     public int? TestDay { get; set; }
     public string? Program { get; set; }
     public bool? HidePace { get; set; }
+    /// <summary>Presents the car now, with the launch chosen (it is paid and can't be changed).</summary>
+    public bool? Present { get; set; }
+    /// <summary>Asks the board for a condition (it answers at once).</summary>
+    public string? Condition { get; set; }
     /// <summary>Runs today's next session with this plan and the driver of this car (1 or 2).</summary>
     public string? RunFocus { get; set; }
     public int? RunSlot { get; set; }

@@ -2608,11 +2608,16 @@ void PreseasonChecks()
     var car1 = api.GetLeagueCars(league.Id).Result.Value!.First(c => c.LeagueTeamId == team.Id && c.Slot == 1);
     Check(set.IsSuccess && Math.Abs(car1.Stats["TopSpeed"] - car0.Stats["TopSpeed"] - 1.5) < 0.01 && car1.Stats["HighSpeedCorners"] < car0.Stats["HighSpeedCorners"],
         "the low-drag concept moves car points from the corners to the straights");
+    Check(set.Value!.Launched.Count > 5 && set.Value.Launched.All(l => l.TeamId != team.TeamId), "the rivals' cars are out from the first morning, ours not yet");
+    var shownCar = Set(new PreseasonRequest { Present = true });
+    Check(shownCar.IsSuccess && shownCar.Value!.Plan.Launched && api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.Balance == cash0 - 2_000_000
+        && shownCar.Value.Launched.Any(l => l.TeamId == team.TeamId && l.Concept == CarConcept.LowDrag) && Set(new PreseasonRequest { Present = true }).IsFailure
+        && Set(new PreseasonRequest { Launch = CarLaunch.None }).IsFailure, "the car is presented once, paid on the spot");
     now = now.AddDays(1);
     var d2 = P();
     stored = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
-    Check(d2.Day == 2 && d2.Phase == PreseasonPhase.Test && d2.Plan.Launched && stored.Finances.Balance <= cash0 - 2_000_000 && d2.Test is { Day: 1, NextSession: 1 },
-        "the launch is paid at the end of its day and the test starts");
+    Check(d2.Day == 2 && d2.Phase == PreseasonPhase.Test && d2.Plan.Launched && d2.Test is { Day: 1, NextSession: 1 },
+        "the test starts the day after the launch");
     // Runs what's left of a day, answering what comes up.
     PreseasonResponse RunSession(string focus, int slot = 1, int answer = 0)
     {
@@ -2661,7 +2666,22 @@ void PreseasonChecks()
     Check((far == null || api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Objective = far }).Result.IsFailure)
         && api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Objective = other }).Result.IsSuccess,
         "the board takes one step bolder or safer, not more");
-    var adv = LocalGameApi.ObjectiveTerms(other).Advance;
+    // One condition for the board: a yes closes the deal, a no leaves another go; two and it won't listen.
+    var asked = P();
+    Check(asked.AsksLeft == 2 && asked.Conditions.Count >= 3 && asked.Conditions.All(c => c.Chance is >= 5 and <= 95), "the board can be asked for a condition, twice at most");
+    string agreed = BoardCondition.None;
+    foreach (var c in asked.Conditions.OrderByDescending(c => c.Chance).ToList())
+    {
+        var said = Set(new PreseasonRequest { Condition = c.Id });
+        if (said.IsFailure) { Check(P().AsksLeft == 0, "after two refusals the board won't listen"); break; }
+        Check(said.Value!.Plan.Condition == c.Id || said.Value.Plan.Refused.Contains(c.Id), $"the board answers ({c.Id} at {c.Chance} %)");
+        if (said.Value.Plan.Condition == c.Id) { agreed = c.Id; break; }
+    }
+    Check(agreed == BoardCondition.None || Set(new PreseasonRequest { Objective = boardDay.Proposed }).IsFailure && Set(new PreseasonRequest { Condition = BoardCondition.Stake }).IsFailure,
+        "with a condition agreed the deal is closed");
+    Check(BoardObjective.All.All(o => LocalGameApi.TermsWith(o, BoardCondition.Stake).Bonus > LocalGameApi.ObjectiveTerms(o).Bonus && LocalGameApi.TermsWith(o, BoardCondition.Stake).Penalty > LocalGameApi.ObjectiveTerms(o).Penalty
+        && LocalGameApi.TermsWith(o, BoardCondition.Money).Advance > LocalGameApi.ObjectiveTerms(o).Advance && LocalGameApi.TermsWith(o, BoardCondition.Money).Bonus < LocalGameApi.ObjectiveTerms(o).Bonus), "every condition gives something and takes something");
+    var adv = LocalGameApi.TermsWith(other, agreed).Advance;
     for (int i = 0; i < 10 && L().Status == LeagueStatus.Preseason; i++) now = now.AddDays(1);
     stored = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
     var end = P();
