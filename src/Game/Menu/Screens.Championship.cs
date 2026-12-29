@@ -47,7 +47,7 @@ public partial class LeagueScreen
                 CustomMinimumSize = new Vector2(0, 8), SizeFlagsHorizontal = SizeFlags.ExpandFill,
             });
 
-        var strip = new TouchScroll { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 520) };
+        var strip = new TouchScroll { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 640) };
         _body.AddChild(strip);
         var row = Ui.HBox(14, strip);
         Control? focus = null;
@@ -69,7 +69,7 @@ public partial class LeagueScreen
         bool next = round.Status == RoundStatus.Next;
         var date = RoundDate(round.Round);
         var card = Ui.Card(next ? new Color(Ui.Primary, 0.14f) : Ui.Panel, next ? Ui.Primary : Ui.Border, 20, 14);
-        card.CustomMinimumSize = new Vector2(next ? 440 : 380, 500);
+        card.CustomMinimumSize = new Vector2(next ? 440 : 380, 620);
         if (done) card.Modulate = new Color(1, 1, 1, 0.82f);
         var v = Ui.VBox(6, card);
         var top = Ui.HBox(10, v);
@@ -115,85 +115,105 @@ public partial class LeagueScreen
 
     // ---------- Clasificación ----------
 
-    private void BuildStandings()
+    /// <summary>The three on the podium on the left (in their suit, or their car), the whole table on the right.</summary>
+    private Control BuildStandings()
     {
-        if (_season == null) { _body.AddChild(Ui.Paragraph("No se ha podido cargar la clasificación.")); return; }
-        var head = Ui.HBox(12, _body);
-        head.AddChild(Ui.Expand(Ui.Title(_constructors ? "Mundial de constructores" : "Mundial de pilotos", 32)));
-        if (SeasonOver) head.AddChild(Ui.Button("PREMIOS DE LA TEMPORADA", () => ShowSeasonEnd(true), Ui.Variant.Secondary, 0, 60));
-        head.AddChild(Ui.Chip("PILOTOS", !_constructors, () => { _constructors = false; Build(); }, 180));
-        head.AddChild(Ui.Chip("CONSTRUCTORES", _constructors, () => { _constructors = true; Build(); }, 240));
+        var page = Ui.HBox(18);
+        page.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var side = Ui.VBox(12, page);
+        side.CustomMinimumSize = new Vector2(690, 0);
+        if (_season == null) { side.AddChild(Ui.Paragraph("No se ha podido cargar la clasificación.")); return page; }
+        side.AddChild(Ui.Title(_constructors ? "Mundial de constructores" : "Mundial de pilotos", 32));
+        var tabs = Ui.HBox(8, side);
+        tabs.AddChild(Ui.Expand(Ui.Chip("PILOTOS", !_constructors, () => { _constructors = false; Build(); })));
+        tabs.AddChild(Ui.Expand(Ui.Chip("CONSTRUCTORES", _constructors, () => { _constructors = true; Build(); })));
         var rows = _constructors ? _season.Teams : _season.Drivers;
+        // The table (and the champions of other years) scrolls on its own.
+        var right = Ui.Expand(Ui.VBox(6, page));
+        var table = Ui.VBox(6);
         if (rows.Count == 0)
         {
-            _body.AddChild(Ui.Paragraph("Todavía no se ha disputado ninguna carrera de esta temporada."));
-            BuildHistory();
-            return;
+            side.AddChild(Ui.Paragraph("Todavía no se ha disputado ninguna carrera de esta temporada."));
+            BuildHistory(table);
+            right.AddChild(Ui.Scroll(table));
+            return page;
         }
         string? mineTeam = MyTeam?.TeamId;
         string Name(StandingRow r) => _constructors ? Team(r.TeamId)?.Name ?? r.Id : FullDriverName(r.Id);
-
-        // The podium: 2nd, 1st, 3rd, in team colours.
-        var podium = Ui.HBox(14, _body);
-        podium.Alignment = BoxContainer.AlignmentMode.Center;
-        foreach (var (pos, height) in new[] { (2, 150), (1, 200), (3, 120) })
-        {
-            if (rows.FirstOrDefault(r => r.Position == pos) is not { } r) continue;
-            var color = new Color(Team(r.TeamId)?.Branding.PrimaryColor ?? "#888888");
-            var col = Ui.VBox(6, podium);
-            col.CustomMinimumSize = new Vector2(420, 0);
-            col.Alignment = BoxContainer.AlignmentMode.End;
-            col.AddChild(Ui.Label(Name(r), pos == 1 ? 26 : 22, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-            col.AddChild(Ui.Label(_constructors ? $"{r.Wins} victorias · {r.Podiums} podios" : $"{Team(r.TeamId)?.Name} · {r.Wins} victorias", 15, Ui.TextSecondary, null, HorizontalAlignment.Center));
-            var block = Ui.Card(new Color(color, 0.32f), color, 10, 8);
-            block.CustomMinimumSize = new Vector2(0, height);
-            var bv = Ui.VBox(0, block);
-            bv.Alignment = BoxContainer.AlignmentMode.Center;
-            bv.AddChild(Ui.Label(pos.ToString(), pos == 1 ? 64 : 52, pos == 1 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Center));
-            bv.AddChild(Ui.Label($"{r.Points} PTS", 20, Ui.Text, Ui.Bold, HorizontalAlignment.Center));
-            col.AddChild(block);
-        }
-
-        // The rest of the table, gap to the leader included.
         int leader = rows[0].Points;
-        var header = Ui.HBox(14, _body);
+
+        foreach (var r in rows.Take(3)) side.AddChild(PodiumCard(r, Name(r), leader));
+        if (SeasonOver) side.AddChild(Ui.Button("PREMIOS DE LA TEMPORADA  ›", () => ShowSeasonEnd(true), Ui.Variant.Primary, 0, 60));
+
+        var header = Ui.HBox(14);
+        var hm = new MarginContainer();
+        foreach (var edge in new[] { "left", "right" }) hm.AddThemeConstantOverride("margin_" + edge, 16);
+        hm.AddChild(header);
+        right.AddChild(hm);
         void Col(string text, float width, HorizontalAlignment align = HorizontalAlignment.Center)
         {
-            var l = Ui.Label(text, 14, Ui.TextMuted, Ui.Bold, align);
+            var l = Ui.Label(text, 16, Ui.TextMuted, Ui.Bold, align);
             l.CustomMinimumSize = new Vector2(width, 0);
             if (width == 0) l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             header.AddChild(l);
         }
-        Col("POS", 60); Col(_constructors ? "EQUIPO" : "PILOTO", 0, HorizontalAlignment.Left); Col("VICT.", 80); Col("PODIOS", 90); Col("DIF.", 90); Col("PTS", 90);
+        Col("POS", 56); Col(_constructors ? "EQUIPO" : "PILOTO", 0, HorizontalAlignment.Left); Col("VICT.", 90); Col("PODIOS", 100); Col("DIF.", 90); Col("PTS", 90);
+        right.AddChild(Ui.Scroll(table));
         foreach (var r in rows)
         {
             var team = Team(r.TeamId);
             bool ours = r.TeamId == mineTeam;
             var color = new Color(team?.Branding.PrimaryColor ?? "#888888");
-            var card = Ui.Card(ours ? new Color(color, 0.18f) : Ui.Panel, ours ? color : Ui.Border, 14, 6);
-            _body.AddChild(card);
+            var card = Ui.Card(ours ? new Color(color, 0.22f) : Ui.Panel, ours ? color : Ui.Border, 14, _constructors ? 9 : 5);
+            table.AddChild(card);
             var h = Ui.HBox(14, card);
-            var pos = Ui.Label(r.Position.ToString(), 22, r.Position <= 3 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Center);
-            pos.CustomMinimumSize = new Vector2(60, 0);
-            h.AddChild(pos);
-            h.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 36) });
-            var name = Ui.Expand(Ui.VBox(0));
+            h.AddChild(Cell(r.Position.ToString(), 56, 21, r.Position <= 3 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            h.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 30), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            var name = Cell(Name(r), 0, 20, Ui.Text, Ui.Bold);
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             h.AddChild(name);
-            name.AddChild(Ui.Label(Name(r), 19, Ui.Text, Ui.Bold));
-            if (!_constructors) name.AddChild(Ui.Label(team?.Name ?? "", 14, Ui.TextSecondary));
-            void Cell(string text, float width, Color? c = null)
-            {
-                var l = Ui.Label(text, 19, c ?? Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center);
-                l.CustomMinimumSize = new Vector2(width, 0);
-                h.AddChild(l);
-            }
-            Cell(r.Wins.ToString(), 80);
-            Cell(r.Podiums.ToString(), 90);
-            Cell(r.Points == leader ? "—" : $"−{leader - r.Points}", 90, Ui.TextMuted);
-            Cell(r.Points.ToString(), 90, Ui.Text);
+            if (!_constructors) h.AddChild(Cell(team?.Name ?? "", 210, 17, Ui.TextSecondary));
+            h.AddChild(Cell(r.Wins.ToString(), 90, 19, r.Wins > 0 ? Ui.Text : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+            h.AddChild(Cell(r.Podiums.ToString(), 100, 19, r.Podiums > 0 ? Ui.Text : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+            h.AddChild(Cell(r.Points == leader ? "—" : $"−{leader - r.Points}", 90, 19, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+            h.AddChild(Cell(r.Points.ToString(), 90, 22, Ui.Text, Ui.Black, HorizontalAlignment.Center));
         }
-        _body.AddChild(Ui.Paragraph($"Puntos: {string.Join("-", ChampionshipPoints.Table)} del 1º al 10º. Empates: victorias, podios y mejor resultado.", 15, Ui.TextMuted));
-        BuildHistory();
+        table.AddChild(Ui.Paragraph("Empates: cuentan las victorias, los podios y el mejor resultado.", 17, Ui.TextMuted));
+        BuildHistory(table);
+        return page;
+    }
+
+    /// <summary>One of the top three: the driver in his suit, or the team's car in its colours.</summary>
+    private Control PodiumCard(StandingRow r, string name, int leader)
+    {
+        var team = Team(r.TeamId);
+        var color = new Color(team?.Branding.PrimaryColor ?? "#888888");
+        bool first = r.Position == 1;
+        var card = Ui.Card(Ui.Panel.Blend(new Color(color, 0.22f)), new Color(color, first ? 1 : 0.6f), 18, 10);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = first ? 1.35f : 1;
+        var h = Ui.HBox(16, card);
+        h.AddChild(Cell(r.Position.ToString(), 44, first ? 56 : 42, first ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        float size = first ? 132 : 96;
+        if (!_constructors && LeagueDriverOf(r.Id) is { } d) h.AddChild(DriverPhoto(d, r.TeamId, size));
+        var t = Ui.Expand(Ui.VBox(4, h));
+        t.Alignment = BoxContainer.AlignmentMode.Center;
+        if (_constructors && Teams.All.FirstOrDefault(x => x.Id == r.TeamId) is { } car)
+        {
+            var picture = CarLivery.Picture(CarLivery.For(car));
+            picture.CustomMinimumSize = new Vector2(0, first ? 86 : 58);
+            t.AddChild(picture);
+        }
+        var label = Cell(name, 0, first ? 26 : 22, Ui.Text, Ui.Black);
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        t.AddChild(label);
+        string wins = $"{r.Wins} victoria{(r.Wins == 1 ? "" : "s")}";
+        t.AddChild(Ui.Label(_constructors ? $"{wins} · {r.Podiums} podio{(r.Podiums == 1 ? "" : "s")}" : $"{team?.Name} · {wins}", 17, Ui.TextSecondary));
+        var pts = Ui.VBox(0, h);
+        pts.Alignment = BoxContainer.AlignmentMode.Center;
+        pts.AddChild(Ui.Label(r.Points.ToString(), first ? 42 : 34, Ui.Text, Ui.Black, HorizontalAlignment.Right));
+        pts.AddChild(Ui.Label(first ? "PUNTOS" : $"−{leader - r.Points}", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        return card;
     }
 
     // ---------- Reglamento ----------
@@ -287,6 +307,58 @@ public partial class LeagueScreen
         }
         else if (info.SeasonsLeft > 0)
             _body.AddChild(Ui.Paragraph($"La votación de la próxima era se abrirá en la temporada {info.EraStartSeason + Eras.Length - 1}.", 17, Ui.TextMuted));
+        SportingRules();
+    }
+
+    /// <summary>What doesn't change with the era: the points, the weekend and the season's calendar.</summary>
+    private void SportingRules()
+    {
+        var row = Ui.HBox(16, _body);
+        VBoxContainer Block(string title, float ratio = 1)
+        {
+            var card = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
+            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            card.SizeFlagsStretchRatio = ratio;
+            row.AddChild(card);
+            var v = Ui.VBox(10, card);
+            v.AddChild(Ui.Label(title, 22, Ui.Text, Ui.Black));
+            return v;
+        }
+        void Rule(VBoxContainer into, string what, string text)
+        {
+            var h = Ui.HBox(14, into);
+            var w = Cell(what, 150, 20, Ui.Secondary, Ui.Black);
+            w.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+            h.AddChild(w);
+            h.AddChild(Ui.Paragraph(text, 18, Ui.TextSecondary));
+        }
+
+        var points = Block("Puntos por carrera");
+        var bars = Ui.HBox(8, points);
+        bars.CustomMinimumSize = new Vector2(0, 170);
+        for (int i = 0; i < ChampionshipPoints.Table.Count; i++)
+        {
+            var col = Ui.Expand(Ui.VBox(4, bars));
+            col.Alignment = BoxContainer.AlignmentMode.End;
+            col.AddChild(Ui.Label(ChampionshipPoints.Table[i].ToString(), 19, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            var bar = new Panel { CustomMinimumSize = new Vector2(0, 6 + ChampionshipPoints.Table[i] * 4.2f) };
+            bar.AddThemeStyleboxOverride("panel", Ui.Box(i < 3 ? Ui.Warning : new Color(Ui.Secondary, 0.7f), 4, 0, 0));
+            col.AddChild(bar);
+            col.AddChild(Ui.Label($"{i + 1}.º", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+        }
+        points.AddChild(Ui.Paragraph("Puntúan los dos coches, en pilotos y en constructores. Un abandono no puntúa.", 17, Ui.TextMuted));
+
+        var weekend = Block("El Gran Premio");
+        Rule(weekend, $"{Simulation.TyreAllocation.DrySets} juegos", "de seco para todo el fin de semana: libres, clasificación y carrera.");
+        Rule(weekend, "2 tipos", $"de seco obligatorios en carrera, o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s al acabar.");
+        Rule(weekend, "Lluvia", $"{Simulation.TyreAllocation.Intermediates} juegos intermedios y {Simulation.TyreAllocation.FullWets} de lluvia extrema aparte.");
+
+        var league = _league!;
+        var year = Block("La temporada");
+        string days = string.Join(" y ", league.RaceWeekdays.OrderBy(d => (d + 6) % 7).Select(d => LeagueSchedule.WeekdayNames[d]));
+        Rule(year, $"{league.Calendar.Count} GP", $"{(days.Length > 0 ? $"en {days}, " : "")}a las {league.RaceHour:00}:00.");
+        Rule(year, $"{league.ContractDays} días", "de mercado de contratos al terminar la última carrera.");
+        Rule(year, $"{Eras.Length} temp.", "dura cada reglamento. En la última se vota el siguiente y todos los coches empiezan de cero.");
     }
 
     /// <summary>The car/driver split as one bar: the car's share in red, the driver's in blue.</summary>

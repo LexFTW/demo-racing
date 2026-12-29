@@ -470,7 +470,7 @@ public partial class LeagueScreen
         if (!list)
             grid.Resized += () =>
             {
-                int cols = Math.Max(1, (int)((grid.Size.X + 10) / (420 + 10)));
+                int cols = Math.Max(1, (int)((grid.Size.X + 10) / (520 + 10)));
                 if (grid.Columns != cols) grid.Columns = cols;
             };
     }
@@ -505,7 +505,8 @@ public partial class LeagueScreen
         bool negotiate = a?.Phase == "OPEN" || a?.Phase == "TURNS" && a.CurrentTeamId == mine.Id;
         if (negotiate) return Ui.Button("NEGOCIAR", () => OpenNegotiation(s), Ui.Variant.Primary, width, height);
         if (a?.Phase == "TURNS") return Ui.Button("TURNOS", () => _ = ShowContest(s, "La subasta ha terminado: negocian por orden de puja."), Ui.Variant.Secondary, width, height);
-        return Ui.Button("PUJAR", () => OpenStaffBid(s), Ui.Variant.Primary, width, height);
+        // Dozens of these at once: outlined, so red stays for what asks for you (your turn to negotiate).
+        return Ui.Button("PUJAR", () => OpenStaffBid(s), Ui.Variant.Ghost, width, height);
     }
 
     /// <summary>A tappable panel (opens the member's detail) with a border for yours and dimmed for the rivals'.</summary>

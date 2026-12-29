@@ -7,13 +7,13 @@ namespace DemoRacing.Game.Menu;
 
 /// <summary>
 /// The car screen's 3D view (F1 Manager / Motorsport Manager style): the team's car in the studio with a
-/// tappable marker on each of its six parts. Each marker shows the part's gain and condition and follows
-/// the part as the car is turned by dragging.
+/// tappable marker on each of its places (its six parts, its sponsors). Each marker follows its place as the
+/// car is turned by dragging.
 /// </summary>
 public partial class CarGarage : Control
 {
     /// <summary>Where each part sits on the car, as fractions of its bounding box (x across, 0 = the side facing the camera; y up; z nose = 1).</summary>
-    private static readonly Dictionary<CarPartType, Vector3> Anchors = new()
+    public static readonly IReadOnlyDictionary<CarPartType, Vector3> Parts = new Dictionary<CarPartType, Vector3>
     {
         [CarPartType.FrontWing] = new(0.5f, 0.1f, 0.97f),
         [CarPartType.Suspension] = new(0.1f, 0.42f, 0.74f),
@@ -23,18 +23,36 @@ public partial class CarGarage : Control
         [CarPartType.RearWing] = new(0.5f, 0.98f, 0.02f),
     };
 
+    /// <summary>Where each sponsor's logo goes.</summary>
+    public static readonly IReadOnlyDictionary<SponsorSlot, Vector3> SponsorPlaces = new Dictionary<SponsorSlot, Vector3>
+    {
+        [SponsorSlot.Main] = new(0.12f, 0.5f, 0.42f),
+        [SponsorSlot.FrontWing] = new(0.5f, 0.1f, 0.97f),
+        [SponsorSlot.RearWing] = new(0.5f, 0.98f, 0.02f),
+        [SponsorSlot.Nose] = new(0.5f, 0.48f, 0.8f),
+    };
+
+    /// <summary>A place on the car: where it is (fractions of the car's box), what its label says, its colour and whether it's the chosen one.</summary>
+    public sealed record Marker(int Id, Vector3 At, string Text, Color Tone, bool Selected);
+
     private readonly Showroom _room;
-    private readonly Dictionary<CarPartType, (Control Marker, Vector3 Local)> _markers = new();
+    private readonly Dictionary<int, (Control Marker, Vector3 Local)> _markers = new();
     private Aabb _box;
     private bool _dragging;
     private float _dragged;
 
-    public event Action<CarPartType>? PartTapped;
+    public event Action<int>? Tapped;
+
+    /// <summary>How much of the right side a sheet covers: the markers stay out of it.</summary>
+    public float Covered { get; init; }
+
+    /// <summary>Moves the car to the left (metres), for a wider sheet.</summary>
+    public float Shift { init => _room.Camera.HOffset += value; }
 
     /// <summary>How far the car has been turned (kept across rebuilds of the screen).</summary>
     public float Yaw { get => _room.Yaw; set => _room.Yaw = value; }
 
-    public CarGarage(Team team, Driver driver, IReadOnlyDictionary<CarPartType, (string Text, Color Tone)> parts, CarPartType? selected, IReadOnlyDictionary<CarPartType, int>? generations = null)
+    public CarGarage(Team team, Driver driver, IEnumerable<Marker> markers, IReadOnlyDictionary<CarPartType, int>? generations = null)
     {
         MouseFilter = MouseFilterEnum.Stop;
         _room = new Showroom(team, driver, garage: true, generations);
@@ -42,9 +60,8 @@ public partial class CarGarage : Control
         AddChild(_room);
         _box = ModelLibrary.ComputeAabb(_room.Car, Transform3D.Identity) ?? new Aabb(new Vector3(-0.5f, 0, -1.2f), new Vector3(1, 0.9f, 2.4f));
 
-        foreach (var (type, (text, tone)) in parts)
+        foreach (var (id, at, text, tone, sel) in markers)
         {
-            bool sel = selected == type;
             var b = new Button { FocusMode = FocusModeEnum.None, MouseFilter = MouseFilterEnum.Stop };
             foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
                 b.AddThemeStyleboxOverride(st, Ui.Box(sel ? new Color(0.06f, 0.08f, 0.11f, 0.97f) : new Color(0.06f, 0.08f, 0.11f, st == "hover" ? 0.95f : 0.85f), 22, 14, 6, sel ? Ui.Primary : tone, sel ? 4 : 3));
@@ -61,11 +78,9 @@ public partial class CarGarage : Control
             foreach (var side in new[] { "top", "bottom" }) wrap.AddThemeConstantOverride("margin_" + side, 8);
             wrap.AddChild(h);
             b.AddChild(wrap);
-            b.Pressed += () => { if (Mathf.Abs(_dragged) < 12) PartTapped?.Invoke(type); };
+            b.Pressed += () => { if (Mathf.Abs(_dragged) < 12) Tapped?.Invoke(id); };
             AddChild(b);
-            var a = Anchors[type];
-            var local = _box.Position + _box.Size * a;
-            _markers[type] = (b, local);
+            _markers[id] = (b, _box.Position + _box.Size * at);
         }
     }
 
@@ -86,7 +101,7 @@ public partial class CarGarage : Control
             m.Visible = true;
             var p = cam.UnprojectPosition(world) * scale;
             m.Size = m.CustomMinimumSize;
-            m.Position = p - new Vector2(m.Size.X / 2, m.Size.Y / 2);
+            m.Position = new Vector2(Mathf.Clamp(p.X - m.Size.X / 2, 8, Mathf.Max(8, Size.X - Covered - m.Size.X - 16)), p.Y - m.Size.Y / 2);
         }
         Untangle();
     }

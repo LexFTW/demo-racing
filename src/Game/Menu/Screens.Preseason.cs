@@ -195,38 +195,89 @@ public partial class LeagueScreen
             return;
         }
         string objective = p.CurrentObjective ?? p.Plan.Objective;
+        int target = LocalGameApi.ObjectiveTerms(objective).Place;
         var terms = p.Objectives.FirstOrDefault(o => o.Id == objective);
-        int target = objective switch { BoardObjective.Title => 1, BoardObjective.Podium => 3, BoardObjective.Top5 => 5, _ => 8 };
+        int? place = p.Open ? null : p.CurrentPlace;
+        bool ok = place <= target;
+        var rows = _season?.Teams ?? new List<StandingRow>();
 
-        var card = Ui.Card(Ui.Panel, Ui.Border, 24, 18);
-        _body.AddChild(card);
+        var columns = Ui.HBox(16, _body);
+        var left = Ui.Expand(Ui.VBox(14, columns));
+
+        var card = Ui.Card(Ui.Panel, Ui.Border, 26, 18);
+        left.AddChild(card);
         var v = Ui.VBox(12, card);
-        v.AddChild(Ui.Caption(p.Open ? "Objetivo para la temporada" : $"Objetivo · temporada {p.Season}", 14));
-        v.AddChild(Ui.Label(LocalGameApi.ObjectiveName(objective).ToUpperInvariant(), 34, Ui.Text, Ui.Black));
+        v.AddChild(Ui.Caption(p.Open ? "Objetivo para la temporada" : $"Objetivo · temporada {p.Season}", 17));
+        v.AddChild(Ui.Title(LocalGameApi.ObjectiveName(objective), 46));
+        if (p.Proposed != null && p.Proposed != objective)
+            v.AddChild(Ui.Label($"La junta proponía {LocalGameApi.ObjectiveName(p.Proposed).ToLowerInvariant()}.", 17, Ui.TextMuted));
         if (terms != null)
         {
-            var row = Ui.HBox(24, v);
-            if (terms.Advance > 0) row.AddChild(Ui.Label($"Adelanto {Ui.Money(terms.Advance)}", 18, Ui.TextSecondary, Ui.Bold));
-            row.AddChild(Ui.Label($"Premio {Ui.Money(terms.Bonus)}", 18, Ui.Success, Ui.Bold));
-            if (terms.Penalty > 0) row.AddChild(Ui.Label($"Multa {Ui.Money(terms.Penalty)}", 18, Ui.Danger, Ui.Bold));
+            var tiles = Ui.HBox(12, v);
+            tiles.AddChild(RuleTile("Si se cumple", "+" + Ui.Money(terms.Bonus), Ui.Success));
+            tiles.AddChild(RuleTile("Si no se cumple", terms.Penalty > 0 ? "−" + Ui.Money(terms.Penalty) : "Sin multa", terms.Penalty > 0 ? Ui.Danger : Ui.TextSecondary));
+            if (terms.Advance > 0) tiles.AddChild(RuleTile("Adelanto para desarrollo", Ui.Money(terms.Advance), Ui.Secondary));
         }
-        if (p.Proposed != null && p.Proposed != objective)
-            v.AddChild(Ui.Paragraph($"La junta proponía {LocalGameApi.ObjectiveName(p.Proposed).ToLowerInvariant()}.", 15, Ui.TextMuted));
 
-        var prog = Ui.Card(Ui.Panel, Ui.Border, 24, 18);
-        _body.AddChild(prog);
-        var pv = Ui.VBox(10, prog);
-        pv.AddChild(Ui.Caption("Cómo vamos", 14));
-        if (p.CurrentPlace is { } place && !p.Open)
+        var prog = Ui.Card(place == null ? Ui.Panel : Ui.Panel.Blend(new Color(ok ? Ui.Success : Ui.Danger, 0.1f)), place == null ? Ui.Border : new Color(ok ? Ui.Success : Ui.Danger, 0.6f), 26, 18);
+        left.AddChild(prog);
+        var pv = Ui.VBox(12, prog);
+        pv.AddChild(Ui.Caption("Cómo vamos", 17));
+        if (place is { } at)
         {
-            bool ok = place <= target;
-            pv.AddChild(Ui.Label($"{place}.º en constructores", 28, ok ? Ui.Success : Ui.Danger, Ui.Black));
-            pv.AddChild(Ui.Paragraph(ok ? "Ahora mismo cumplimos el objetivo." : $"Hace falta acabar {target}.º o mejor: {place - target} puesto{(place - target == 1 ? "" : "s")} por subir.", 17, Ui.TextSecondary));
-            var bar = new ProgressBar { MinValue = 0, MaxValue = 11, Value = 11 - place, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 14) };
-            pv.AddChild(bar);
+            var ph = Ui.HBox(20, pv);
+            ph.AddChild(Ui.Label($"{at}.º", 60, ok ? Ui.Success : Ui.Danger, Ui.Black));
+            var pt = Ui.Expand(Ui.VBox(4, ph));
+            pt.Alignment = BoxContainer.AlignmentMode.Center;
+            int left_ = (_season?.Calendar.Count ?? 0) - (_season?.Races.Count ?? 0);
+            string togo = left_ > 0 ? $"Quedan {left_} carrera{(left_ == 1 ? "" : "s")}." : "La temporada ha terminado.";
+            int ours = rows.FirstOrDefault(r => r.TeamId == MyTeam.TeamId)?.Points ?? 0;
+            var edge = rows.FirstOrDefault(r => r.Position == (ok ? target + 1 : target));
+            pt.AddChild(Ui.Label(ok ? "Cumplimos el objetivo" : $"{at - target} puesto{(at - target == 1 ? "" : "s")} por subir", 24, Ui.Text, Ui.Black));
+            pt.AddChild(Ui.Paragraph(edge == null ? togo
+                : ok ? $"{ours - edge.Points} puntos de margen sobre {Team(edge.TeamId)?.Name}, que está fuera. {togo}"
+                : $"{Team(edge.TeamId)?.Name}, en el {target}.º puesto, tiene {edge.Points - ours} puntos más. {togo}", 18, Ui.TextSecondary));
+            // The table as a ladder: the places that meet the objective in green, ours lit.
+            var ladder = Ui.HBox(6, pv);
+            for (int i = 1; i <= Math.Max(11, rows.Count); i++)
+            {
+                bool here = i == at;
+                var step = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 44) };
+                var tone = i <= target ? Ui.Success : Ui.TextMuted;
+                step.AddThemeStyleboxOverride("panel", Ui.Box(here ? (ok ? Ui.Success.Darkened(0.25f) : Ui.Danger.Darkened(0.2f)) : new Color(tone, 0.16f), 6, 2, 2, here ? Colors.White : null));
+                step.AddChild(Ui.Label(i.ToString(), 18, here ? Colors.White : tone, Ui.Black, HorizontalAlignment.Center));
+                ladder.AddChild(step);
+            }
         }
-        else pv.AddChild(Ui.Paragraph(p.TestPlace is { } tp ? $"Aún no ha empezado la temporada. En el test fuimos {tp:0.#}.º de media." : "Aún no ha empezado la temporada.", 17, Ui.TextSecondary));
-        pv.AddChild(Ui.Paragraph("Al final de la temporada la junta paga el premio si se cumple el objetivo, o multa al equipo si no.", 15, Ui.TextMuted));
+        else pv.AddChild(Ui.Paragraph(p.TestPlace is { } tp ? $"Aún no ha empezado la temporada. En el test fuimos {tp:0.#}.º de media." : "Aún no ha empezado la temporada.", 18, Ui.TextSecondary));
+        left.AddChild(Ui.Paragraph("Al final de la temporada la junta paga el premio si se cumple el objetivo, o multa al equipo si no.", 17, Ui.TextMuted));
+
+        // The constructors, with the line the board looks at.
+        if (rows.Count == 0) return;
+        var table = Ui.Card(Ui.Panel, Ui.Border, 22, 14);
+        table.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        table.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        columns.AddChild(table);
+        var tv = Ui.VBox(4, table);
+        tv.AddChild(Ui.Caption("Constructores", 17));
+        foreach (var r in rows)
+        {
+            bool ours = r.TeamId == MyTeam.TeamId;
+            var team = Team(r.TeamId);
+            var color = new Color(team?.Branding.PrimaryColor ?? "#888888");
+            var line = Ui.Card(ours ? new Color(color, 0.2f) : new Color(0, 0, 0, 0), ours ? color : new Color(0, 0, 0, 0), 12, 8);
+            tv.AddChild(line);
+            var h = Ui.HBox(14, line);
+            h.AddChild(Cell(r.Position.ToString(), 40, 20, r.Position <= target ? Ui.Success : Ui.TextSecondary, Ui.Black, HorizontalAlignment.Center));
+            h.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 28), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            h.AddChild(Ui.Expand(Ui.Label(team?.Name ?? r.Id, 20, Ui.Text, ours ? Ui.Black : Ui.Semi)));
+            h.AddChild(Ui.Label(r.Points.ToString(), 20, Ui.Text, Ui.Bold, HorizontalAlignment.Right));
+            if (r.Position != target) continue;
+            var mark = Ui.HBox(10, tv);
+            mark.AddChild(Ui.Expand(new ColorRect { Color = Ui.Success, CustomMinimumSize = new Vector2(0, 3), SizeFlagsVertical = SizeFlags.ShrinkCenter }));
+            mark.AddChild(Ui.Label("OBJETIVO", 16, Ui.Success, Ui.Bold));
+            mark.AddChild(Ui.Expand(new ColorRect { Color = Ui.Success, CustomMinimumSize = new Vector2(0, 3), SizeFlagsVertical = SizeFlags.ShrinkCenter }));
+        }
     }
 
     private async void SavePreseason(PreseasonRequest request)

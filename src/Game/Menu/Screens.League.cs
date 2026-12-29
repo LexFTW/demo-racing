@@ -334,6 +334,8 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Cars) AddChild(BuildCarStage());
         else if (_page == Page.Livery) AddChild(BuildLiveryPage());
         else if (_page == Page.Drivers) AddChild(BuildDrivers());
+        else if (_page == Page.Sponsors) AddChild(BuildSponsorStage());
+        else if (_page == Page.Standings) AddChild(BuildStandings());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
         if (keep > 0) RestoreScroll(keep);
@@ -351,9 +353,9 @@ public partial class LeagueScreen : MenuScreen
             case Page.Market: BuildMarket(); break;
             case Page.DriverMarket: BuildDriverMarket(); break;
             case Page.Finances: BuildFinances(); break;
-            case Page.Sponsors: BuildSponsorsPage(); break;
+            case Page.Sponsors: break;
             case Page.Calendar: BuildCalendar(); break;
-            case Page.Standings: BuildStandings(); break;
+            case Page.Standings: break;
             case Page.Cars: break;
             case Page.Summary: break;
             default: break;
@@ -481,50 +483,4 @@ public partial class LeagueScreen : MenuScreen
 
     private string DriverName(string driverId) =>
         _drivers.FirstOrDefault(d => d.DriverId == driverId) is { } d ? $"{d.Identity.FirstName[..1]}. {d.Identity.LastName}" : driverId;
-
-    // ---------- Finanzas ----------
-
-    private void BuildFinances()
-    {
-        var mine = MyTeam;
-        if (mine == null) { _body.AddChild(Ui.Paragraph("No hay datos financieros disponibles todavía.")); return; }
-        var f = mine.Finances;
-        _body.AddChild(Ui.Title($"Finanzas — {Team(mine.TeamId)?.Name}", 32));
-        var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", 18);
-        grid.AddThemeConstantOverride("v_separation", 18);
-        _body.AddChild(grid);
-        grid.AddChild(MoneyCard("Caja", f.Balance, "Lo que dejan las carreras: ingresos menos gastos de cada Gran Premio."));
-        if (f.TransferBudget > 0) grid.AddChild(MoneyCard("Presupuesto de fichajes", f.TransferBudget, "Para pujar por pilotos en la subasta inicial; lo que sobre pasa a la caja."));
-        grid.AddChild(MoneyCard("Presupuesto de desarrollo", f.DevelopmentBudget, "Para desarrollar las piezas del coche."));
-        grid.AddChild(PayrollCard("Nómina de pilotos", f.DriverPayroll, "por temporada"));
-        grid.AddChild(PayrollCard("Nómina de personal", f.StaffPayroll, "por semana"));
-        BuildRaceFinances(mine);
-    }
-
-    private static Control MoneyCard(string title, long amount, string note)
-    {
-        var card = Ui.Card();
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var v = Ui.VBox(8, card);
-        v.AddChild(Ui.Caption(title, 18));
-        v.AddChild(Ui.Label(Ui.Money(amount), 44, Ui.Text, Ui.Black));
-        v.AddChild(Ui.Paragraph(note, 18, Ui.TextMuted));
-        return card;
-    }
-
-    private static Control PayrollCard(string title, Payroll p, string period)
-    {
-        var card = Ui.Card();
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var v = Ui.VBox(8, card);
-        v.AddChild(Ui.Caption($"{title} ({period})", 18));
-        v.AddChild(Ui.Label(Ui.Money(p.Remaining) + " restante", 40, Ui.Text, Ui.Black));
-        double used = p.Available > 0 ? (double)p.Committed / p.Available : 0;
-        v.AddChild(Ui.Meter(used, used > 0.9 ? Ui.Danger : used > 0.7 ? Ui.Warning : Ui.Success, 0, 14));
-        var h = Ui.HBox(10, v);
-        h.AddChild(Ui.Expand(Ui.Label($"Comprometida: {Ui.Money(p.Committed)}", 19, Ui.TextSecondary)));
-        h.AddChild(Ui.Label($"Disponible: {Ui.Money(p.Available)}", 19, Ui.TextSecondary));
-        return card;
-    }
 }

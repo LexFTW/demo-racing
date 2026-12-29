@@ -47,7 +47,7 @@ public partial class LeagueScreen
         frame.CustomMinimumSize = new Vector2(size, size);
         frame.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         frame.ClipContents = true;
-        if (DriverArt.Portrait(d.DriverId, teamId ?? "", FullName(d)) is { } photo)
+        if ((DriverArt.Portrait(d.DriverId, teamId ?? "", FullName(d)) ?? DriverArt.Portrait("", teamId ?? "", "")) is { } photo)
             frame.AddChild(new TextureRect { Texture = photo, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore });
         else frame.AddChild(Ui.Label(Ui.Initials(FullName(d)), (int)(size * 0.34f), Ui.Text, Ui.Black, HorizontalAlignment.Center));
         return frame;
@@ -69,8 +69,6 @@ public partial class LeagueScreen
         }
         else
         {
-            head.AddChild(Ui.Spacer());
-            head.AddChild(Ui.Label($"Caja {Ui.Money(mine.Finances.Balance)}", 20, Ui.Success, Ui.Bold));
             var banner = Ui.Card(Ui.Panel, Ui.Border, 20, 14);
             _body.AddChild(banner);
             var bh = Ui.HBox(18, banner);
@@ -164,7 +162,7 @@ public partial class LeagueScreen
         var h = Ui.HBox(12);
         var name = Cell("PILOTO", 0, 14, Ui.TextMuted, Ui.Bold);
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        h.AddChild(new Control { CustomMinimumSize = new Vector2(8, 0) });
+        h.AddChild(new Control { CustomMinimumSize = new Vector2(74, 0) });
         h.AddChild(name);
         h.AddChild(Cell("MEDIA", 70, 14, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
         h.AddChild(Cell("EDAD", 60, 14, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
@@ -192,8 +190,9 @@ public partial class LeagueScreen
         return card;
     }
 
-    private void NameCell(HBoxContainer h, LeagueDriverResponse d, string? teamName)
+    private void NameCell(HBoxContainer h, LeagueDriverResponse d, string? teamName, string? teamId = null)
     {
+        h.AddChild(DriverPhoto(d, teamId, 54));
         var name = Ui.VBox(0);
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.SizeFlagsVertical = SizeFlags.ShrinkCenter;
@@ -203,7 +202,7 @@ public partial class LeagueScreen
         string? under = d.Retiring ? "Se retira al acabar la temporada" : teamName ?? (AgeOf(d) <= 23 ? $"Promesa · {LocalGameApi.PotentialText(d)}" : null);
         if (under != null) name.AddChild(Cell(under, 0, 15, d.Retiring ? Ui.Warning : Ui.TextSecondary));
         h.AddChild(name);
-        h.AddChild(Cell(LocalGameApi.RaceOverall(d).ToString(), 70, 26, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+        h.AddChild(Cell(LocalGameApi.RaceOverall(d).ToString(), 70, 26, Ui.Tone((LocalGameApi.RaceOverall(d) - 60) * 3), Ui.Black, HorizontalAlignment.Center));
         h.AddChild(Cell(AgeOf(d).ToString(), 60, 20, Ui.TextSecondary, null, HorizontalAlignment.Center));
     }
 
@@ -211,7 +210,7 @@ public partial class LeagueScreen
     {
         var team = TeamOfLeagueTeam(cd.LeagueTeamId);
         var card = RowShell(team?.Id, out var h);
-        NameCell(h, d, team?.Name);
+        NameCell(h, d, team?.Name, team?.Id);
         var (contract, tone) = cd.Free ? ("Libre", Ui.Success)
             : cd.Leaving ? ("Rescindió: libre", Ui.Warning)
             : cd.Expiring ? ($"Acaba en T{c.Season}", Ui.Warning)
@@ -230,7 +229,7 @@ public partial class LeagueScreen
         h.AddChild(Cell(Ui.Money(cd.SigningFee), 130, 19, Ui.Text, Ui.Bold, HorizontalAlignment.Right));
         h.AddChild(Cell($"{Ui.Money(LocalGameApi.DriverSalary(d))}/temp.", 190, 18, Ui.TextSecondary, null, HorizontalAlignment.Right));
         h.AddChild(Ui.Button("FICHAR", () => ChooseRelease(mine, d, $"Fichar a {d.Identity.LastName} por {Ui.Money(cd.SigningFee)}", cd.SigningFee,
-            release => _ = SignFree(mine, d, release)), Ui.Variant.Primary, 160, 54));
+            release => _ = SignFree(mine, d, release)), Ui.Variant.Ghost, 160, 54));
         return card;
     }
 

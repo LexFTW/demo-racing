@@ -92,11 +92,14 @@ public static class Ui
         return b;
     }
 
+    /// <summary>Smallest text of the menus: below this it can't be read on a phone.</summary>
+    public const int MinText = 16;
+
     public static Label Label(string text, int size = 22, Color? color = null, FontFile? font = null, HorizontalAlignment align = HorizontalAlignment.Left)
     {
         var l = new Label { Text = text, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         l.AddThemeFontOverride("font", Airy(font ?? Semi));
-        l.AddThemeFontSizeOverride("font_size", size);
+        l.AddThemeFontSizeOverride("font_size", Math.Max(size, MinText));
         l.AddThemeColorOverride("font_color", color ?? Text);
         return l;
     }

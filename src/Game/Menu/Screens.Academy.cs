@@ -37,7 +37,6 @@ public partial class LeagueScreen
         head.AddChild(Pill($"NIVEL {a.Level}", Ui.Secondary));
         head.AddChild(Pill($"{a.Cadets.Count} DE {a.Slots} PLAZA{(a.Slots > 1 ? "S" : "")}", a.Cadets.Count < a.Slots ? Ui.Success : Ui.TextSecondary));
         head.AddChild(Ui.Spacer());
-        head.AddChild(Ui.Label($"Caja {Ui.Money(a.Balance)}", 20, Ui.Success, Ui.Bold));
         head.AddChild(Ui.Button("MEJORAR LA ACADEMIA ›", () => { _hqSelected = Facility.YouthAcademy; Go(Page.Facilities); }, Ui.Variant.Ghost, 0, 54));
 
         var row = Ui.HBox(18, _body);
@@ -49,11 +48,29 @@ public partial class LeagueScreen
         foreach (var c in a.Cadets) left.AddChild(CadetCard(mine, c));
         for (int i = a.Cadets.Count; i < a.Slots; i++)
         {
-            var empty = Ui.Card(new Color(0, 0, 0, 0.25f), Ui.Border, 20, 26);
-            empty.AddChild(Ui.Label("Plaza libre: elige un candidato", 20, Ui.TextMuted, null, HorizontalAlignment.Center));
+            var empty = Ui.Card(new Color(0, 0, 0, 0.25f), Ui.Border, 24, 24);
+            var ev = Ui.VBox(6, empty);
+            ev.AddChild(Ui.Label("Plaza libre", 24, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            ev.AddChild(Ui.Label(a.Candidates.Count == 0 ? "La próxima temporada llegan nuevos candidatos" : a.Balance < Academy.SignFee ? "No hay caja para fichar a un candidato" : "Ficha a uno de los candidatos de la derecha", 18, Ui.TextMuted, null, HorizontalAlignment.Center));
             left.AddChild(empty);
         }
-        left.AddChild(Ui.Paragraph($"Compiten en categorías inferiores y entrenan tras cada Gran Premio ({Ui.Money(Academy.PerRace)} por carrera cada uno). Desde los {Academy.DebutAge} años puedes subirlos, cederlos o venderlos; a los {Academy.LeaveAge} dejan la Academia.", 17, Ui.TextMuted));
+        // What a youngster's years at home look like.
+        var path = Ui.HBox(10, left);
+        foreach (var (age, title, text) in new[]
+        {
+            ("16–17", "Se forman", $"Corren en categorías inferiores y entrenan tras cada GP ({Ui.Money(Academy.PerRace)} por carrera)."),
+            ($"{Academy.DebutAge}", "Dan el salto", "Puedes subirlos al equipo, cederlos o venderlos."),
+            ($"{Academy.LeaveAge}", "Se marchan", "Quien no haya subido deja la Academia."),
+        })
+        {
+            var step = Ui.Card(Ui.Panel, Ui.Border, 16, 12);
+            step.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            path.AddChild(step);
+            var pv = Ui.VBox(4, step);
+            pv.AddChild(Ui.Label($"{age} AÑOS", 16, Ui.Secondary, Ui.Black));
+            pv.AddChild(Ui.Label(title, 20, Ui.Text, Ui.Bold));
+            pv.AddChild(Ui.Paragraph(text, 16, Ui.TextMuted));
+        }
 
         var right = Ui.VBox(10);
         right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -73,22 +90,37 @@ public partial class LeagueScreen
         return v;
     }
 
-    private static string BestOf(CadetView c)
+    /// <summary>His seven skills, those of what he trains lit.</summary>
+    private static Control Skills(CadetView c)
     {
-        var top = c.Stats.OrderByDescending(kv => kv.Value).Take(2).Select(kv => $"{StatName(kv.Key).ToLowerInvariant()} {kv.Value}");
-        return $"Destaca en {string.Join(" y ", top)}";
+        var row = Ui.HBox(10);
+        var trained = Academy.Focuses.FirstOrDefault(x => x.Id == (c.Junior?.Focus ?? "ALL")).Stats ?? Array.Empty<string>();
+        foreach (var (key, value) in c.Stats)
+        {
+            var v = Ui.Expand(Ui.VBox(4, row));
+            bool lit = trained.Contains(key);
+            v.AddChild(Ui.Label(value.ToString(), 21, lit ? Ui.Secondary : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            v.AddChild(Ui.Meter((value - 50) / 50.0, lit ? Ui.Secondary : Ui.Tone(value), 0, 6));
+            v.AddChild(Ui.Label(StatName(key), 16, Ui.TextMuted, null, HorizontalAlignment.Center));
+        }
+        return row;
     }
 
-    private HBoxContainer CadetHead(CadetView c, VBoxContainer into)
+    private HBoxContainer CadetHead(CadetView c, VBoxContainer into, string? photoTeam = null)
     {
-        var h = Ui.HBox(14, into);
-        var t = Ui.Expand(Ui.VBox(0));
+        var h = Ui.HBox(16, into);
+        h.AddChild(DriverPhoto(new LeagueDriverResponse { DriverId = c.DriverId, Identity = new() { FirstName = c.FirstName, LastName = c.LastName } }, photoTeam, 92));
+        var t = Ui.Expand(Ui.VBox(4));
         t.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         h.AddChild(t);
         var name = Ui.Label($"{c.FirstName} {c.LastName}", 25, Ui.Text, Ui.Black);
         name.ClipText = true;
         t.AddChild(name);
-        t.AddChild(Ui.Label($"{c.Country} · {c.Age} años · {BestOf(c)}", 16, Ui.TextSecondary));
+        var under = Ui.Label($"{c.Country} · {c.Age} años", 17, Ui.TextSecondary);
+        under.ClipText = true;
+        under.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        t.AddChild(under);
+        t.AddChild(new GrowthBar { Now = c.Overall, Low = c.PotentialLow, High = c.PotentialHigh, CustomMinimumSize = new Vector2(0, 14) });
         h.AddChild(Figure("MEDIA", c.Overall.ToString(), Ui.Text, 80));
         h.AddChild(Figure("POTENCIAL", $"{c.PotentialLow}–{c.PotentialHigh}", c.PotentialHigh >= 92 ? Ui.Success : c.PotentialHigh >= 86 ? Ui.Warning : Ui.TextSecondary, 130));
         return h;
@@ -97,7 +129,9 @@ public partial class LeagueScreen
     private Control CandidateCard(LeagueTeamResponse mine, AcademyResponse a, CadetView c)
     {
         var card = Ui.Card(Ui.Panel, Ui.Border, 18, 12);
-        var h = CadetHead(c, Ui.VBox(0, card));
+        var v = Ui.VBox(12, card);
+        var h = CadetHead(c, v);
+        v.AddChild(Skills(c));
         var b = Ui.Button($"FICHAR\n{Ui.Money(Academy.SignFee)}", () => _ = AcademyDo(mine, AcademyActions.Sign, c), Ui.Variant.Primary, 170, 74);
         b.AddThemeFontSizeOverride("font_size", 18);
         b.Disabled = a.Cadets.Count >= a.Slots || a.Balance < Academy.SignFee;
@@ -110,7 +144,8 @@ public partial class LeagueScreen
         bool ready = c.Age >= Academy.DebutAge;
         var card = Ui.Card(Ui.Panel, c.LoanedTo == null && ready ? Ui.Warning : Ui.Border, 20, 14);
         var v = Ui.VBox(10, card);
-        CadetHead(c, v);
+        CadetHead(c, v, c.LoanedTo ?? mine.TeamId);
+        v.AddChild(Skills(c));
         if (c.LoanedTo != null)
         {
             v.AddChild(Ui.Label($"Cedido a {Team(c.LoanedTo)?.Name}: corre allí toda la temporada y luego vuelve.", 18, Ui.Secondary, Ui.Bold));
@@ -174,5 +209,26 @@ public partial class LeagueScreen
         if (action == AcademyActions.Focus) { Build(); return; }
         // Money, seats and the driver list have changed.
         await Refresh();
+    }
+}
+
+/// <summary>What a youngster is now and what the scouts think he can become, on one bar (from 50 to 99).</summary>
+public partial class GrowthBar : Control
+{
+    public int Now, Low, High;
+
+    public override void _Draw()
+    {
+        float X(int v) => Size.X * Mathf.Clamp((v - 50) / 49f, 0, 1);
+        void Bar(float from, float to, Color color)
+        {
+            var box = new StyleBoxFlat { BgColor = color };
+            box.SetCornerRadiusAll((int)(Size.Y / 2));
+            DrawStyleBox(box, new Rect2(from, 0, Mathf.Max(Size.Y, to - from), Size.Y));
+        }
+        Bar(0, Size.X, new Color(1, 1, 1, 0.08f));
+        Bar(0, X(High), new Color(Ui.Secondary, 0.22f));
+        Bar(0, X(Low), new Color(Ui.Secondary, 0.4f));
+        Bar(0, X(Now), Ui.Secondary);
     }
 }

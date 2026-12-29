@@ -46,21 +46,21 @@ public partial class LeagueScreen
         var driver = Drivers.All.FirstOrDefault(d => d.Key == driverId || d.Id == driverId) ?? Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
 
         // The garage with a marker per part: gain and condition, coloured by wear.
-        var markers = new Dictionary<CarPartType, (string, Color)>();
+        var markers = new List<CarGarage.Marker>();
         foreach (var t in CarDevelopment.Parts)
         {
             var part = Fitted(t, _carSlot);
             bool designing = _dev.Projects.Any(p => p.Type == t.ToString());
             string text = part == null ? $"{CarDevelopment.Name(t)} · sin pieza"
                 : $"{CarDevelopment.Name(t)}  {(part.Performance > 0 ? "+" + part.Performance : "0")}  ·  {part.Condition:P0}{(designing ? "  ⚙" : "")}";
-            markers[t] = (text, part == null ? Ui.Danger : ConditionTone(part.Condition));
+            markers.Add(new((int)t, CarGarage.Parts[t], text, part == null ? Ui.Danger : ConditionTone(part.Condition), _partSel == t));
         }
         var generations = CarKits.Generations(_dev!.Parts.Where(p => p.FittedTo == _carSlot));
-        var garage = _garage = new CarGarage(team, driver, markers, _partSel, generations);
+        var garage = _garage = new CarGarage(team, driver, markers, generations) { Covered = 660 };
         if (_garageYaw is { } yaw) garage.Yaw = yaw;
         garage.SetAnchorsPreset(LayoutPreset.FullRect);
         stage.AddChild(garage);
-        garage.PartTapped += t => Rebuild(() => _partSel = _partSel == t ? null : t);
+        garage.Tapped += id => Rebuild(() => _partSel = _partSel == (CarPartType)id ? null : (CarPartType)id);
 
         // Top left: the two cars.
         var weights = CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra);

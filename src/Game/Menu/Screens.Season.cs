@@ -63,57 +63,154 @@ public partial class LeagueScreen
         return card;
     }
 
-    // ---------- Finanzas: race by race ----------
+    // ---------- Finanzas ----------
 
-    private void BuildRaceFinances(LeagueTeamResponse mine)
+    /// <summary>The race whose income and expenses are open in the list (0: the last one).</summary>
+    private int _moneyRound;
+
+    /// <summary>
+    /// The cash and how it has moved race by race, what is committed in payrolls, where the season's money comes from
+    /// and goes to, and each race's account (tap one to open it).
+    /// </summary>
+    private void BuildFinances()
     {
-        var races = _season?.Races ?? new List<RaceReportResponse>();
-        var mineByRace = races.Select(r => (Race: r, Money: r.Finances.FirstOrDefault(f => f.TeamId == mine.TeamId))).Where(x => x.Money != null).ToList();
-        _body.AddChild(Ui.Title("Ingresos y gastos por carrera", 28));
-        if (mineByRace.Count == 0)
-        {
-            _body.AddChild(Ui.Paragraph("Cada Gran Premio de la temporada suma a la caja: patrocinadores, derechos de TV, premios por posición y "
-                + "bonus por batir el objetivo de los patrocinadores; y resta logística, operativa, neumáticos, reparaciones y las nóminas.", 18, Ui.TextMuted));
-            _body.AddChild(Ui.Paragraph($"Todos los equipos empiezan con el mismo coche y el mismo dinero. Los patrocinadores pagan {Ui.Money(RaceEconomy.SponsorBase)} "
-                + $"por carrera, más cuanto más arriba estés en constructores, y {Ui.Money(RaceEconomy.PointsBonus)} extra por cada coche en los puntos.", 18, Ui.TextSecondary));
-            return;
-        }
-        long income = mineByRace.Sum(x => x.Money!.Income), expenses = mineByRace.Sum(x => x.Money!.Expenses);
-        var totals = Ui.HBox(18, _body);
-        totals.AddChild(Ui.Expand(Ui.Label($"Temporada: ingresos {Ui.Money(income)} · gastos {Ui.Money(expenses)}", 20, Ui.TextSecondary)));
-        totals.AddChild(Ui.Label(Signed(income - expenses), 26, income >= expenses ? Ui.Success : Ui.Danger, Ui.Bold));
+        var mine = MyTeam;
+        if (mine == null) { _body.AddChild(Ui.Paragraph("No hay datos financieros disponibles todavía.")); return; }
+        var f = mine.Finances;
+        var races = (_season?.Races ?? new List<RaceReportResponse>())
+            .Select(r => (Race: r, Money: r.Finances.FirstOrDefault(x => x.TeamId == mine.TeamId))).Where(x => x.Money != null).Select(x => (x.Race, Money: x.Money!)).ToList();
+        long income = races.Sum(x => x.Money.Income), expenses = races.Sum(x => x.Money.Expenses);
 
-        // Newest first: the full breakdown of the last race, one line for the others.
-        bool first = true;
-        foreach (var (race, money) in mineByRace.AsEnumerable().Reverse())
+        var top = Ui.HBox(16, _body);
+        var cash = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
+        cash.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        cash.SizeFlagsStretchRatio = 1.5f;
+        top.AddChild(cash);
+        var cv = Ui.VBox(6, cash);
+        var ch = Ui.HBox(16, cv);
+        var amount = Ui.Expand(Ui.VBox(2, ch));
+        amount.AddChild(Ui.Caption("Caja", 17));
+        amount.AddChild(Ui.Label(Ui.Money(f.Balance), 46, f.Balance >= 0 ? Ui.Text : Ui.Danger, Ui.Black));
+        if (races.Count > 0)
         {
-            var card = Ui.Card(Ui.Panel, first ? new Color(Ui.Primary, 0.4f) : Ui.Border, 22, 14);
-            _body.AddChild(card);
-            var v = Ui.VBox(6, card);
-            var h = Ui.HBox(12, v);
-            h.AddChild(Ui.Expand(Ui.Label($"Ronda {race.Round} · {LeagueCalendar.Get(race.TrackId).Name}", 22, Ui.Text, Ui.Bold)));
-            h.AddChild(Ui.Label($"+{money!.Points} pts", 19, Ui.TextSecondary, Ui.Bold));
-            h.AddChild(Ui.Label(Signed(money.Net), 22, money.Net >= 0 ? Ui.Success : Ui.Danger, Ui.Bold));
-            if (first)
+            var net = Ui.VBox(2, ch);
+            net.AddChild(Ui.Label("ESTA TEMPORADA", 17, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+            net.AddChild(Ui.Label(Signed(income - expenses), 30, income >= expenses ? Ui.Success : Ui.Danger, Ui.Black, HorizontalAlignment.Right));
+            var first = races[0].Money;
+            cv.AddChild(new BalanceChart
             {
-                foreach (var line in money.Lines)
-                {
-                    var row = Ui.HBox(10, v);
-                    row.AddChild(Ui.Expand(Ui.Label(line.Label, 18, Ui.TextSecondary)));
-                    row.AddChild(Ui.Label(Signed(line.Amount), 18, line.Amount >= 0 ? Ui.Success : Ui.Danger));
-                }
-                v.AddChild(Ui.Label($"Caja después de la carrera: {Ui.Money(money.BalanceAfter)}", 17, Ui.TextMuted));
+                Start = first.BalanceAfter - first.Net,
+                Races = races.Select(x => (LeagueCalendar.Get(x.Race.TrackId).CountryCode, x.Money.BalanceAfter, x.Money.Net)).ToList(),
+                CustomMinimumSize = new Vector2(0, 270), SizeFlagsVertical = SizeFlags.ExpandFill,
+            });
+        }
+        else
+        {
+            cv.AddChild(Ui.Paragraph("Cada Gran Premio suma patrocinadores, derechos de TV y premios por posición, y resta logística, operativa, neumáticos, reparaciones y las nóminas. "
+                + "Aquí verás cómo evoluciona la caja carrera a carrera.", 18, Ui.TextSecondary));
+        }
+
+        var side = Ui.Expand(Ui.VBox(12, top));
+        side.AddChild(MoneyCard("Presupuesto de desarrollo", f.DevelopmentBudget, "Para desarrollar las piezas del coche."));
+        if (f.TransferBudget > 0) side.AddChild(MoneyCard("Presupuesto de fichajes", f.TransferBudget, "Para la subasta inicial; lo que sobre pasa a la caja."));
+        side.AddChild(PayrollCard("Nómina de pilotos", f.DriverPayroll, "temporada"));
+        side.AddChild(PayrollCard("Nómina de personal", f.StaffPayroll, "semana"));
+        if (races.Count == 0) return;
+
+        var row = Ui.HBox(16, _body);
+        // Where it all comes from and goes to, biggest first.
+        var sums = races.SelectMany(x => x.Money.Lines).GroupBy(l => l.Label.Split(" (")[0]).Select(g => (Label: g.Key, Amount: g.Sum(l => l.Amount))).ToList();
+        var flow = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
+        flow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        flow.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        row.AddChild(flow);
+        var fv = Ui.VBox(10, flow);
+        double most = sums.Max(x => Math.Abs((double)x.Amount));
+        foreach (var (title, total, color, lines) in new[]
+        {
+            ("Ingresos", income, Ui.Success, sums.Where(x => x.Amount > 0).OrderByDescending(x => x.Amount)),
+            ("Gastos", expenses, Ui.Danger, sums.Where(x => x.Amount < 0).OrderBy(x => x.Amount)),
+        })
+        {
+            var th = Ui.HBox(10, fv);
+            th.AddChild(Ui.Expand(Ui.Label(title, 22, Ui.Text, Ui.Black)));
+            th.AddChild(Ui.Label(Ui.Money(total), 22, color, Ui.Black));
+            foreach (var line in lines)
+            {
+                var lh = Ui.HBox(12, fv);
+                var label = Cell(line.Label, 330, 18, Ui.TextSecondary);
+                lh.AddChild(label);
+                var bar = Ui.Expand(Ui.Meter(Math.Abs(line.Amount) / most, new Color(color, 0.75f), 0, 12));
+                bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+                lh.AddChild(bar);
+                lh.AddChild(Cell(Ui.Money(Math.Abs(line.Amount)), 130, 18, Ui.Text, Ui.Bold, HorizontalAlignment.Right));
             }
-            first = false;
+        }
+
+        // Race by race, newest first; one of them open.
+        var list = Ui.Expand(Ui.VBox(8, row));
+        int open = races.Any(x => x.Race.Round == _moneyRound) ? _moneyRound : races[^1].Race.Round;
+        foreach (var (race, money) in races.AsEnumerable().Reverse())
+        {
+            bool isOpen = race.Round == open;
+            var head = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 58) };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+                head.AddThemeStyleboxOverride(st, Ui.Box(st == "hover" ? Ui.SurfaceHover : isOpen ? Ui.Surface : Ui.Panel, 10, 0, 0, Ui.Border));
+            var h = Ui.HBox(12);
+            h.SetAnchorsPreset(LayoutPreset.FullRect);
+            h.OffsetLeft = 20; h.OffsetRight = -20;
+            h.AddChild(Ui.Expand(Ui.Label($"R{race.Round} · {LeagueCalendar.Get(race.TrackId).Name}", 20, Ui.Text, Ui.Bold)));
+            h.AddChild(Ui.Label($"+{money.Points} pts", 18, Ui.TextSecondary, Ui.Bold));
+            h.AddChild(Cell(Signed(money.Net), 150, 20, money.Net >= 0 ? Ui.Success : Ui.Danger, Ui.Bold, HorizontalAlignment.Right));
+            IgnoreMouse(h);
+            head.AddChild(h);
+            int round = race.Round;
+            head.Pressed += () => { _moneyRound = round; Build(); };
+            list.AddChild(head);
+            if (!isOpen) continue;
+            var detail = Ui.Card(new Color(0, 0, 0, 0.25f), Ui.Border, 20, 10);
+            list.AddChild(detail);
+            var v = Ui.VBox(5, detail);
+            foreach (var line in money.Lines)
+            {
+                var lh = Ui.HBox(10, v);
+                lh.AddChild(Ui.Expand(Ui.Label(line.Label, 18, Ui.TextSecondary)));
+                lh.AddChild(Ui.Label(Signed(line.Amount), 18, line.Amount >= 0 ? Ui.Success : Ui.Danger));
+            }
         }
     }
 
+    private static Control MoneyCard(string title, long amount, string note)
+    {
+        var card = Ui.Card(Ui.Panel, Ui.Border, 22, 12);
+        card.TooltipText = note;
+        var h = Ui.HBox(12, card);
+        h.AddChild(Ui.Expand(Ui.Caption(title, 17)));
+        h.AddChild(Ui.Label(Ui.Money(amount), 28, Ui.Secondary, Ui.Black));
+        return card;
+    }
+
+    private static Control PayrollCard(string title, Payroll p, string period)
+    {
+        var card = Ui.Card(Ui.Panel, Ui.Border, 22, 12);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var v = Ui.VBox(8, card);
+        v.Alignment = BoxContainer.AlignmentMode.Center;
+        var h = Ui.HBox(10, v);
+        h.AddChild(Ui.Expand(Ui.Caption(title, 17)));
+        h.AddChild(Ui.Label($"{Ui.Money(p.Committed)} de {Ui.Money(p.Available)} / {period}", 18, Ui.TextSecondary, Ui.Bold));
+        double used = p.Available > 0 ? (double)p.Committed / p.Available : 0;
+        v.AddChild(Ui.Meter(used, used > 0.9 ? Ui.Danger : used > 0.7 ? Ui.Warning : Ui.Success, 0, 14));
+        v.AddChild(Ui.Label($"Quedan {Ui.Money(p.Remaining)}", 20, Ui.Text, Ui.Bold));
+        return card;
+    }
+
     /// <summary>Champions of the past seasons, with their era.</summary>
-    private void BuildHistory()
+    private void BuildHistory(VBoxContainer into)
     {
         if (_season is not { History.Count: > 0 } season) return;
         var card = Ui.Card(Ui.Background2, Ui.Border, 18, 10);
-        _body.AddChild(card);
+        into.AddChild(card);
         var v = Ui.VBox(4, card);
         v.AddChild(Ui.Caption("Campeones", 16));
         foreach (var h in season.History.AsEnumerable().Reverse())
@@ -132,5 +229,51 @@ public partial class LeagueScreen
         parts.Add(e.BudgetCap > 0 ? $"tope {Ui.Money(e.BudgetCap)}" : "sin tope");
         parts.Add($"{Ui.Money(e.SeasonAllowance)} de desarrollo por temporada");
         return char.ToUpper(parts[0][0]) + string.Join(" · ", parts)[1..] + ".";
+    }
+}
+
+/// <summary>The cash after each race as a line, over a bar with what each race left (green) or cost (red).</summary>
+public partial class BalanceChart : Control
+{
+    public long Start;
+    public List<(string Code, long Balance, long Net)> Races = new();
+
+    public override void _Draw()
+    {
+        if (Races.Count == 0) return;
+        const float left = 96, bottom = 34, topPad = 16;
+        var area = new Rect2(left, topPad, Size.X - left - 24, Size.Y - topPad - bottom);
+        var values = new List<double> { Start };
+        values.AddRange(Races.Select(r => (double)r.Balance));
+        double lo = values.Min(), hi = values.Max();
+        // Room around the line, and never so tight that a small change looks like a fall off a cliff.
+        double span = Math.Max(hi - lo, Math.Max(Math.Abs(hi) * 0.15, 2_000_000));
+        double mid = (hi + lo) / 2;
+        lo = mid - span * 0.75; hi = mid + span * 0.65;
+        float Y(double v) => area.End.Y - (float)((v - lo) / (hi - lo)) * area.Size.Y;
+        float X(int i) => area.Position.X + area.Size.X * i / Races.Count;
+
+        // Three levels of money behind.
+        for (int k = 0; k <= 2; k++)
+        {
+            double v = lo + (hi - lo) * (0.12 + 0.38 * k);
+            DrawLine(new Vector2(area.Position.X, Y(v)), new Vector2(area.End.X, Y(v)), new Color(1, 1, 1, 0.07f), 2);
+            DrawString(Ui.Regular, new Vector2(0, Y(v) + 6), $"{v / 1e6:0} M $", HorizontalAlignment.Right, left - 14, 16, Ui.TextMuted);
+        }
+        // What each race left.
+        double biggest = Math.Max(1, Races.Max(r => Math.Abs((double)r.Net)));
+        float half = area.Size.Y * 0.17f, zero = area.End.Y - half, width = Mathf.Min(46, area.Size.X / Races.Count * 0.42f);
+        DrawLine(new Vector2(area.Position.X, zero), new Vector2(area.End.X, zero), new Color(1, 1, 1, 0.12f), 2);
+        for (int i = 0; i < Races.Count; i++)
+        {
+            float h = (float)(Math.Abs((double)Races[i].Net) / biggest) * half;
+            var color = new Color(Races[i].Net >= 0 ? Ui.Success : Ui.Danger, 0.5f);
+            DrawRect(new Rect2(X(i + 1) - width / 2, Races[i].Net >= 0 ? zero - h : zero, width, h), color);
+            DrawString(Ui.Bold, new Vector2(X(i + 1) - 40, Size.Y - 8), Races[i].Code, HorizontalAlignment.Center, 80, 16, Ui.TextSecondary);
+        }
+        var pts = values.Select((v, i) => new Vector2(X(i), Y(v))).ToArray();
+        DrawPolyline(pts, Ui.Secondary, 5, true);
+        foreach (var p in pts) DrawCircle(p, 7, Ui.Secondary);
+        DrawCircle(pts[^1], 4, Colors.White);
     }
 }
