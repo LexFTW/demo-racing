@@ -308,6 +308,7 @@ public partial class LeagueScreen : MenuScreen
         // Rebuilding the page (after a tap, a refresh) keeps where its list was scrolled to.
         int keep = _builtPage == _page ? FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Select(x => x.ScrollVertical).DefaultIfEmpty(0).Max() : 0;
         _builtPage = _page;
+        KeepCampus();
         Ui.Clear(this);
         AddChild(BuildHeader());
         _body = Ui.VBox(16);

@@ -54,6 +54,20 @@ public partial class LeagueScreen
 
     private Facility _hqSelected = Facility.Offices;
     private VBoxContainer? _hqPanel;
+    /// <summary>The campus on show, kept while the page is rebuilt round it (it takes long to make, and where one was looking).</summary>
+    private HqCampus? _campus;
+    private string _campusKey = "";
+
+    /// <summary>Before the page is cleared: the campus out of it, or gone if the page to come is another.</summary>
+    private void KeepCampus()
+    {
+        if (_campus == null) return;
+        _campus.GetParent()?.RemoveChild(_campus);
+        if (_page == Page.Facilities) return;
+        _campus.QueueFree();
+        _campus = null;
+        _campusKey = "";
+    }
 
     /// <summary>
     /// Sede › Instalaciones: the 3D campus fills the page; the selected building's card on the right
@@ -64,11 +78,33 @@ public partial class LeagueScreen
         var stage = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
         var mine = MyTeam;
         if (mine == null || _dev == null) { stage.AddChild(Ui.Paragraph("Todavía no hay instalaciones en esta liga.")); return stage; }
-        var color = Teams.All.FirstOrDefault(t => t.Id == mine.TeamId) is { } team ? new Color(team.Color) : Ui.Primary;
-        var campus = new HqCampus(_dev.Facilities, _dev.Works?.Facility, _hqSelected, color);
-        campus.SetAnchorsPreset(LayoutPreset.FullRect);
-        stage.AddChild(campus);
-        campus.Selected += f => { _hqSelected = f; FillHqPanel(mine); };
+        var team = Teams.All.FirstOrDefault(t => t.Id == mine.TeamId);
+        string key = $"{mine.Id}|{_dev.Works?.Facility}|{string.Join(",", _dev.Facilities.OrderBy(x => x.Key).Select(x => x.Key + x.Value))}";
+        if (_campus != null && _campusKey == key) { stage.AddChild(_campus); _campus.Select(_hqSelected); }
+        else
+        {
+            _campus?.QueueFree();
+            _campus = null;
+            _campusKey = key;
+            // The page first, then the campus (it takes a moment the first time).
+            var wait = Ui.Label("Cargando la sede…", 20, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center);
+            wait.VerticalAlignment = VerticalAlignment.Center;
+            wait.SetAnchorsPreset(LayoutPreset.FullRect);
+            wait.OffsetRight = -660;
+            stage.AddChild(wait);
+            var (levels, works) = (_dev.Facilities, _dev.Works?.Facility);
+            stage.TreeEntered += async () =>
+            {
+                for (int k = 0; k < 2; k++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                if (!IsInstanceValid(stage) || !stage.IsInsideTree() || _campus != null) return;
+                _campus = new HqCampus(levels, works, _hqSelected, team, team != null ? new Color(team.Color) : Ui.Primary);
+                _campus.Selected += f => { _hqSelected = f; if (MyTeam is { } me) FillHqPanel(me); };
+                stage.AddChild(_campus);
+                stage.MoveChild(_campus, 0);
+                _campus.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                wait.QueueFree();
+            };
+        }
 
         var card = Ui.Card(new Color(0.06f, 0.07f, 0.1f, 0.94f), Ui.Border, 24, 18);
         card.SetAnchorsPreset(LayoutPreset.RightWide);

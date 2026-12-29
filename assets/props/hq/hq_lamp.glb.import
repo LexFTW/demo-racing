@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://vibxtr6cxkg8"
-path="res://.godot/imported/hq_hospitality.glb-2316a5bcf86831bd407a52f1e6e0cad3.scn"
+uid="uid://2doqa071qv3v"
+path="res://.godot/imported/hq_lamp.glb-0f48c4b4db9854c1a636c1133d60fec3.scn"
 
 [deps]
 
-source_file="res://assets/props/hq/hq_hospitality.glb"
-dest_files=["res://.godot/imported/hq_hospitality.glb-2316a5bcf86831bd407a52f1e6e0cad3.scn"]
+source_file="res://assets/props/hq/hq_lamp.glb"
+dest_files=["res://.godot/imported/hq_lamp.glb-0f48c4b4db9854c1a636c1133d60fec3.scn"]
 
 [params]
 

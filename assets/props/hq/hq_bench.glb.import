@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://uoqkf45wm71d"
-path="res://.godot/imported/hq_medical.glb-e5a2832b632a7c7b46434262cd584f55.scn"
+uid="uid://cc0hq36l3axtr"
+path="res://.godot/imported/hq_bench.glb-ad21e863b025865458f9c35d5904a700.scn"
 
 [deps]
 
-source_file="res://assets/props/hq/hq_medical.glb"
-dest_files=["res://.godot/imported/hq_medical.glb-e5a2832b632a7c7b46434262cd584f55.scn"]
+source_file="res://assets/props/hq/hq_bench.glb"
+dest_files=["res://.godot/imported/hq_bench.glb-ad21e863b025865458f9c35d5904a700.scn"]
 
 [params]
 

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dnb6mhdvcpp2p"
-path="res://.godot/imported/hq_scouting.glb-ba721eeb267addcaa539b0d025493549.scn"
+uid="uid://dao0xhuy1jj6f"
+path="res://.godot/imported/hq_gate.glb-2a02bf884ac8eb42bfa9bfecfa79f1dc.scn"
 
 [deps]
 
-source_file="res://assets/props/hq/hq_scouting.glb"
-dest_files=["res://.godot/imported/hq_scouting.glb-ba721eeb267addcaa539b0d025493549.scn"]
+source_file="res://assets/props/hq/hq_gate.glb"
+dest_files=["res://.godot/imported/hq_gate.glb-2a02bf884ac8eb42bfa9bfecfa79f1dc.scn"]
 
 [params]
 
