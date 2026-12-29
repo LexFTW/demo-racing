@@ -143,7 +143,7 @@ public partial class LeagueScreen
         int leader = rows[0].Points;
 
         foreach (var r in rows.Take(3)) side.AddChild(PodiumCard(r, Name(r), leader));
-        if (SeasonOver) side.AddChild(Ui.Button("PREMIOS DE LA TEMPORADA  ›", () => ShowSeasonEnd(true), Ui.Variant.Primary, 0, 60));
+        if (SeasonOver) side.AddChild(Ui.Button("PREMIOS DE LA TEMPORADA  ›", () => ShowSeasonEnd(), Ui.Variant.Primary, 0, 60));
 
         var header = Ui.HBox(14);
         var hm = new MarginContainer();

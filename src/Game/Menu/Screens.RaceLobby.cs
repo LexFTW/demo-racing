@@ -58,6 +58,17 @@ public partial class LeagueScreen
         if (left <= 0 && !_launching) { _launching = true; StartRace(); }
     }
 
+    private static ColorRect Backdrop(Color color, Color stripe)
+    {
+        var bg = new ColorRect { Color = color };
+        bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var line = new ColorRect { Color = stripe, CustomMinimumSize = new Vector2(0, 9) };
+        line.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
+        line.OffsetBottom = 9;
+        bg.AddChild(line);
+        return bg;
+    }
+
     private Label? _countdown;
     private Label? _countdownCaption;
     private Button? _goButton;

@@ -8,281 +8,307 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// The end of a season, as in Motorsport Manager: after the last Grand Prix, the first time the manager
-/// opens the league, three full screens celebrate the drivers' champion (with the rest of the podium), the
-/// constructors' champion (with its prize) and the season's prizes (the drivers' bonuses for next season and
-/// every team's prize money), before the contract window. Remembered per league and season.
+/// The end of a season, as in Motorsport Manager: after the last Grand Prix, the first time the manager opens the
+/// league, three pages celebrate the drivers' champion, the constructors' champion (its car on the turntable) and the
+/// season's prizes (the drivers' bonuses for next season and every team's money), before the contract window. They are
+/// pages of the league like the others (its header, tabs and cards), without the bottom bar until they are closed.
+/// Remembered per league and season.
 /// </summary>
 public partial class LeagueScreen
 {
-    private Control? _seasonEnd;
+    /// <summary>The celebration's page on screen: 0 drivers, 1 constructors, 2 prizes (null: closed).</summary>
+    private int? _endPage;
+    /// <summary>The page whose cards have already come in (they fade in once).</summary>
+    private int? _endShown;
+
+    private static readonly Color Gold = new("#FFC940"), Silver = new("#C9CED6"), Bronze = new("#D08A4E");
 
     private string SeasonEndId => $"season-end-{_leagueId}-{_league?.SeasonNumber}";
 
     private bool SeasonOver => _league?.Status == LeagueStatus.Offseason && _season is { } s && s.Races.Count > 0 && s.NextRound > s.Calendar.Count;
 
-    /// <summary>Opens the celebration the first time (Build calls it); <paramref name="force"/> opens it again.</summary>
-    private void ShowSeasonEnd(bool force = false)
+    /// <summary>Whether the celebration takes the screen now: it opens by itself the first time.</summary>
+    private bool Celebrating()
     {
-        if (!SeasonOver || (!force && Tutorial.Seen(SeasonEndId))) return;
-        if (_seasonEnd != null && GodotObject.IsInstanceValid(_seasonEnd) && _seasonEnd.IsInsideTree()) return;
-        var root = new Control { MouseFilter = MouseFilterEnum.Stop };
-        root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _seasonEnd = root;
-        int at = 0;
-        void Close(bool toContracts)
-        {
-            Tutorial.MarkSeen(SeasonEndId);
-            root.QueueFree();
-            _seasonEnd = null;
-            if (toContracts) Go(Page.DriverMarket);
-        }
-        void Paint()
-        {
-            foreach (var c in root.GetChildren()) { root.RemoveChild(c); c.QueueFree(); }
-            var page = at switch { 0 => DriversChampion(), 1 => ConstructorsChampion(), _ => SeasonPrizes() };
-            root.AddChild(page.Background);
-            if (page.Confetti) root.AddChild(new Confetti());
-            var margin = new MarginContainer();
-            margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            foreach (var (side, v) in new[] { ("left", 70), ("right", 70), ("top", 40), ("bottom", 36) }) margin.AddThemeConstantOverride($"margin_{side}", v);
-            root.AddChild(margin);
-            var col = Ui.VBox(20, margin);
-            var top = Ui.HBox(18, col);
-            top.AddChild(Ui.Label("MC", 38, Ui.Primary, Ui.Black));
-            top.AddChild(Ui.Label($"{_league?.Name?.ToUpperInvariant()} · FIN DE LA TEMPORADA {_league?.SeasonNumber}", 22, Ui.TextSecondary, Ui.Bold));
-            top.AddChild(Ui.Spacer());
-            top.AddChild(Ui.Label($"{at + 1} / 3", 22, Ui.TextSecondary));
-            page.Content.SizeFlagsVertical = SizeFlags.ExpandFill;
-            col.AddChild(page.Content);
-            var nav = Ui.HBox(16, col);
-            if (at > 0) nav.AddChild(Ui.Button("‹  " + (at == 1 ? "PILOTOS" : "CONSTRUCTORES"), () => { at--; Paint(); }, Ui.Variant.Ghost, 0, 84));
-            else nav.AddChild(Ui.Button("SALTAR", () => Close(false), Ui.Variant.Ghost, 0, 84));
-            if (page.Footer != null) nav.AddChild(page.Footer);
-            else nav.AddChild(Ui.Spacer());
-            nav.AddChild(at < 2
-                ? Ui.Button((at == 0 ? "CONSTRUCTORES" : "PREMIOS") + "  ›", () => { at++; Paint(); }, Ui.Variant.Primary, 420, 84)
-                : Ui.Button("IR A LA VENTANA DE CONTRATOS  ›", () => Close(true), Ui.Variant.Primary, 600, 84));
-        }
-        Paint();
-        Menu.AddChild(root);
+        if (!SeasonOver) _endPage = null;
+        else if (_endPage == null && !Tutorial.Seen(SeasonEndId)) _endPage = 0;
+        return _endPage != null;
     }
 
-    private sealed record EndPage(Control Background, Control Content, bool Confetti, Control? Footer = null);
-
-    private static ColorRect Backdrop(Color color, Color stripe)
+    /// <summary>Opens the celebration again (Campeonato › Clasificación).</summary>
+    private void ShowSeasonEnd()
     {
-        var bg = new ColorRect { Color = color };
-        bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var line = new ColorRect { Color = stripe, CustomMinimumSize = new Vector2(0, 9) };
-        line.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
-        line.OffsetBottom = 9;
-        bg.AddChild(line);
-        return bg;
+        if (!SeasonOver) return;
+        (_endPage, _endShown) = (0, null);
+        Build();
+    }
+
+    private void CloseSeasonEnd(Page to)
+    {
+        Tutorial.MarkSeen(SeasonEndId);
+        (_endPage, _endShown) = (null, null);
+        Go(to);
+        CheckReveals();
+    }
+
+    private Control BuildSeasonEnd()
+    {
+        int at = _endPage ?? 0;
+        var col = Ui.VBox(14);
+        col.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var tabs = Ui.HBox(8, col);
+        void To(int page) { _endPage = page; Build(); }
+        foreach (var (name, page) in new[] { ("PILOTOS", 0), ("CONSTRUCTORES", 1), ("PREMIOS", 2) })
+        {
+            var chip = Ui.Chip(name, page == at, () => To(page), 220);
+            chip.CustomMinimumSize = new Vector2(230, 60);
+            tabs.AddChild(chip);
+        }
+        tabs.AddChild(Ui.Spacer());
+        if (at < 2)
+        {
+            tabs.AddChild(Ui.Button("SALTAR", () => CloseSeasonEnd(_page), Ui.Variant.Ghost, 170, 60));
+            tabs.AddChild(Ui.Button((at == 0 ? "CONSTRUCTORES" : "PREMIOS") + "  ›", () => To(at + 1), Ui.Variant.Primary, 300, 60));
+        }
+        else tabs.AddChild(Ui.Button("IR A LA VENTANA DE CONTRATOS  ›", () => CloseSeasonEnd(Page.DriverMarket), Ui.Variant.Primary, 480, 60));
+        bool first = _endShown != at;
+        _endShown = at;
+        col.AddChild(at switch { 0 => DriversChampion(first), 1 => ConstructorsChampion(first), _ => SeasonPrizes() });
+        return col;
     }
 
     private Color TeamColor(string? teamId) => Team(teamId) is { } t ? new Color(t.Branding.PrimaryColor) : Ui.TextMuted;
 
-    private static Control EndStat(string value, string label, Color bg)
+    /// <summary>The stage both champions share: a picture that fills it, confetti, and a sheet on each side.</summary>
+    private static (Control Stage, VBoxContainer Left, VBoxContainer Right) EndStage(Control picture, bool enter)
     {
-        var c = Ui.Card(bg, null, 26, 12);
-        var v = Ui.VBox(0, c);
-        v.AddChild(Ui.Label(value, 50, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-        v.AddChild(Ui.Label(label, 18, Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Center));
-        return c;
+        var stage = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true };
+        picture.SetAnchorsPreset(LayoutPreset.FullRect);
+        stage.AddChild(picture);
+        stage.AddChild(new Confetti());
+        var left = Ui.VBox(12);
+        left.SetAnchorsPreset(LayoutPreset.LeftWide);
+        left.OffsetLeft = 8; left.OffsetTop = 8; left.OffsetRight = 728; left.OffsetBottom = -8;
+        stage.AddChild(enter ? Enter(left, 0.15f) : left);
+        var right = Ui.VBox(12);
+        right.SetAnchorsPreset(LayoutPreset.RightWide);
+        right.OffsetLeft = -700; right.OffsetTop = 8; right.OffsetRight = -8; right.OffsetBottom = -8;
+        stage.AddChild(enter ? Enter(right, 0.45f) : right);
+        return (stage, left, right);
     }
 
-    private static Control BonusChip(int bonus, string text)
+    /// <summary>The champion's sheet: the title won, the name, the season's numbers two by two.</summary>
+    private VBoxContainer ChampionSheet(VBoxContainer into, string title, string? over, string name, string? teamId, string? under, params (string Label, string Value, Color Tone)[] numbers)
     {
-        var chip = Ui.Card(new Color(Ui.Warning, 0.16f), Ui.Warning, 20, 10);
+        var card = Ui.Card(PanelBg, Gold, 26, 20);
+        into.AddChild(card);
+        var v = Ui.VBox(12, card);
+        var chip = Ui.Card(Gold, null, 16, 5);
         chip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        chip.AddChild(Ui.Label(title, 18, Ui.Background, Ui.Black));
+        v.AddChild(chip);
+        var names = Ui.VBox(0, v);
+        if (over != null) names.AddChild(Ui.Label(over, 30, Ui.TextSecondary, Ui.Bold));
+        names.AddChild(Fitted(Ui.Label(name.ToUpperInvariant(), name.Length > 11 ? 48 : 62, Ui.Text, Ui.Black)));
+        var who = Ui.HBox(12, v);
+        if (Team(teamId) is { } t) who.AddChild(Ui.TeamTag(t.Branding.Abbreviation, t.Branding.PrimaryColor, under ?? t.Name, 21));
+        if (MyTeam?.TeamId == teamId) who.AddChild(Pill("TU EQUIPO", Ui.Success));
+        for (int i = 0; i < numbers.Length; i += 2) Tiles(v, numbers.Skip(i).Take(2).ToArray());
+        return v;
+    }
+
+    private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+
+    private Control DriversChampion(bool enter)
+    {
+        var rows = _season!.Drivers.OrderBy(r => r.Position).ToList();
+        var champ = rows.First();
+        var d = LeagueDriverOf(champ.Id);
+        var back = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        var ground = new MailStripes { Tint = TeamColor(champ.TeamId), Strength = 1.5f, MouseFilter = MouseFilterEnum.Ignore };
+        ground.SetAnchorsPreset(LayoutPreset.FullRect);
+        back.AddChild(ground);
+        if ((DriverArt.Portrait(d?.DriverId ?? "", champ.TeamId, d != null ? FullName(d) : "") ?? DriverArt.Portrait("", champ.TeamId, "")) is { } photo)
+        {
+            var bust = new BustView(photo);
+            bust.SetAnchorsPreset(LayoutPreset.FullRect);
+            back.AddChild(bust);
+        }
+        var (stage, left, right) = EndStage(back, enter);
+        var sheet = ChampionSheet(left, "CAMPEÓN DEL MUNDO", d?.Identity.FirstName, d?.Identity.LastName ?? champ.Id, champ.TeamId, null,
+            ("Puntos", champ.Points.ToString(), Ui.Text), rows.Count > 1 && rows[1].Points == champ.Points ? ("A puntos con el 2.º", "Empate", Ui.Text) : ("Sobre el 2.º", rows.Count > 1 ? $"+{champ.Points - rows[1].Points}" : "—", Ui.Text),
+            ("Victorias", champ.Wins.ToString(), Ui.Text), ("Podios", champ.Podiums.ToString(), Ui.Text));
+        if (d is { SeasonBonus: > 0 }) sheet.AddChild(BonusLine(d.SeasonBonus));
+
+        right.AddChild(StageCaption("Podio del Mundial"));
+        foreach (var r in rows.Skip(1).Take(2)) right.AddChild(EndRow(r, FullDriverName(r.Id), champ.Points));
+        // Where ours ended, if they aren't up there already.
+        var mine = rows.Where(r => r.TeamId == MyTeam?.TeamId && r.Position > 3).ToList();
+        if (mine.Count > 0)
+        {
+            right.AddChild(StageCaption("Tus pilotos"));
+            foreach (var r in mine) right.AddChild(EndRow(r, FullDriverName(r.Id), champ.Points));
+        }
+        return stage;
+    }
+
+    private Control BonusLine(int bonus)
+    {
+        var chip = Ui.Card(new Color(Ui.Warning, 0.16f), Ui.Warning, 18, 10);
         var h = Ui.HBox(14, chip);
-        h.AddChild(Ui.Label($"BONUS +{bonus}", 24, Ui.Warning, Ui.Black));
-        h.AddChild(Ui.Label(text, 24, Ui.Text));
+        h.AddChild(Ui.Label($"+{bonus}", 30, Ui.Warning, Ui.Black));
+        h.AddChild(Ui.Paragraph($"en todas sus estadísticas durante la T{_league!.SeasonNumber + 1}", 19, Ui.Text));
         return chip;
     }
 
-    private EndPage DriversChampion()
+    /// <summary>A small heading over the picture, on its own dark plate so it reads on any colour.</summary>
+    private static Control StageCaption(string text)
     {
-        var bg = Backdrop(new Color("1a0f10"), Ui.Primary);
-        var rows = _season!.Drivers.OrderBy(r => r.Position).ToList();
-        var h = Ui.HBox(54);
-        var champ = rows.First();
-        var d = LeagueDriverOf(champ.Id);
-        var photo = Ui.Card(TeamColor(champ.TeamId).Darkened(0.55f), new Color("FFC940"), 0, 0);
-        photo.CustomMinimumSize = new Vector2(600, 680);
-        photo.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        photo.ClipContents = true;
-        if (d != null && DriverArt.Portrait(d.DriverId, champ.TeamId, FullName(d)) is { } tex)
-            photo.AddChild(new TextureRect { Texture = tex, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered });
-        else photo.AddChild(Ui.Label(d != null ? Ui.Initials(FullName(d)) : "?", 160, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-        h.AddChild(photo);
-        var v = Ui.Expand(Ui.VBox(20));
-        v.Alignment = BoxContainer.AlignmentMode.Center;
-        h.AddChild(v);
-        v.AddChild(Ui.Label("CAMPEÓN DEL MUNDO", 30, new Color("FFC940"), Ui.Black));
-        v.AddChild(Ui.Label(d?.Identity.FirstName.ToUpperInvariant() ?? "", 66, Ui.Text, Ui.Black));
-        var last = Ui.Label(d?.Identity.LastName.ToUpperInvariant() ?? champ.Id, 118, Ui.Text, Ui.Black);
-        v.AddChild(last);
-        v.AddChild(Ui.Label($"{Team(champ.TeamId)?.Name ?? champ.TeamId}{(MyTeam?.TeamId == champ.TeamId ? " · tu equipo" : "")}", 26, Ui.TextSecondary));
-        var stats = Ui.HBox(16, v);
-        var tile = new Color("26161a");
-        stats.AddChild(EndStat(champ.Points.ToString(), "PUNTOS", tile));
-        stats.AddChild(EndStat(champ.Wins.ToString(), "VICTORIAS", tile));
-        stats.AddChild(EndStat(champ.Podiums.ToString(), "PODIOS", tile));
-        if (rows.Count > 1) stats.AddChild(EndStat($"+{champ.Points - rows[1].Points}", "SOBRE EL 2.º", tile));
-        if (d is { SeasonBonus: > 0 }) v.AddChild(BonusChip(d.SeasonBonus, $"en todas sus estadísticas durante la T{_league!.SeasonNumber + 1}"));
-        v.AddChild(Ui.Caption("Podio del Mundial", 18));
-        var podium = Ui.HBox(14, v);
-        foreach (var r in rows.Skip(1).Take(2))
-        {
-            var x = LeagueDriverOf(r.Id);
-            var card = Ui.Card(Ui.Panel, null, 20, 12);
-            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            var ch = Ui.HBox(16, card);
-            ch.AddChild(Ui.Label(r.Position.ToString(), 40, r.Position == 2 ? new Color("C9CED6") : new Color("D08A4E"), Ui.Black));
-            var cv = Ui.VBox(0);
-            ch.AddChild(cv);
-            cv.AddChild(Ui.Label(x != null ? ShortName(x) : r.Id, 26, Ui.Text, Ui.Bold));
-            cv.AddChild(Ui.Label($"{Team(r.TeamId)?.Name} · {r.Points} pts{(x is { SeasonBonus: > 0 } ? $" · +{x.SeasonBonus}" : "")}", 20, Ui.TextSecondary));
-            podium.AddChild(card);
-        }
-        return new EndPage(bg, h, true);
+        var plate = Ui.Card(PanelBg, null, 14, 6);
+        plate.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        plate.AddChild(Ui.Label(text.ToUpperInvariant(), 17, Ui.TextSecondary, Ui.Black));
+        return plate;
     }
 
-    private EndPage ConstructorsChampion()
+    /// <summary>Somebody else in the table: place, photo or car, name, points; on a dark plate in their colour.</summary>
+    private Control EndRow(StandingRow r, string name, int leader, bool car = false)
+    {
+        var team = Team(r.TeamId);
+        var color = TeamColor(r.TeamId);
+        var card = Ui.Card(PanelBg.Blend(new Color(color, 0.22f)), color, 18, 10);
+        var h = Ui.HBox(16, card);
+        h.AddChild(Cell(r.Position.ToString(), 76, r.Position > 9 ? 38 : 44, r.Position switch { 1 => Gold, 2 => Silver, 3 => Bronze, _ => Ui.Text }, Ui.Black, HorizontalAlignment.Center));
+        if (car && Teams.All.FirstOrDefault(x => x.Id == r.TeamId) is { } model)
+        {
+            var picture = CarLivery.Picture(CarLivery.For(model));
+            picture.CustomMinimumSize = new Vector2(220, 74);
+            h.AddChild(picture);
+        }
+        else if (!car && LeagueDriverOf(r.Id) is { } d) h.AddChild(DriverPhoto(d, r.TeamId, 92));
+        var t = Ui.Expand(Ui.VBox(4, h));
+        t.Alignment = BoxContainer.AlignmentMode.Center;
+        t.AddChild(Fitted(Ui.Label(name, 24, Ui.Text, Ui.Black)));
+        t.AddChild(Fitted(Ui.Label(car ? $"{Count(r.Wins, "victoria", "victorias")} · {Ui.Money(Eras.ConstructorsPrize(r.Position))}" : $"{team?.Name} · {Count(r.Wins, "victoria", "victorias")}", 17, Ui.TextSecondary)));
+        if (!car && LeagueDriverOf(r.Id) is { SeasonBonus: > 0 } b) t.AddChild(Ui.Label($"+{b.SeasonBonus} la próxima temporada", 17, Ui.Warning, Ui.Bold));
+        var p = Ui.VBox(0, h);
+        p.Alignment = BoxContainer.AlignmentMode.Center;
+        p.AddChild(Ui.Label(r.Points.ToString(), 34, Ui.Text, Ui.Black, HorizontalAlignment.Right));
+        p.AddChild(Ui.Label(r.Points == leader ? "PUNTOS" : $"a {leader - r.Points}", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        return card;
+    }
+
+    private Control ConstructorsChampion(bool enter)
     {
         var rows = _season!.Teams.OrderBy(r => r.Position).ToList();
         var champ = rows.First();
-        var color = TeamColor(champ.Id);
-        var bg = Backdrop(color.Darkened(0.85f), color);
-        var h = Ui.HBox(60);
-        var v = Ui.Expand(Ui.VBox(20));
-        v.Alignment = BoxContainer.AlignmentMode.Center;
-        h.AddChild(v);
-        v.AddChild(Ui.Label("CAMPEONES DE CONSTRUCTORES", 30, color.Lightened(0.2f), Ui.Black));
-        v.AddChild(Ui.Label((Team(champ.Id)?.Name ?? champ.Id).ToUpperInvariant(), 120, Ui.Text, Ui.Black));
-        var pair = _season.Drivers.Where(r => r.TeamId == champ.Id).OrderBy(r => r.Position).Select(r => LeagueDriverOf(r.Id)).OfType<LeagueDriverResponse>().Select(ShortName).ToList();
-        bool mine = MyTeam?.TeamId == champ.Id;
-        v.AddChild(Ui.Label(string.Join(" y ", pair) + (mine ? " · tu equipo" : ""), 28, Ui.TextSecondary));
-        var stats = Ui.HBox(16, v);
-        var tile = color.Darkened(0.7f);
-        stats.AddChild(EndStat(champ.Points.ToString(), "PUNTOS", tile));
-        stats.AddChild(EndStat(champ.Wins.ToString(), "VICTORIAS", tile));
-        int doubles = _season.Races.Count(r => r.Classification.Where(e => e.Position <= 2).Count(e => e.TeamId == champ.Id) == 2);
-        stats.AddChild(EndStat(doubles.ToString(), "DOBLETES", tile));
-        var prize = Ui.Card(new Color(Ui.Success, 0.14f), Ui.Success, 26, 14);
-        prize.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        var ph = Ui.HBox(18, prize);
-        ph.AddChild(Ui.Label("PREMIO", 22, Ui.Success, Ui.Black));
-        ph.AddChild(Ui.Label(Ui.Money(Eras.ConstructorsPrize(1)), 46, Ui.Text, Ui.Black));
-        ph.AddChild(Ui.Label(mine ? "ingresado en tu caja" : "para el campeón", 24, Ui.TextSecondary));
-        v.AddChild(prize);
-
-        // The podium: three steps in the teams' colours.
-        var steps = Ui.VBox(12);
-        steps.CustomMinimumSize = new Vector2(690, 0);
-        steps.Alignment = BoxContainer.AlignmentMode.Center;
-        h.AddChild(steps);
-        steps.AddChild(Ui.Caption("Podio de constructores", 18));
-        var row = Ui.HBox(14, steps);
-        row.CustomMinimumSize = new Vector2(0, 460);
-        foreach (int pos in new[] { 2, 1, 3 })
+        // Their car on the turntable, as on the Paddock.
+        Control picture;
+        if (Teams.All.FirstOrDefault(t => t.Id == champ.Id) is { } team)
         {
-            var r = rows.FirstOrDefault(x => x.Position == pos);
-            if (r == null) continue;
-            var c = Ui.Expand(Ui.VBox(8));
-            c.CustomMinimumSize = new Vector2(220, 0);
-            c.SizeFlagsStretchRatio = 1;
-            c.Alignment = BoxContainer.AlignmentMode.End;
-            c.AddChild(Ui.Label(Team(r.Id)?.Name ?? r.Id, 26, Ui.Text, pos == 1 ? Ui.Black : Ui.Bold, HorizontalAlignment.Center));
-            c.AddChild(Ui.Label($"{r.Points} pts · {Ui.Money(Eras.ConstructorsPrize(pos))}", 20, Ui.TextSecondary, null, HorizontalAlignment.Center));
-            var step = new ColorRect { Color = TeamColor(r.Id), CustomMinimumSize = new Vector2(0, pos == 1 ? 300 : pos == 2 ? 225 : 165) };
-            var n = Ui.Label(pos.ToString(), pos == 1 ? 72 : 56, Ui.Text, Ui.Black, HorizontalAlignment.Center);
-            n.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
-            n.OffsetTop = 12;
-            n.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.6f));
-            n.AddThemeConstantOverride("outline_size", 8);
-            step.AddChild(n);
-            c.AddChild(step);
-            row.AddChild(c);
+            var parts = _cars.FirstOrDefault(c => c.TeamId == champ.Id && c.Slot == 1)?.Parts;
+            picture = new Showroom(team, Drivers.All.FirstOrDefault(x => x.TeamId == team.Id) ?? Drivers.All[0], parts: parts != null ? CarKits.Generations(parts) : null);
         }
-        return new EndPage(bg, h, true);
+        else picture = new MailStripes { Tint = TeamColor(champ.Id), Strength = 1.5f, MouseFilter = MouseFilterEnum.Ignore };
+        var (stage, left, right) = EndStage(picture, enter);
+
+        var pair = _season.Drivers.Where(r => r.TeamId == champ.Id).OrderBy(r => r.Position).Select(r => LeagueDriverOf(r.Id)).OfType<LeagueDriverResponse>().Select(ShortName).Take(2).ToList();
+        int doubles = _season.Races.Count(r => r.Classification.Where(e => e.Position <= 2).Count(e => e.TeamId == champ.Id) == 2);
+        ChampionSheet(left, "CAMPEONES DE CONSTRUCTORES", null, Team(champ.Id)?.Name ?? champ.Id, champ.Id, pair.Count > 0 ? string.Join(" y ", pair) : null,
+            ("Puntos", champ.Points.ToString(), Ui.Text), ("Victorias", champ.Wins.ToString(), Ui.Text),
+            ("Dobletes", doubles.ToString(), Ui.Text), (MyTeam?.TeamId == champ.Id ? "Premio, ya en tu caja" : "Premio", Ui.Money(Eras.ConstructorsPrize(1)), Ui.Success));
+
+        right.AddChild(StageCaption("Podio de constructores"));
+        foreach (var r in rows.Skip(1).Take(2)) right.AddChild(EndRow(r, Team(r.Id)?.Name ?? r.Id, champ.Points, true));
+        if (rows.FirstOrDefault(r => r.Id == MyTeam?.TeamId && r.Position > 3) is { } me)
+        {
+            right.AddChild(StageCaption("Tu equipo"));
+            right.AddChild(EndRow(me, Team(me.Id)?.Name ?? me.Id, champ.Points, true));
+        }
+        return stage;
     }
 
-    private EndPage SeasonPrizes()
+    /// <summary>Your season in figures and the drivers with a bonus on the left; every team's prize on the right.</summary>
+    private Control SeasonPrizes()
     {
-        var bg = Backdrop(Ui.Background, Ui.Primary);
-        var h = Ui.HBox(24);
-        var left = Ui.VBox(14);
-        left.CustomMinimumSize = new Vector2(780, 0);
-        h.AddChild(left);
-        left.AddChild(Ui.Caption($"Pilotos · bonus para la T{_league!.SeasonNumber + 1}", 18));
+        var page = Ui.HBox(18);
+        page.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var side = Ui.VBox(12);
+        var sideScroll = Ui.Scroll(side);
+        sideScroll.SizeFlagsHorizontal = SizeFlags.Fill;
+        sideScroll.CustomMinimumSize = new Vector2(860, 0);
+        page.AddChild(sideScroll);
+
+        if (MyTeam is { } my && _season!.Teams.FirstOrDefault(t => t.Id == my.TeamId) is { } me)
+        {
+            side.AddChild(Ui.Title("Tu temporada", 30));
+            var best = _season.Drivers.Where(x => x.TeamId == my.TeamId).OrderBy(x => x.Position).FirstOrDefault();
+            Tiles(side, ("Constructores", $"{me.Position}.º", me.Position <= 3 ? Gold : Ui.Text), ("Tu mejor piloto", best != null ? $"{best.Position}.º" : "—", best is { Position: <= 3 } ? Gold : Ui.Text),
+                ("Premio, ya en tu caja", Ui.Money(Eras.ConstructorsPrize(me.Position)), Ui.Success));
+            if (_preseason?.CurrentObjective is { } objective)
+            {
+                var terms = LocalGameApi.ObjectiveTerms(objective);
+                bool met = me.Position <= terms.Place;
+                var tone = met ? Ui.Success : Ui.Danger;
+                var board = Ui.Card(Ui.Panel.Blend(new Color(tone, 0.1f)), new Color(tone, 0.6f), 22, 12);
+                side.AddChild(board);
+                var bh = Ui.HBox(14, board);
+                bh.AddChild(Ui.Expand(Ui.Label($"La junta pedía {LocalGameApi.ObjectiveName(objective).ToLowerInvariant()}: {(met ? "cumplido" : "no cumplido")}", 20, Ui.Text, Ui.Bold)));
+                long money = met ? terms.Bonus : -terms.Penalty;
+                if (money != 0) bh.AddChild(Ui.Label(Signed(money), 26, tone, Ui.Black));
+            }
+        }
+
         var standing = _season!.Drivers.ToDictionary(r => r.Id);
+        side.AddChild(Ui.Title($"Bonus para la T{_league!.SeasonNumber + 1}", 30));
         foreach (var d in _drivers.Where(x => x.SeasonBonus > 0)
                      .OrderByDescending(x => x.SeasonBonus).ThenBy(x => standing.TryGetValue(x.DriverId, out var r) ? r.Position : 99))
         {
             standing.TryGetValue(d.DriverId, out var r);
+            string? teamId = r?.TeamId ?? _leagueTeams.FirstOrDefault(t => t.DriverIds.Contains(d.DriverId))?.TeamId;
             bool champ = r?.Position == 1;
-            var card = Ui.Card(Ui.Panel, champ ? new Color("FFC940") : Ui.Border, 20, 12);
-            var ch = Ui.HBox(18, card);
-            var mark = Ui.Card(champ ? new Color("FFC940") : Ui.Surface, null, 0, 0);
-            mark.CustomMinimumSize = new Vector2(84, 84);
-            mark.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            var ml = Ui.Label(r is { Position: <= 3 } ? r.Position.ToString() : "J", 34, champ ? Ui.Background : Ui.Text, Ui.Black, HorizontalAlignment.Center);
-            ml.VerticalAlignment = VerticalAlignment.Center;
-            ml.SizeFlagsVertical = SizeFlags.ExpandFill;
-            mark.AddChild(ml);
-            ch.AddChild(mark);
-            var t = Ui.Expand(Ui.VBox(0));
-            ch.AddChild(t);
-            t.AddChild(Ui.Label((d.SeasonBonusReason ?? "").ToUpperInvariant(), 18, Ui.TextSecondary, Ui.Bold));
-            t.AddChild(Ui.Label(FullName(d), 30, Ui.Text, Ui.Black));
-            if (r != null) t.AddChild(Ui.Label($"{Team(r.TeamId)?.Name} · {r.Position}.º · {r.Points} pts · {r.Wins} victoria{(r.Wins == 1 ? "" : "s")}", 20, Ui.TextSecondary));
-            var bonus = Ui.Card(new Color(Ui.Warning, 0.16f), Ui.Warning, 16, 6);
-            bonus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            bonus.AddChild(Ui.Label($"+{d.SeasonBonus}", 30, Ui.Warning, Ui.Black));
-            ch.AddChild(bonus);
-            left.AddChild(card);
+            var card = Ui.Card(Ui.Panel.Blend(new Color(TeamColor(teamId), 0.12f)), champ ? Gold : new Color(TeamColor(teamId), 0.6f), 16, 10);
+            side.AddChild(card);
+            var h = Ui.HBox(16, card);
+            h.AddChild(DriverPhoto(d, teamId, 84));
+            var t = Ui.Expand(Ui.VBox(4, h));
+            t.Alignment = BoxContainer.AlignmentMode.Center;
+            t.AddChild(Fitted(Ui.Label(d.SeasonBonusReason ?? "", 17, champ ? Gold : Ui.TextSecondary, Ui.Bold)));
+            t.AddChild(Fitted(Ui.Label(FullName(d), 24, Ui.Text, Ui.Black)));
+            if (r != null) t.AddChild(Fitted(Ui.Label($"{Team(teamId)?.Name} · {r.Points} pts · {Count(r.Wins, "victoria", "victorias")}", 17, Ui.TextSecondary)));
+            h.AddChild(Ui.Label($"+{d.SeasonBonus}", 42, Ui.Warning, Ui.Black));
         }
-        left.AddChild(Ui.Paragraph("El bonus se suma a todas sus estadísticas durante toda la próxima temporada, aparte de la forma.", 20, Ui.TextMuted));
+        side.AddChild(Ui.Paragraph("El bonus se suma a todas sus estadísticas durante la próxima temporada, aparte de la forma.", 17, Ui.TextMuted));
 
-        var table = Ui.Card(Ui.Panel, Ui.Border, 22, 16);
-        table.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        h.AddChild(table);
-        var tv = Ui.VBox(6, table);
-        var head = Ui.HBox(12, tv);
-        head.AddChild(Cell("POS", 60, 18, Ui.TextMuted, Ui.Bold));
-        var hn = Cell("CONSTRUCTORES", 0, 18, Ui.TextMuted, Ui.Bold);
+        // The table, as in Campeonato › Clasificación, with the money each place takes.
+        var right = Ui.Expand(Ui.VBox(6, page));
+        var hm = new MarginContainer();
+        foreach (var edge in new[] { "left", "right" }) hm.AddThemeConstantOverride("margin_" + edge, 16);
+        right.AddChild(hm);
+        var head = Ui.HBox(14, hm);
+        head.AddChild(Cell("POS", 56, 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+        var hn = Cell("CONSTRUCTORES", 0, 16, Ui.TextMuted, Ui.Bold);
         hn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         head.AddChild(hn);
-        head.AddChild(Cell("PUNTOS", 120, 18, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
-        head.AddChild(Cell("PREMIO", 170, 18, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        head.AddChild(Cell("PTS", 100, 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+        head.AddChild(Cell("PREMIO", 150, 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        var table = Ui.VBox(6);
+        right.AddChild(Ui.Scroll(table));
         foreach (var r in _season.Teams.OrderBy(x => x.Position))
         {
             bool mine = MyTeam?.TeamId == r.Id;
-            var line = Ui.Card(mine ? new Color(Ui.Secondary, 0.16f) : new Color(0, 0, 0, 0), null, 12, 4);
-            var lh = Ui.HBox(12, line);
-            lh.AddChild(Cell(r.Position.ToString(), 48, 24, Ui.Text, Ui.Black));
-            lh.AddChild(new ColorRect { Color = TeamColor(r.Id), CustomMinimumSize = new Vector2(10, 30), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-            var n = Cell((Team(r.Id)?.Name ?? r.Id) + (mine ? " · tú" : ""), 0, 24, Ui.Text, Ui.Bold);
+            var color = TeamColor(r.Id);
+            var line = Ui.Card(mine ? new Color(color, 0.22f) : Ui.Panel, mine ? color : Ui.Border, 14, 9);
+            table.AddChild(line);
+            var lh = Ui.HBox(14, line);
+            lh.AddChild(Cell(r.Position.ToString(), 56, 21, r.Position <= 3 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            lh.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 30), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            var n = Cell(Team(r.Id)?.Name ?? r.Id, 0, 20, Ui.Text, Ui.Bold);
             n.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             lh.AddChild(n);
-            lh.AddChild(Cell(r.Points.ToString(), 120, 24, Ui.TextSecondary, null, HorizontalAlignment.Right));
-            lh.AddChild(Cell(Ui.Money(Eras.ConstructorsPrize(r.Position)), 170, 24, Ui.Success, Ui.Black, HorizontalAlignment.Right));
-            tv.AddChild(line);
+            lh.AddChild(Cell(r.Points.ToString(), 100, 22, Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            lh.AddChild(Cell(Ui.Money(Eras.ConstructorsPrize(r.Position)), 150, 21, Ui.Success, Ui.Black, HorizontalAlignment.Right));
         }
-
-        Control? footer = null;
-        if (MyTeam is { } my && _season.Teams.FirstOrDefault(t => t.Id == my.TeamId) is { } me)
-        {
-            var f = Ui.Expand(Ui.Card(new Color(Ui.Success, 0.12f), Ui.Success, 22, 12));
-            f.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            var myDriver = _season.Drivers.Where(x => x.TeamId == my.TeamId).OrderBy(x => x.Position).FirstOrDefault();
-            f.AddChild(Ui.Paragraph($"Tu temporada: {me.Position}.º en constructores{(myDriver != null ? $", tu mejor piloto {myDriver.Position}.º" : "")} · premio {Ui.Money(Eras.ConstructorsPrize(me.Position))} ingresado · caja {Ui.Money(my.Finances.Balance)}", 22, Ui.Text));
-            footer = f;
-        }
-        return new EndPage(bg, h, false, footer);
+        return page;
     }
 
     /// <summary>Confetti falling over the celebration.</summary>
@@ -296,8 +322,8 @@ public partial class LeagueScreen
             MouseFilter = MouseFilterEnum.Ignore;
             SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             var rng = new Random(7);
-            for (int i = 0; i < 70; i++)
-                _bits.Add((new Vector2(rng.Next(0, 1920), rng.Next(-1080, 1080)), 90 + rng.Next(0, 140), (float)(rng.NextDouble() * 4 - 2), (float)rng.NextDouble() * 6, Colors[i % Colors.Length]));
+            for (int i = 0; i < 80; i++)
+                _bits.Add((new Vector2(rng.Next(0, 2400), rng.Next(-1080, 1080)), 90 + rng.Next(0, 140), (float)(rng.NextDouble() * 4 - 2), (float)rng.NextDouble() * 6, Colors[i % Colors.Length]));
         }
 
         public override void _Process(double delta)

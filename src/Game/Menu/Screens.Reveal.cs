@@ -49,7 +49,7 @@ public partial class LeagueScreen
     {
         // A reveal another dialog closed under us no longer counts as open.
         if (_revealOpen && (_revealRoot == null || !IsInstanceValid(_revealRoot) || !_revealRoot.IsInsideTree())) _revealOpen = false;
-        if (_revealOpen || AuctionPhase || _messages.Count == 0) return;
+        if (_revealOpen || AuctionPhase || _endPage != null || _messages.Count == 0) return;
         var seen = RevealedIds();
         var next = _messages.Where(m => m.PartReveal != null && !seen.Contains(m.Id)).OrderBy(m => m.Day).FirstOrDefault();
         if (next == null) return;

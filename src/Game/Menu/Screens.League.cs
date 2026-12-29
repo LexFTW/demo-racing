@@ -332,6 +332,12 @@ public partial class LeagueScreen : MenuScreen
             return;
         }
         if (_page == Page.Auctions) _page = Page.DriverMarket;
+        // The season is over: its champions and prizes come first, the first time.
+        if (Celebrating())
+        {
+            AddChild(BuildSeasonEnd());
+            return;
+        }
         var section = Sections.First(x => x.Pages.Contains(_page));
         // The preseason's tab goes away once the season is under way, and the race report waits for the league's first race.
         var tabs = section.Pages.Where(p => p != Page.Preseason || p == _page || _league?.Status is not (LeagueStatus.Season or LeagueStatus.Offseason or LeagueStatus.Closed))
@@ -369,8 +375,6 @@ public partial class LeagueScreen : MenuScreen
             case Page.Summary: break;
             default: break;
         }
-        // The season is over: the champions are celebrated the first time (Campeonato › Clasificación opens it again).
-        ShowSeasonEnd();
     }
 
     private Page? _builtPage;
