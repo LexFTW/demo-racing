@@ -13,14 +13,6 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class HqCampus : Control
 {
-    /// <summary>Plots: 3 columns × 3 rows (back to front).</summary>
-    public static readonly Facility[,] Layout =
-    {
-        { Facility.WindTunnel, Facility.DataCentre, Facility.EngineCentre },
-        { Facility.Factory, Facility.YouthAcademy, Facility.ChassisWorkshop },
-        { Facility.TestTrack, Facility.Offices, Facility.Simulator },
-    };
-
     public static string Model(Facility f) => f switch
     {
         Facility.WindTunnel => "hq_windtunnel",
@@ -40,10 +32,10 @@ public partial class HqCampus : Control
     private readonly Camera3D _cam = new() { Fov = 30, Near = 15, Far = 900, Current = true };
     private readonly Control _overlay = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly List<(Vector3 Anchor, Control Label)> _labels = new();
-    private readonly Dictionary<Facility, Vector3> _plots = new();
+    private readonly Dictionary<Facility, Transform3D> _plots = new();
     private readonly MeshInstance3D _highlight;
-    private Vector3 _target = new(24, 0, -12);
-    private float _distance = 176, _yaw = 0.5f;
+    private Vector3 _target = new(41, 0, -1);
+    private float _distance = 216, _yaw = 0.14f;
     private const float Pitch = 0.92f;
 
     public HqCampus(IReadOnlyDictionary<string, int> levels, string? worksFacility, Facility selected, Team? team, Color teamColor)
@@ -64,7 +56,7 @@ public partial class HqCampus : Control
         {
             _plots[f] = p;
             int level = levels.TryGetValue(f.ToString(), out var l) ? Math.Clamp(l, 1, Eras.MaxLevel) : 1;
-            AddLabel(f, level, p + new Vector3(0, f == Facility.Offices && level == Eras.MaxLevel ? 33 : 16, f == Facility.Offices && level == Eras.MaxLevel ? -7 : 0), worksFacility == f.ToString());
+            AddLabel(f, level, p * (f == Facility.Offices && level == Eras.MaxLevel ? new Vector3(-8, 33, -7) : new Vector3(0, 14, 0)), worksFacility == f.ToString());
         }
 
         // The plot selected: a frame of light round it, over the ground.
@@ -78,17 +70,21 @@ public partial class HqCampus : Control
         PlaceCamera();
     }
 
+    /// <summary>A line round a plot, its corners rounded.</summary>
     private static ArrayMesh Frame(float w, float d, float thick)
     {
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
         st.SetNormal(Vector3.Up);
-        Vector3 P(int k, float grow) => new((k is 0 or 3 ? -1 : 1) * (w / 2 + grow), 0, (k < 2 ? -1 : 1) * (d / 2 + grow));
-        for (int k = 0; k < 4; k++)
+        const float r = 4;
+        Vector3 P(int k, float grow)
         {
-            int j = (k + 1) % 4;
-            foreach (var v in new[] { P(k, thick), P(j, thick), P(j, 0), P(k, thick), P(j, 0), P(k, 0) }) st.AddVertex(v);
+            int corner = k / 8 % 4;
+            float a = Mathf.Pi / 2 * (corner + k % 8 / 7f) + Mathf.Pi;                     // clockwise from the back left
+            return new Vector3((corner is 0 or 3 ? -1 : 1) * (w / 2 - r) + Mathf.Cos(a) * (r + grow), 0, (corner < 2 ? -1 : 1) * (d / 2 - r) + Mathf.Sin(a) * (r + grow));
         }
+        for (int k = 0; k < 32; k++)
+            foreach (var v in new[] { P(k, thick), P(k + 1, thick), P(k + 1, 0), P(k, thick), P(k + 1, 0), P(k, 0) }) st.AddVertex(v);
         return st.Commit();
     }
 
@@ -125,7 +121,7 @@ public partial class HqCampus : Control
 
     public void Select(Facility f)
     {
-        if (_plots.TryGetValue(f, out var p)) _highlight.Position = p + new Vector3(0, 0.16f, 0);
+        if (_plots.TryGetValue(f, out var p)) _highlight.Transform = p * new Transform3D(Basis.Identity, new Vector3(0, 0.14f, 0));
     }
 
     private void PlaceCamera()
@@ -210,7 +206,7 @@ public partial class HqCampus : Control
         var right = new Vector3(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
         var forward = new Vector3(-Mathf.Sin(_yaw), 0, -Mathf.Cos(_yaw));
         _target += (-right * rel.X + forward * rel.Y) * scale;
-        _target = new Vector3(Mathf.Clamp(_target.X, -90, 90), 0, Mathf.Clamp(_target.Z, -60, 75));
+        _target = new Vector3(Mathf.Clamp(_target.X, -110, 110), 0, Mathf.Clamp(_target.Z, -80, 95));
         PlaceCamera();
     }
 
@@ -228,7 +224,7 @@ public partial class HqCampus : Control
         if (Mathf.Abs(dir.Y) < 1e-4f) return;
         var hit = origin + dir * (-origin.Y / dir.Y);
         foreach (var (f, p) in _plots)
-            if (Mathf.Abs(hit.X - p.X) < HqScenery.ColStep / 2 && Mathf.Abs(hit.Z - p.Z) < HqScenery.RowStep / 2)
+            if (p.AffineInverse() * hit is var local && Mathf.Abs(local.X) < HqScenery.PlotW / 2 + 1 && Mathf.Abs(local.Z) < HqScenery.PlotD / 2 + 2)
             {
                 Select(f);
                 Selected?.Invoke(f);
