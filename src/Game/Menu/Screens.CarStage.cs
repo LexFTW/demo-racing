@@ -64,10 +64,11 @@ public partial class LeagueScreen
 
         // Top left: the two cars.
         var weights = CarDevelopment.EraWeights(TrackLibrary.Get(NextTrackId).SpeedKmh, CurrentEra);
-        var top = Ui.HBox(10);
-        top.SetAnchorsPreset(LayoutPreset.TopLeft);
-        top.Position = new Vector2(8, 8);
-        stage.AddChild(top);
+        var switcher = Ui.Card(new Color(0.06f, 0.07f, 0.1f, 0.92f), Ui.Border, 8, 8);
+        switcher.SetAnchorsPreset(LayoutPreset.TopLeft);
+        switcher.Position = new Vector2(8, 8);
+        stage.AddChild(switcher);
+        var top = Ui.HBox(8, switcher);
         foreach (var c in _cars.Where(c => c.LeagueTeamId == mine.Id).OrderBy(c => c.Slot))
         {
             string dn = mine.DriverIds.Count >= c.Slot ? DriverName(mine.DriverIds[c.Slot - 1]) : "sin piloto";
@@ -150,10 +151,12 @@ public partial class LeagueScreen
         foreach (var t in CarDevelopment.Parts)
         {
             var part = Fitted(t, _carSlot);
-            var row = Ui.Card(Ui.Panel, Ui.Border, 14, 8);
+            // A part about to break stands out in red.
+            bool broken = part == null || part.Condition < 0.3;
+            var row = Ui.Card(broken ? Ui.Panel.Blend(new Color(Ui.Danger, 0.16f)) : Ui.Panel, broken ? Ui.Danger : Ui.Border, 14, 8);
             v.AddChild(row);
             var h = Ui.HBox(10, row);
-            var b = Ui.Button(CarDevelopment.Name(t), () => Rebuild(() => _partSel = t), Ui.Variant.Ghost, 220, 48);
+            var b = Ui.Button(CarDevelopment.Name(t), () => Rebuild(() => _partSel = t), Ui.Variant.Ghost, 236, 48);
             b.Alignment = HorizontalAlignment.Left;
             h.AddChild(b);
             if (part == null) { h.AddChild(Ui.Label("sin pieza", 17, Ui.Danger, Ui.Bold)); continue; }
@@ -162,7 +165,9 @@ public partial class LeagueScreen
             m.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             m.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             h.AddChild(m);
-            h.AddChild(Ui.Label($"{part.Condition:P0}", 16, Ui.TextSecondary));
+            var state = Ui.Label($"{part.Condition:P0}", 17, broken ? Ui.Danger : Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Right);
+            state.CustomMinimumSize = new Vector2(66, 0);
+            h.AddChild(state);
         }
         var worn = _dev!.Parts.Where(p => p.FittedTo == _carSlot && p.Condition < 0.7).ToList();
         if (worn.Count > 0)

@@ -19,6 +19,13 @@ public partial class LeagueScreen
             ? LeagueSchedule.GameDate(l.SeasonNumber, l.SeasonStartDay, l.RaceDays[round - 1])
             : new DateOnly(LeagueCalendar.FirstYear, 1, 1);
 
+    /// <summary>
+    /// The weekday a round is raced on. The league runs on real days while its dates are the game's (the season starts
+    /// on 1 January), so the weekday comes from today's real one, not from the date.
+    /// </summary>
+    private int? RoundWeekday(int round) =>
+        _timeline is { } tl && _league is { } l && round - 1 < l.RaceDays.Count ? (((tl.Weekday + l.RaceDays[round - 1] - tl.Day) % 7) + 7) % 7 : null;
+
     // ---------- Calendario ----------
 
     private void BuildCalendar()
@@ -67,7 +74,7 @@ public partial class LeagueScreen
         var v = Ui.VBox(6, card);
         var top = Ui.HBox(10, v);
         top.AddChild(Ui.Expand(Ui.Caption($"Ronda {round.Round}", 15)));
-        top.AddChild(Ui.Label($"{date.Day} {Months[date.Month - 1][..3]} · {Cap(LeagueSchedule.WeekdayNames[(int)date.DayOfWeek])}", 16, next ? Ui.Primary : Ui.TextSecondary, Ui.Bold));
+        top.AddChild(Ui.Label($"{date.Day} {Months[date.Month - 1][..3]} · {Cap(LeagueSchedule.WeekdayNames[RoundWeekday(round.Round) ?? (int)date.DayOfWeek])}", 16, next ? Ui.Primary : Ui.TextSecondary, Ui.Bold));
         v.AddChild(Ui.Label(round.Name.ToUpperInvariant(), 24, Ui.Text, Ui.Black));
         var country = Ui.HBox(8, v);
         var flag = Ui.Card(new Color(1, 1, 1, 0.9f), new Color(1, 1, 1, 0.9f), 6, 1);

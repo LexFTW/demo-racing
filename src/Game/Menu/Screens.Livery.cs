@@ -43,8 +43,10 @@ public partial class LeagueScreen
         sheet.SetAnchorsPreset(LayoutPreset.RightWide);
         sheet.OffsetLeft = -560; sheet.OffsetTop = 8; sheet.OffsetRight = -8; sheet.OffsetBottom = -8;
         stage.AddChild(sheet);
+        // The designs and colours scroll; undo and save are always in sight below them.
+        var column = Ui.VBox(12, sheet);
         var v = Ui.VBox(14);
-        sheet.AddChild(Ui.Scroll(v));
+        column.AddChild(Ui.Scroll(v));
 
         v.AddChild(Ui.Title("Pintura", 30));
         v.AddChild(Ui.Caption("Diseño", 16));
@@ -92,7 +94,7 @@ public partial class LeagueScreen
         }
 
         bool changed = !Same(_livDraft, mine.Livery);
-        var actions = Ui.HBox(12, v);
+        var actions = Ui.HBox(12, column);
         var undo = Ui.Button("DESHACER", () => { _livDraft = Copy(mine.Livery); Build(); }, Ui.Variant.Ghost, 0, 72);
         undo.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         undo.Disabled = !changed;

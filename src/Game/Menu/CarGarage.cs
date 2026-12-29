@@ -88,6 +88,32 @@ public partial class CarGarage : Control
             m.Size = m.CustomMinimumSize;
             m.Position = p - new Vector2(m.Size.X / 2, m.Size.Y / 2);
         }
+        Untangle();
+    }
+
+    /// <summary>Markers that would cover each other (two parts close together as the car turns) move apart up and down.</summary>
+    private void Untangle()
+    {
+        const float gap = 6;
+        var all = new List<Control>();
+        foreach (var (m, _) in _markers.Values) if (m.Visible) all.Add(m);
+        for (int pass = 0; pass < 6; pass++)
+        {
+            bool moved = false;
+            for (int i = 0; i < all.Count; i++)
+                for (int j = i + 1; j < all.Count; j++)
+                {
+                    var (a, b) = (all[i], all[j]);
+                    if (a.Position.X > b.Position.X + b.Size.X + gap || b.Position.X > a.Position.X + a.Size.X + gap) continue;
+                    var (up, down) = a.Position.Y <= b.Position.Y ? (a, b) : (b, a);
+                    float over = up.Position.Y + up.Size.Y + gap - down.Position.Y;
+                    if (over <= 0.5f) continue;
+                    up.Position -= new Vector2(0, over / 2);
+                    down.Position += new Vector2(0, over / 2);
+                    moved = true;
+                }
+            if (!moved) break;
+        }
     }
 
     public override void _GuiInput(InputEvent e)

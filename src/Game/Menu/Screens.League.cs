@@ -79,6 +79,9 @@ public partial class LeagueScreen : MenuScreen
 
     public override string? LeagueId => _leagueId;
 
+    /// <summary>The league has its own single-row header (with the menu in it): the app's would take a row from every page.</summary>
+    public override bool ShowHeader => false;
+
     private LeagueTeamResponse? MyTeam => _leagueTeams.FirstOrDefault(t => t.AssignedPlayerId == Menu.User?.UserId);
     private TeamResponse? Team(string? teamId) => _teams.FirstOrDefault(t => t.Id == teamId);
     private TeamResponse? TeamOfLeagueTeam(string? leagueTeamId) => Team(_leagueTeams.FirstOrDefault(t => t.Id == leagueTeamId)?.TeamId);
@@ -323,7 +326,9 @@ public partial class LeagueScreen : MenuScreen
         }
         if (_page == Page.Auctions) _page = Page.DriverMarket;
         var section = Sections.First(x => x.Pages.Contains(_page));
-        if (section.Pages.Length > 1) AddChild(BuildTabs(section.Pages));
+        // The preseason's tab goes away once the season is under way.
+        var tabs = section.Pages.Where(p => p != Page.Preseason || p == _page || _league?.Status is not (LeagueStatus.Season or LeagueStatus.Offseason or LeagueStatus.Closed)).ToArray();
+        if (tabs.Length > 1) AddChild(BuildTabs(tabs));
         if (_page == Page.Summary) AddChild(BuildPaddock());
         else if (_page == Page.Facilities) AddChild(BuildHq());
         else if (_page == Page.Cars) AddChild(BuildCarStage());
@@ -371,26 +376,35 @@ public partial class LeagueScreen : MenuScreen
     {
         var h = Ui.HBox(18);
         h.AddChild(Ui.Button("‹", () => Menu.Go(new HomeScreen()), Ui.Variant.Ghost, 64, 60));
-        h.AddChild(Ui.Title(_league!.Name, 30));
+        var name = Ui.Title(_league!.Name, 30);
+        // A long name is cut with dots instead of pushing the money off the screen.
+        float wide = Ui.Wide.GetStringSize(name.Text, fontSize: (int)(30 * 0.72f)).X + 4;
+        name.CustomMinimumSize = new Vector2(Mathf.Min(wide, 460), 0);
+        if (wide > 460) { name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; }
+        h.AddChild(name);
         h.AddChild(Ui.Label($"T{_league.SeasonNumber} · {Eras.Get(_league.EraId).Name}", 20, Ui.TextSecondary, Ui.Bold));
         h.AddChild(HomeScreen.StatusPill(_league.Status));
         h.AddChild(Ui.Spacer());
+        h.AddChild(new UpdateBadge());
         if (MyTeam is { } mine && Team(mine.TeamId) is { } t)
         {
             h.AddChild(Ui.TeamTag(t.Branding.Abbreviation, t.Branding.PrimaryColor, t.Name, 22));
             h.AddChild(MoneyPill("CAJA", mine.Finances.Balance, Ui.Success));
             h.AddChild(MoneyPill("DESARROLLO", mine.Finances.DevelopmentBudget, Ui.Secondary));
         }
+        if (Menu.User is { } u) h.AddChild(new AvatarView(u.FullName, u.Avatar, 52));
+        h.AddChild(Ui.Button("MENÚ", Menu.OpenSettings, Ui.Variant.Ghost, 120, 60));
         return h;
     }
 
     /// <summary>Money always in sight (as the currencies of a mobile game).</summary>
     private static Control MoneyPill(string label, long amount, Color color)
     {
-        var card = Ui.Card(new Color(color, 0.12f), new Color(color, 0.5f), 14, 4);
-        var v = Ui.VBox(0, card);
-        v.AddChild(Ui.Label(label, 13, Ui.TextMuted, Ui.Bold));
-        v.AddChild(Ui.Label(Ui.Money(amount), 21, color, Ui.Bold));
+        var card = Ui.Card(new Color(color, 0.12f), new Color(color, 0.5f), 14, 6);
+        card.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        var v = Ui.VBox(1, card);
+        v.AddChild(Ui.Label(label, 14, Ui.TextSecondary, Ui.Bold));
+        v.AddChild(Ui.Label(Ui.Money(amount), 22, color, Ui.Bold));
         return card;
     }
 

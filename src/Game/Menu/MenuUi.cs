@@ -95,10 +95,22 @@ public static class Ui
     public static Label Label(string text, int size = 22, Color? color = null, FontFile? font = null, HorizontalAlignment align = HorizontalAlignment.Left)
     {
         var l = new Label { Text = text, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
-        l.AddThemeFontOverride("font", font ?? Semi);
+        l.AddThemeFontOverride("font", Airy(font ?? Semi));
         l.AddThemeFontSizeOverride("font_size", size);
         l.AddThemeColorOverride("font_color", color ?? Text);
         return l;
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<FontFile, FontVariation> _airy = new();
+
+    /// <summary>
+    /// The Formula1 faces have no room above their capitals: stacked lines touch and accents get cut. The menus'
+    /// labels use them with a little air (the race HUD, which draws the files as they are, isn't affected).
+    /// </summary>
+    private static FontVariation Airy(FontFile font)
+    {
+        if (_airy.TryGetValue(font, out var v) && GodotObject.IsInstanceValid(v)) return v;
+        return _airy[font] = new FontVariation { BaseFont = font, SpacingTop = font == Wide ? 3 : 2, SpacingBottom = font == Wide ? 4 : 1 };
     }
 
     /// <summary>Formula1 Wide runs about 30% wider than the body face, so titles are set smaller.</summary>

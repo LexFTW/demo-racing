@@ -167,7 +167,7 @@ public partial class LeagueScreen
         {
             var gp = tl?.Entries.FirstOrDefault(e => e.Kind == TimelineKind.GrandPrix);
             sub = league.Status == LeagueStatus.Season && tl?.NextGpInDays is { } days && gp != null
-                ? $"{Cap(gp.Title.ToLowerInvariant())} en {days} día{(days > 1 ? "s" : "")} · {tl.RaceHour:00}:00"
+                ? $"{(NextRound is { } coming ? LeagueCalendar.Get(coming.TrackId).Name : gp.Title)} en {days} día{(days > 1 ? "s" : "")} · {tl.RaceHour:00}:00"
                 : PhaseText(league);
             if (tl is { CanSkip: true } && league.Status != LeagueStatus.Waiting)
             {
@@ -237,7 +237,7 @@ public partial class LeagueScreen
             return card;
         }
         string? lastDate = null;
-        foreach (var e in entries.Take(6))
+        foreach (var e in entries.Take(5))
         {
             var row = Ui.HBox(14, v);
             row.CustomMinimumSize = new Vector2(0, 50);
@@ -373,29 +373,28 @@ public partial class LeagueScreen
         Menu.OpenDialog(v, 900, "Neumáticos del Gran Premio");
     }
 
-    /// <summary>An alert as the hub's banners: dark red card, a title and a line, tappable.</summary>
+    /// <summary>An alert as the hub's other cards: a stripe in its colour, what happens, where it takes you and an arrow.</summary>
     private Control AlertBanner(Alert alert)
     {
         var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 92) };
         foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
-            var box = Ui.Box(st is "pressed" or "hover_pressed" ? new Color(alert.Color.Darkened(0.2f), 0.95f) : new Color(alert.Color.Darkened(0.45f), 0.92f), 4, 0, 0);
+            var box = Ui.Box(PanelBg.Blend(new Color(alert.Color, st is "pressed" or "hover_pressed" ? 0.35f : st == "hover" ? 0.22f : 0.14f)), 6, 0, 0);
             box.BorderColor = alert.Color;
-            box.BorderWidthRight = 8;
+            box.BorderWidthLeft = 8;
             b.AddThemeStyleboxOverride(st, box);
         }
-        var v = Ui.VBox(2);
+        var h = Ui.HBox(12);
+        h.MouseFilter = MouseFilterEnum.Ignore;
+        h.SetAnchorsPreset(LayoutPreset.FullRect);
+        h.OffsetLeft = 28; h.OffsetRight = -22;
+        b.AddChild(h);
+        var v = Ui.Expand(Ui.VBox(4, h));
         v.MouseFilter = MouseFilterEnum.Ignore;
-        v.SetAnchorsPreset(LayoutPreset.FullRect);
-        v.OffsetLeft = 22; v.OffsetRight = -28;
         v.Alignment = BoxContainer.AlignmentMode.Center;
-        var t = Ui.Label(alert.Text.ToUpperInvariant(), 21, Colors.White, Ui.Black, HorizontalAlignment.Right);
-        t.MouseFilter = MouseFilterEnum.Ignore;
-        v.AddChild(t);
-        var hint = Ui.Label(AlertHint(alert.Target), 16, new Color(1, 1, 1, 0.75f), null, HorizontalAlignment.Right);
-        hint.MouseFilter = MouseFilterEnum.Ignore;
-        v.AddChild(hint);
-        b.AddChild(v);
+        v.AddChild(Ui.Label(alert.Text, 21, Colors.White, Ui.Black));
+        v.AddChild(Ui.Label(AlertHint(alert.Target), 16, Ui.TextSecondary));
+        h.AddChild(Ui.Label("›", 40, alert.Color, Ui.Black));
         b.Pressed += () => Go(alert.Target);
         return b;
     }
@@ -410,6 +409,8 @@ public partial class LeagueScreen
         Page.DriverMarket => "Mercado › Pilotos",
         Page.Market => "Mercado › Personal",
         Page.Facilities => "Sede › Instalaciones",
+        Page.Board => "Sede › Junta",
+        Page.Preseason => "Paddock › Pretemporada",
         _ => "",
     };
 

@@ -237,7 +237,7 @@ public partial class MainMenu : Control
     }
 
     /// <summary>The menu: who's signed in, music and sounds, and signing out.</summary>
-    private void OpenSettings()
+    public void OpenSettings()
     {
         var v = Ui.VBox(18);
         if (User is { } u)
