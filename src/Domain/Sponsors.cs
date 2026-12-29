@@ -127,8 +127,8 @@ public static class Sponsors
         SponsorObjective.BothFinish => 0.3,
         SponsorObjective.TopTen or SponsorObjective.Points => 0.5,
         SponsorObjective.BothPoints => 0.8,
-        SponsorObjective.TopFive => 0.9,
-        _ => 1.3,
+        SponsorObjective.TopFive => 0.85,
+        _ => 1.0,
     };
 
     /// <summary>Roughly how often a team in this place (1..11; 0 = no race yet) meets an objective, 0..1.</summary>
@@ -168,27 +168,30 @@ public static class Sponsors
 
     /// <summary>
     /// An offer from <paramref name="brand"/> for <paramref name="slot"/>: the slot's value, ±25 % by the
-    /// team's place, more for a prestigious brand, times the Offices' factor; the bonus by how hard the
-    /// objective is; 1.5 races' money on signing; 3 to 8 races. <paramref name="roll"/> gives values in 0..1.
+    /// team's place, more for a prestigious brand, times the Offices' factor. 70 % of it is the fee and 20 % a race
+    /// comes on signing (so a short contract doesn't pay the premium of a long one); the bonus, by how hard the
+    /// objective is, is where the big money is, and only one sponsor's counts each race. 3 to 8 races.
+    /// <paramref name="roll"/> gives values in 0..1.
     /// </summary>
     public static SponsorTerms Offer(SponsorBrand brand, SponsorSlot slot, int constructorsPosition, double officesFactor, Func<string, double> roll)
     {
         double standing = constructorsPosition <= 0 ? 1 : 1.25 - 0.05 * (Math.Min(constructorsPosition, 11) - 1);
         double prestige = 0.8 + 0.1 * brand.Prestige;
         double spread = 0.9 + 0.2 * roll("value");
-        long perRace = Round(SlotValue(slot) * standing * prestige * spread * officesFactor);
+        double value = SlotValue(slot) * standing * prestige * spread * officesFactor;
+        long perRace = Round(value * 0.7);
         var fair = FairObjectives(constructorsPosition);
         var objective = fair[(int)(roll("objective") * fair.Length) % fair.Length];
-        long bonus = Round(perRace * Difficulty(objective) * 0.6);
+        long bonus = Round(value * Difficulty(objective) * 1.5);
         int races = 3 + (int)(roll("races") * 6);
-        return new SponsorTerms(slot, Round(perRace * 1.5), perRace, bonus, objective, races);
+        return new SponsorTerms(slot, Round(value * 0.2 * races), perRace, bonus, objective, races);
     }
 
-    /// <summary>The terms after the player's choice: more on signing (less overall) or more per race.</summary>
+    /// <summary>The terms after the player's choice: more on signing (less overall) or more per race (more overall, but later).</summary>
     public static SponsorTerms Negotiate(SponsorTerms t, SponsorDeal deal) => deal switch
     {
-        SponsorDeal.Upfront => t with { Upfront = Round(t.Upfront * 1.8), PerRace = Round(t.PerRace * 0.82) },
-        SponsorDeal.PerRace => t with { Upfront = Round(t.Upfront * 0.35), PerRace = Round(t.PerRace * 1.12) },
+        SponsorDeal.Upfront => t with { Upfront = Round(t.Upfront * 1.8), PerRace = Round(t.PerRace * 0.72) },
+        SponsorDeal.PerRace => t with { Upfront = Round(t.Upfront * 0.35), PerRace = Round(t.PerRace * 1.25) },
         _ => t,
     };
 
