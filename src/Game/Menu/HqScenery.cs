@@ -17,30 +17,37 @@ public sealed partial class HqScenery : Node3D
 {
     public const float PlotW = 34, PlotD = 28;
 
-    // The plan, seen from above (x to the right, z towards the camera), the same on both sides: six buildings evenly
-    // spaced on an arc, facing its centre; inside it a loop road, with the main building between two ponds; a straight
-    // avenue up from the road to a roundabout, a track on each side and a parkway under each. Each plot: where its
-    // middle is and how much it turns (degrees).
-    private static readonly Vector2 Centre = new(0, 48);
-    private static (Facility, float, float, float) OnArc(Facility f, float turn)
-    {
-        var p = Centre + new Vector2(0, -96).Rotated(-Mathf.DegToRad(turn));
-        return (f, p.X, p.Y, turn);
-    }
+    // The plan, seen from above (x to the right, z towards the camera), the same on both sides: a rectangular loop road
+    // with the main building between two pools; a building joined to each of its short sides; four in a row behind it,
+    // along its back street, which goes on past the corners; and a track on each side of the avenue, which comes
+    // straight up from the road to a small roundabout. Each plot: where its middle is and how much it turns (degrees).
     private static readonly (Facility Facility, float X, float Z, float Turn)[] Plan =
     {
-        OnArc(Facility.Factory, 62.5f), OnArc(Facility.WindTunnel, 37.5f), OnArc(Facility.DataCentre, 12.5f), OnArc(Facility.EngineCentre, -12.5f), OnArc(Facility.ChassisWorkshop, -37.5f), OnArc(Facility.Simulator, -62.5f),
-        (Facility.TestTrack, -37, 47, -6), (Facility.YouthAcademy, 37, 47, 6), (Facility.Offices, 0, 0, 0),
+        (Facility.WindTunnel, -56.5f, -43, 0), (Facility.DataCentre, -18.5f, -43, 0), (Facility.EngineCentre, 18.5f, -43, 0), (Facility.ChassisWorkshop, 56.5f, -43, 0),
+        (Facility.Factory, -62, 4.5f, 90), (Facility.Simulator, 62, 4.5f, -90), (Facility.Offices, 0, 0, 0), (Facility.TestTrack, -31, 42, 0), (Facility.YouthAcademy, 31, 42, 0),
     };
-    private static readonly Vector3[] Loop = Curve(true, new(-50.2f, -2.2f), new(-35.5f, -13.5f), new(-18.4f, -20.6f), new(0, -23), new(18.4f, -20.6f), new(35.5f, -13.5f), new(50.2f, -2.2f), new(50, 13), new(35, 22.6f), new(17, 25.4f), new(0, 26), new(-17, 25.4f), new(-35, 22.6f), new(-50, 13));
-    private static readonly Vector3[] Avenue = Curve(false, new(0, 106), new(0, 92), new(0, 76), new(0, 62));
-    private static readonly Vector3[] Link = Curve(false, new(0, 44), new(0, 35), new(0, 26));
-    private static readonly Vector3[] East = Curve(false, new(0, 76), new(21, 75.4f), new(43, 72), new(65, 64.5f), new(84, 52));
+    private static readonly Vector3[] Loop = Rounded(41, -19.5f, 20.5f, 5, 10);
+    // (The back street beyond the loop's corners, up to the last way in.)
+    private static readonly Vector3[] BackEast = Curve(false, new(38, -19.5f), new(54, -19.5f), new(70, -19.5f));
+    private static readonly Vector3[] BackWest = BackEast.Select(p => new Vector3(-p.X, 0, p.Z)).ToArray();
+    private static readonly Vector3[] Avenue = Curve(false, new(0, 93), new(0, 82), new(0, 66), new(0, 49));
+    private static readonly Vector3[] Link = Curve(false, new(0, 35), new(0, 28), new(0, 20.5f));
+    private static readonly Vector3[] East = Curve(false, new(0, 64.5f), new(20, 64.5f), new(42, 64.5f), new(60, 62.8f), new(75, 53));
     private static readonly Vector3[] West = East.Select(p => new Vector3(-p.X, 0, p.Z)).ToArray();
-    private static readonly Vector3[] Road = Curve(false, new(-360, 60), new(-240, 84), new(-120, 100), new(0, 106), new(120, 100), new(240, 84), new(360, 60));
-    private static readonly Vector3[] Edge = Curve(true, new(-113, 8), new(-104, -28), new(-76, -58), new(-39, -73), new(0, -77), new(39, -73), new(76, -58), new(104, -28), new(113, 8), new(111, 46), new(97, 75), new(60, 90), new(0, 93), new(-60, 90), new(-97, 75), new(-111, 46));
-    private static readonly Vector3 Circus = new(0, 0, 53), Lake = new(31.8f, 0, 4);          // (one each side)
-    private const float Half = 2.7f, AvenueHalf = 5.2f;       // half the roads' width
+    private static readonly Vector3[] Road = Curve(false, new(-360, 56), new(-240, 79), new(-120, 94), new(0, 99), new(120, 94), new(240, 79), new(360, 56));
+    private static readonly Vector3[] Edge = Curve(true, new(-93, 8), new(-92, -26), new(-84, -56), new(-52, -67), new(0, -69), new(52, -67), new(84, -56), new(92, -26), new(93, 8), new(92, 42), new(85, 73), new(56, 86), new(0, 87), new(-56, 86), new(-85, 73), new(-92, 42));
+    private static readonly Vector3 Circus = new(0, 0, 42), Lake = new(27.3f, 0, 0.5f);          // (one each side)
+
+    /// <summary>A rectangle with round corners, from its left side and clockwise, ending where it starts.</summary>
+    private static Vector3[] Rounded(float half, float z0, float z1, float back, float front)
+    {
+        var line = new List<Vector3> { new(-half, 0, (z0 + z1) / 2) };
+        foreach (var (x, z, r, from) in new[] { (-half + back, z0 + back, back, 180), (half - back, z0 + back, back, 270), (half - front, z1 - front, front, 0), (-half + front, z1 - front, front, 90) })
+            for (int k = 0; k <= 10; k++) { float a = Mathf.DegToRad(from + 9 * k); line.Add(new Vector3(x + r * Mathf.Cos(a), 0, z + r * Mathf.Sin(a))); }
+        line.Add(line[0]);
+        return line.ToArray();
+    }
+    private const float Half = 2.7f, AvenueHalf = 4.4f;       // half the roads' width
     private const string Dir = "res://assets/props/hq/";
 
     // The academy's and the test track's centre lines, as in make_hq.py (KART, TEST): x, and y towards the back.
@@ -313,7 +320,7 @@ void fragment() {
     /// <summary>Whether something this wide fits here, clear of the plots, the roads and the lake.</summary>
     private static bool Free(float x, float z, float r)
     {
-        if (Outer(x, z) > -r - 1 || Pond(x, z) < 1.34f + r * 0.06f || new Vector2(x - Circus.X, z - Circus.Z).Length() < 13 + r) return false;
+        if (Outer(x, z) > -r - 1 || Pond(x, z) < 1.34f + r * 0.06f || new Vector2(x - Circus.X, z - Circus.Z).Length() < 10.5f + r) return false;
         foreach (var p in Plan)
         {
             var local = new Vector2(x - p.X, z - p.Z).Rotated(Mathf.DegToRad(p.Turn));
@@ -321,8 +328,8 @@ void fragment() {
             // (and of the way in)
             if (Mathf.Abs(local.X) < (p.Facility == Facility.Offices ? 7 : 15) && local.Y > 0 && local.Y < 25) return false;
         }
-        return Distance(Loop, x, z) > Half + 1.8f + r && Distance(Link, x, z) > Half + 1.8f + r && Distance(Avenue, x, z) > AvenueHalf + 2 + r
-            && Distance(West, x, z) > 10 + r && Distance(East, x, z) > (x is > 42 and < 84 ? 18 : 10) + r;
+        return Distance(Loop, x, z) > Half + 1.8f + r && Distance(BackEast, x, z) > Half + 1.8f + r && Distance(BackWest, x, z) > Half + 1.8f + r && Distance(Link, x, z) > Half + 1.8f + r && Distance(Avenue, x, z) > AvenueHalf + 2 + r
+            && Distance(West, x, z) > 10 + r && Distance(East, x, z) > (x > 31 && z > 60 ? 19 : 10) + r;
     }
 
     private static float Height(float x, float z)
@@ -334,8 +341,8 @@ void fragment() {
     /// <summary>The ponds: below 1 inside.</summary>
     private static float Pond(float x, float z)
     {
-        float u = (Mathf.Abs(x) - Lake.X) / 9.6f, v = (z - Lake.Z) / 9.8f;
-        return Mathf.Sqrt(u * u + v * v);
+        float u = (Mathf.Abs(x) - Lake.X) / 6.2f, v = (z - Lake.Z) / 11;
+        return Mathf.Pow(u * u * u * u + v * v * v * v, 0.25f);
     }
 
     private void Land()
@@ -383,8 +390,9 @@ void fragment() {
 
     private static Vector3 ShorePoint(int side, int k, float reach, float y)
     {
-        float a = Mathf.Tau * k / 64;
-        return new Vector3(side * Lake.X + 9.6f * reach * Mathf.Cos(a), y, Lake.Z + 9.8f * reach * Mathf.Sin(a));
+        // (Nearly a rectangle; what goes round it, at an even distance.)
+        float a = Mathf.Tau * k / 64, c = Mathf.Cos(a), s = Mathf.Sin(a), margin = (reach - 1) * 9.6f;
+        return new Vector3(side * Lake.X + (6.2f + margin) * Mathf.Sign(c) * Mathf.Sqrt(Mathf.Abs(c)), y, Lake.Z + (11 + margin) * Mathf.Sign(s) * Mathf.Sqrt(Mathf.Abs(s)));
     }
 
     private static void Shore(int side, int k, float reach, float y, Color colour, SurfaceTool st)
@@ -429,13 +437,15 @@ void fragment() {
     private void Dashes(Vector3[] line, float from, float to)
     {
         var lane = new Lane(line, false);
-        for (float s = from; s < lane.Length - to; s += 5) At(lane, s, () => Slab(-0.09f, 0.09f, -1.2f, 1.2f, LineY, White));
+        for (float s = from; s < lane.Length - to; s += 5)
+            if (lane.At(s).At is var p && new Vector2(Mathf.Abs(p.X) - 41, p.Z + 19.5f).Length() > 6)          // (not where the back street crosses)
+                At(lane, s, () => Slab(-0.09f, 0.09f, -1.2f, 1.2f, LineY, White));
     }
 
     private void Roads()
     {
-        Street(Loop, Half); Street(Link, Half); Street(West, Half); Street(East, Half); Street(Avenue, AvenueHalf);
-        Dashes(Loop, 2, 2); Dashes(Link, 4, 5); Dashes(West, 10, 3); Dashes(East, 10, 3);
+        Street(BackEast, Half); Street(BackWest, Half); Street(Loop, Half); Street(Link, Half); Street(West, Half); Street(East, Half); Street(Avenue, AvenueHalf);
+        Dashes(Loop, 2, 2); Dashes(BackEast, 8, 9); Dashes(BackWest, 8, 9); Dashes(Link, 4, 5); Dashes(West, 10, 3); Dashes(East, 10, 3);
         foreach (var end in new[] { West[^1], East[^1] })                       // to turn round in
         {
             Disc(end + Vector3.Up * PaveY, 8.8f, Paving); Disc(end + Vector3.Up * KerbY, 7.3f, Kerb); Disc(end + Vector3.Up * TarY, 7, Asphalt);
@@ -443,7 +453,7 @@ void fragment() {
         }
         // Zebra crossings on the loop.
         var loop = new Lane(Loop, true);
-        foreach (var (x, z) in new[] { (-30f, -16.3f), (30, -16.3f), (-27, 24.3f), (27, 24.3f) })
+        foreach (var (x, z) in new[] { (-17f, -19.5f), (17, -19.5f), (-27, 20.5f), (27, 20.5f) })
         {
             float s = Enumerable.Range(0, (int)(loop.Length * 2)).Select(k => k / 2f).MinBy(d => loop.At(d).At.DistanceSquaredTo(new Vector3(x, 0, z)));
             At(loop, s, () => { Slab(-Half, Half, -1.6f, 1.6f, 0.072f, Asphalt); for (int k = 0; k < 7; k++) Slab(-2.4f + k * 0.72f, -2.05f + k * 0.72f, -1.4f, 1.4f, 0.085f, White); });
@@ -462,18 +472,18 @@ void fragment() {
     private void Entrance(Team? team)
     {
         _at = Gate;
-        Slab(-1.2f, 1.2f, -5.5f, 6.5f, 0.09f, Kerb);
+        Slab(-1.2f, 1.2f, -5.5f, 3.6f, 0.09f, Kerb);
         Prop("hq_gate", Vector3.Zero, 0);
         var stone = Prop("hq_stone", new Vector3(-16, 0, 2.5f), 0);
         if (stone != null && team != null && Teams.All.ToList().IndexOf(team) is >= 0 and var row) Sign(new Vector3(-15.1f, 1.75f, 2.8f), 6.4f, row);
         // The roundabout, with the car on show and the team's flags.
         _at = new Transform3D(Basis.Identity, Circus);
-        Disc(Vector3.Up * PaveY, 13, Paving); Disc(Vector3.Up * KerbY, 11.4f, Kerb); Disc(Vector3.Up * TarY, 11.1f, Asphalt);
-        Disc(Vector3.Up * 0.075f, 6.9f, Kerb); Disc(Vector3.Up * 0.09f, 6.6f, Lawn, Mown); Disc(Vector3.Up * 0.10f, 5.1f, Paving);
+        Disc(Vector3.Up * PaveY, 10.2f, Paving); Disc(Vector3.Up * KerbY, 8.8f, Kerb); Disc(Vector3.Up * TarY, 8.5f, Asphalt);
+        Disc(Vector3.Up * 0.075f, 5.5f, Kerb); Disc(Vector3.Up * 0.09f, 5.25f, Lawn, Mown);
         Prop("hq_plinth", new Vector3(0, 0.08f, 0), 0);
         if (team != null && Car(team) is { } car) { Place(car, new Vector3(0, 0.72f, 0), 62); AddChild(car); }
-        for (int k = 0; k < 5; k++) { float a = Mathf.Pi * (1.08f + 0.21f * k); Flag(new Vector3(5.8f * Mathf.Cos(a), 0, 5.8f * Mathf.Sin(a)), k % 2 == 0 ? _colour : White); }
-        for (int k = 0; k < 26; k++) { float a = Mathf.Tau * k / 26; Plant(k % 2 == 0 ? "wild_daisies" : "wild_poppies", new Vector3(5.9f * Mathf.Cos(a), 0.05f, 5.9f * Mathf.Sin(a)), 0.6f); }
+        for (int k = 0; k < 5; k++) { float a = Mathf.Pi * (1.08f + 0.21f * k); Flag(new Vector3(4.85f * Mathf.Cos(a), 0, 4.85f * Mathf.Sin(a)), k % 2 == 0 ? _colour : White); }
+        for (int k = 0; k < 26; k++) { float a = Mathf.Tau * k / 26; Plant(k % 2 == 0 ? "wild_daisies" : "wild_poppies", new Vector3(4.85f * Mathf.Cos(a), 0.05f, 4.85f * Mathf.Sin(a)), 0.45f); }
         _at = Transform3D.Identity;
     }
 
@@ -518,16 +528,16 @@ void fragment() {
                     Place(RoadCar(models[_rng.Next(models.Length)], 1.62f, parked), new Vector3(x + Roll(-0.25f, 0.25f), TarY, -1.47f), Roll() < 0.5f ? 90 : -90);
                 });
         }
-        Bays(West, -1, 14, 82, 0.72f);
-        Bays(West, 1, 62, 84, 0.6f);
-        Bays(East, 1, 14, 44, 0.6f);
-        Bays(East, -1, 62, 84, 0.6f);
+        Bays(West, -1, 11, 72, 0.72f);
+        Bays(West, 1, 52, 70, 0.6f);
+        Bays(East, 1, 11, 33, 0.6f);
+        Bays(East, -1, 52, 70, 0.6f);
         // The race trucks, ready to leave.
         var east = new Lane(East, false);
-        var pad = Enumerable.Range(0, 11).Select(k => east.At(48.5f + 2.2f * k).At).ToArray();
+        var pad = Enumerable.Range(0, 11).Select(k => east.At(36.5f + 2.2f * k).At).ToArray();
         Ribbon(pad, Half, Half + 14.7f, KerbY + 0.004f, Kerb); Ribbon(pad, Half - 0.2f, Half + 14.4f, TarY - 0.004f, Asphalt);
         for (int k = 0; k < 3; k++)
-            At(east, 52 + k * 7.5f, () =>
+            At(east, 40 + k * 7.2f, () =>
             {
                 foreach (float z in new[] { -2.7f, 2.7f }) Slab(Half + 1, Half + 13.5f, z - 0.07f, z + 0.07f, LineY, White);
                 if (Model("res://assets/props/paddock/truck.glb") is not { } truck) return;
@@ -582,9 +592,10 @@ void fragment() {
         while (z < 40)
         {
             var p = _at * new Vector3(x, 0, z);
-            if (Mathf.Min(Mathf.Min(Distance(Loop, p.X, p.Z), Distance(Link, p.X, p.Z)), Mathf.Min(Distance(West, p.X, p.Z), Distance(East, p.X, p.Z))) < 1.4f) break;
+            if (Mathf.Min(Mathf.Min(Distance(Loop, p.X, p.Z), Mathf.Min(Distance(BackEast, p.X, p.Z), Distance(BackWest, p.X, p.Z))), Mathf.Min(Distance(West, p.X, p.Z), Distance(East, p.X, p.Z))) < 1.4f) break;
             z += 0.5f;
         }
+        if (z >= 40) return;
         Slab(x - width / 2 - 0.3f, x + width / 2 + 0.3f, from, z, KerbY + 0.004f, Kerb);
         Slab(x - width / 2, x + width / 2, from, z, TarY - 0.005f, colour);
     }
@@ -594,8 +605,8 @@ void fragment() {
         if (Model($"{Dir}{HqCampus.Model(f)}.glb", $"L{level}") is { } node) { node.Transform = _at; AddChild(node); }
         switch (f)
         {
-            case Facility.Factory: WayIn(7.5f, 12, 13, Asphalt); break;
-            case Facility.EngineCentre or Facility.WindTunnel or Facility.ChassisWorkshop: WayIn(-10, 9, 13, Asphalt); WayIn(10, 9, 13, Asphalt); break;
+            case Facility.Factory: WayIn(0, 13, 13, Asphalt); break;
+            case Facility.EngineCentre or Facility.WindTunnel or Facility.ChassisWorkshop: WayIn(-9, 9, 13, Asphalt); WayIn(9, 9, 13, Asphalt); break;
             case Facility.TestTrack: WayIn(0, 17, 12, Asphalt); break;
             case Facility.Offices: WayIn(0, 7, 13, Paving); break;
             case Facility.DataCentre: WayIn(-4, 4, level < 3 ? 8 : 13, Paving); if (level < 3) break; WayIn(10, 4, 8, Paving); break;
@@ -647,24 +658,22 @@ void fragment() {
                 if (line != Loop && Clear(-p.X, p.Z, 1)) Plant("park_lime", new Vector3(-p.X, 0, p.Z), Roll(0.40f, 0.44f));
             }
         }
-        // Two hornbeams and a round bed between each building and the next; behind them, a row of oaks on the same arc.
-        for (int k = 0; k <= 6; k++)
-        {
-            float turn = Mathf.DegToRad(-75 + 25 * k);
-            Vector2 At(float radius, float aside = 0) => Centre + new Vector2(aside, -radius).Rotated(turn);
-            foreach (float radius in new[] { 88f, 95f, 102f }) { var p = At(radius); if (Outer(p.X, p.Y) < -4 && FreePlots(p.X, p.Y, 0.6f)) Plant("park_hornbeam", new Vector3(p.X, 0, p.Y), 0.55f); }
-            var bed = At(81.5f);
-            if (!FreePlots(bed.X, bed.Y, 0)) continue;
-            Disc(new Vector3(bed.X, 0.05f, bed.Y), 1.9f, Soil, Hard, 20);
-            for (int i = 0; i < 9; i++) { float a = Mathf.Tau * i / 8, d = i == 8 ? 0 : 1.15f; Plant(i % 2 == 0 ? "wild_poppies" : "wild_daisies", new Vector3(bed.X + d * Mathf.Cos(a), 0.03f, bed.Y + d * Mathf.Sin(a)), 0.7f); }
-        }
-        for (float turn = -76; turn <= 76.1f; turn += 4.75f)
-        {
-            var p = Centre + new Vector2(0, -115.5f).Rotated(Mathf.DegToRad(turn));
-            if (Outer(p.X, p.Y) < -4) Plant("park_oak", new Vector3(p.X, 0, p.Y), Roll(0.40f, 0.46f));
-        }
+        // Hornbeams and round beds between one building and the next.
+        foreach (var (x, z) in new[] { (0f, -53f), (0, -46), (0, -39), (78, -51), (78, -43), (78, -35), (80, 18), (80, 10), (80, 2), (80, -6) })
+            foreach (int side in x == 0 ? new[] { 1 } : new[] { -1, 1 })
+                if (FreePlots(side * x, z, 0.7f) && Outer(side * x, z) < -5) Plant("park_hornbeam", new Vector3(side * x, 0, z), x == 0 ? 0.4f : 0.55f);
+        foreach (var (x, z) in new[] { (37.5f, -26.6f), (54, 26), (13, 28.5f), (12.5f, 57) })
+            foreach (int side in new[] { -1, 1 })
+            {
+                Disc(new Vector3(side * x, 0.05f, z), 1.7f, Soil, Hard, 20);
+                for (int i = 0; i < 9; i++) { float a = Mathf.Tau * i / 8, d = i == 8 ? 0 : 1.05f; Plant(i % 2 == 0 ? "wild_poppies" : "wild_daisies", new Vector3(side * x + d * Mathf.Cos(a), 0.03f, z + d * Mathf.Sin(a)), 0.7f); }
+            }
+        // Oaks in a row inside the hedge, all round but by the car parks.
+        var rim = new Lane(Beside(Edge, 7), false);
+        for (float s = 0; s < rim.Length - 4; s += rim.Length / Mathf.Round(rim.Length / 8.5f))
+            if (rim.At(s).At is var p && p.Z < 40 && FreePlots(p.X, p.Z, 1.5f)) Plant("park_oak", p, Roll(0.38f, 0.44f));
         // Small groves on the open lawns, the same on both sides.
-        foreach (var (x, z) in new[] { (15.5f, 38f), (17, 63), (74, 38), (70, 46), (63, 36), (92, 38), (97, 46), (95, 55) })
+        foreach (var (x, z) in new[] { (57f, 34f), (69, 30), (79, 35), (62, 44), (73, 43) })
             foreach (var (dx, dz, kind, scale) in new[] { (0f, 0f, "park_oak", 0.44f), (3.6f, 2.2f, "park_hornbeam", 0.5f), (-3.2f, 2.8f, "wild_birch", 1.0f), (0.6f, 4.6f, "plant_bushDetailed", 3f), (4.4f, -1.4f, "plant_bushDetailed", 2.6f) })
                 Both(kind, x + dx, z + dz, scale, kind == "plant_bushDetailed" ? 0.5f : 1.2f);
         // Round the ponds: a few reeds, the same on both.
@@ -691,15 +700,15 @@ void fragment() {
     /// <summary>Like <see cref="Free"/>, for the trees that go along a road.</summary>
     private static bool Clear(float x, float z, float r)
     {
-        if (Mathf.Abs(x) is > 52 and < 84 && Distance(x > 0 ? East : West, x, z) < 9.5f) return false;       // the bays
-        if (Outer(x, z) > -3 || Pond(x, z) < 1.4f || new Vector2(x - Circus.X, z - Circus.Z).Length() < 14 + r) return false;
+        if (Mathf.Abs(x) is > 44 and < 78 && z > 45 && Distance(x > 0 ? East : West, x, z) < 9.5f) return false;       // the bays
+        if (Outer(x, z) > -3 || Pond(x, z) < 1.4f || new Vector2(x - Circus.X, z - Circus.Z).Length() < 11 + r) return false;
         foreach (var p in Plan)
         {
             var local = new Vector2(x - p.X, z - p.Z).Rotated(Mathf.DegToRad(p.Turn));
             if (Mathf.Abs(local.X) < PlotW / 2 + r && local.Y > -PlotD / 2 - r && local.Y < (p.Facility is Facility.TestTrack or Facility.YouthAcademy ? 24 : PlotD / 2 + 12)) return false;
         }
-        return Distance(Loop, x, z) > Half + 1.8f + r && Distance(Link, x, z) > Half + 1.8f + r && Distance(Avenue, x, z) > AvenueHalf + 1.8f + r
-            && Distance(West, x, z) > Half + 1.8f + r && Distance(East, x, z) > (x is > 46 && z > 60 ? 19 : Half + 1.8f) + r;
+        return Distance(Loop, x, z) > Half + 1.8f + r && Distance(BackEast, x, z) > Half + 1.8f + r && Distance(BackWest, x, z) > Half + 1.8f + r && Distance(Link, x, z) > Half + 1.8f + r && Distance(Avenue, x, z) > AvenueHalf + 1.8f + r
+            && Distance(West, x, z) > Half + 1.8f + r && Distance(East, x, z) > (x > 31 && z > 60 ? 19 : Half + 1.8f) + r;
     }
 
     /// <summary>How thick the woods are (0: a clearing).</summary>
@@ -774,7 +783,7 @@ void fragment() {
                     Place(lamp, new Vector3(side * (half + 1.5f), 0, 0), side * -90); lamps.AddChild(lamp);
                 });
         }
-        Lamps(Loop, Half, 8, 17); Lamps(West, Half, 14, 19, false); Lamps(Avenue, AvenueHalf, 9, 10); Lamps(Road, 6.9f, 215, 30, false);
+        Lamps(Loop, Half, 8, 17); Lamps(BackEast, Half, 10, 18, false); Lamps(BackWest.Reverse().ToArray(), Half, 4, 18, false); Lamps(West, Half, 14, 19, false); Lamps(Avenue, AvenueHalf, 9, 10); Lamps(Road, 6.9f, 215, 30, false);
         AddChild(lamps);
         MeshFlattener.Batch(lamps);
 

@@ -34,8 +34,8 @@ public partial class HqCampus : Control
     private readonly List<(Vector3 Anchor, Control Label)> _labels = new();
     private readonly Dictionary<Facility, Transform3D> _plots = new();
     private readonly MeshInstance3D _highlight;
-    private Vector3 _target = new(44, 0, 3);
-    private float _distance = 228, _yaw = 0;
+    private Vector3 _target = new(39, 0, 2);
+    private float _distance = 205, _yaw = 0;
     private const float Pitch = 0.92f;
 
     public HqCampus(IReadOnlyDictionary<string, int> levels, string? worksFacility, Facility selected, Team? team, Color teamColor)
@@ -56,7 +56,7 @@ public partial class HqCampus : Control
         {
             _plots[f] = p;
             int level = levels.TryGetValue(f.ToString(), out var l) ? Math.Clamp(l, 1, Eras.MaxLevel) : 1;
-            AddLabel(f, level, p * (f == Facility.Offices && level == Eras.MaxLevel ? new Vector3(-8, 33, -7) : new Vector3(0, 14, 0)), worksFacility == f.ToString());
+            AddLabel(f, level, p * (f == Facility.Offices && level == Eras.MaxLevel ? new Vector3(-12, 33, -7) : new Vector3(0, 14, 0)), worksFacility == f.ToString());
         }
 
         // The plot selected: a frame of light round it, over the ground.
