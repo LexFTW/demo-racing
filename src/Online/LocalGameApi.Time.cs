@@ -140,7 +140,7 @@ public sealed partial class LocalGameApi
         BuildDay(league);
         if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season && LeagueSchedule.IsSponsorDay(start, day, league.RaceWeekdays))
         {
-            foreach (var t in teams) t.Finances.Balance += (long)Math.Round(LeagueCalendar.SponsorEventFee * Eras.EventFactor(Level(t, Facility.Hospitality), Eras.Get(league.EraId)));
+            foreach (var t in teams) t.Finances.Balance += (long)Math.Round(LeagueCalendar.SponsorEventFee * Eras.EventFactor(Level(t, Facility.Offices), Eras.Get(league.EraId)) * (Has(t, Facility.Offices, "EVENT") ? 3 : 1));
             Publish(league.Id, "SponsorEvent", new { day, fee = LeagueCalendar.SponsorEventFee });
         }
         if (LeagueSchedule.RealDate(start, day).DayOfWeek == LeagueSchedule.PayrollWeekday)
@@ -178,15 +178,21 @@ public sealed partial class LocalGameApi
                     {
                         Id = NewId(), LeagueTeamId = team.Id, Type = project.Public.Type, Name = partName,
                         Generation = generation, Performance = best + project.Gain, Condition = 1,
-                        Reliability = Math.Min(0.98, project.Reliability + Eras.TestTrackReliability(Level(team, Facility.TestTrack), Eras.Get(league.EraId))),
+                        Reliability = Math.Min(0.98, project.Reliability + Eras.TestTrackReliability(Level(team, Facility.TestTrack), Eras.Get(league.EraId)) + (Has(team, Facility.TestTrack, "RELIABLE") ? 0.04 : 0)),
                     });
                 Publish(league.Id, "PartsBuilt", new { leagueTeamId = team.Id, parts = new[] { $"{partName} (+{project.Gain})" } });
                 NotifyPartBuilt(team, partName, project.Public.Units, project.Gain, project.Public);
             }
             if (team.Works is { } works && --works.DaysLeft <= 0)
             {
-                team.Facilities[works.Facility] = works.TargetLevel;
                 team.Works = null;
+                if (works.Specialty is { } special && Enum.TryParse<Facility>(works.Facility, out var changed))
+                {
+                    team.Specialties[Specialties.Key(changed, works.Tier)] = special;
+                    NotifySpecialty(team, changed, works.Tier);
+                    continue;
+                }
+                team.Facilities[works.Facility] = works.TargetLevel;
                 Publish(league.Id, "FacilityUpgraded", new { leagueTeamId = team.Id, facility = works.Facility, level = works.TargetLevel });
                 if (Enum.TryParse<Facility>(works.Facility, out var built)) NotifyWorksDone(team, built, works.TargetLevel);
             }
@@ -227,7 +233,7 @@ public sealed partial class LocalGameApi
             Drivers.UseLineup(lineup, TrainedOf(league.Id));
             var pace = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
             Teams.CarOverride = pace;
-            Teams.Traits = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", T: new CarTraits(Eras.MedicalNoise(Level(t, Facility.Medical), era), Eras.TyreWearFactor(Level(t, Facility.DataCentre), era)))))
+            Teams.Traits = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", T: LeagueRaceSetup.TraitsOf(Level(t, Facility.Simulator), Level(t, Facility.DataCentre), t.Specialties, era))))
                 .ToDictionary(x => x.Id, x => x.T);
             Drivers.SkillScale = era.DriverScale;
             var crew = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", C: CrewOf(t, slot)))).ToDictionary(x => x.Id, x => x.C);

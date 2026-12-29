@@ -330,7 +330,8 @@ public sealed partial class LocalGameApi
             var ending = team.DriverIds.Select(id => LeagueDriver(league.Id, id)).Where(d => Expiring(league, d)).Select(DriverName).ToList();
             Notify(team, "hq", "Dirección deportiva", "Se abre la ventana de contratos",
                 $"Tienes {league.ContractDays} días para renovar a los tuyos y fichar pilotos de otros equipos. Cada medianoche, los pilotos eligen entre sus ofertas. "
-                + (ending.Count == 0 ? "Tus dos pilotos tienen contrato para la próxima temporada." : $"Acaban contrato: {string.Join(" y ", ending)}."),
+                + (ending.Count == 0 ? "Tus dos pilotos tienen contrato para la próxima temporada." : $"Acaban contrato: {string.Join(" y ", ending)}.")
+                + (Eras.Dividend(team.Finances.Balance) is > 0 and var dividend ? $" Ojo: con la caja de hoy, la junta se llevaría {Ui(dividend)} al empezar la temporada (la mitad de lo que pase de {Ui(Eras.CashKept)}). Inviértelo antes." : ""),
                 "contracts");
         }
         RunAiContracts(league);

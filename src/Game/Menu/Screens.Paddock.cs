@@ -57,6 +57,8 @@ public partial class LeagueScreen
             }
             if (league.NextEraId != null && _dev.Prep.Values.Sum() == 0)
                 list.Add(new("Coche", $"Prepara el coche de la {Eras.Get(league.NextEraId).Name.ToLowerInvariant()}", Ui.Secondary, Page.Factory));
+            if (Enum.GetValues<Facility>().Cast<Facility?>().FirstOrDefault(f => Specialties.Pending(_dev.Specialties, f!.Value, _dev.Facilities.GetValueOrDefault(f.Value.ToString(), 1)) != null) is { } choose)
+                list.Add(new("Sede", $"Elige la especialidad: {Eras.Name(choose).ToLowerInvariant()}", Ui.Secondary, Page.Facilities));
             if (_dev.Works is { } works)
                 list.Add(new("Sede", $"Obras: {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({works.DaysLeft} días)", Ui.TextSecondary, Page.Facilities));
         }

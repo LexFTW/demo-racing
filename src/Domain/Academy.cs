@@ -48,8 +48,8 @@ public static class Academy
     public static int JuniorXp(int position) => 30 + 3 * (JuniorGrid - position);
 
     /// <summary>What another team pays for him: half on what he is, half on what he looks like becoming.</summary>
-    public static long Price(int overall, int low, int high) =>
-        Math.Max(400_000, (long)Math.Round((0.5 * overall + 0.25 * (low + high) - 65) * 600_000 * 0.45 / 100_000) * 100_000);
+    public static long Price(int overall, int low, int high, double factor = 1) =>
+        Math.Max(400_000, (long)Math.Round((0.5 * overall + 0.25 * (low + high) - 65) * 600_000 * 0.45 * factor / 100_000) * 100_000);
 
     // ---------- What he works on ----------
 

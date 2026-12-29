@@ -69,7 +69,7 @@ WeatherChecks();
 CalculatedRaceChecks();
 FuelChecks();
 FuelSupplierChecks();
-GenerationChecks(); AcademyChecks(); TunnelChecks();
+GenerationChecks(); AcademyChecks(); HeadquartersChecks(); TunnelChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1869,7 +1869,7 @@ void OnlineChecks()
     Check(s2.SeasonNumber == 2 && s2.Status == LeagueStatus.Preseason && season2.Races.Count == 0 && season2.History.Count == 1
         && season2.History[0].DriverChampionId == champions.Drivers[0].Id, "the off-season leads to season 2 (champions kept in the history)");
     // The prize was paid right after the last Grand Prix (the game celebrates it then), not again now.
-    Check(champions.Season == 1 && Fer().Finances.Balance == cashS1 && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
+    Check(champions.Season == 1 && Fer().Finances.Balance == cashS1 - Eras.Dividend(cashS1) && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
         $"constructors' prize money paid once ({ferPos}º: {Eras.ConstructorsPrize(ferPos):N0}), and the era's development money for the new season");
     Check(api.GetDevelopment(league.Id, ferrari.Id).Result.Value!.Parts.Where(p => p.FittedTo != null).All(p => p.Condition == 1), "the winter rebuild: fitted parts start the season as new");
     var eraView = api.GetEra(league.Id, ferrari.Id).Result.Value!;
@@ -1917,6 +1917,44 @@ void OnlineChecks()
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.
+// The base: specialties, what they do, changing them, and leagues saved with the twelve old buildings.
+void HeadquartersChecks()
+{
+    Check(Eras.Dividend(60_000_000) == 0 && Eras.Dividend(100_000_000) == 20_000_000, "the board keeps half of the cash above 60 M");
+    var none = new Dictionary<string, string>();
+    var f = new CarDevelopment.DesignForecast(6, 10, 0.85, 0, 0.2, 0.3);
+    var a = Specialties.Apply(f, "POWERTRAIN", new Dictionary<string, string> { ["EngineCentre3"] = "GAIN", ["DataCentre5"] = "COPY" }, true);
+    Check(a.MinGain > f.MinGain && a.MaxGain > f.MaxGain && Specialties.Apply(f, "AERO", new Dictionary<string, string> { ["EngineCentre3"] = "GAIN" }, true) == f
+        && Specialties.Days(9, "AERO", new Dictionary<string, string> { ["Factory3"] = "FAST" }) == 7 && Specialties.CostFactor("AERO", none) == 1, "specialties change only their department's designs, or all of them from the factory");
+    var store = new MemoryStore();
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var api = new LocalGameApi(store) { Clock = () => now };
+    var me = api.RegisterUser("user-hq", "Alexis");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Sede", MaxPlayers = 2, OwnerId = me.UserId, RaceWeekdays = new() { 0 }, AuctionDays = 3, StaffDays = 2 }).Result.Value!;
+    var team = api.GetLeagueTeams(league.Id).Result.Value!.First();
+    api.AssignPlayer(league.Id, team.Id, me.UserId).Wait();
+    api.FillWithBots(league.Id).Wait();
+    api.StartLeague(league.Id).Wait();
+    LeagueTeamResponse Mine(LocalGameApi x) => x.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
+    ApiResult<DevelopmentResponse> Choose(int tier, string id) => api.ChooseSpecialty(league.Id, team.Id, "Factory", new SpecialtyRequest { Tier = tier, Id = id }).Result;
+    Check(Choose(3, "CHEAP").IsFailure, "no specialty before level 3");
+    Mine(api).Facilities["Factory"] = 3;
+    long cash = Mine(api).Finances.Balance = 20_000_000;
+    Check(Choose(3, "NOPE").IsFailure && Choose(5, "LINE").IsFailure && Choose(3, "CHEAP").IsSuccess && Mine(api).Finances.Balance == cash, "the first choice is free");
+    Check(Choose(3, "FAST").Value?.Works is { Specialty: "FAST", Tier: 3 } && Mine(api).Finances.Balance == cash - Specialties.ChangeCost(3) && Mine(api).Specialties["Factory3"] == "CHEAP", "changing it costs money and works");
+    for (int i = 0; i < 10; i++) { now = now.AddDays(1); api.GetTimeline(league.Id, team.Id).Wait(); }
+    Check(Mine(api).Specialties["Factory3"] == "FAST" && Mine(api).Works == null && Mine(api).Facilities["Factory"] == 3, "and it is there when the works end, at the same level");
+    // A league from before: Offices 2 + Hospitality 4, works in the medical centre.
+    var old = Mine(api);
+    old.Facilities["Offices"] = 2; old.Facilities["Hospitality"] = 4; old.Facilities["Scouting"] = 1;
+    old.Works = new FacilityWorks { Facility = "Medical", TargetLevel = 2, DaysLeft = 4 };
+    cash = old.Finances.Balance;
+    api.GetDevelopment(league.Id, team.Id).Wait(); // (saves)
+    var again = Mine(new LocalGameApi(store) { Clock = () => now });
+    Check(again.Facilities["Offices"] == 4 && !again.Facilities.ContainsKey("Hospitality") && !again.Facilities.ContainsKey("Scouting") && again.Works == null && again.Finances.Balance == cash + 7_900_000 * 2,
+        $"old leagues: the merged buildings keep the best level and the rest is paid back (+{(again.Finances.Balance - cash) / 1e6:0.0} M)");
+}
+
 // The team's academy: signing, training, what can be done with a cadet and how he leaves.
 void AcademyChecks()
 {
@@ -2313,10 +2351,9 @@ void CarDevelopmentChecks()
         { ("a", CarDevelopment.CarStats(engine), 1), ("b", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 1), ("c", CarDevelopment.CarStats(Array.Empty<CarDevelopment.FittedPart>()), 3) }, spa, reg);
     Check(grid["a"] > 1 && grid["b"] < 1 && Math.Abs(grid["c"] - grid["b"]) < 1e-12, "pace is relative to the grid's average car; the simulator gives XP, not pace");
     var regEra = Eras.Get(null);
-    Check(Enum.GetValues<Facility>().Length == 12 && Enum.GetValues<Facility>().All(f => Eras.Effect(f, 1, regEra).Length > 0)
-        && Eras.SponsorFactor(5, regEra) > 1.19 && Eras.EventFactor(3, regEra) > 1.39 && Eras.ScoutingReveal(1) == 0 && Eras.ScoutingReveal(3) == 1 && Eras.ScoutingReveal(5) == 2
-        && Eras.MedicalNoise(5, regEra) < 1 && Eras.TyreWearFactor(5, regEra) < 1 && Eras.TestTrackReliability(5, regEra) > 0.05 && Academy.Slots(5) > Academy.Slots(1),
-        "12 facilities, each with its effect (offices, hospitality, scouting, medical, data, test track, academy…)");
+    Check(Enum.GetValues<Facility>().Length == 9 && Enum.GetValues<Facility>().All(f => Eras.Effect(f, 1, regEra).Length > 0 && Specialties.Tiers.All(t => Specialties.For(f, t).Count() == 2))
+        && Eras.SponsorFactor(5, regEra) > 1.25 && Eras.EventFactor(3, regEra) > 1.45 && Eras.LapNoise(5, regEra) < 1 && Eras.TyreWearFactor(5, regEra) < 1 && Eras.TestTrackReliability(5, regEra) > 0.05
+        && Eras.UpgradeCost(1, 1) > Eras.UpgradeCost(1) && Eras.UpgradeCost(1, 11) < Eras.UpgradeCost(1), "nine buildings, two specialties at levels 3 and 5, and works cheaper for those who finish last");
     Teams.Traits = new Dictionary<string, CarTraits> { ["ferrari-1"] = new(1, 0.5) };
     var wearRace = new RaceEngine(new RaceSimulationConfig(20260101, "silverstone-circuit", 8, "ferrari"), TrackLibrary.Get("silverstone-circuit"));
     wearRace.Start();

@@ -437,7 +437,8 @@ public partial class RaceController : Node3D
         _hud.SetTimeOfDay(track.TimeOfDay == TimeOfDay.Twilight ? TimeOfDay.Evening : track.TimeOfDay);
         // The weather radar sees as far as the team's data centre (a quick race: a mid-level one).
         var myCar = Menu.GameSession.Cars?.FirstOrDefault(c => c.TeamId == PlayerTeamId);
-        _hud.RadarLevel = myCar != null && myCar.Facilities.TryGetValue(nameof(DemoRacing.Domain.Facility.DataCentre), out var dc) ? dc : 3;
+        _hud.RadarLevel = myCar != null && myCar.Facilities.TryGetValue(nameof(DemoRacing.Domain.Facility.DataCentre), out var dc)
+            ? Mathf.Min(5, dc + (DemoRacing.Domain.Specialties.Has(myCar.Specialties, DemoRacing.Domain.Facility.DataCentre, "RAIN") ? 2 : 0)) : 3;
         _nightShown = false;
         _hud.SetClimate(Climate);
 

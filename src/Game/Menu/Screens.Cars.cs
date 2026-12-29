@@ -93,36 +93,128 @@ public partial class LeagueScreen
         var f = _hqSelected;
         int level = _dev.Facilities.GetValueOrDefault(f.ToString(), 1);
         var era = CurrentEra;
-        _hqPanel.AddChild(Ui.Caption($"Sede · caja {Ui.Money(_dev.Cash)}", 16));
-        _hqPanel.AddChild(Ui.Title(Eras.Name(f), 36));
-        var stars = Ui.HBox(4, _hqPanel);
+        var top = Ui.HBox(10, _hqPanel);
+        var name = Ui.Expand(Ui.Title(Eras.Name(f), Eras.Name(f).Length > 12 ? 25 : 34));
+        name.ClipText = true;
+        top.AddChild(name);
         var full = GD.Load<Texture2D>("res://assets/ui/icons/star_full.png");
         var empty = GD.Load<Texture2D>("res://assets/ui/icons/star_empty.png");
         for (int i = 1; i <= Eras.MaxLevel; i++)
-            stars.AddChild(new TextureRect { Texture = i <= level ? full : empty, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(34, 34) });
-        stars.AddChild(Ui.Label($"  Nivel {level} de {Eras.MaxLevel}", 20, Ui.TextSecondary, Ui.Bold));
-        _hqPanel.AddChild(Ui.Paragraph($"{char.ToUpper(Eras.What(f)[0])}{Eras.What(f)[1..]}.", 19, Ui.Text));
-        _hqPanel.AddChild(Ui.Label($"Ahora: {Eras.Effect(f, level, era)}", 19, Ui.Success, Ui.Bold));
-        if (level < Eras.MaxLevel) _hqPanel.AddChild(Ui.Label($"Nivel {level + 1}: {Eras.Effect(f, level + 1, era)}", 18, Ui.TextSecondary));
-        double impact = era.Impact(f);
-        if (Math.Abs(impact - 1) > 0.01) _hqPanel.AddChild(Ui.Label($"{era.Name}: vale ×{impact:0.##}", 18, impact > 1 ? Ui.Success : Ui.Warning, Ui.Bold));
-        _hqPanel.AddChild(Ui.Label($"Mantenimiento: {Ui.Money(Eras.Upkeep(level))} por carrera", 17, Ui.TextMuted));
-        _hqPanel.AddChild(Ui.Spacer(false));
+            top.AddChild(new TextureRect { Texture = i <= level ? full : empty, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(28, 28) });
+
+        // What is long goes in a list that scrolls; the button stays in sight.
+        var info = Ui.VBox(8);
+        var scroll = Ui.Scroll(info);
+        scroll.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _hqPanel.AddChild(scroll);
+        info.AddChild(Ui.Paragraph($"{char.ToUpper(Eras.What(f)[0])}{Eras.What(f)[1..]}.", 18, Ui.TextSecondary));
+        info.AddChild(Ui.Paragraph($"Ahora: {Eras.Effect(f, level, era)}", 19, Ui.Success));
+        if (level < Eras.MaxLevel) info.AddChild(Ui.Paragraph($"Nivel {level + 1}: {Eras.Effect(f, level + 1, era)}", 19, Ui.Text));
+        if (Payback(f, level, era, mine) is { } pays) info.AddChild(Ui.Paragraph(pays, 18, Ui.Warning));
+
+        // Against the others, and what the rules make of it.
+        var rivals = _leagueTeams.Where(t => t.Id != mine.Id).Select(t => t.Facilities.GetValueOrDefault(f.ToString(), 1)).DefaultIfEmpty(1).ToList();
+        double average = rivals.Average();
+        info.AddChild(Ui.Label($"Rivales: nivel {average:0.0} de media, el mejor {rivals.Max()}", 17, level > average + 0.5 ? Ui.Success : level < average - 0.5 ? Ui.Danger : Ui.TextSecondary));
+        string Worth(double impact) => impact > 1.01 ? $"vale más (×{impact:0.##})" : impact < 0.99 ? $"vale menos (×{impact:0.##})" : "vale lo normal";
+        info.AddChild(Ui.Paragraph($"{era.Name}: {Worth(era.Impact(f))}." + (_dev.NextEraId is { } next ? $" La próxima, {Eras.Get(next).Name}: {Worth(Eras.Get(next).Impact(f))}." : ""), 17, era.Impact(f) > 1.01 ? Ui.Success : era.Impact(f) < 0.99 ? Ui.Warning : Ui.TextSecondary));
+        info.AddChild(Ui.Label($"Mantenimiento: {Ui.Money(Eras.Upkeep(level))} por carrera{(level < Eras.MaxLevel ? $" ({Ui.Money(Eras.Upkeep(level + 1))} en el nivel {level + 1})" : "")}", 16, Ui.TextMuted));
+        if (f == Facility.DataCentre && Specialties.Has(_dev.Specialties, f, "RIVALS"))
+            info.AddChild(Ui.Button("VER LOS COCHES RIVALES ›", () => ShowRivalCars(mine), Ui.Variant.Secondary, 0, 60));
+        foreach (int tier in Specialties.Tiers) info.AddChild(SpecialtyCard(mine, f, tier, level));
+
         if (_dev.Works is { } works)
         {
             bool here = works.Facility == f.ToString();
-            _hqPanel.AddChild(Ui.Paragraph(here ? $"En obras: nivel {works.TargetLevel} en {works.DaysLeft} día{(works.DaysLeft > 1 ? "s" : "")}."
-                : $"Hay obras en {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({works.DaysLeft} días): solo una a la vez.", 18, Ui.Warning));
+            string days = $"{works.DaysLeft} día{(works.DaysLeft > 1 ? "s" : "")}";
+            _hqPanel.AddChild(Ui.Paragraph(!here ? $"Hay obras en {Eras.Name(Enum.Parse<Facility>(works.Facility)).ToLowerInvariant()} ({days}): solo una a la vez."
+                : works.Specialty != null ? $"Cambiando de especialidad: {days}." : $"En obras: nivel {works.TargetLevel} en {days}.", 17, Ui.Warning));
         }
         if (level >= Eras.MaxLevel) _hqPanel.AddChild(Ui.Label("NIVEL MÁXIMO", 22, Ui.Success, Ui.Black));
         else
         {
-            long cost = Eras.UpgradeCost(level);
-            var b = Ui.Button($"AMPLIAR · {Ui.Money(cost)} · {Eras.UpgradeDays(level)} días", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Primary, 0, 80);
+            long cost = Eras.UpgradeCost(level, _dev.LastPlace);
+            var b = Ui.Button($"AMPLIAR · {Ui.Money(cost)} · {Eras.UpgradeDays(level)} días", () => DevAction(Menu.Api.UpgradeFacility(_leagueId, mine.Id, f.ToString()), $"Obras en {Eras.Name(f).ToLowerInvariant()}"), Ui.Variant.Primary, 0, 76);
             b.Disabled = _dev.Works != null || _dev.Cash < cost;
             _hqPanel.AddChild(b);
-            if (_dev.Cash < cost) _hqPanel.AddChild(Ui.Label("No hay caja suficiente.", 16, Ui.Danger));
+            double off = 1 - Eras.PlaceFactor(_dev.LastPlace);
+            string why = _dev.Cash < cost ? "No hay caja suficiente." : off > 0.001 ? $"Un {off * 100:0} % menos por acabar {_dev.LastPlace}.º la temporada pasada." : off < -0.001 ? $"Un {-off * 100:0} % más por acabar {_dev.LastPlace}.º la temporada pasada." : "";
+            if (why != "") _hqPanel.AddChild(Ui.Label(why, 15, _dev.Cash < cost ? Ui.Danger : Ui.TextMuted));
         }
+    }
+
+    /// <summary>For what brings or saves money: when the next level will have paid for itself.</summary>
+    private string? Payback(Facility f, int level, Era era, LeagueTeamResponse mine)
+    {
+        if (level >= Eras.MaxLevel || _dev == null) return null;
+        long cost = Eras.UpgradeCost(level, _dev.LastPlace), upkeep = Eras.Upkeep(level + 1) - Eras.Upkeep(level);
+        if (f == Facility.Offices)
+        {
+            // With nobody signed yet, what a mid-grid team usually gets.
+            double more = (_dev.SponsorsPerRace > 0 ? _dev.SponsorsPerRace : 4_500_000) * (Eras.SponsorFactor(level + 1, era) / Eras.SponsorFactor(level, era) - 1)
+                + LeagueCalendar.SponsorEventFee * (Eras.EventFactor(level + 1, era) - Eras.EventFactor(level, era)) - upkeep;
+            return more <= 0 ? "Con lo que pagan tus patrocinadores ahora, no compensa: firma mejores contratos antes."
+                : $"Deja unos {Ui.Money((long)(more / 10_000) * 10_000)} más por carrera con contratos nuevos: se paga en unas {Math.Ceiling(cost / more):0} carreras.";
+        }
+        if (f == Facility.Factory)
+        {
+            long now = CarDevelopment.Cost(DesignApproach.Balanced, 2, era, level), then = CarDevelopment.Cost(DesignApproach.Balanced, 2, era, level + 1);
+            return now > then ? $"Ahorra unos {Ui.Money(now - then)} en cada diseño equilibrado para los dos coches." : null;
+        }
+        return null;
+    }
+
+    /// <summary>The specialty of a building at level 3 or 5: chosen (and how to change it), to choose, or what will come.</summary>
+    private Control SpecialtyCard(LeagueTeamResponse mine, Facility f, int tier, int level)
+    {
+        var chosen = Specialties.Chosen(_dev!.Specialties, f, tier);
+        bool open = level >= tier;
+        var card = Ui.Card(new Color(1, 1, 1, 0.04f), open && chosen == null ? Ui.Secondary : Ui.Border, 14, 10);
+        var v = Ui.VBox(6, card);
+        v.AddChild(Ui.Label(!open ? $"ESPECIALIDAD DEL NIVEL {tier}" : chosen == null ? $"ELIGE ESPECIALIDAD (NIVEL {tier})" : $"ESPECIALIDAD (NIVEL {tier})", 14, open && chosen == null ? Ui.Secondary : Ui.TextMuted, Ui.Bold));
+        foreach (var s in Specialties.For(f, tier))
+        {
+            bool on = chosen?.Id == s.Id;
+            var h = Ui.HBox(10, v);
+            var t = Ui.Expand(Ui.VBox(0));
+            h.AddChild(t);
+            t.AddChild(Ui.Label(s.Name + (on ? " ✓" : ""), 19, on ? Ui.Success : open ? Ui.Text : Ui.TextSecondary, Ui.Bold));
+            t.AddChild(Ui.Paragraph($"{char.ToUpper(s.What[0])}{s.What[1..]}.", 16, Ui.TextMuted));
+            if (!open || on) continue;
+            Button b;
+            if (chosen == null) b = Ui.Button("ELEGIR", () => DevAction(Menu.Api.ChooseSpecialty(_leagueId, mine.Id, f.ToString(), new SpecialtyRequest { Tier = tier, Id = s.Id }), $"{Eras.Name(f)}: {s.Name}"), Ui.Variant.Primary, 130, 56);
+            else
+            {
+                long cost = Specialties.ChangeCost(tier);
+                b = Ui.Button("CAMBIAR", () => Confirm(s.Name, $"Cambiar la especialidad cuesta {Ui.Money(cost)} y {Specialties.ChangeDays} días de obras. Hasta que terminen sigue la de ahora.", $"CAMBIAR · {Ui.Money(cost)}",
+                    () => DevAction(Menu.Api.ChooseSpecialty(_leagueId, mine.Id, f.ToString(), new SpecialtyRequest { Tier = tier, Id = s.Id }), "Obras en marcha")), Ui.Variant.Ghost, 130, 56);
+                b.Disabled = _dev.Works != null || _dev.Cash < cost;
+            }
+            b.AddThemeFontSizeOverride("font_size", 17);
+            b.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            h.AddChild(b);
+        }
+        return card;
+    }
+
+    /// <summary>The data centre's «Espionaje legal»: every team's car, stat by stat, against mine.</summary>
+    private void ShowRivalCars(LeagueTeamResponse mine)
+    {
+        var teams = _cars.GroupBy(c => c.TeamId).Select(g => (Id: g.Key, Stats: CarDevelopment.Stats.Select(s => g.Average(c => c.Stats.GetValueOrDefault(s.ToString()))).ToArray())).OrderByDescending(t => t.Stats.Sum()).ToList();
+        var me = teams.FirstOrDefault(t => t.Id == mine.TeamId).Stats;
+        var v = Ui.VBox(6);
+        HBoxContainer Row(string name, IEnumerable<(string Text, Color Color)> cells, Color tone, int size)
+        {
+            var h = Ui.HBox(8, v);
+            h.AddChild(Ui.Expand(Ui.Label(name, size, tone, Ui.Bold)));
+            foreach (var (text, color) in cells) h.AddChild(Cell(text, 150, size, color, Ui.Bold, HorizontalAlignment.Center));
+            return h;
+        }
+        Row("EQUIPO", CarDevelopment.Stats.Select(s => (CarDevelopment.Name(s).ToUpperInvariant(), Ui.TextMuted)), Ui.TextMuted, 14);
+        foreach (var t in teams)
+            Row(Team(t.Id)?.Name ?? t.Id, t.Stats.Select((x, i) => (x.ToString("0.0"), me == null || t.Id == mine.TeamId ? Ui.Text : x > me[i] + 0.5 ? Ui.Danger : x < me[i] - 0.5 ? Ui.Success : Ui.TextSecondary)), t.Id == mine.TeamId ? Ui.Warning : Ui.Text, 20);
+        v.AddChild(Ui.Label("En rojo, donde te superan; en verde, donde vas por delante.", 16, Ui.TextMuted));
+        Menu.OpenDialog(v, 1300, "Los coches rivales");
     }
 
     /// <summary>One part: name, performance, reliability, wear, and what you can do with it.</summary>
@@ -301,6 +393,10 @@ public partial class LeagueScreen
         if (!tunnel || _designTunnel > bank) _designTunnel = tunnel ? Math.Min(_designTunnel, bank / CarDevelopment.TunnelStep * CarDevelopment.TunnelStep) : 0;
         var forecast = CarDevelopment.WithTunnel(CarDevelopment.Forecast(_designType, _designApproach, team, _designFocus, _designLead, CurrentEra, facilityLevel),
             _designTunnel, _dev.Facilities.GetValueOrDefault(nameof(Facility.WindTunnel), 1));
+        // What the base specialises in; whether another team has a better one of these.
+        int bestMine = _dev.Parts.Where(p => p.Type == _designType.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
+        forecast = Specialties.Apply(forecast, dept, _dev.Specialties,
+            _cars.Any(c => c.TeamId != mine.TeamId && c.Parts.Any(p => p.Type == _designType.ToString() && p.Performance > bestMine)));
 
         var row = Ui.HBox(16, _body);
         var left = Ui.Expand(Ui.VBox(12));
@@ -387,7 +483,7 @@ public partial class LeagueScreen
         var approaches = Ui.HBox(8, sv);
         foreach (var a in Enum.GetValues<DesignApproach>())
         {
-            var chip = Ui.Chip($"{CarDevelopment.Name(a).ToUpperInvariant()} · {CarDevelopment.Spec(a).Days} D", a == _designApproach, () => { _designApproach = a; Build(); });
+            var chip = Ui.Chip($"{CarDevelopment.Name(a).ToUpperInvariant()} · {Specialties.Days(CarDevelopment.Spec(a).Days, dept, _dev.Specialties)} D", a == _designApproach, () => { _designApproach = a; Build(); });
             chip.CustomMinimumSize = new Vector2(0, 54);
             approaches.AddChild(Ui.Expand(chip));
         }
@@ -458,12 +554,13 @@ public partial class LeagueScreen
                 h.AddChild(Ui.Expand(Ui.Label(fits ? $"{now:0.0} → {after:0.0} ▲" : $"{now:0.0}", 19, fits && after > now ? Ui.Success : Ui.Text, Ui.Bold, HorizontalAlignment.Center)));
             }
         }
-        long cost = CarDevelopment.Cost(_designApproach, _designUnits, CurrentEra, _dev.Facilities.GetValueOrDefault(nameof(Facility.Factory), 1));
+        long cost = CarDevelopment.Cost(_designApproach, _designUnits, CurrentEra, _dev.Facilities.GetValueOrDefault(nameof(Facility.Factory), 1),
+            Specialties.CostFactor(dept, _dev.Specialties));
         bool overCap = _dev.BudgetCap > 0 && _dev.SeasonSpent + cost > _dev.BudgetCap;
         var foot = Ui.HBox(12, sv);
         var fv = Ui.Expand(Ui.VBox(0));
         foot.AddChild(fv);
-        fv.AddChild(Ui.Label($"{CarDevelopment.Spec(_designApproach).Days} días de fabricación", 17, Ui.TextSecondary));
+        fv.AddChild(Ui.Label($"{Specialties.Days(CarDevelopment.Spec(_designApproach).Days, dept, _dev.Specialties)} días de fabricación", 17, Ui.TextSecondary));
         fv.AddChild(Ui.Label(Ui.Money(cost), 28, _dev.Funds >= cost && !overCap ? Ui.Text : Ui.Danger, Ui.Black));
         var go = Ui.Button("CONSTRUIR PIEZA  ›", () =>
         {
@@ -501,7 +598,7 @@ public partial class LeagueScreen
             info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             h.AddChild(info);
             info.AddChild(Ui.Label(name, 20, Ui.Text, Ui.Bold));
-            info.AddChild(Ui.Label($"Invertido {Ui.Money(done)} → piezas iniciales +{Eras.PrepPoints(done, next, dept)}" + (Math.Abs(next.Gain(dept) - 1) > 0.01 ? $" (la nueva era: ×{next.Gain(dept):0.##})" : ""), 17, Ui.TextSecondary));
+            info.AddChild(Ui.Label($"Invertido {Ui.Money(done)} → piezas iniciales +{Eras.PrepPoints((long)(done * (Specialties.Has(_dev.Specialties, Facility.TestTrack, "FUTURE") ? 1.3 : 1)), next, dept)}" + (Math.Abs(next.Gain(dept) - 1) > 0.01 ? $" (la nueva era: ×{next.Gain(dept):0.##})" : ""), 17, Ui.TextSecondary));
             foreach (long amount in new[] { 2_000_000L, 5_000_000L })
             {
                 var b = Ui.Button($"+{Ui.Money(amount)}", () => DevAction(Menu.Api.InvestPrep(_leagueId, mine.Id, new PrepRequest { Department = dept, Amount = amount }), $"Inversión en {name.Split(' ')[0].ToLowerInvariant()} para la nueva era"), Ui.Variant.Secondary, 150, 54);

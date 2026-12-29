@@ -386,6 +386,8 @@ app.MapPost(Dev + "/parts/{partId}/repair", (HttpContext ctx, string id, string 
     AsTeam(ctx, id, teamId, async _ => Reply(await api.RepairPart(id, teamId, partId))));
 app.MapPost(Dev + "/facilities/{facility}/upgrade", (HttpContext ctx, string id, string teamId, string facility) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.UpgradeFacility(id, teamId, facility))));
+app.MapPost(Dev + "/facilities/{facility}/specialty", (HttpContext ctx, string id, string teamId, string facility) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.ChooseSpecialty(id, teamId, facility, await Body<SpecialtyRequest>(ctx)))));
 app.MapPost(Dev + "/prep", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.InvestPrep(id, teamId, await Body<PrepRequest>(ctx)))));
 

@@ -40,7 +40,12 @@ public static class LeagueRaceSetup
     /// <summary>Each car's medical noise and tyre wear from its team's facilities (null = none).</summary>
     public static Dictionary<string, CarTraits>? Traits(IReadOnlyList<LeagueCarResponse>? cars, Era era) =>
         cars is not { Count: > 0 } ? null
-            : cars.ToDictionary(c => c.CarId, c => new CarTraits(Eras.MedicalNoise(Level(c, Facility.Medical), era), Eras.TyreWearFactor(Level(c, Facility.DataCentre), era)));
+            : cars.ToDictionary(c => c.CarId, c => TraitsOf(Level(c, Facility.Simulator), Level(c, Facility.DataCentre), c.Specialties, era));
+
+    /// <summary>What a base does for its cars in the race: steadier laps and tyres that last longer.</summary>
+    public static CarTraits TraitsOf(int driversCentre, int dataCentre, IReadOnlyDictionary<string, string> specialties, Era era) => new(
+        Eras.LapNoise(driversCentre, era) * (Specialties.Has(specialties, Facility.Simulator, "CALM") ? 0.8 : 1),
+        Eras.TyreWearFactor(dataCentre, era) * (Specialties.Has(specialties, Facility.DataCentre, "TYRES") ? 0.94 : 1));
 
     /// <summary>A car's split of dry sets for the weekend: its team's choice, or the computer's for its team.</summary>
     public static (int Soft, int Medium, int Hard) TyreSplit(LeagueCarResponse car, double tyreEnergy) =>

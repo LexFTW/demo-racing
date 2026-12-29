@@ -171,7 +171,7 @@ public sealed partial class LocalGameApi
             var d = _s.Drivers.FirstOrDefault(x => x.LeagueId == league.Id && x.DriverId == e.DriverId);
             if (d == null) continue;
             EnsureProgression(d);
-            int earned = DriverProgression.Earned(DriverProgression.RaceXp(e.Position, e.Retired, classification.Count), d.XpRate, Eras.SimulatorXp(Level(team, Facility.Simulator), era));
+            int earned = DriverProgression.Earned(DriverProgression.RaceXp(e.Position, e.Retired, classification.Count), d.XpRate, Eras.SimulatorXp(Level(team, Facility.Simulator), era) * (Has(team, Facility.Simulator, "XP") ? 1.3 : 1));
             d.LastXp = earned;
             d.Xp += earned;
             d.ImprovementPoints += d.Xp / DriverProgression.XpPerPoint;
@@ -259,9 +259,7 @@ public sealed partial class LocalGameApi
     /// <summary>The auction as one team sees it: what this round reveals, plus that team's own bid.</summary>
     private DriverAuctionResponse View(Auction a, string? leagueTeamId)
     {
-        // The team's scouts see one or two rounds ahead.
-        int scouting = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId) is { } scout ? Eras.ScoutingReveal(Level(scout, Facility.Scouting)) : 0;
-        int round = Math.Min(Extra(a.LeagueId).AuctionRound + scouting, 4);
+        int round = Math.Min(Extra(a.LeagueId).AuctionRound, 4);
         var d = _s.Drivers.First(x => x.LeagueId == a.LeagueId && x.DriverId == a.DriverId);
         bool closed = a.Status == "CLOSED";
         int phase = closed ? 4 : round;
@@ -435,7 +433,7 @@ public sealed partial class LocalGameApi
         {
             int seats = 2 - team.DriverIds.Count;
             if (seats <= 0) continue;
-            int sees = Math.Min(4, round + Eras.ScoutingReveal(Level(team, Facility.Scouting)));
+            int sees = Math.Min(4, round);
             // Each AI team chases the drivers that look best to it, a few per round.
             var targets = open
                 .Select(a => (a, d: _s.Drivers.First(x => x.LeagueId == league.Id && x.DriverId == a.DriverId)))

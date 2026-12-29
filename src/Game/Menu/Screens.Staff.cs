@@ -39,12 +39,12 @@ public partial class LeagueScreen
     };
 
     /// <summary>A chief's specialties, short ("Aero + Chasis"); null for other roles.</summary>
-    private string? Specialties(LeagueStaffMarketItemResponse s) =>
+    private string? StaffSpecialties(LeagueStaffMarketItemResponse s) =>
         s.Role == StaffRole.DepartmentChief && Catalog(s)?.Specialties is { Count: > 0 } sp ? string.Join(" + ", sp.Select(d => SpecialtyShort.GetValueOrDefault(d, d))) : null;
 
     /// <summary>The line under a member's name: role (for chiefs, their specialties) · country · age.</summary>
     private string StaffSubtitle(LeagueStaffMarketItemResponse s) =>
-        $"{(Specialties(s) is { } sp ? "Jefe · " + sp : RoleLabels[s.Role])} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años";
+        $"{(StaffSpecialties(s) is { } sp ? "Jefe · " + sp : RoleLabels[s.Role])} · {Catalog(s)?.Country.Code ?? "—"} · {StaffAge(s)} años";
 
     private static readonly (string Title, string Short, string Description, string Role)[] Departments =
     {
@@ -191,7 +191,7 @@ public partial class LeagueScreen
     {
         var v = Ui.VBox(12);
         v.AddChild(Ui.Label($"{RoleLabels[m.Role]} · {AssignmentLabel(m)}", 18, Ui.TextMuted));
-        if (Specialties(m) is { } sp)
+        if (StaffSpecialties(m) is { } sp)
         {
             v.AddChild(Ui.Label($"Especialidad: {sp}", 19, Ui.Secondary, Ui.Bold));
             v.AddChild(Ui.Paragraph($"En su especialidad rinde más (+{LocalGameApi.SpecialtyBonus} en diseño, innovación y fiabilidad); en otro departamento, menos (−{LocalGameApi.OffSpecialtyPenalty} en diseño e innovación).", 15, Ui.TextMuted));
@@ -806,7 +806,7 @@ public partial class LeagueScreen
                 seas.AddChild(Ui.Expand(Ui.Chip(y == 1 ? "1 TEMPORADA" : $"{y} TEMPORADAS", seasons == y, () => { seasons = yy; Render(); })));
             }
             // A chief: where he works best (his specialty), and a warning when the chosen post isn't one.
-            right.AddChild(Ui.Caption(Specialties(item) is { } spec ? $"Puesto · su especialidad: {spec}" : "Puesto", 16));
+            right.AddChild(Ui.Caption(StaffSpecialties(item) is { } spec ? $"Puesto · su especialidad: {spec}" : "Puesto", 16));
             var slots = Ui.HBox(10, right);
             var options = item.Role == StaffRole.DepartmentChief
                 ? Department.All.Select(StaffAssignment.ForDepartment).ToList()

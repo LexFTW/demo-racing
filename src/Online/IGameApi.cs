@@ -89,6 +89,7 @@ public interface IGameApi
     Task<ApiResult<DevelopmentResponse>> StartDesign(string leagueId, string leagueTeamId, DesignRequest req); // POST .../development/designs
     Task<ApiResult<DevelopmentResponse>> FitPart(string leagueId, string leagueTeamId, string partId, int slot); // POST .../development/parts/{partId}/fit
     Task<ApiResult<DevelopmentResponse>> RepairPart(string leagueId, string leagueTeamId, string partId);       // POST .../development/parts/{partId}/repair
+    Task<ApiResult<DevelopmentResponse>> ChooseSpecialty(string leagueId, string leagueTeamId, string facility, SpecialtyRequest req); // POST .../development/facilities/{facility}/specialty
     Task<ApiResult<DevelopmentResponse>> UpgradeFacility(string leagueId, string leagueTeamId, string facility);  // POST .../development/facilities/{facility}/upgrade
     Task<ApiResult<DevelopmentResponse>> InvestPrep(string leagueId, string leagueTeamId, PrepRequest req);    // POST .../development/prep
 

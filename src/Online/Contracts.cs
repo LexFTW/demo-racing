@@ -203,6 +203,10 @@ public sealed class LeagueTeamResponse
     public string? AssignedPlayerId { get; set; }
     /// <summary>Facility → level (1..5); missing = 1.</summary>
     public Dictionary<string, int> Facilities { get; set; } = new();
+    /// <summary>What each building specialises in: "Factory3" → id (<see cref="DemoRacing.Domain.Specialties"/>).</summary>
+    public Dictionary<string, string> Specialties { get; set; } = new();
+    /// <summary>Where it finished last season in the constructors' (0 = none yet): sets what works cost.</summary>
+    public int LastPlace { get; set; }
     /// <summary>The academy's candidates of <see cref="AcademySeason"/> (driver keys).</summary>
     public List<string> AcademyCandidates { get; set; } = new();
     public int AcademySeason { get; set; }
@@ -272,6 +276,9 @@ public sealed class SetLiveryRequest
 
 public sealed class FacilityWorks
 {
+    /// <summary>Changing a specialty instead of going up a level: the tier (3 or 5) and the new one.</summary>
+    public int Tier { get; set; }
+    public string? Specialty { get; set; }
     public string Facility { get; set; } = "";
     public int TargetLevel { get; set; }
     public int DaysLeft { get; set; }
@@ -1061,8 +1068,9 @@ public sealed class LeagueCarResponse
     public string TeamId { get; set; } = "";
     public int Slot { get; set; }
     public int SimulatorLevel { get; set; } = 1;
-    /// <summary>The team's facility levels (the race applies the academy, medical centre and data centre).</summary>
+    /// <summary>The team's facility levels and specialties (the race applies the drivers' centre and the data centre).</summary>
     public Dictionary<string, int> Facilities { get; set; } = new();
+    public Dictionary<string, string> Specialties { get; set; } = new();
     /// <summary>Race car id, "{team}-{slot}".</summary>
     public string CarId { get; set; } = "";
     /// <summary>CarStat name → points.</summary>
@@ -1093,6 +1101,10 @@ public sealed class DevelopmentResponse
     /// <summary>The department chiefs, who design the parts.</summary>
     public List<DesignerResponse> Designers { get; set; } = new();
     public Dictionary<string, int> Facilities { get; set; } = new();
+    public Dictionary<string, string> Specialties { get; set; } = new();
+    public int LastPlace { get; set; }
+    /// <summary>What the sponsors pay a race now (contracts and half their bonuses), to work out what the commercial centre gives.</summary>
+    public long SponsorsPerRace { get; set; }
     public FacilityWorks? Works { get; set; }
     public long SeasonSpent { get; set; }
     /// <summary>The era's budget cap (0 = none).</summary>
@@ -1136,6 +1148,12 @@ public sealed class DesignerResponse
 public sealed class FitPartRequest
 {
     public int Slot { get; set; } = 1;
+}
+
+public sealed class SpecialtyRequest
+{
+    public int Tier { get; set; }
+    public string Id { get; set; } = "";
 }
 
 // ---------- Eras and facilities ----------

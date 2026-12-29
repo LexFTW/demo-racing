@@ -15,12 +15,12 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class HqCampus : Control
 {
-    /// <summary>Plots: 4 columns × 3 rows (back to front).</summary>
+    /// <summary>Plots: 3 columns × 3 rows (back to front).</summary>
     public static readonly Facility[,] Layout =
     {
-        { Facility.WindTunnel, Facility.Simulator, Facility.DataCentre, Facility.EngineCentre },
-        { Facility.Factory, Facility.YouthAcademy, Facility.ChassisWorkshop, Facility.Scouting },
-        { Facility.TestTrack, Facility.Offices, Facility.Hospitality, Facility.Medical },
+        { Facility.WindTunnel, Facility.DataCentre, Facility.EngineCentre },
+        { Facility.Factory, Facility.YouthAcademy, Facility.ChassisWorkshop },
+        { Facility.TestTrack, Facility.Offices, Facility.Simulator },
     };
     private const float ColStep = 38, RowStep = 34, PlotW = 34, PlotD = 28;
 
@@ -33,11 +33,8 @@ public partial class HqCampus : Control
         Facility.Factory => "hq_factory",
         Facility.Offices => "hq_offices",
         Facility.YouthAcademy => "hq_academy",
-        Facility.Scouting => "hq_scouting",
-        Facility.Medical => "hq_medical",
         Facility.DataCentre => "hq_datacentre",
-        Facility.TestTrack => "hq_testtrack",
-        _ => "hq_hospitality",
+        _ => "hq_testtrack",
     };
 
     public event Action<Facility>? Selected;
@@ -48,8 +45,8 @@ public partial class HqCampus : Control
     private readonly List<(Vector3 Anchor, Control Label)> _labels = new();
     private readonly Dictionary<Facility, Vector3> _plots = new();
     private readonly MeshInstance3D _highlight;
-    private Vector3 _target = new(22, 0, 8);
-    private float _distance = 150, _yaw = 0.5f;
+    private Vector3 _target = new(21, 0, -3);
+    private float _distance = 158, _yaw = 0.5f;
     private const float Pitch = 0.92f;
 
     public HqCampus(IReadOnlyDictionary<string, int> levels, string? worksFacility, Facility selected, Color teamColor)
@@ -86,7 +83,7 @@ public partial class HqCampus : Control
 
         // Ground: rolling hills outside, a lawn inside the fence; the plots keep their grid, with
         // asphalt lanes between the rows and round the edge, and hedges and trees between the columns.
-        float campusW = ColStep * 4 + 10, campusD = RowStep * 3 + 34;
+        float campusW = ColStep * 3 + 10, campusD = RowStep * 3 + 34;
         float roadZ = campusD / 2 + 10 + 14;
         world.AddChild(new MeshInstance3D { Mesh = Terrain(campusW, campusD, roadZ), MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.95f } });
         Plane(new Vector2(campusW, campusD), new Vector3(0, 0.0f, 10), Mat(new Color(0.37f, 0.56f, 0.25f)));
@@ -101,9 +98,9 @@ public partial class HqCampus : Control
         for (int r = 0; r < 2; r++)
             Plane(new Vector2(campusW - 6, RowStep - PlotD), new Vector3(0, 0.01f, (r - 0.5f) * RowStep), asphalt);
         for (int r = 0; r < 3; r++)
-            for (int c = 0; c < 4; c++)
+            for (int c = 0; c < 3; c++)
             {
-                var p = new Vector3((c - 1.5f) * ColStep, 0, (r - 1) * RowStep);
+                var p = new Vector3((c - 1) * ColStep, 0, (r - 1) * RowStep);
                 _plots[Layout[r, c]] = p;
                 Plane(new Vector2(PlotW, PlotD), p + new Vector3(0, 0.02f, 0), pad);
             }
@@ -115,7 +112,7 @@ public partial class HqCampus : Control
         var flowers = new[] { new Color(0.85f, 0.25f, 0.3f), new Color(0.95f, 0.8f, 0.2f), new Color(0.7f, 0.4f, 0.85f), new Color(0.95f, 0.95f, 0.95f) };
         int fb = 0;
         for (int r = 0; r < 3; r++)
-            foreach (float gx in new[] { -ColStep, 0, ColStep })
+            foreach (float gx in new[] { -ColStep / 2, ColStep / 2 })
             {
                 float z = (r - 1) * RowStep;
                 Box(new Vector3(1.4f, 1.1f, PlotD - 6), new Vector3(gx, 0.55f, z), hedge);
@@ -257,7 +254,7 @@ public partial class HqCampus : Control
         var inner = new List<(Vector3 Pos, float Scale)>();
         float back = 10 - campusD / 2;
         for (int r = 0; r < 3; r++)
-            foreach (float gx in new[] { -ColStep, 0, ColStep })
+            foreach (float gx in new[] { -ColStep / 2, ColStep / 2 })
                 foreach (float dz in new[] { -6.5f, 6.5f })
                     inner.Add((new Vector3(gx, 0, (r - 1) * RowStep + dz), 0.8f));
         for (float x = -campusW / 2 + 5; x < campusW / 2 - 3; x += 9)          // back margin, behind the lane

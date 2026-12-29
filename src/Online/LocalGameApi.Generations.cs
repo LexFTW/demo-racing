@@ -80,7 +80,7 @@ public sealed partial class LocalGameApi
         }
         var news = new Dictionary<string, string>();
         foreach (var d in active.Except(retired))
-            if (AgeAYear(league, d) is { } what) news[d.DriverId] = what;
+            if (AgeAYear(league, d, TeamOfDriver(league.Id, d.DriverId)) is { } what) news[d.DriverId] = what;
 
         var arrived = new List<LeagueDriverResponse>();
         NewAcademyYear(league, news);
@@ -120,7 +120,7 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>A birthday: he grows or fades (<see cref="Generations.YearChange"/>). What to tell his manager, or null.</summary>
-    private static string? AgeAYear(LeagueResponse league, LeagueDriverResponse d)
+    private static string? AgeAYear(LeagueResponse league, LeagueDriverResponse d, LeagueTeamResponse? team)
     {
         d.Age++;
         d.XpRate = DriverProgression.XpRate(d.Age, Roll(d.DriverId + "xp"));
@@ -130,6 +130,8 @@ public sealed partial class LocalGameApi
         {
             int value = d.Stats.GetValueOrDefault(k), potential = d.PotentialStats.GetValueOrDefault(k);
             double change = Generations.YearChange(k, d.Age, value, potential, longevity, d.Salary > 0 || d.AcademyTeamId != null);
+            if (team != null && change < 0 && Has(team, Facility.Simulator, "AGE")) change *= 0.5;
+            if (team != null && change > 0 && d.Age <= 25 && Has(team, Facility.Simulator, "YOUNG")) change *= 1.3;
             // The fraction is a chance of one more point.
             int points = (int)Math.Truncate(change);
             if (Roll($"{league.Id}|{league.SeasonNumber}|{d.DriverId}|{k}|year") < Math.Abs(change - points)) points += Math.Sign(change);

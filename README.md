@@ -1193,7 +1193,7 @@ Todos los equipos empiezan la liga con el mismo coche: seis piezas Mk1 en cada c
 `DriverProgression` (src/Domain): cada Gran Premio da experiencia a los pilotos que corren para un equipo —
 30 XP por correr + 3 por cada puesto por delante del último (un abandono, 20) — multiplicada por la
 **obtención** del piloto (`XpRate`, en %: ~140 % con menos de 23 años, ~115 % hasta 27, ~90 % hasta 31, ~65 %
-hasta 35, ~45 % después, ±12 % personal) y por el **Simulador** del equipo (`Eras.SimulatorXp`, +15 % por nivel).
+hasta 35, ~45 % después, ±12 % personal) y por el **Centro de pilotos** (`Eras.SimulatorXp`, +12 % por nivel).
 Cada 100 XP es un **punto de mejora**; en Equipo › Pilotos › Habilidades cada estadística tiene un botón **+**
 que gasta un punto en +1, hasta su potencial (los jóvenes tienen más margen: `Room`). Lo entrenado se guarda en
 `LeagueDriverResponse.Trained` y cuenta en carrera: `Drivers.UseLineup(lineup, trained)` aplica
@@ -1260,23 +1260,24 @@ Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se 
 - **Tope de gasto**: los diseños, las reparaciones y la transición de una temporada no pueden superar el tope de la era (si la era lo tiene).
 - **Instalaciones** (detalle más abajo, en Sede en 3D): se pagan con la caja, no cuentan para el tope y solo puede haber una obra a la vez.
 - **Sede en 3D** (Sede › Instalaciones, `HqCampus`): el campus del equipo en vista isométrica, como en iGP Manager o Top Eleven.
-  - **El campus:** doce parcelas, cada una con su edificio en el nivel que tiene. Encima, el nombre y las estrellas de nivel. Las parcelas siguen en cuadrícula sobre césped, con calles de asfalto entre filas y setos con árboles y parterres de flores entre columnas. Fuera de la valla hay colinas con bosque y claros (multimesh), un estanque, un aparcamiento con isletas arboladas y la carretera con árboles a los lados. Una grúa marca la instalación en obras.
+  - **El campus:** nueve parcelas, cada una con su edificio en el nivel que tiene. Encima, el nombre y las estrellas de nivel. Las parcelas siguen en cuadrícula sobre césped, con calles de asfalto entre filas y setos con árboles y parterres de flores entre columnas. Fuera de la valla hay colinas con bosque y claros (multimesh), un estanque, un aparcamiento con isletas arboladas y la carretera con árboles a los lados. Una grúa marca la instalación en obras.
   - **Controles:** arrastrar mueve la vista, pellizcar o la rueda acercan, y al tocar un edificio se abre su ficha a la derecha. La ficha muestra el nivel, lo que hace ahora y en el siguiente nivel, cuánto la valora la era, el mantenimiento y el botón **AMPLIAR**.
   - **Los modelos:** salen de `tools/blender/make_hq.py` (bpy) y van en `assets/props/hq/`. Cada glb tiene los objetos L1…L5, uno por nivel, y el edificio crece con más plantas, alas, cristal y equipamiento. También hay árboles y la grúa.
-- **Instalaciones** (12, del nivel 1 al 5, todas empiezan en 1): obras de 7,9 / 13,9 / 20,9 / 28,5 M que tardan una semana por nivel, y 40 K por nivel y carrera de mantenimiento.
+- **Instalaciones** (9, del nivel 1 al 5, todas empiezan en 1): obras de 5 / 9 / 15 / 24 M que tardan 7 / 10 / 14 / 18 días, y un mantenimiento por carrera que crece deprisa (40 K en el nivel 1, 450 K en el 5). El precio depende de cómo quedaste la temporada anterior en constructores (`PlaceFactor`): el campeón paga un 15 % más y el último un 25 % menos.
   - Túnel de viento, centro de motores y taller de chasis: +6 % por nivel en los diseños de su departamento.
-  - Simulador: +15 % de experiencia para los pilotos por nivel (ya no da ritmo directo; ver «Progresión de los pilotos»).
-  - Fábrica: unidades un 8 % más baratas por nivel y, a nivel 3, un tercer diseño a la vez.
-  - **Oficinas:** los patrocinadores de cada carrera pagan un 5 % más por nivel.
-  - **Hospitality:** el acto de patrocinador semanal paga un 20 % más por nivel.
-  - **Academia:** tus juveniles (ver «Academia de pilotos»).
-  - **Ojeadores:** en las subastas ves una ronda por delante a nivel 3 y dos a nivel 5.
-  - **Centro de rendimiento:** vueltas un 6 % más regulares por nivel (menos ruido en el ritmo).
-  - **Centro de datos:** un 2 % menos de desgaste de neumáticos por nivel.
+  - **Fábrica:** los diseños cuestan un 5 % menos por nivel y, a nivel 3, un tercero a la vez.
   - **Pista de pruebas:** las piezas nuevas salen con 1,5 puntos más de fiabilidad por nivel y las montadas se gastan un 5 % menos.
-  - Todo se multiplica por lo que la era valora cada instalación. En carrera, las tres instalaciones que afectan al coche llegan por `LeagueCarResponse.Facilities` y `Teams.Traits`.
-- **IA**: cada equipo tiene su carácter, que decide cuánto arriesga en los diseños, si lleva uno o dos a la vez y cuánto prepara la nueva era. Además amplía la instalación que más valora la era cuando le sobra caja.
-- Endpoints: `GET /leagues/{id}/era`, `POST /leagues/{id}/era/votes`, `POST .../development/facilities/{facility}/upgrade` y `POST .../development/prep`.
+  - **Comercial** (`Offices`; antes Oficinas y Hospitality): ofertas de patrocinio un 7 % mejores por nivel y el acto semanal, un 25 %.
+  - **Centro de pilotos** (`Simulator`; antes Simulador y Centro de rendimiento): +12 % de experiencia y vueltas un 5 % más regulares por nivel.
+  - **Centro de datos** (antes también Ojeadores): un 2 % menos de desgaste de neumáticos por nivel y previsión de lluvia.
+  - **Academia:** tus juveniles (ver «Academia de pilotos»).
+  - Todo (salvo la Academia) se multiplica por lo que la era valora cada instalación. En carrera, lo que afecta al coche llega por `LeagueRaceSetup.TraitsOf`.
+- **Especialidades** (`Specialties`): al llegar al nivel 3 y al 5, cada edificio elige una de dos (36 en total: producir más barato o más rápido, más potencia o más fiabilidad…). La primera elección es gratis y al momento; cambiarla cuesta 3 o 5 M y una semana de obras (`FacilityWorks.Specialty`). Se guardan en `LeagueTeamResponse.Specialties` ("Factory3" → id) y las aplican el servidor y las pantallas con las mismas funciones.
+- **La ficha** dice qué hace el edificio ahora y en el nivel siguiente, en cuántas carreras se paga (Comercial) o cuánto ahorra por diseño (Fábrica), el nivel de los rivales, lo que vale en esta era y en la próxima si ya se ha votado, y sus especialidades.
+- **La junta reparte beneficios** (`Eras.Dividend`): al empezar una temporada se lleva la mitad de la caja que pase de 60 M. Se avisa al abrirse la ventana de contratos.
+- **Ligas de antes** (`EnsureHeadquarters`): los edificios unidos conservan el nivel más alto y se devuelve lo que costó el otro.
+- **IA**: cada equipo tiene su carácter, que decide cuánto arriesga en los diseños, si lleva uno o dos a la vez y cuánto prepara la nueva era. Además amplía la sede cuando le sobra caja, según su propia idea de lo que hace falta y lo que valora la era, y elige sus especialidades.
+- Endpoints: `GET /leagues/{id}/era`, `POST /leagues/{id}/era/votes`, `POST .../development/facilities/{facility}/upgrade`, `POST .../development/facilities/{facility}/specialty` y `POST .../development/prep`.
 
 ## Tests
 

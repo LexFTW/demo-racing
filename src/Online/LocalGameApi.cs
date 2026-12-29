@@ -160,6 +160,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         }
         // Drivers saved before contracts get one (this season or the next) and a role.
         EnsureContracts();
+        EnsureHeadquarters();
         // Staff payrolls were raised: leagues saved with the old (smaller) ones get the new amount.
         foreach (var t in _s.LeagueTeams)
             if (t.Finances.StaffPayroll.Available < StartingFinances(t.TeamId).StaffPayroll.Available)

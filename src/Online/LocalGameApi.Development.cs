@@ -47,8 +47,18 @@ public sealed partial class LocalGameApi
     private long CapLeft(LeagueTeamResponse t) =>
         EraOf(t.LeagueId).BudgetCap is var cap && cap > 0 ? Math.Max(0, cap - t.SeasonSpent) : long.MaxValue;
 
-    private long DesignCost(LeagueTeamResponse t, DesignApproach a, int units) =>
-        CarDevelopment.Cost(a, units, EraOf(t.LeagueId), Level(t, Facility.Factory));
+    private long DesignCost(LeagueTeamResponse t, CarPartType type, DesignApproach a, int units) =>
+        CarDevelopment.Cost(a, units, EraOf(t.LeagueId), Level(t, Facility.Factory), Specialties.CostFactor(CarDevelopment.Department(type), t.Specialties));
+
+    private static bool Has(LeagueTeamResponse t, Facility f, string specialty) => Specialties.Has(t.Specialties, f, specialty);
+
+    /// <summary>Another team of the league has a better part of this type.</summary>
+    private bool Behind(LeagueTeamResponse team, CarPartType type)
+    {
+        int Best(LeagueTeamResponse t) => PartsOf(t.Id).Where(p => p.Type == type.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max();
+        int mine = Best(team);
+        return _s.LeagueTeams.Any(t => t.LeagueId == team.LeagueId && t.Id != team.Id && Best(t) > mine);
+    }
 
     private static CarPartType TypeOf(CarPartResponse p) => Enum.Parse<CarPartType>(p.Type);
 
@@ -107,6 +117,9 @@ public sealed partial class LocalGameApi
             Funds = Funds(team),
             Cash = team.Finances.Balance,
             Facilities = Levels(team),
+            Specialties = new(team.Specialties),
+            LastPlace = team.LastPlace,
+            SponsorsPerRace = ContractsOf(team.Id).Sum(c => c.PerRace + c.Bonus / 2),
             Works = team.Works,
             SeasonSpent = team.SeasonSpent,
             BudgetCap = era.BudgetCap,
@@ -154,6 +167,7 @@ public sealed partial class LocalGameApi
                     LeagueTeamId = team.Id, TeamId = team.TeamId, Slot = slot, CarId = $"{team.TeamId}-{slot}", Parts = parts,
                     SimulatorLevel = Level(team, Facility.Simulator),
                     Facilities = Levels(team),
+                    Specialties = new(team.Specialties),
                     // With the team's concept for the season (points moved between straights and corners).
                     Stats = WithConcept(team, CarDevelopment.CarStats(parts.Select(Fitted))).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                     Sponsors = ContractsOf(team.Id).ToDictionary(c => c.Slot, c => c.SponsorId),
@@ -213,7 +227,7 @@ public sealed partial class LocalGameApi
         int maxProjects = MaxProjectsOf(team);
         if (mine.Count >= maxProjects) return $"La fábrica ya tiene {maxProjects} diseños en marcha";
         if (mine.Any(p => p.Public.Type == type.ToString())) return $"Ya hay un diseño de {CarDevelopment.Name(type).ToLowerInvariant()} en marcha";
-        long cost = (long)Math.Round(DesignCost(team, approach, units) * DesignCostFactor(team, type));
+        long cost = (long)Math.Round(DesignCost(team, type, approach, units) * DesignCostFactor(team, type));
         if (CanSpend(team, cost) is { } why) return why;
         var era = EraOf(team.LeagueId);
         var designers = Designers(team);
@@ -223,6 +237,8 @@ public sealed partial class LocalGameApi
         string? lead = leadId ?? auto.Lead;
         var forecast = CarDevelopment.WithTunnel(CarDevelopment.Forecast(type, approach, designers, plan, lead, era, Level(team, Eras.For(CarDevelopment.Department(type)))),
             tunnelHours, Level(team, Facility.WindTunnel));
+        string dept = CarDevelopment.Department(type);
+        forecast = Specialties.Apply(forecast, dept, team.Specialties, Behind(team, type));
         string id = NewId();
         var (gain, rel) = CarDevelopment.Outcome(forecast, Roll(id + "design"));
         Spend(team, cost);
@@ -234,7 +250,7 @@ public sealed partial class LocalGameApi
             Public = new DesignProjectResponse
             {
                 Id = id, LeagueTeamId = team.Id, Type = type.ToString(), Approach = approach.ToString(), Units = units,
-                DaysLeft = CarDevelopment.Spec(approach).Days, MinGain = forecast.MinGain, MaxGain = forecast.MaxGain, Cost = cost,
+                DaysLeft = Specialties.Days(CarDevelopment.Spec(approach).Days, dept, team.Specialties), MinGain = forecast.MinGain, MaxGain = forecast.MaxGain, Cost = cost,
                 Reliability = forecast.Reliability, Better = forecast.Better, Worse = forecast.Worse,
                 LeadName = designers.FirstOrDefault(d => d.Id == lead)?.Name,
                 TunnelHours = tunnelHours,
@@ -251,7 +267,7 @@ public sealed partial class LocalGameApi
         var table = BuildSeason(league).Teams;
         bool raced = RacesOf(league.Id).Any(r => r.Season == league.SeasonNumber);
         int place = raced ? table.FirstOrDefault(t => t.Id == team.TeamId)?.Position ?? 0 : 0;
-        return CarDevelopment.TunnelGrant(place, table.Count);
+        return CarDevelopment.TunnelGrant(place, table.Count) * (Has(team, Facility.WindTunnel, "HOURS") ? 1.3 : 1);
     }
 
     /// <summary>After each Grand Prix every team gets its tunnel hours (the leaders fewer, the last more), up to the bank's limit.</summary>
@@ -290,8 +306,8 @@ public sealed partial class LocalGameApi
         var part = _s.Parts.FirstOrDefault(p => p.Id == partId && p.LeagueTeamId == leagueTeamId);
         if (part == null) return Done(NotFound<DevelopmentResponse>("Pieza"));
         if (part.Condition >= 0.999) return Done(Conflict<DevelopmentResponse>("La pieza está como nueva"));
-        if (CanSpend(team!, CarDevelopment.RepairCost) is { } why) return Done(Conflict<DevelopmentResponse>(why));
-        Spend(team!, CarDevelopment.RepairCost);
+        if (CanSpend(team!, Specialties.RepairCost(team!.Specialties)) is { } why) return Done(Conflict<DevelopmentResponse>(why));
+        Spend(team!, Specialties.RepairCost(team!.Specialties));
         part.Condition = 1;
         Commit();
         return Done(ApiResult<DevelopmentResponse>.Ok(DevelopmentOf(team!)));
@@ -307,6 +323,7 @@ public sealed partial class LocalGameApi
             foreach (var part in PartsOf(team.Id).Where(p => p.FittedTo != null))
             {
                 part.Condition = Math.Max(0, part.Condition - CarDevelopment.WearPerRace(part.Reliability, EraOf(leagueId)) * Eras.TestTrackWear(Level(team, Facility.TestTrack), EraOf(leagueId))
+                    * Specialties.PartWear(CarDevelopment.Department(Enum.Parse<CarPartType>(part.Type)), team.Specialties)
                     * ChiefWear(team, CarDevelopment.Department(Enum.Parse<CarPartType>(part.Type))));
                 var entry = classification.FirstOrDefault(e => e.TeamId == team.TeamId && e.CarId.EndsWith("-" + part.FittedTo));
                 if (entry?.FailedPart == part.Type) part.Condition = Math.Min(part.Condition, 0.2);
@@ -325,8 +342,9 @@ public sealed partial class LocalGameApi
                 .OrderByDescending(p => CarDevelopment.Effective(p.Performance, p.Condition)).ToList();
             for (int slot = 1; slot <= 2 && slot <= ranked.Count; slot++) Fit(team, ranked[slot - 1], slot);
         }
+        long repair = Specialties.RepairCost(team.Specialties);
         foreach (var part in PartsOf(team.Id).Where(p => p.FittedTo != null && p.Condition < 0.4))
-            if (Funds(team) > CarDevelopment.RepairCost * 10 && CanSpend(team, CarDevelopment.RepairCost) == null) { Spend(team, CarDevelopment.RepairCost); part.Condition = 1; }
+            if (Funds(team) > repair * 10 && CanSpend(team, repair) == null) { Spend(team, repair); part.Condition = 1; }
         AiFacilities(team);
         AiPrep(team);
         var best = CarDevelopment.Parts.ToDictionary(t => t, t => PartsOf(team.Id).Where(p => p.Type == t.ToString()).Select(p => p.Performance).DefaultIfEmpty(0).Max());
@@ -337,7 +355,7 @@ public sealed partial class LocalGameApi
         if (busy.Count >= Math.Min(wanted, MaxProjectsOf(team))) return;
         int done = _s.Races.Count(r => r.LeagueId == leagueId);
         long budget = Math.Min(Funds(team), CapLeft(team));
-        if (CarDevelopment.AiPick(best, busy, budget, Roll(team.Id + "ai" + done + busy.Count), a => DesignCost(team, a, 2), risk) is { } pick)
+        if (CarDevelopment.AiPick(best, busy, budget, Roll(team.Id + "ai" + done + busy.Count), a => DesignCost(team, CarPartType.Engine, a, 2), risk) is { } pick)
         {
             // The wings go through the tunnel with what the bank allows (in steps of five hours).
             int hours = CarDevelopment.UsesTunnel(pick.Type) ? (int)Math.Min(20, team.TunnelHours) / CarDevelopment.TunnelStep * CarDevelopment.TunnelStep : 0;
@@ -364,24 +382,85 @@ public sealed partial class LocalGameApi
         if (team.Works != null) return $"Ya hay obras en marcha: {Eras.Name(Enum.Parse<Facility>(team.Works.Facility)).ToLowerInvariant()}";
         int level = Level(team, f);
         if (level >= Eras.MaxLevel) return "La instalación ya está al máximo nivel";
-        long cost = Eras.UpgradeCost(level);
+        long cost = Eras.UpgradeCost(level, team.LastPlace);
         if (team.Finances.Balance < cost) return "No hay caja suficiente para las obras";
         team.Finances.Balance -= cost;
         team.Works = new FacilityWorks { Facility = f.ToString(), TargetLevel = level + 1, DaysLeft = Eras.UpgradeDays(level) };
         return null;
     }
 
+    public Task<ApiResult<DevelopmentResponse>> ChooseSpecialty(string leagueId, string leagueTeamId, string facility, SpecialtyRequest req)
+    {
+        var (_, team, error) = DevTeam(leagueId, leagueTeamId);
+        if (error != null) return Done(error);
+        if (!Enum.TryParse<Facility>(facility, out var f)) return Done(Invalid<DevelopmentResponse>("Instalación desconocida"));
+        if (Specialise(team!, f, req.Tier, req.Id) is { } why) return Done(Conflict<DevelopmentResponse>(why));
+        Commit();
+        return Done(ApiResult<DevelopmentResponse>.Ok(DevelopmentOf(team!)));
+    }
+
+    /// <summary>The first choice is free and at once; changing it is paid, with a week of works.</summary>
+    private string? Specialise(LeagueTeamResponse team, Facility f, int tier, string id)
+    {
+        if (Specialties.For(f, tier).All(s => s.Id != id)) return "Esa especialidad no existe";
+        if (Level(team, f) < tier) return $"Se elige al llegar al nivel {tier}";
+        string key = Specialties.Key(f, tier);
+        if (!team.Specialties.TryGetValue(key, out var now)) { team.Specialties[key] = id; return null; }
+        if (now == id) return "Ya es su especialidad";
+        if (team.Works != null) return "Ya hay obras en marcha: espera a que terminen";
+        long cost = Specialties.ChangeCost(tier);
+        if (team.Finances.Balance < cost) return "No hay caja suficiente para el cambio";
+        team.Finances.Balance -= cost;
+        team.Works = new FacilityWorks { Facility = f.ToString(), TargetLevel = Level(team, f), DaysLeft = Specialties.ChangeDays, Tier = tier, Specialty = id };
+        return null;
+    }
+
     /// <summary>Upkeep of all the team's facilities per race.</summary>
     private static long Upkeep(LeagueTeamResponse t) => Enum.GetValues<Facility>().Sum(f => Eras.Upkeep(Level(t, f)));
 
-    /// <summary>AI: builds the facility the era values most (relative to its level) when the cash allows, keeping a reserve.</summary>
+    /// <summary>
+    /// A computer-run team's base: each has its own idea of what a team needs, so they don't all end up alike, and
+    /// the era counts too. It builds when the cash allows, keeping a reserve.
+    /// </summary>
     private void AiFacilities(LeagueTeamResponse team)
     {
+        foreach (var f in Enum.GetValues<Facility>())
+            while (Specialties.Pending(team.Specialties, f, Level(team, f)) is { } tier)
+            {
+                var options = Specialties.For(f, tier).ToList();
+                team.Specialties[Specialties.Key(f, tier)] = options[(int)(Roll($"{team.Id}{f}{tier}") * options.Count)].Id;
+            }
         if (team.Works != null) return;
         var era = EraOf(team.LeagueId);
         var pick = Enum.GetValues<Facility>().Where(f => Level(team, f) < Eras.MaxLevel)
-            .OrderByDescending(f => era.Impact(f) / Level(team, f) + Roll(team.Id + f + team.SeasonSpent) * 0.2).FirstOrDefault();
-        if (team.Finances.Balance > Eras.UpgradeCost(Level(team, pick)) + 8_000_000) Upgrade(team, pick);
+            .OrderByDescending(f => era.Impact(f) * (0.4 + 1.6 * Roll(team.Id + f)) / Math.Pow(Level(team, f), 0.8)).Cast<Facility?>().FirstOrDefault();
+        if (pick is { } p && team.Finances.Balance > Eras.UpgradeCost(Level(team, p), team.LastPlace) + 6_000_000) Upgrade(team, p);
+    }
+
+    // ---------- Leagues saved with the twelve old buildings ----------
+
+    private static readonly (string Old, Facility Into)[] Merged = { ("Hospitality", Facility.Offices), ("Medical", Facility.Simulator), ("Scouting", Facility.DataCentre) };
+
+    /// <summary>Two buildings that are now one keep the higher level, and what the other cost comes back.</summary>
+    private void EnsureHeadquarters()
+    {
+        static long OldCost(int level) => (long)Math.Round(3_000_000 * Math.Pow(level + 1, 1.4) / 100_000) * 100_000;
+        foreach (var team in _s.LeagueTeams)
+        {
+            long back = 0;
+            foreach (var (old, into) in Merged)
+            {
+                if (team.Works?.Facility == old) { back += OldCost(team.Works.TargetLevel - 1); team.Works = null; }
+                if (!team.Facilities.Remove(old, out int level)) continue;
+                int kept = Level(team, into), lower = Math.Min(kept, level);
+                team.Facilities[into.ToString()] = Math.Max(kept, level);
+                for (int l = 1; l < lower; l++) back += OldCost(l);
+            }
+            if (back == 0) continue;
+            team.Finances.Balance += back;
+            Notify(team, "hq", "Obras de la sede", "La sede se reorganiza",
+                $"De doce edificios pasamos a nueve: Hospitality se une a Comercial, el Centro de rendimiento al Centro de pilotos y los Ojeadores al Centro de datos. Cada uno conserva el nivel más alto y recuperas {Ui(back)} de las obras repetidas. Además, los edificios de nivel 3 y 5 ya pueden elegir especialidad.", "facilities");
+        }
     }
 
     // ---------- Transition to the next era ----------

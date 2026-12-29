@@ -54,7 +54,7 @@ public sealed partial class LocalGameApi
                 _s.SponsorOffers.Add(new SponsorOfferResponse
                 {
                     Id = NewId(), LeagueTeamId = team.Id, SponsorId = brand.Id, Name = brand.Name, Sector = brand.Sector, Prestige = brand.Prestige,
-                    Slot = name, Upfront = t.Upfront, PerRace = t.PerRace, Bonus = t.Bonus, Objective = t.Objective.ToString(), Races = t.Races, Round = round,
+                    Slot = name, Upfront = (long)(t.Upfront * (Has(team, Facility.Offices, "UPFRONT") ? 1.6 : 1)), PerRace = t.PerRace, Bonus = t.Bonus, Objective = t.Objective.ToString(), Races = t.Races, Round = round,
                 });
             }
         }
@@ -143,12 +143,14 @@ public sealed partial class LocalGameApi
         var result = cars.Select(c => (c.Position, c.Retired)).ToList();
         foreach (var c in ContractsOf(team.Id).ToList())
         {
-            lines.Add(new RaceEconomy.Line($"Patrocinio: {c.Name}", c.PerRace));
-            c.Paid += c.PerRace;
+            // The commercial centre's specialty: more a race, or more when they meet the goal.
+            long fixedPay = (long)(c.PerRace * (Has(team, Facility.Offices, "FIXED") ? 1.15 : 1)), bonus = (long)(c.Bonus * (Has(team, Facility.Offices, "BONUS") ? 1.5 : 1));
+            lines.Add(new RaceEconomy.Line($"Patrocinio: {c.Name}", fixedPay));
+            c.Paid += fixedPay;
             if (Enum.TryParse<SponsorObjective>(c.Objective, out var o) && Sponsors.Met(o, result))
             {
-                lines.Add(new RaceEconomy.Line($"Bonus {c.Name}: {Sponsors.ObjectiveName(o).ToLowerInvariant()}", c.Bonus));
-                c.Paid += c.Bonus;
+                lines.Add(new RaceEconomy.Line($"Bonus {c.Name}: {Sponsors.ObjectiveName(o).ToLowerInvariant()}", bonus));
+                c.Paid += bonus;
                 c.BonusesWon++;
             }
             if (--c.RacesLeft == 0) NotifySponsorEnded(team, c);

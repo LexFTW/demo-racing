@@ -89,9 +89,9 @@ public static class CarDevelopment
     public const double StartingReliability = 0.85;
     public const long RepairCost = 400_000;
 
-    /// <summary>What a design costs: the design plus each unit (cheaper with a better factory), times the era's cost factor.</summary>
-    public static long Cost(DesignApproach a, int units, Era era, int factoryLevel) =>
-        (long)Math.Round((Spec(a).DesignCost + Math.Clamp(units, 1, 2) * UnitCost * Eras.UnitCostFactor(factoryLevel, era)) * era.CostFactor / 100_000) * 100_000;
+    /// <summary>What a design costs: the design plus each unit, cheaper with a better factory and its specialties (<paramref name="factor"/>), times the era's cost factor.</summary>
+    public static long Cost(DesignApproach a, int units, Era era, int factoryLevel, double factor = 1) =>
+        (long)Math.Round((Spec(a).DesignCost + Math.Clamp(units, 1, 2) * UnitCost) * Eras.DesignCostFactor(factoryLevel, era) * factor * era.CostFactor / 100_000) * 100_000;
 
     // ---------- The design team (Motorsport Manager style) ----------
 

@@ -32,22 +32,25 @@ public sealed partial class LocalGameApi
         int level = AcademyLevel(team);
         team.AcademySeason = league.SeasonNumber;
         team.AcademyCandidates = new();
-        for (int i = 0; i < Academy.Candidates(level); i++)
+        for (int i = 0; i < Academy.Candidates(level) + (Has(team, Facility.YouthAcademy, "TALENT") ? 1 : 0); i++)
         {
             string roll = $"{league.Id}|{league.SeasonNumber}|{team.Id}|cadet{i}";
+            // The pearl: the first of the list is the best of six.
+            if (i == 0 && Has(team, Facility.YouthAcademy, "STAR"))
+                roll += Enumerable.Range(0, 6).OrderByDescending(k => Generations.Create(Generations.KeyFor(Roll(roll + k), "pace"))!.Potential).First();
             string key = Generations.KeyFor(Roll(roll), DriverStatKeys[(int)(Roll(roll + "s") * DriverStatKeys.Length)]);
             if (!team.AcademyCandidates.Contains(key)) team.AcademyCandidates.Add(key);
         }
     }
 
     /// <summary>A candidate as a league driver: he comes a year younger than he would to the free agents.</summary>
-    private static LeagueDriverResponse? Candidate(string key, string leagueId, int level)
+    private static LeagueDriverResponse? Candidate(string key, string leagueId, LeagueTeamResponse team)
     {
         if (Generations.Create(key) is not { } y) return null;
         var d = ToLeagueDriver(y, leagueId);
         d.Age = y.Age - 1;
         d.XpRate = DriverProgression.XpRate(d.Age, Roll(key + "xp"));
-        int rough = Academy.Rough(level);
+        int rough = Academy.Rough(AcademyLevel(team)) - (Has(team, Facility.YouthAcademy, "TALENT") ? 2 : 0);
         foreach (string k in DriverStatKeys) d.PotentialStats[k] = Math.Max(d.Stats[k] + 1, d.PotentialStats[k] - rough);
         d.Potential = Math.Max(d.Overall + 1, d.Potential - rough);
         return d;
@@ -67,7 +70,7 @@ public sealed partial class LocalGameApi
             DriverId = d.DriverId, FirstName = d.Identity.FirstName, LastName = d.Identity.LastName, Country = d.Identity.Country.Name, Age = d.Age,
             Overall = d.Overall, PotentialLow = low, PotentialHigh = high, Stats = new(d.Stats), Junior = d.Junior,
             LoanedTo = d.LoanFrom == team.Id ? TeamOfDriver(league.Id, d.DriverId)?.TeamId : null,
-            Buyer = buyer?.TeamId, Price = buyer != null ? Academy.Price(d.Overall, low, high) : 0, LoanTo = host?.TeamId, LoanFee = host != null ? Academy.LoanFee(d.Overall, WorseOf(host).Overall) ?? 0 : 0,
+            Buyer = buyer?.TeamId, Price = buyer != null ? PriceOf(team, d.Overall, low, high) : 0, LoanTo = host?.TeamId, LoanFee = host != null ? LoanFeeOf(team, d, host) : 0,
         };
     }
 
@@ -75,7 +78,7 @@ public sealed partial class LocalGameApi
     {
         Level = AcademyLevel(team), Slots = Academy.Slots(AcademyLevel(team)), Season = league.SeasonNumber, Balance = team.Finances.Balance,
         Cadets = CadetsOf(team).Concat(LoanedBy(team)).OrderByDescending(d => d.Age).Select(d => ViewOf(league, team, d)).ToList(),
-        Candidates = team.AcademyCandidates.Select(k => Candidate(k, league.Id, AcademyLevel(team))).OfType<LeagueDriverResponse>().Select(d => ViewOf(league, team, d))
+        Candidates = team.AcademyCandidates.Select(k => Candidate(k, league.Id, team)).OfType<LeagueDriverResponse>().Select(d => ViewOf(league, team, d))
             .OrderByDescending(c => c.PotentialLow + c.PotentialHigh).ToList(),
     };
 
@@ -123,7 +126,7 @@ public sealed partial class LocalGameApi
         if (!team.AcademyCandidates.Contains(key)) return "Ya no está disponible";
         if (FreePlaces(team) <= 0) return "No quedan plazas en la Academia";
         if (team.Finances.Balance < Academy.SignFee) return "No tienes caja suficiente";
-        if (_s.Drivers.Any(d => d.LeagueId == league.Id && d.DriverId == key) || Candidate(key, league.Id, AcademyLevel(team)) is not { } young) return "Ya no está disponible";
+        if (_s.Drivers.Any(d => d.LeagueId == league.Id && d.DriverId == key) || Candidate(key, league.Id, team) is not { } young) return "Ya no está disponible";
         team.Finances.Balance -= Academy.SignFee;
         team.AcademyCandidates.Remove(key);
         young.AcademyTeamId = team.Id;
@@ -173,6 +176,11 @@ public sealed partial class LocalGameApi
             .OrderBy(t => Academy.LoanFee(d.Overall, WorseOf(t).Overall)).ThenByDescending(t => table.GetValueOrDefault(t.TeamId)).ThenBy(t => t.Id, StringComparer.Ordinal).FirstOrDefault();
     }
 
+    private static long PriceOf(LeagueTeamResponse seller, int overall, int low, int high) =>
+        Academy.Price(overall, low, high, Has(seller, Facility.YouthAcademy, "VALUE") ? 1.4 : 1);
+    private long LoanFeeOf(LeagueTeamResponse owner, LeagueDriverResponse d, LeagueTeamResponse host) =>
+        Has(owner, Facility.YouthAcademy, "VALUE") ? 0 : Academy.LoanFee(d.Overall, WorseOf(host).Overall) ?? 0;
+
     private LeagueDriverResponse WorseOf(LeagueTeamResponse t) => t.DriverIds.Select(id => LeagueDriver(t.LeagueId, id)).OrderBy(x => x.Overall).First();
 
     /// <summary>On loan to the end of the season: he races there, they pay him, and he comes back.</summary>
@@ -180,7 +188,7 @@ public sealed partial class LocalGameApi
     {
         if (HostFor(league, d) is not { } host) return "Ahora mismo nadie tiene un coche para él";
         var out_ = WorseOf(host);
-        long fee = Academy.LoanFee(d.Overall, out_.Overall) ?? 0;
+        long fee = LoanFeeOf(team, d, host);
         if (team.Finances.Balance < fee) return $"{TeamName(host)} pide {Ui(fee)} por el asiento y no tienes caja suficiente";
         team.Finances.Balance -= fee;
         host.Finances.Balance += fee;
@@ -196,7 +204,7 @@ public sealed partial class LocalGameApi
     private LeagueTeamResponse? BuyerFor(LeagueResponse league, LeagueTeamResponse seller, LeagueDriverResponse d)
     {
         var (low, high) = ReadPotential(league, seller, d);
-        long price = Academy.Price(d.Overall, low, high);
+        long price = PriceOf(seller, d.Overall, low, high);
         return _s.LeagueTeams.Where(t => t.LeagueId == league.Id && t.Id != seller.Id && IsAiTeam(t) && FreePlaces(t) > 0 && t.Finances.Balance >= price + 4_000_000)
             .OrderByDescending(t => t.Finances.Balance).FirstOrDefault();
     }
@@ -205,7 +213,7 @@ public sealed partial class LocalGameApi
     {
         if (BuyerFor(league, team, d) is not { } buyer) return "Ahora mismo nadie puede pagarlo";
         var (low, high) = ReadPotential(league, team, d);
-        long price = Academy.Price(d.Overall, low, high);
+        long price = PriceOf(team, d.Overall, low, high);
         buyer.Finances.Balance -= price;
         team.Finances.Balance += price;
         d.AcademyTeamId = buyer.Id;
@@ -239,7 +247,7 @@ public sealed partial class LocalGameApi
                 j.Last = place; j.Races++; j.Points += ChampionshipPoints.For(place, false);
                 if (place == 1) j.Wins++;
                 if (place <= 3) j.Podiums++;
-                d.LastXp = DriverProgression.Earned(Academy.JuniorXp(place), d.XpRate, Academy.Training(AcademyLevel(team)));
+                d.LastXp = DriverProgression.Earned(Academy.JuniorXp(place), d.XpRate, Academy.Training(AcademyLevel(team)) * (Has(team, Facility.YouthAcademy, "TRAIN") ? 1.3 : 1));
                 d.Xp += d.LastXp;
                 d.ImprovementPoints += d.Xp / DriverProgression.XpPerPoint;
                 d.Xp %= DriverProgression.XpPerPoint;

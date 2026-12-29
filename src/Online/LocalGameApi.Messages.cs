@@ -164,8 +164,14 @@ public sealed partial class LocalGameApi
 
     private void NotifyWorksDone(LeagueTeamResponse team, Facility facility, int level) =>
         Notify(team, "hq", "Obras de la sede", $"Obras terminadas: {Eras.Name(facility)}",
-            $"{Eras.Name(facility)} ya está en el nivel {level} y sus ventajas cuentan desde hoy. La sede queda libre para empezar otra mejora.",
+            $"{Eras.Name(facility)} ya está en el nivel {level} y sus ventajas cuentan desde hoy. La sede queda libre para empezar otra mejora.{(Specialties.Pending(team.Specialties, facility, level) != null ? " Y ya puedes elegir su especialidad." : "")}",
             "facilities");
+
+    private void NotifySpecialty(LeagueTeamResponse team, Facility facility, int tier)
+    {
+        if (Specialties.Chosen(team.Specialties, facility, tier) is not { } s) return;
+        Notify(team, "hq", "Obras de la sede", $"{Eras.Name(facility)}: nueva especialidad", $"Desde hoy, {s.Name}: {s.What}.", "facilities");
+    }
 
     private void NotifySponsorEnded(LeagueTeamResponse team, SponsorContractResponse c)
     {

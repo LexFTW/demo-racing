@@ -143,7 +143,7 @@ public sealed partial class LocalGameApi
                 _s.Parts.RemoveAll(p => p.LeagueTeamId == team.Id);
                 _s.Projects.RemoveAll(p => p.Public.LeagueTeamId == team.Id);
                 var prep = new Dictionary<string, long>(team.Prep);
-                NewEraParts(team, next, dept => Eras.PrepPoints(prep.GetValueOrDefault(dept), next, dept));
+                NewEraParts(team, next, dept => Eras.PrepPoints((long)(prep.GetValueOrDefault(dept) * (Has(team, Facility.TestTrack, "FUTURE") ? 1.3 : 1)), next, dept));
                 team.Prep.Clear();
             }
             league.EraId = nextId;
@@ -156,7 +156,13 @@ public sealed partial class LocalGameApi
         foreach (var team in teams)
         {
             team.Finances.DevelopmentBudget += era.SeasonAllowance;
+            if (Eras.Dividend(team.Finances.Balance) is > 0 and var dividend)
+            {
+                team.Finances.Balance -= dividend;
+                Notify(team, "hq", "La junta", $"La junta reparte {Ui(dividend)}", $"Acabaste la temporada con más de {Ui(Eras.CashKept)} en caja y los accionistas se llevan la mitad de lo que sobraba. Lo que inviertas en el equipo antes del final no se reparte.", "finances");
+            }
             team.SeasonSpent = 0;
+            team.LastPlace = season.Teams.FirstOrDefault(t => t.Id == team.TeamId)?.Position ?? 0;
             // The winter rebuild: every fitted part starts the season as new.
             foreach (var part in _s.Parts.Where(p => p.LeagueTeamId == team.Id && p.FittedTo != null)) part.Condition = 1;
         }

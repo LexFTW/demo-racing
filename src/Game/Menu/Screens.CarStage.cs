@@ -166,7 +166,7 @@ public partial class LeagueScreen
         }
         var worn = _dev!.Parts.Where(p => p.FittedTo == _carSlot && p.Condition < 0.7).ToList();
         if (worn.Count > 0)
-            v.AddChild(Ui.Button($"REPARAR {worn.Count} PIEZA{(worn.Count > 1 ? "S" : "")} ({Ui.Money(worn.Count * CarDevelopment.RepairCost)})", async () =>
+            v.AddChild(Ui.Button($"REPARAR {worn.Count} PIEZA{(worn.Count > 1 ? "S" : "")} ({Ui.Money(worn.Count * Specialties.RepairCost(_dev.Specialties))})", async () =>
             {
                 foreach (var part in worn)
                     if (await Menu.Call(Menu.Api.RepairPart(_leagueId, mine.Id, part.Id)) == null) break;
@@ -211,7 +211,7 @@ public partial class LeagueScreen
             ch.AddChild(Ui.Label($"{part.Condition:P0}", 17, Ui.Text, Ui.Bold));
             cv.AddChild(Ui.Label($"Fiabilidad {part.Reliability:P0} · rinde {CarDevelopment.Effective(part.Performance, part.Condition):+0.0;-0.0;0} ahora", 16, part.Reliability < 0.78 ? Ui.Warning : Ui.TextMuted));
             if (part.Condition < 0.7)
-                cv.AddChild(Ui.Button($"REPARAR ({Ui.Money(CarDevelopment.RepairCost)})", () => DevAction(Menu.Api.RepairPart(_leagueId, mine.Id, part.Id), "Pieza reparada"), Ui.Variant.Primary, 0, 54));
+                cv.AddChild(Ui.Button($"REPARAR ({Ui.Money(Specialties.RepairCost(_dev!.Specialties))})", () => DevAction(Menu.Api.RepairPart(_leagueId, mine.Id, part.Id), "Pieza reparada"), Ui.Variant.Primary, 0, 54));
         }
 
         // The other car's one, for comparison, and the spares of this type.

@@ -149,6 +149,8 @@ public sealed class HttpGameApi : IGameApi
         Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/parts/{E(partId)}/fit", new FitPartRequest { Slot = slot });
     public Task<ApiResult<DevelopmentResponse>> RepairPart(string leagueId, string leagueTeamId, string partId) =>
         Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/parts/{E(partId)}/repair");
+    public Task<ApiResult<DevelopmentResponse>> ChooseSpecialty(string leagueId, string leagueTeamId, string facility, SpecialtyRequest req) =>
+        Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/facilities/{E(facility)}/specialty", req);
     public Task<ApiResult<DevelopmentResponse>> UpgradeFacility(string leagueId, string leagueTeamId, string facility) =>
         Send<DevelopmentResponse>(HttpMethod.Post, Dev(leagueId, leagueTeamId) + $"/facilities/{E(facility)}/upgrade");
     public Task<ApiResult<DevelopmentResponse>> InvestPrep(string leagueId, string leagueTeamId, PrepRequest req) =>

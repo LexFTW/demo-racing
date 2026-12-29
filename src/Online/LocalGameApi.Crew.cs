@@ -82,7 +82,7 @@ public sealed partial class LocalGameApi
     {
         var chiefs = ChiefsOf(team).ToList();
         bool extra = chiefs.Any(c => HasTrait(c, "AMBICIOSO")) || chiefs.Any(c => Stat(c, "leadership") >= 80);
-        return Eras.MaxProjects(Level(team, Facility.Factory)) + (extra ? 1 : 0);
+        return Eras.MaxProjects(Level(team, Facility.Factory)) + (extra ? 1 : 0) + (Has(team, Facility.Factory, "LINE") ? 1 : 0);
     }
 
     /// <summary>A design's cost against the usual (a wasteful chief in the department: +20 %).</summary>
