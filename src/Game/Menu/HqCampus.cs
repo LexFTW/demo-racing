@@ -34,8 +34,8 @@ public partial class HqCampus : Control
     private readonly List<(Vector3 Anchor, Control Label)> _labels = new();
     private readonly Dictionary<Facility, Transform3D> _plots = new();
     private readonly MeshInstance3D _highlight;
-    private Vector3 _target = new(41, 0, -1);
-    private float _distance = 216, _yaw = 0.14f;
+    private Vector3 _target = new(44, 0, 3);
+    private float _distance = 228, _yaw = 0;
     private const float Pitch = 0.92f;
 
     public HqCampus(IReadOnlyDictionary<string, int> levels, string? worksFacility, Facility selected, Team? team, Color teamColor)

@@ -17,22 +17,29 @@ public sealed partial class HqScenery : Node3D
 {
     public const float PlotW = 34, PlotD = 28;
 
-    // The plan, seen from above (x to the right, z towards the camera): the buildings fan out round a loop road with the
-    // lake and the main building inside it; the avenue comes up from the road to a roundabout, and a parkway leaves it
-    // on each side, under the two tracks. Each plot: where its middle is and how much it turns (degrees).
+    // The plan, seen from above (x to the right, z towards the camera), the same on both sides: six buildings evenly
+    // spaced on an arc, facing its centre; inside it a loop road, with the main building between two ponds; a straight
+    // avenue up from the road to a roundabout, a track on each side and a parkway under each. Each plot: where its
+    // middle is and how much it turns (degrees).
+    private static readonly Vector2 Centre = new(0, 48);
+    private static (Facility, float, float, float) OnArc(Facility f, float turn)
+    {
+        var p = Centre + new Vector2(0, -96).Rotated(-Mathf.DegToRad(turn));
+        return (f, p.X, p.Y, turn);
+    }
     private static readonly (Facility Facility, float X, float Z, float Turn)[] Plan =
     {
-        (Facility.WindTunnel, -63, -30, 42), (Facility.DataCentre, -26, -47, 14), (Facility.EngineCentre, 14.5f, -51, -3), (Facility.ChassisWorkshop, 56, -41, -32),
-        (Facility.Factory, -80, 13, 63), (Facility.Simulator, 77.5f, -1, -68), (Facility.TestTrack, -34, 51, 11), (Facility.YouthAcademy, 43, 42.5f, -15), (Facility.Offices, 16, -3, -5),
+        OnArc(Facility.Factory, 62.5f), OnArc(Facility.WindTunnel, 37.5f), OnArc(Facility.DataCentre, 12.5f), OnArc(Facility.EngineCentre, -12.5f), OnArc(Facility.ChassisWorkshop, -37.5f), OnArc(Facility.Simulator, -62.5f),
+        (Facility.TestTrack, -37, 47, -6), (Facility.YouthAcademy, 37, 47, 6), (Facility.Offices, 0, 0, 0),
     };
-    private static readonly Vector3[] Loop = Curve(true, new(-53, 5), new(-48, -11), new(-30, -21.5f), new(-3, -26.5f), new(25, -26), new(45, -16), new(51, -1), new(44, 13.5f), new(25, 21), new(4, 23.5f), new(-17, 27), new(-40, 20.5f));
-    private static readonly Vector3[] Avenue = Curve(false, new(22, 104), new(17, 90), new(9, 77), new(5.5f, 62));
-    private static readonly Vector3[] Link = Curve(false, new(4.5f, 44), new(3, 33), new(4, 23.5f));
-    private static readonly Vector3[] West = Curve(false, new(9, 77), new(-14, 76), new(-38, 75.5f), new(-62, 70), new(-83, 57));
-    private static readonly Vector3[] East = Curve(false, new(9, 77), new(28, 73), new(50, 67.5f), new(72, 58), new(87, 43));
-    private static readonly Vector3[] Road = Curve(false, new(-360, 62), new(-240, 80), new(-140, 93), new(-60, 104), new(18, 106), new(70, 98), new(140, 80), new(240, 46), new(360, 10));
-    private static readonly Vector3[] Edge = Curve(true, new(-105, 12), new(-97, -28), new(-66, -59), new(-26, -72), new(18, -76), new(64, -68), new(94, -36), new(103, 2), new(103, 40), new(93, 67), new(62, 86), new(14, 90), new(-34, 90), new(-80, 80), new(-103, 50));
-    private static readonly Vector3 Circus = new(5, 0, 53), Lake = new(-25, 0, 0);
+    private static readonly Vector3[] Loop = Curve(true, new(-50.2f, -2.2f), new(-35.5f, -13.5f), new(-18.4f, -20.6f), new(0, -23), new(18.4f, -20.6f), new(35.5f, -13.5f), new(50.2f, -2.2f), new(50, 13), new(35, 22.6f), new(17, 25.4f), new(0, 26), new(-17, 25.4f), new(-35, 22.6f), new(-50, 13));
+    private static readonly Vector3[] Avenue = Curve(false, new(0, 106), new(0, 92), new(0, 76), new(0, 62));
+    private static readonly Vector3[] Link = Curve(false, new(0, 44), new(0, 35), new(0, 26));
+    private static readonly Vector3[] East = Curve(false, new(0, 76), new(21, 75.4f), new(43, 72), new(65, 64.5f), new(84, 52));
+    private static readonly Vector3[] West = East.Select(p => new Vector3(-p.X, 0, p.Z)).ToArray();
+    private static readonly Vector3[] Road = Curve(false, new(-360, 60), new(-240, 84), new(-120, 100), new(0, 106), new(120, 100), new(240, 84), new(360, 60));
+    private static readonly Vector3[] Edge = Curve(true, new(-113, 8), new(-104, -28), new(-76, -58), new(-39, -73), new(0, -77), new(39, -73), new(76, -58), new(104, -28), new(113, 8), new(111, 46), new(97, 75), new(60, 90), new(0, 93), new(-60, 90), new(-97, 75), new(-111, 46));
+    private static readonly Vector3 Circus = new(0, 0, 53), Lake = new(31.8f, 0, 4);          // (one each side)
     private const float Half = 2.7f, AvenueHalf = 5.2f;       // half the roads' width
     private const string Dir = "res://assets/props/hq/";
 
@@ -315,7 +322,7 @@ void fragment() {
             if (Mathf.Abs(local.X) < (p.Facility == Facility.Offices ? 7 : 15) && local.Y > 0 && local.Y < 25) return false;
         }
         return Distance(Loop, x, z) > Half + 1.8f + r && Distance(Link, x, z) > Half + 1.8f + r && Distance(Avenue, x, z) > AvenueHalf + 2 + r
-            && Distance(West, x, z) > 10 + r && Distance(East, x, z) > (x is > 38 and < 74 ? 18 : 10) + r;
+            && Distance(West, x, z) > 10 + r && Distance(East, x, z) > (x is > 42 and < 84 ? 18 : 10) + r;
     }
 
     private static float Height(float x, float z)
@@ -324,13 +331,11 @@ void fragment() {
         return (6 * Mathf.Sin(x * 0.022f + 1.3f) * Mathf.Cos(z * 0.028f + 0.4f) + 3 * Mathf.Sin(x * 0.05f - z * 0.04f) + 6) * edge - 0.05f;
     }
 
-    private static float Bank(float a) => 1 + 0.12f * Mathf.Sin(2 * a + 0.6f) + 0.06f * Mathf.Sin(3 * a);
-
-    /// <summary>The lake: below 1 inside.</summary>
+    /// <summary>The ponds: below 1 inside.</summary>
     private static float Pond(float x, float z)
     {
-        float u = (x - Lake.X) / 16.5f, v = (z - Lake.Z) / 13.5f;
-        return Mathf.Sqrt(u * u + v * v) / Bank(Mathf.Atan2(v, u));
+        float u = (Mathf.Abs(x) - Lake.X) / 9.6f, v = (z - Lake.Z) / 9.8f;
+        return Mathf.Sqrt(u * u + v * v);
     }
 
     private void Land()
@@ -355,33 +360,37 @@ void fragment() {
         for (int i = 0; i + 1 < Edge.Length; i++)
             foreach (var v in new[] { Vector3.Zero, Edge[i], Edge[i + 1] }) { _ground.SetColor(new Color(Lawn.SrgbToLinear(), Mown)); _ground.AddVertex(v); }
 
-        // The lake: a path round it, a bank of stone and a jetty.
-        var path = Enumerable.Range(0, 65).Select(k => ShorePoint(k, 1.24f, 0)).ToArray();
-        Ribbon(path, -0.8f, 0.8f, 0.03f, Paving);
-        foreach (var (reach, y, colour) in new[] { (1.07f, 0.02f, new Color("#8d8a80")), (1.03f, 0.03f, new Color("#6f6a55")) })
-            for (int k = 0; k < 64; k++) Shore(k, reach, y, new Color(colour.SrgbToLinear(), Hard), _ground);
+        // The ponds: a path round each, a rim of stone and a jetty.
         var water = new SurfaceTool();
         water.Begin(Mesh.PrimitiveType.Triangles);
-        for (int k = 0; k < 64; k++) Shore(k, 1, 0.05f, Colors.White, water);
-        AddChild(new MeshInstance3D { Name = "Lake", Mesh = water.Commit(), MaterialOverride = WaterMaterial(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         var (timber, dark) = (new Color("#9a7650"), new Color("#5b4632"));
-        _at = new Transform3D(new Basis(Vector3.Up, -0.5f), ShorePoint(19, 1.2f, 0));
-        Box(new Vector3(0, 0.42f, -4.6f), new Vector3(1.8f, 0.16f, 9.6f), timber); Box(new Vector3(0, 0.42f, -11), new Vector3(5.4f, 0.16f, 4), timber);
-        foreach (float x in new[] { -2.5f, 2.5f }) foreach (float z in new[] { -12.8f, -9.2f }) Box(new Vector3(x, 0.55f, z), new Vector3(0.2f, 1.1f, 0.2f), dark);
-        for (int k = 0; k < 4; k++) foreach (float x in new[] { -0.85f, 0.85f }) Box(new Vector3(x, 0.5f, -1 - k * 2.3f), new Vector3(0.14f, 1, 0.14f), dark);
-        _at = Transform3D.Identity;
+        foreach (int side in new[] { -1, 1 })
+        {
+            Ribbon(Enumerable.Range(0, 65).Select(k => ShorePoint(side, k, 1.19f, 0)).ToArray(), -0.8f, 0.8f, 0.03f, Paving);
+            for (int k = 0; k < 64; k++)
+            {
+                Shore(side, k, 1.07f, 0.035f, new Color(Kerb.SrgbToLinear(), Hard), _ground);
+                Shore(side, k, 1.02f, 0.045f, new Color(new Color("#6f6a55").SrgbToLinear(), Hard), _ground);
+                Shore(side, k, 1, 0.06f, Colors.White, water);
+            }
+            _at = new Transform3D(Basis.Identity, ShorePoint(side, 16, 1.14f, 0));
+            Box(new Vector3(0, 0.42f, -3.1f), new Vector3(1.8f, 0.16f, 6.4f), timber); Box(new Vector3(0, 0.42f, -7.9f), new Vector3(4.4f, 0.16f, 3.2f), timber);
+            foreach (float x in new[] { -2.1f, 2.1f }) foreach (float z in new[] { -9.3f, -6.5f }) Box(new Vector3(x, 0.55f, z), new Vector3(0.2f, 1.1f, 0.2f), dark);
+            _at = Transform3D.Identity;
+        }
+        AddChild(new MeshInstance3D { Name = "Ponds", Mesh = water.Commit(), MaterialOverride = WaterMaterial(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
     }
 
-    private static Vector3 ShorePoint(int k, float reach, float y)
+    private static Vector3 ShorePoint(int side, int k, float reach, float y)
     {
-        float a = Mathf.Tau * k / 64, r = reach * Bank(a);
-        return new Vector3(Lake.X + 16.5f * r * Mathf.Cos(a), y, Lake.Z + 13.5f * r * Mathf.Sin(a));
+        float a = Mathf.Tau * k / 64;
+        return new Vector3(side * Lake.X + 9.6f * reach * Mathf.Cos(a), y, Lake.Z + 9.8f * reach * Mathf.Sin(a));
     }
 
-    private static void Shore(int k, float reach, float y, Color colour, SurfaceTool st)
+    private static void Shore(int side, int k, float reach, float y, Color colour, SurfaceTool st)
     {
         st.SetNormal(Vector3.Up);
-        foreach (var p in new[] { Lake + Vector3.Up * y, ShorePoint(k, reach, y), ShorePoint(k + 1, reach, y) }) { st.SetColor(colour); st.AddVertex(p); }
+        foreach (var p in new[] { new Vector3(side * Lake.X, y, Lake.Z), ShorePoint(side, k, reach, y), ShorePoint(side, k + 1, reach, y) }) { st.SetColor(colour); st.AddVertex(p); }
     }
 
     private static ShaderMaterial? _groundMaterial;
@@ -434,8 +443,11 @@ void fragment() {
         }
         // Zebra crossings on the loop.
         var loop = new Lane(Loop, true);
-        foreach (float share in new[] { 0.06f, 0.27f, 0.44f, 0.62f, 0.845f })
-            At(loop, share * loop.Length, () => { Slab(-Half, Half, -1.6f, 1.6f, 0.072f, Asphalt); for (int k = 0; k < 7; k++) Slab(-2.4f + k * 0.72f, -2.05f + k * 0.72f, -1.4f, 1.4f, 0.085f, White); });
+        foreach (var (x, z) in new[] { (-30f, -16.3f), (30, -16.3f), (-27, 24.3f), (27, 24.3f) })
+        {
+            float s = Enumerable.Range(0, (int)(loop.Length * 2)).Select(k => k / 2f).MinBy(d => loop.At(d).At.DistanceSquaredTo(new Vector3(x, 0, z)));
+            At(loop, s, () => { Slab(-Half, Half, -1.6f, 1.6f, 0.072f, Asphalt); for (int k = 0; k < 7; k++) Slab(-2.4f + k * 0.72f, -2.05f + k * 0.72f, -1.4f, 1.4f, 0.085f, White); });
+        }
     }
 
     /// <summary>Where the avenue goes through the fence.</summary>
@@ -506,17 +518,18 @@ void fragment() {
                     Place(RoadCar(models[_rng.Next(models.Length)], 1.62f, parked), new Vector3(x + Roll(-0.25f, 0.25f), TarY, -1.47f), Roll() < 0.5f ? 90 : -90);
                 });
         }
-        Bays(West, -1, 16, 92, 0.72f);
-        Bays(West, 1, 62, 90, 0.6f);
-        Bays(East, 1, 12, 37, 0.6f);
-        Bays(East, -1, 66, 82, 0.6f);
+        Bays(West, -1, 14, 82, 0.72f);
+        Bays(West, 1, 62, 84, 0.6f);
+        Bays(East, 1, 14, 44, 0.6f);
+        Bays(East, -1, 62, 84, 0.6f);
         // The race trucks, ready to leave.
         var east = new Lane(East, false);
+        var pad = Enumerable.Range(0, 11).Select(k => east.At(48.5f + 2.2f * k).At).ToArray();
+        Ribbon(pad, Half, Half + 14.7f, KerbY + 0.004f, Kerb); Ribbon(pad, Half - 0.2f, Half + 14.4f, TarY - 0.004f, Asphalt);
         for (int k = 0; k < 3; k++)
-            At(east, 43.5f + k * 5, () =>
+            At(east, 52 + k * 7.5f, () =>
             {
-                Slab(Half - 0.2f, Half + 14.4f, -3.1f, 3.1f, KerbY + 0.004f, Kerb); Slab(Half - 0.2f, Half + 14, -2.8f, 2.8f, TarY - 0.004f + k * 0.001f, Asphalt);
-                Slab(Half + 1, Half + 13.5f, -2.55f, -2.42f, LineY, White);
+                foreach (float z in new[] { -2.7f, 2.7f }) Slab(Half + 1, Half + 13.5f, z - 0.07f, z + 0.07f, LineY, White);
                 if (Model("res://assets/props/paddock/truck.glb") is not { } truck) return;
                 Place(truck, new Vector3(Half + 7.4f, TarY, 0), -90); parked.AddChild(truck);
             });
@@ -581,9 +594,9 @@ void fragment() {
         if (Model($"{Dir}{HqCampus.Model(f)}.glb", $"L{level}") is { } node) { node.Transform = _at; AddChild(node); }
         switch (f)
         {
-            case Facility.Factory: WayIn(5.5f, 11, 13, Asphalt); break;
+            case Facility.Factory: WayIn(7.5f, 12, 13, Asphalt); break;
             case Facility.EngineCentre or Facility.WindTunnel or Facility.ChassisWorkshop: WayIn(-10, 9, 13, Asphalt); WayIn(10, 9, 13, Asphalt); break;
-            case Facility.TestTrack: WayIn(0, 17, 13.8f, Asphalt); break;
+            case Facility.TestTrack: WayIn(0, 17, 12, Asphalt); break;
             case Facility.Offices: WayIn(0, 7, 13, Paving); break;
             case Facility.DataCentre: WayIn(-4, 4, level < 3 ? 8 : 13, Paving); if (level < 3) break; WayIn(10, 4, 8, Paving); break;
             case Facility.Simulator: WayIn(level >= 2 ? -4.5f : 0, 6, 12, Paving); break;
@@ -615,54 +628,51 @@ void fragment() {
         list.Add(_at * new Transform3D(new Basis(Vector3.Up, yaw ?? Roll(0, Mathf.Tau)) * Basis.FromScale(size), at));
     }
 
+    /// <summary>The same on the other side of the avenue.</summary>
+    private void Both(string kind, float x, float z, float scale, float r)
+    {
+        foreach (int side in new[] { -1, 1 }) if (Free(side * x, z, r)) Plant(kind, new Vector3(side * x, 0, z), scale);
+    }
+
     private void Gardens()
     {
-        // Trees along the loop and the parkways.
-        foreach (var (line, off, step) in new[] { (Loop, 6.4f, 8.5f), (Loop, -6.4f, 8.5f), (West, 6.4f, 9f), (West, -11.6f, 8f), (East, -6.4f, 9f), (East, 11.6f, 8f), (Avenue, 9.2f, 6f), (Avenue, -9.2f, 6f) })
+        // Limes in rows along the roads, evenly spaced.
+        foreach (var (line, off, step) in new[] { (Loop, -6.4f, 9f), (Loop, 6.4f, 9f), (East, -6.4f, 9f), (East, 11.6f, 8f), (Avenue, 9.2f, 6.5f) })
         {
             var lane = new Lane(Beside(line, off), false);
-            for (float s = 3; s < lane.Length; s += step)
+            for (float s = line == Loop ? 0 : 4; s < lane.Length - 1; s += line == Loop ? lane.Length / Mathf.Round(lane.Length / step) : step)
             {
                 var p = lane.At(s).At;
-                if (Clear(p.X, p.Z, 1.0f)) Plant("park_lime", p, Roll(0.36f, 0.46f));
+                if (Clear(p.X, p.Z, 1)) Plant("park_lime", p, Roll(0.40f, 0.44f));
+                if (line != Loop && Clear(-p.X, p.Z, 1)) Plant("park_lime", new Vector3(-p.X, 0, p.Z), Roll(0.40f, 0.44f));
             }
         }
-        // Groups of trees wherever there is room, with their undergrowth.
-        var trees = new List<Vector2>();
-        for (int i = 0; i < 5200 && trees.Count < 190; i++)
+        // Two hornbeams and a round bed between each building and the next; behind them, a row of oaks on the same arc.
+        for (int k = 0; k <= 6; k++)
         {
-            var c = new Vector2(Roll(-104, 104), Roll(-78, 92));
-            bool grove = Mathf.Sin(c.X * 0.11f + 0.7f) + Mathf.Cos(c.Y * 0.13f - 0.4f) > -0.35f;
-            if (!grove || !Free(c.X, c.Y, 2.2f) || trees.Any(t => t.DistanceSquaredTo(c) < 17)) continue;
-            trees.Add(c);
-            var (kind, scale) = new[] { ("park_oak", 0.46f), ("park_oak", 0.40f), ("park_lime", 0.44f), ("park_hornbeam", 0.6f), ("wild_birch", 1.1f), ("tree_oak", 5.6f) }[_rng.Next(6)];
-            Plant(kind, new Vector3(c.X, 0, c.Y), scale * Roll(0.85f, 1.2f));
+            float turn = Mathf.DegToRad(-75 + 25 * k);
+            Vector2 At(float radius, float aside = 0) => Centre + new Vector2(aside, -radius).Rotated(turn);
+            foreach (float radius in new[] { 88f, 95f, 102f }) { var p = At(radius); if (Outer(p.X, p.Y) < -4 && FreePlots(p.X, p.Y, 0.6f)) Plant("park_hornbeam", new Vector3(p.X, 0, p.Y), 0.55f); }
+            var bed = At(81.5f);
+            if (!FreePlots(bed.X, bed.Y, 0)) continue;
+            Disc(new Vector3(bed.X, 0.05f, bed.Y), 1.9f, Soil, Hard, 20);
+            for (int i = 0; i < 9; i++) { float a = Mathf.Tau * i / 8, d = i == 8 ? 0 : 1.15f; Plant(i % 2 == 0 ? "wild_poppies" : "wild_daisies", new Vector3(bed.X + d * Mathf.Cos(a), 0.03f, bed.Y + d * Mathf.Sin(a)), 0.7f); }
         }
-        for (int i = 0; i < 1500; i++)
+        for (float turn = -76; turn <= 76.1f; turn += 4.75f)
         {
-            float x = Roll(-104, 104), z = Roll(-78, 92);
-            if (Free(x, z, 0.6f) && Mathf.Sin(x * 0.35f) * Mathf.Cos(z * 0.31f) > 0.35f) Plant("plant_bushDetailed", new Vector3(x, 0, z), Roll(1.8f, 3.4f));
+            var p = Centre + new Vector2(0, -115.5f).Rotated(Mathf.DegToRad(turn));
+            if (Outer(p.X, p.Y) < -4) Plant("park_oak", new Vector3(p.X, 0, p.Y), Roll(0.40f, 0.46f));
         }
-        // Drifts of flowers.
-        var flowers = new[] { "wild_daisies", "wild_poppies", "wild_lupins" };
-        for (int i = 0, made = 0; i < 900 && made < 34; i++)
-        {
-            float x = Roll(-98, 98), z = Roll(-70, 86), turn = Roll(0, Mathf.Pi);
-            if (!Free(x, z, 1.6f)) continue;
-            made++;
-            for (int k = 0; k < 13; k++)
-            {
-                float a = Roll(0, Mathf.Tau), d = Mathf.Sqrt(Roll());
-                var p = new Vector2(3.4f * d * Mathf.Cos(a), 1.4f * d * Mathf.Sin(a)).Rotated(turn);
-                if (Free(x + p.X, z + p.Y, 0.3f)) Plant(flowers[(made + (k > 8 ? 1 : 0)) % 3], new Vector3(x + p.X, 0, z + p.Y), Roll(0.7f, 1));
-            }
-        }
-        // The lake's bank: reeds, rocks and a few willows' worth of green.
-        for (int k = 0; k < 64; k++)
-        {
-            if (k is > 14 and < 23) continue;                                    // the jetty
-            if (Roll() < 0.42f) Plant(Roll() < 0.7f ? "wild_reeds" : "wild_boulder", ShorePoint(k, Roll(0.99f, 1.07f), 0), Roll(0.7f, 1.1f));
-        }
+        // Small groves on the open lawns, the same on both sides.
+        foreach (var (x, z) in new[] { (15.5f, 38f), (17, 63), (74, 38), (70, 46), (63, 36), (92, 38), (97, 46), (95, 55) })
+            foreach (var (dx, dz, kind, scale) in new[] { (0f, 0f, "park_oak", 0.44f), (3.6f, 2.2f, "park_hornbeam", 0.5f), (-3.2f, 2.8f, "wild_birch", 1.0f), (0.6f, 4.6f, "plant_bushDetailed", 3f), (4.4f, -1.4f, "plant_bushDetailed", 2.6f) })
+                Both(kind, x + dx, z + dz, scale, kind == "plant_bushDetailed" ? 0.5f : 1.2f);
+        // Round the ponds: a few reeds, the same on both.
+        foreach (int side in new[] { -1, 1 })
+            foreach (int k in new[] { 2, 4, 28, 30, 36, 40, 44, 52, 56, 60 }) Plant("wild_reeds", ShorePoint(side, side > 0 ? k : 32 - k, 0.97f, 0), 0.8f);
+        // Beds by the main building.
+        foreach (int side in new[] { -1, 1 })
+            for (int i = 0; i < 6; i++) Plant(i % 2 == 0 ? "wild_lupins" : "wild_daisies", new Vector3(side * (6.4f + i * 1.7f), 0, 16.3f), 0.8f);
         // A hedge just inside the fence.
         var ring = new Lane(Beside(Edge, 2.4f), false);
         for (float s = 3; s < ring.Length; s += 7)
@@ -672,9 +682,16 @@ void fragment() {
         }
     }
 
+    private static bool FreePlots(float x, float z, float r) => Plan.All(p =>
+    {
+        var local = new Vector2(x - p.X, z - p.Z).Rotated(Mathf.DegToRad(p.Turn));
+        return Mathf.Abs(local.X) > PlotW / 2 + r || Mathf.Abs(local.Y) > PlotD / 2 + r;
+    });
+
     /// <summary>Like <see cref="Free"/>, for the trees that go along a road.</summary>
     private static bool Clear(float x, float z, float r)
     {
+        if (Mathf.Abs(x) is > 52 and < 84 && Distance(x > 0 ? East : West, x, z) < 9.5f) return false;       // the bays
         if (Outer(x, z) > -3 || Pond(x, z) < 1.4f || new Vector2(x - Circus.X, z - Circus.Z).Length() < 14 + r) return false;
         foreach (var p in Plan)
         {
@@ -682,7 +699,7 @@ void fragment() {
             if (Mathf.Abs(local.X) < PlotW / 2 + r && local.Y > -PlotD / 2 - r && local.Y < (p.Facility is Facility.TestTrack or Facility.YouthAcademy ? 24 : PlotD / 2 + 12)) return false;
         }
         return Distance(Loop, x, z) > Half + 1.8f + r && Distance(Link, x, z) > Half + 1.8f + r && Distance(Avenue, x, z) > AvenueHalf + 1.8f + r
-            && Distance(West, x, z) > Half + 1.8f + r && Distance(East, x, z) > (x is > 40 and < 72 && z > 60 ? 19 : Half + 1.8f) + r;
+            && Distance(West, x, z) > Half + 1.8f + r && Distance(East, x, z) > (x is > 46 && z > 60 ? 19 : Half + 1.8f) + r;
     }
 
     /// <summary>How thick the woods are (0: a clearing).</summary>
@@ -808,8 +825,8 @@ void fragment() {
     /// <summary>People out for a walk on the pavements and round the lake, one way and the other.</summary>
     private void Strollers()
     {
-        var path = Enumerable.Range(0, 65).Select(k => ShorePoint(k, 1.24f, 0.04f)).ToArray();
-        foreach (var (line, off, count) in new[] { (Loop, Half + 1.05f, 13), (Loop, -Half - 1.05f, 9), (path, 0f, 7) })
+        Vector3[] Round(int side) => Enumerable.Range(0, 65).Select(k => ShorePoint(side, k, 1.19f, 0.04f)).ToArray();
+        foreach (var (line, off, count) in new[] { (Loop, Half + 1.05f, 13), (Loop, -Half - 1.05f, 9), (Round(-1), 0f, 4), (Round(1), 0f, 4) })
             for (int k = 0; k < count; k++)
             {
                 var way = Beside(line, off + Roll(-0.3f, 0.3f), off == 0 ? 0 : 0.05f);
