@@ -111,7 +111,7 @@ public static class AppUpdate
         if (GameServices.Build >= BackgroundSince)
         {
             string file = $"demo-racing-{_info.LatestBuild}.apk";
-            var id = plugin.Call("startDownload", url, file, $"Demo Racing · {_info.LatestName ?? "versión nueva"}");
+            var id = plugin.Call("startDownload", url, file, $"Motorsport Manager · {_info.LatestName ?? "versión nueva"}");
             if (id.VariantType == Variant.Type.Int && id.AsInt64() >= 0)
             {
                 Current = new Pending(id.AsInt64(), _info.LatestBuild, file);
