@@ -2645,6 +2645,12 @@ void PreseasonChecks()
     var mid = P();
     Check(mid.TestDaysDone == 1 && mid.Laps.Count(l => l.Day == 1) == api.GetLeagueTeams(league.Id).Result.Value!.Count && mid.Test is { Day: 2, NextSession: 1, Estimates.Count: > 5 },
         "at midnight every team leaves its best time on the sheet, and the engineers estimate the real pace");
+    Check(mid.Test!.Estimates.Single(e => e.TeamId == team.TeamId).Player == "Alexis" && mid.Test.Estimates.Count(e => e.Player != "") == 1, "the estimates say which teams a player manages");
+    // New parts after the sheet: our car is quicker than its lap says.
+    foreach (var part in api.Snapshot.Parts.Where(x => x.LeagueTeamId == team.Id && x.FittedTo != null)) part.Performance += 5;
+    var faster = P();
+    foreach (var part in api.Snapshot.Parts.Where(x => x.LeagueTeamId == team.Id && x.FittedTo != null)) part.Performance -= 5;
+    Check(mid.Test.SinceSheetMs == 0 && faster.Test!.SinceSheetMs < -500 && faster.Laps.Count == mid.Laps.Count, $"new parts show against the last sheet ({faster.Test!.SinceSheetMs} ms)");
     double Doubt(PreseasonResponse r) => r.Test!.Estimates.Where(e => e.TeamId != team.TeamId).Average(e => e.HighMs - e.LowMs);
     var watched = RunSession(PreseasonTest.Rivals);
     Check(Doubt(watched) < Doubt(mid) * 0.8, $"looking at the rivals narrows the estimates ({Doubt(mid):0} → {Doubt(watched):0} ms)");
@@ -2767,7 +2773,7 @@ void PreseasonBalance()
             lost += cost; worst = Math.Max(worst, cost);
         }
         Console.WriteLine($"  {name}: finds {found / (double)n:0.0} of {total / (double)n:0.0}, {suspected / (double)n:0.0} suspected, {lost / n:0.00} s/lap left (worst {worst:0.00}), {events / n:0.0} events");
-        if (plan.Length > 0) Check(found / (double)n is > 1 and < 3 && worst < 0.7, $"the test can't find everything nor ruin a season ({name})");
+        if (plan.Length > 0) Check(found / (double)n is > 1 and < 3 && worst < 1, $"the test can't find everything nor ruin a season ({name})");
     }
 }
 

@@ -536,49 +536,143 @@ public partial class LeagueScreen
         return v;
     }
 
-    /// <summary>Each team's best lap on the last sheet and where the engineers believe its real pace is.</summary>
+    private static string Secs(double s) => $"{Math.Abs(s):0.0}".Replace('.', ',');
+
+    /// <summary>The rivals listed by the day's sheet instead of by their estimated pace.</summary>
+    private bool _rivalsBySheet;
+
+    /// <summary>
+    /// The rivals seen from our car: whether each is quicker, about the same or slower than us and by how much (the
+    /// engineers' estimate, as a stretch on a scale with us as the line), beside its lap on the last public sheet.
+    /// </summary>
     private Control RivalsView(PreseasonResponse p)
     {
         var test = p.Test!;
-        var v = Ui.VBox(8);
-        var head = Ui.HBox(14, v);
+        if (test.Estimates.FirstOrDefault(e => e.TeamId == MyTeam?.TeamId) is not { } us) return NoRivalsYet(test);
         int last = p.Laps.Select(l => l.Day).DefaultIfEmpty(0).Max();
-        head.AddChild(Ui.Expand(Ui.Title(last > 0 ? $"Tras el día {last}" : "El ritmo de los rivales", 28)));
-        head.AddChild(Ui.Label($"Los conocemos al {test.Scouting} %", 19, AreaColor(PreseasonTest.Rivals), Ui.Bold));
-        if (test.Estimates.Count == 0)
-        {
-            v.AddChild(Ui.Paragraph("Todavía no hay datos: la primera tabla sale esta medianoche. Si dedicas una tanda a mirar a los rivales, los ingenieros ya podrán estimar su ritmo.", 20, Ui.TextSecondary));
-            return v;
-        }
-        var columns = Ui.HBox(14, v);
-        columns.AddChild(Cell("", 44, 16, Ui.TextMuted));
-        columns.AddChild(Cell("EQUIPO", 250, 16, Ui.TextMuted, Ui.Bold));
-        columns.AddChild(Cell("EN LA TABLA", 170, 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
-        columns.AddChild(Ui.Expand(Ui.Label("RITMO REAL ESTIMADO  ·  más rápido a la izquierda", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center)));
-        var list = Ui.VBox(5);
-        v.AddChild(Ui.Scroll(list));
         var sheet = p.Laps.Where(l => l.Day == last).OrderBy(l => l.LapMs).ToList();
+        bool bySheet = _rivalsBySheet && sheet.Count > 0;
+        long ours = (us.LowMs + us.HighMs) / 2;
+        // Quicker or slower only when the whole stretch is on one side of us.
+        int Side(PaceEstimateResponse e) => e.HighMs < ours ? -1 : e.LowMs > ours ? 1 : 0;
+        var others = test.Estimates.Where(e => e != us).ToList();
+
+        var v = Ui.VBox(6);
+        var head = Ui.HBox(12, v);
+        head.AddChild(Ui.Expand(Ui.Title(last > 0 ? $"Los rivales tras el día {last}" : "Los rivales", 28)));
+        head.AddChild(Ui.Label($"Los conocemos al {test.Scouting} %", 18, AreaColor(PreseasonTest.Rivals), Ui.Bold));
+        if (sheet.Count > 0)
+            foreach (var (name, on) in new[] { ("POR RITMO", false), ("POR TABLA", true) })
+            {
+                var chip = Ui.Chip(name, on == bySheet, () => { _rivalsBySheet = on; Build(); }, 150);
+                chip.CustomMinimumSize = new Vector2(150, 42);
+                head.AddChild(chip);
+            }
+
+        // The answer first.
+        var sum = Ui.HBox(10, v);
+        foreach (var (side, one, many, tone) in new[] { (-1, "más rápido que tú", "más rápidos que tú", Ui.Danger), (0, "igualado o por ver", "igualados o por ver", Ui.Warning), (1, "más lento que tú", "más lentos que tú", Ui.Success) })
+        {
+            int n = others.Count(e => Side(e) == side);
+            var card = Ui.Card(Ui.Panel.Blend(new Color(tone, 0.1f)), new Color(tone, 0.5f), 16, 7);
+            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            var ch = Ui.HBox(12, card);
+            ch.AddChild(Ui.Label(n.ToString(), 28, tone, Ui.Black));
+            ch.AddChild(Fitted(Ui.Label(n == 1 ? one : many, 18, Ui.Text, Ui.Bold)));
+            sum.AddChild(card);
+        }
+        if (Math.Abs(test.SinceSheetMs) >= 100)
+            v.AddChild(Ui.Paragraph($"Tu coche es ahora {Secs(test.SinceSheetMs / 1000.0)} s más {(test.SinceSheetMs < 0 ? "rápido" : "lento")} que cuando se hizo la tabla{(test.SinceSheetMs < 0 ? ": piezas nuevas o problemas arreglados" : "")}. A los rivales se les juzga por lo que rodaron.", 17, test.SinceSheetMs < 0 ? Ui.Success : Ui.Warning));
+
+        const int posW = 46, sheetW = 176, gapW = 116;
+        var names = Ui.HBox(12, v);
+        names.AddChild(Cell("", posW, 16, Ui.TextMuted));
+        names.AddChild(Cell("EQUIPO", 270, 16, Ui.TextMuted, Ui.Bold));
+        names.AddChild(Cell(last > 0 ? $"TABLA DÍA {last}" : "TABLA", sheetW, 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        names.AddChild(Fitted(Ui.Label("‹ MÁS RÁPIDO  ·  RITMO REAL ESTIMADO  ·  MÁS LENTO ›", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center)));
+        names.AddChild(Cell("CONTIGO", gapW, 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        var list = Ui.VBox(3);
+        v.AddChild(Ui.Scroll(list));
         long low = test.Estimates.Min(e => e.LowMs), high = test.Estimates.Max(e => e.HighMs);
+        float At(long ms) => (ms - low) / (float)Math.Max(1, high - low);
+        int Place(string teamId) => sheet.FindIndex(l => l.TeamId == teamId) + 1;
         int k = 0;
-        foreach (var e in test.Estimates)
+        foreach (var e in bySheet ? test.Estimates.OrderBy(e => Place(e.TeamId)).ToList() : test.Estimates)
         {
             k++;
-            bool ours = e.TeamId == MyTeam?.TeamId;
+            bool me = e == us;
+            int side = Side(e);
             var color = TeamColor(e.TeamId);
-            var line = Ui.Card(ours ? new Color(color, 0.22f) : Ui.Panel, ours ? color : Ui.Border, 0, 7);
+            var tone = me ? Colors.White : side < 0 ? Ui.Danger : side > 0 ? Ui.Success : Ui.Warning;
+            var line = Ui.Card(me ? new Color(color, 0.22f) : Ui.Panel, me ? color : Ui.Border, 0, 5);
             list.AddChild(line);
-            var h = Ui.HBox(14, line);
-            h.AddChild(Cell(k.ToString(), 44, 20, k <= 3 ? Ui.Warning : Ui.Text, Ui.Black, HorizontalAlignment.Center));
+            var h = Ui.HBox(12, line);
+            h.AddChild(Cell(k.ToString(), posW, 20, Ui.Text, Ui.Black, HorizontalAlignment.Center));
             var name = Ui.HBox(10, h);
-            name.CustomMinimumSize = new Vector2(250, 0);
+            name.CustomMinimumSize = new Vector2(270, 0);
             name.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 28), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-            name.AddChild(Fitted(Ui.Label(Team(e.TeamId)?.Name ?? e.TeamId, 19, Ui.Text, Ui.Bold)));
+            name.AddChild(Fitted(Ui.Label(Team(e.TeamId)?.Name ?? e.TeamId, 19, Ui.Text, me ? Ui.Black : Ui.Bold)));
+            // Another player's: whose.
+            if (!me && e.Player != "")
+            {
+                var who = Pill(e.Player.Split(' ')[0].ToUpperInvariant(), Ui.Secondary);
+                who.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+                name.AddChild(who);
+            }
             var lap = sheet.FirstOrDefault(l => l.TeamId == e.TeamId);
-            h.AddChild(Cell(lap == null ? "—" : $"{sheet.IndexOf(lap) + 1}.º · {LocalGameApi.LapText(lap.LapMs)}", 170, 18, Ui.TextSecondary, null, HorizontalAlignment.Right));
-            h.AddChild(new PaceRange { From = (e.LowMs - low) / (float)(high - low), To = (e.HighMs - low) / (float)(high - low), Tone = ours ? Colors.White : color.Lightened(0.15f), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 30) });
+            h.AddChild(Cell(lap == null ? "—" : $"{Place(e.TeamId)}.º  {LocalGameApi.LapText(lap.LapMs)}", sheetW, 18, bySheet ? Ui.Text : Ui.TextSecondary, bySheet ? Ui.Bold : null, HorizontalAlignment.Right));
+            h.AddChild(new PaceRange { From = At(e.LowMs), To = At(e.HighMs), Us = At(ours), Mine = me, Tone = tone, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 30) });
+            double gap = ((e.LowMs + e.HighMs) / 2 - ours) / 1000.0;
+            var g = Cell(me ? "TÚ" : $"{(gap < 0 ? "−" : "+")}{Secs(gap)} s", gapW - 14, 19, tone, Ui.Black, HorizontalAlignment.Right);
+            h.AddChild(g);
+            h.AddChild(new Control { CustomMinimumSize = new Vector2(2, 0) });
         }
-        v.AddChild(Ui.Paragraph("Cuanto más corta la barra, más seguros estamos. En la tabla cada uno rueda con su gasolina, y algunos esconden su ritmo.", 16, Ui.TextMuted));
+        v.AddChild(Ui.Paragraph("Línea blanca: tú. Barra: dónde creemos que está su ritmo real (corta = seguros). Tabla: su mejor vuelta, con la gasolina que llevara.", 16, Ui.TextMuted));
         return v;
+    }
+
+    /// <summary>Before the first sheet: when it comes, and how not to wait for it.</summary>
+    private Control NoRivalsYet(PreseasonTestResponse test)
+    {
+        var pink = AreaColor(PreseasonTest.Rivals);
+        var stage = new Control { ClipContents = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var ground = new MailStripes { Tint = pink.Darkened(0.35f), MouseFilter = MouseFilterEnum.Ignore };
+        ground.SetAnchorsPreset(LayoutPreset.FullRect);
+        stage.AddChild(ground);
+        var pad = new MarginContainer();
+        pad.SetAnchorsPreset(LayoutPreset.FullRect);
+        foreach (var (side, n) in new[] { ("left", 44), ("right", 44), ("top", 36), ("bottom", 36) }) pad.AddThemeConstantOverride("margin_" + side, n);
+        stage.AddChild(pad);
+        var v = Ui.VBox(28, pad);
+        var h = Ui.HBox(28, v);
+        h.SizeFlagsVertical = SizeFlags.ExpandFill;
+        h.AddChild(new TestGlyph(PreseasonTest.Rivals) { Tint = pink, CustomMinimumSize = new Vector2(120, 120), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        var t = Ui.Expand(Ui.VBox(12, h));
+        t.Alignment = BoxContainer.AlignmentMode.Center;
+        t.AddChild(Ui.Title("Aún no sabemos cómo van", 38));
+        t.AddChild(Ui.Paragraph("Aquí verás qué equipos son más rápidos que tú, cuáles van a tu ritmo y cuáles más lentos.", 21, Ui.TextSecondary));
+
+        var ways = Ui.HBox(18, v);
+        VBoxContainer Way(string when, string title, string text, Color tone)
+        {
+            var card = Ui.Expand(Ui.Card(PanelBg, new Color(tone, 0.6f), 28, 24));
+            ways.AddChild(card);
+            var cv = Ui.VBox(12, card);
+            cv.AddChild(Ui.Label(when, 17, tone, Ui.Black));
+            var tl = Ui.Paragraph(title, 24, Ui.Text);
+            tl.AddThemeFontOverride("font", Ui.Black);
+            cv.AddChild(tl);
+            cv.AddChild(Ui.Paragraph(text, 18, Ui.TextSecondary));
+            cv.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+            return cv;
+        }
+        var wait = Way("ESTA MEDIANOCHE", "Sale la primera tabla", "La mejor vuelta de cada equipo, con una primera estimación de su ritmo real.", Ui.Secondary);
+        bool left = test.NextSession > 0 && test.Sessions.All(s => s.Done);
+        var look = Way(left ? "SI NO QUIERES ESPERAR" : "MAÑANA", "Dedica una tanda a mirarlos", left ? "Tus ingenieros los miden desde el muro y la estimación sale mucho más fina." : "Hoy ya no te quedan tandas. Con una de mañana, la estimación será mucho más fina.", pink);
+        wait.CustomMinimumSize = look.CustomMinimumSize = new Vector2(0, 230);
+        if (left)
+            look.AddChild(Ui.Button("PREPARAR ESA TANDA  ›", () => { _testFocus = PreseasonTest.Rivals; _testRivals = false; _testShown = null; Build(); }, Ui.Variant.Primary, 0, 64));
+        return stage;
     }
 
     // ---------- Day 5: the board ----------
@@ -763,10 +857,11 @@ public partial class TestGlyph : Control
     }
 }
 
-/// <summary>A stretch of a scale: where a rival's pace may be.</summary>
+/// <summary>A stretch of a scale: where a rival's pace may be, with our own as a line.</summary>
 public partial class PaceRange : Control
 {
-    public float From, To;
+    public float From, To, Us;
+    public bool Mine;
     public Color Tone = Colors.White;
 
     public PaceRange() => MouseFilter = MouseFilterEnum.Ignore;
@@ -775,6 +870,10 @@ public partial class PaceRange : Control
     {
         float room = Size.X - 24, y = Size.Y / 2;
         DrawLine(new Vector2(12, y), new Vector2(12 + room, y), new Color(1, 1, 1, 0.08f), 2);
+        // Us, all the way down the list.
+        float us = 12 + room * Us;
+        DrawLine(new Vector2(us, -7), new Vector2(us, Size.Y + 7), new Color(1, 1, 1, 0.75f), 2);
+        if (Mine) { DrawCircle(new Vector2(us, y), 9, Colors.White); return; }
         var bar = new StyleBoxFlat { BgColor = new Color(Tone, 0.55f) };
         bar.SetCornerRadiusAll(7);
         float a = 12 + room * From, b = 12 + room * To;

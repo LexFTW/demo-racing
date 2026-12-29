@@ -191,6 +191,8 @@ public sealed class PaceEstimateResponse
     public string TeamId { get; set; } = "";
     public long LowMs { get; set; }
     public long HighMs { get; set; }
+    /// <summary>Who manages it ("" = the computer).</summary>
+    public string Player { get; set; } = "";
 }
 
 /// <summary>A team's test: what it has found, its sessions and its idea of the grid.</summary>
@@ -205,6 +207,8 @@ public sealed class PreseasonTestResponse
     /// <summary>How well the rivals are known (0–100) and where each team really is.</summary>
     public int Scouting { get; set; }
     public List<PaceEstimateResponse> Estimates { get; set; } = new();
+    /// <summary>How much quicker (negative) or slower our car is now than when it set the last sheet (ms): new parts, problems solved.</summary>
+    public long SinceSheetMs { get; set; }
     /// <summary>The problems the car took to the season and still has (once a race has shown them).</summary>
     public List<CarIssueResponse> Carried { get; set; } = new();
 }

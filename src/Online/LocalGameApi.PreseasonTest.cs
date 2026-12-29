@@ -18,6 +18,8 @@ public sealed class TeamTest
     public List<TestSessionResponse> Sessions { get; set; } = new();
     /// <summary>How much the rivals have been looked at.</summary>
     public double Scouting { get; set; }
+    /// <summary>The car's points in Bahrain when the last sheet came out: what the rivals can have seen of it.</summary>
+    public double? SheetPoints { get; set; }
 }
 
 public sealed class CarIssueState
@@ -99,6 +101,16 @@ public sealed partial class LocalGameApi
         }
         var pace = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(TrackLibrary.Get(TestTrackId).SpeedKmh, era), era);
         return teams.ToDictionary(t => t.Id, t => TestLapSeconds / new[] { 1, 2 }.Max(slot => pace.GetValueOrDefault($"{t.Id}-{slot}", 1)));
+    }
+
+    /// <summary>Each team's best car in points on the circuit of the test (its own, whatever the rest of the grid does).</summary>
+    private Dictionary<string, double> TestPoints(LeagueResponse league)
+    {
+        var weights = CarDevelopment.EraWeights(TrackLibrary.Get(TestTrackId).SpeedKmh, Eras.Get(league.EraId));
+        var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
+        foreach (var t in teams) EnsureParts(t);
+        return teams.ToDictionary(t => t.Id, t => new[] { 1, 2 }.Max(slot =>
+            CarDevelopment.Points(WithConcept(t, CarDevelopment.CarStats(PartsOf(t.Id).Where(p => p.FittedTo == slot).Select(Fitted))), weights)));
     }
 
     // ---------- A session ----------
@@ -257,6 +269,8 @@ public sealed partial class LocalGameApi
             // Nobody reads the computer's: only its evidence counts.
             if (IsAiTeam(team)) foreach (var s in test.Sessions) s.News.Clear();
         }
+        var points = TestPoints(league);
+        foreach (var team in teams) TestOf(team, league)!.SheetPoints = points[team.Id];
         var sheet = _s.TestLaps.Where(l => l.LeagueId == league.Id && l.Season == league.SeasonNumber && l.Day == day).OrderBy(l => l.LapMs).ToList();
         foreach (var team in teams.Where(t => !IsAiTeam(t)))
         {
@@ -343,15 +357,25 @@ public sealed partial class LocalGameApi
         // From the first day's sheet, or once somebody has looked at them.
         if (league.Status == LeagueStatus.Preseason && test.Scouting > 0)
         {
-            var paces = TestPaces(league);
+            // A rival is judged by the car it has run: what it has fitted since the last sheet, nobody has seen.
+            var now = TestPoints(league);
+            var seen = now.ToDictionary(kv => kv.Key, kv => kv.Key == team.Id ? kv.Value
+                : _s.Tests.FirstOrDefault(t => t.LeagueTeamId == kv.Key && t.Season == league.SeasonNumber)?.SheetPoints ?? kv.Value);
+            double perPoint = Eras.Get(league.EraId).PacePerPoint, mean = seen.Values.Average();
             foreach (var other in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
             {
                 bool mine = other.Id == team.Id, hides = PlanOf(other, league).HidePace;
                 double doubt = mine ? 0.12 : PreseasonTest.Doubt(test.Scouting, hides);
                 // Off to one side, always the same: more looking narrows it, asking again doesn't.
-                double middle = paces[other.Id] + (mine ? 0 : (Roll($"{team.Id}{other.Id}{league.SeasonNumber}est") - 0.5) * doubt * 0.9 + (hides ? doubt * 0.15 : 0));
-                r.Estimates.Add(new PaceEstimateResponse { TeamId = other.TeamId, LowMs = (long)((middle - doubt / 2) * 1000), HighMs = (long)((middle + doubt / 2) * 1000) });
+                double middle = TestLapSeconds / (1 + perPoint * (seen[other.Id] - mean))
+                    + (mine ? 0 : (Roll($"{team.Id}{other.Id}{league.SeasonNumber}est") - 0.5) * doubt * 0.9 + (hides ? doubt * 0.15 : 0));
+                r.Estimates.Add(new PaceEstimateResponse
+                {
+                    TeamId = other.TeamId, Player = IsAiTeam(other) ? "" : _s.Users.FirstOrDefault(u => u.Id == other.AssignedPlayerId)?.FullName ?? "Jugador",
+                    LowMs = (long)((middle - doubt / 2) * 1000), HighMs = (long)((middle + doubt / 2) * 1000),
+                });
             }
+            if (test.SheetPoints is { } then) r.SinceSheetMs = (long)((then - now[team.Id]) * perPoint * TestLapSeconds * 1000);
             r.Estimates = r.Estimates.OrderBy(e => e.LowMs + e.HighMs).ToList();
         }
         return r;
