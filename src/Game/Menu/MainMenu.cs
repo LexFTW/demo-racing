@@ -175,6 +175,18 @@ public partial class MainMenu : Control
         _root.AddThemeConstantOverride("margin_bottom", bottom);
     }
 
+    /// <summary>A page over the current screen, under the dialogs and the toasts, with the menu's own margins (notch included).</summary>
+    public MarginContainer AddPage(Control page)
+    {
+        AddChild(page);
+        MoveChild(page, _overlay.GetIndex());
+        var margin = new MarginContainer();
+        margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach (var side in new[] { "left", "top", "right", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, _root.GetThemeConstant("margin_" + side));
+        page.AddChild(margin);
+        return margin;
+    }
+
     private Control BuildHeader()
     {
         var bar = Ui.HBox(18);

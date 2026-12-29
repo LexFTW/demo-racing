@@ -33,6 +33,7 @@ if (args.Contains("fb"))
 }
 
 if (args.Contains("preseason")) { PreseasonChecks(); return 0; }
+if (args.Contains("live")) { LiveWeekendChecks(); return 0; }
 if (args.Contains("lobby")) { RaceLobbyChecks(); return 0; }
 if (args.Contains("bench"))
 {
@@ -2989,6 +2990,18 @@ void LiveWeekendChecks()
         "practice first; the manager in the lobby drives his cars, the absent one's go to the AI");
     string mine = first.States!.First(c => c.TeamId == teams[0].TeamId).CarId;
     string theirs = first.States!.First(c => c.TeamId == teams[1].TeamId).CarId;
+    {
+        // Two managers, one frame for both: each hears only his own drivers.
+        var ears = new RemoteRace(api, league.Id, teams[0].Id, teams[0].TeamId, 10);
+        var heard = new List<RaceEvent>();
+        ears.EventRaised += heard.Add;
+        RaceEvent Radio(string car) => new("r-" + car, 1, 1, RaceEventType.TeamRadio, "«Copiado»", new[] { car });
+        ears.Receive(first);
+        heard.Clear();
+        ears.Receive(new LiveFrame { LeagueId = first.LeagueId, Stage = first.Stage, Tick = first.Tick + 1,
+            Events = new() { Radio(theirs), Radio(mine), new RaceEvent("o", 1, 1, RaceEventType.Overtake, "", new[] { theirs, mine }) } });
+        Check(heard.Count == 2 && heard[0].CarIds![0] == mine && heard[1].Type == RaceEventType.Overtake, "a live race's radio is heard only by its own team; the rest, by everyone");
+    }
     Check(api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, CarId = mine, Kind = "send-out", Compound = TyreCompound.Medium }).Result.IsSuccess,
         "a manager sends his car out");
     Check(!api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, CarId = theirs, Kind = "call-in" }).Result.IsSuccess, "but not someone else's");

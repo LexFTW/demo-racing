@@ -69,6 +69,9 @@ public sealed class RemoteRace : IRaceSession
     public bool InIntermission => _last?.Session?.Intermission == true;
     public int Speed => _last?.Speed ?? 1;
 
+    /// <summary>Is this about one of my cars?</summary>
+    private bool Mine(RaceEvent e) => e.CarIds?.Any(id => _states.TryGetValue(id, out var car) && car.TeamId == _teamId) == true;
+
     /// <summary>A frame from the server (realtime, or the first one fetched when joining).</summary>
     public void Receive(LiveFrame f)
     {
@@ -102,7 +105,8 @@ public sealed class RemoteRace : IRaceSession
         _last = f;
         _frames.Add(new Frame(f.Tick, f));
         while (_frames.Count > 2 && _frames[^1].Tick - _frames[0].Tick > LocalGameApi.LiveTicksPerSecond * 3) _frames.RemoveAt(0);
-        if (f.Events != null) foreach (var e in f.Events) EventRaised?.Invoke(e);
+        // Everyone gets the same frame: another manager's radio (his calls, his questions) isn't for these ears.
+        if (f.Events != null) foreach (var e in f.Events) if (e.Type != RaceEventType.TeamRadio || Mine(e)) EventRaised?.Invoke(e);
         if (newStage)
         {
             _play = f.Tick;

@@ -58,24 +58,19 @@ public partial class LeagueScreen
         if (left <= 0 && !_launching) { _launching = true; StartRace(); }
     }
 
-    private static ColorRect Backdrop(Color color, Color stripe)
-    {
-        var bg = new ColorRect { Color = color };
-        bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var line = new ColorRect { Color = stripe, CustomMinimumSize = new Vector2(0, 9) };
-        line.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
-        line.OffsetBottom = 9;
-        bg.AddChild(line);
-        return bg;
-    }
-
     private Label? _countdown;
     private Label? _countdownCaption;
+    private MeterBar? _countdownBar;
+    /// <summary>The lobby's one button: ready while it counts down, off to the race once it starts.</summary>
     private Button? _goButton;
+    private Label? _readyNote;
     private VBoxContainer? _managers;
-    private Button? _readyButton;
+    private Label? _managersHead;
 
-    /// <summary>Opens the lobby (the Paddock card, or by itself at its time).</summary>
+    /// <summary>
+    /// Opens the lobby (the Paddock card, or by itself at its time): a page like the league's others, over them, with
+    /// the Grand Prix and its countdown, my team and its objective, and the managers.
+    /// </summary>
     private void ShowRaceLobby(bool fromCard = false)
     {
         if (_lobby != null && GodotObject.IsInstanceValid(_lobby)) return;
@@ -85,68 +80,149 @@ public partial class LeagueScreen
         var root = new Control { MouseFilter = MouseFilterEnum.Stop };
         root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _lobby = root;
-        var team = Team(mine.TeamId);
-        var color = team != null ? new Color(team.Branding.PrimaryColor) : Ui.Primary;
-        root.AddChild(Backdrop(Ui.Background, color));
+        var back = new Backdrop { MouseFilter = MouseFilterEnum.Ignore };
+        back.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        root.AddChild(back);
+        var col = Ui.VBox(14, Menu.AddPage(root));
 
-        var margin = new MarginContainer();
-        margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        foreach (var (side, v) in new[] { ("left", 60), ("right", 60), ("top", 40), ("bottom", 36) }) margin.AddThemeConstantOverride($"margin_{side}", v);
-        root.AddChild(margin);
-        var col = Ui.VBox(22, margin);
+        // The league's header; its arrow leaves the lobby.
+        var status = Ui.HBox(10);
+        foreach (var (text, tone) in new[] { ("SALA PREVIA", Ui.Success), ("LIGA DE PRUEBAS", Ui.Warning) })
+        {
+            if (tone == Ui.Warning && _league?.TestMode != true) continue;
+            var pill = Pill(text, tone);
+            pill.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            status.AddChild(pill);
+        }
+        col.AddChild(BuildHeader(() => CloseLobby(true), status));
 
-        var top = Ui.HBox(18, col);
-        top.AddChild(Ui.Label("MC", 38, Ui.Primary, Ui.Black));
-        top.AddChild(Ui.Label($"{_league?.Name?.ToUpperInvariant()} · SALA PREVIA", 22, Ui.TextSecondary, Ui.Bold));
-        if (_league?.TestMode == true) top.AddChild(Pill("LIGA DE PRUEBAS", Ui.Warning));
-        top.AddChild(Ui.Spacer());
-        top.AddChild(Ui.Button("SALIR", () => CloseLobby(true), Ui.Variant.Ghost, 180, 70));
-
-        var cols = Ui.HBox(26, col);
+        var cols = Ui.HBox(16, col);
         cols.SizeFlagsVertical = SizeFlags.ExpandFill;
+        Control Column(Control c, float share) { c.SizeFlagsHorizontal = SizeFlags.ExpandFill; c.SizeFlagsStretchRatio = share; cols.AddChild(c); return c; }
+        Column(LobbyStage(round, mine), 1.2f);
+        Column(LobbyTeam(mine), 0.95f);
 
-        // The Grand Prix and the countdown.
-        var gp = Ui.VBox(14, cols);
-        gp.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        gp.SizeFlagsStretchRatio = 1.25f;
-        gp.AddChild(Ui.Label($"RONDA {round.Round} DE {_season?.Calendar.Count} · {round.Country.ToUpperInvariant()}", 22, color.Luminance < 0.25f ? Ui.TextSecondary : color, Ui.Bold));
-        var name = Ui.Label(round.Name, 60, Ui.Text, Ui.Black);
-        name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        name.CustomMinimumSize = new Vector2(300, 0);
-        gp.AddChild(name);
-        gp.AddChild(new TrackOutline(TrackLibrary.Get(round.TrackId)) { CustomMinimumSize = new Vector2(0, 200), SizeFlagsVertical = SizeFlags.ExpandFill });
-        var clock = Ui.HBox(20, gp);
-        _countdown = Ui.Label("--:--", 110, Ui.Text, Ui.Black);
-        clock.AddChild(_countdown);
-        var cv = Ui.VBox(2, clock);
-        cv.Alignment = BoxContainer.AlignmentMode.Center;
-        _countdownCaption = Ui.Label("PARA LA SALIDA", 22, Ui.TextSecondary, Ui.Bold);
-        cv.AddChild(_countdownCaption);
-        cv.AddChild(Ui.Label($"Salida a las {_timeline?.RaceStartsAt}", 22, Ui.TextMuted));
-        _goButton = Ui.Button("IR AL GRAN PREMIO  ›", StartRace, Ui.Variant.Primary, 0, 96);
-        _goButton.AddThemeFontSizeOverride("font_size", 28);
-        gp.AddChild(_goButton);
+        // The managers, and the button.
+        var right = Ui.VBox(10);
+        Column(right, 0.85f);
+        var mh = Ui.HBox(12, right);
+        mh.AddChild(Ui.Expand(Ui.Title("Managers", 26)));
+        _managersHead = Ui.Label("", 18, Ui.TextSecondary, Ui.Bold);
+        mh.AddChild(_managersHead);
+        _managers = Ui.VBox(8);
+        right.AddChild(Ui.Scroll(_managers));
+        _readyNote = Ui.Paragraph("", 17, Ui.TextSecondary);
+        right.AddChild(_readyNote);
+        _goButton = Ui.Button("", () =>
+        {
+            if (SecondsToStart <= 0) { StartRace(); return; }
+            _ready = !_ready;
+            PaintClock(SecondsToStart);
+            _ = Ping();
+        }, Ui.Variant.Primary, 0, 88);
+        _goButton.AddThemeFontSizeOverride("font_size", 26);
+        right.AddChild(_goButton);
 
-        // My team: the drivers and the decisions still open.
-        var mid = Ui.Card(Ui.Panel, Ui.Border, 26, 22);
-        mid.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        cols.AddChild(mid);
-        var mv = Ui.VBox(16, mid);
-        mv.AddChild(Ui.Caption("Tu equipo", 20));
+        PaintClock(SecondsToStart);
+        PaintManagers();
+        _lobbyPing = Now;
+        _ = Ping();
+    }
+
+    /// <summary>The Grand Prix: where it is, what the circuit asks for, and the time left.</summary>
+    private Control LobbyStage(CalendarRound round, LeagueTeamResponse mine)
+    {
+        var track = TrackLibrary.Get(round.TrackId);
+        var stage = new Control { ClipContents = true };
+        var ground = new MailStripes { Tint = TeamInkOf(mine.TeamId), Strength = 1.2f, MouseFilter = MouseFilterEnum.Ignore };
+        ground.SetAnchorsPreset(LayoutPreset.FullRect);
+        stage.AddChild(ground);
+        var pad = new MarginContainer();
+        pad.SetAnchorsPreset(LayoutPreset.FullRect);
+        foreach (var side in new[] { "left", "right", "top", "bottom" }) pad.AddThemeConstantOverride("margin_" + side, 28);
+        stage.AddChild(pad);
+        var v = Ui.VBox(16, pad);
+        var head = Ui.VBox(6, v);
+        head.AddChild(Ui.Label($"RONDA {round.Round} DE {_season?.Calendar.Count} · {round.Country.ToUpperInvariant()}", 19, Ui.TextSecondary, Ui.Black));
+        // The Grand Prix's whole name, as big as fits the column.
+        var name = Fitted(Ui.Title(round.Name, 50));
+        name.Resized += () =>
+        {
+            float full = Ui.Wide.GetStringSize(name.Text, HorizontalAlignment.Left, -1, 36).X;
+            int size = full <= 0 ? 36 : Math.Clamp((int)(36 * (name.Size.X - 4) / full), 20, 36);
+            if (name.GetThemeFontSize("font_size") != size) name.AddThemeFontSizeOverride("font_size", size);
+        };
+        head.AddChild(name);
+        var mid = Ui.HBox(20, v);
+        mid.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var facts = Ui.VBox(8, mid);
+        facts.CustomMinimumSize = new Vector2(250, 0);
+        facts.Alignment = BoxContainer.AlignmentMode.Center;
+        var asks = CarDevelopment.EraWeights(track.SpeedKmh, Eras.Get(_league?.EraId)).OrderByDescending(kv => kv.Value).Take(2).Select(kv => CarDevelopment.Name(kv.Key)).ToList();
+        int laps = LeagueRaceSetup.TotalLaps(round.TrackId);
+        foreach (var (label, value) in new[] { ("Vueltas", laps.ToString()), ("Distancia", $"{LeagueRaceSetup.RaceKm(round.TrackId):0} km"), ("Lo que más pide", string.Join(" y ", asks.Select((a, i) => i == 0 ? a : a.ToLowerInvariant()))) })
+        {
+            var tile = Ui.Card(PanelBg, null, 18, 10);
+            facts.AddChild(tile);
+            var tv = Ui.VBox(2, tile);
+            var val = Ui.Paragraph(value, value.Length > 10 ? 20 : 30, Ui.Text);
+            val.AddThemeFontOverride("font", Ui.Black);
+            tv.AddChild(val);
+            tv.AddChild(Ui.Label(label, 16, Ui.TextMuted, Ui.Bold));
+        }
+        mid.AddChild(new TrackOutline(track) { Thickness = 8, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(200, 180) });
+
+        var clock = Ui.Card(PanelBg, null, 24, 14);
+        v.AddChild(clock);
+        var cv = Ui.VBox(10, clock);
+        var ch = Ui.HBox(22, cv);
+        _countdown = Ui.Label("--:--", 78, Ui.Text, Ui.Black);
+        ch.AddChild(_countdown);
+        var ct = Ui.Expand(Ui.VBox(2, ch));
+        ct.Alignment = BoxContainer.AlignmentMode.Center;
+        _countdownCaption = Ui.Label("PARA LA SALIDA", 20, Ui.Text, Ui.Black);
+        ct.AddChild(_countdownCaption);
+        if ((_timeline?.RaceStartsAt ?? _lobbyState?.StartsAt) is { Length: > 0 } at) ct.AddChild(Fitted(Ui.Label($"Salida a las {at}", 19, Ui.TextSecondary)));
+        _countdownBar = new MeterBar { CustomMinimumSize = new Vector2(0, 10), SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+        cv.AddChild(_countdownBar);
+        return stage;
+    }
+
+    /// <summary>A team's colour to paint a ground with (a near-white or black one gives way to a neutral blue).</summary>
+    private Color TeamInkOf(string teamId)
+    {
+        var c = TeamColor(teamId);
+        return c.S < 0.15f ? new Color("#4b6a8c") : c;
+    }
+
+    /// <summary>My cars, whose objective they race for and what is still to decide.</summary>
+    private Control LobbyTeam(LeagueTeamResponse mine)
+    {
+        var v = Ui.VBox(10);
+        v.AddChild(Ui.Title("Tu equipo", 26));
+        var color = TeamColor(mine.TeamId);
+        var pair = Ui.HBox(10, v);
         foreach (var id in mine.DriverIds)
         {
             if (_drivers.FirstOrDefault(d => d.DriverId == id || d.Id == id) is not { } d) continue;
-            var row = Ui.HBox(16, mv);
-            row.AddChild(DriverPhoto(d, mine.TeamId, 96));
-            var dv = Ui.VBox(2, row);
+            var card = Ui.Card(Ui.Panel.Blend(new Color(color, 0.14f)), new Color(color, 0.6f), 14, 12);
+            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            pair.AddChild(card);
+            var h = Ui.HBox(14, card);
+            h.AddChild(DriverPhoto(d, mine.TeamId, 84));
+            var dv = Ui.Expand(Ui.VBox(3, h));
             dv.Alignment = BoxContainer.AlignmentMode.Center;
-            dv.AddChild(Ui.Label(FullName(d), 28, Ui.Text, Ui.Bold));
-            dv.AddChild(Ui.Label(d.Role == 1 ? "Primer piloto" : d.Role == 2 ? "Segundo piloto" : "Piloto", 20, Ui.TextSecondary));
+            dv.AddChild(Fitted(Ui.Label(d.Identity.FirstName, 17, Ui.TextSecondary)));
+            dv.AddChild(Fitted(Ui.Label(d.Identity.LastName.ToUpperInvariant(), 21, Ui.Text, Ui.Black)));
+            int overall = LocalGameApi.RaceOverall(d);
+            dv.AddChild(Fitted(Ui.Label($"Media {overall}{(d.Role == 1 ? " · n.º 1" : "")}", 17, Ui.Tone((overall - 60) * 3), Ui.Bold)));
         }
+        var body = Ui.VBox(10);
+        v.AddChild(Ui.Scroll(body));
         if (_sponsors is { Contracts.Count: > 0 })
         {
             // Whose objective they race for: until the lights go out.
-            var goals = Ui.VBox(8, mv);
+            var goals = Ui.VBox(8, body);
             void PaintGoals()
             {
                 if (!GodotObject.IsInstanceValid(goals) || _sponsors is not { } sp) return;
@@ -156,36 +232,16 @@ public partial class LeagueScreen
             }
             PaintGoals();
         }
-        mv.AddChild(Ui.Spacer(false));
-        var open = PendingMessages.Count(m => m.Kind == "pre");
-        if (open > 0)
-        {
-            var warn = Ui.Paragraph($"Te queda{(open > 1 ? "n" : "")} {open} decisi{(open > 1 ? "ones" : "ón")} antes de la carrera. Si no decides, se aplica la opción por defecto.", 21, Ui.Warning);
-            mv.AddChild(warn);
-            mv.AddChild(Ui.Button("DECIDIR AHORA", () => { CloseLobby(false); Go(Page.Messages); }, Ui.Variant.Secondary, 0, 80));
-        }
-        else mv.AddChild(Ui.Paragraph("Todo decidido. El coche y los pilotos salen como los tienes ahora.", 21, Ui.TextSecondary));
-
-        // The other managers.
-        var right = Ui.Card(Ui.Panel, Ui.Border, 26, 22);
-        right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        cols.AddChild(right);
-        var rv = Ui.VBox(14, right);
-        rv.AddChild(Ui.Caption("Managers en la sala", 20));
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        rv.AddChild(scroll);
-        _managers = Ui.VBox(10);
-        _managers.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        scroll.AddChild(_managers);
-        _readyButton = Ui.Button("ESTOY LISTO", () => { _ready = !_ready; PaintReady(); _ = Ping(); }, Ui.Variant.Success, 0, 86);
-        rv.AddChild(_readyButton);
-
-        Menu.AddChild(root);
-        PaintClock(SecondsToStart);
-        PaintReady();
-        PaintManagers();
-        _lobbyPing = Now;
-        _ = Ping();
+        int open = PendingMessages.Count(m => m.Kind == "pre");
+        var tone = open > 0 ? Ui.Warning : Ui.Success;
+        var note = Ui.Card(Ui.Panel.Blend(new Color(tone, 0.1f)), new Color(tone, 0.6f), 20, 14);
+        v.AddChild(note);
+        var nh = Ui.HBox(14, note);
+        var nt = Ui.Expand(Ui.VBox(2, nh));
+        nt.AddChild(Ui.Label(open > 0 ? $"Te queda{(open > 1 ? "n" : "")} {open} decisi{(open > 1 ? "ones" : "ón")}" : "Todo decidido", 20, Ui.Text, Ui.Black));
+        nt.AddChild(Ui.Paragraph(open > 0 ? "Si no decides, se aplica la opción por defecto." : "El coche y los pilotos salen como los tienes ahora.", 17, Ui.TextSecondary));
+        if (open > 0) nh.AddChild(Ui.Button("DECIDIR  ›", () => { CloseLobby(false); Go(Page.Messages); }, Ui.Variant.Secondary, 180, 60));
+        return v;
     }
 
     private void CloseLobby(bool leave)
@@ -201,20 +257,23 @@ public partial class LeagueScreen
         if (_countdown == null) return;
         bool live = left <= 0;
         int s = Math.Max(0, left);
+        var tone = live ? Ui.Success : s <= 60 ? Ui.Warning : Ui.Text;
         _countdown.Text = live ? "¡YA!" : $"{s / 60:00}:{s % 60:00}";
-        _countdown.AddThemeColorOverride("font_color", live ? Ui.Success : s <= 60 ? Ui.Warning : Ui.Text);
+        _countdown.AddThemeColorOverride("font_color", tone);
         if (_countdownCaption != null) _countdownCaption.Text = live ? "LUCES FUERA" : "PARA LA SALIDA";
-        if (_goButton != null)
+        if (_countdownBar != null)
         {
-            _goButton.Disabled = !live;
-            _goButton.Text = live ? "IR AL GRAN PREMIO  ›" : "LA SALIDA AÚN NO SE HA DADO";
+            _countdownBar.Value = Mathf.Clamp(1 - s / (LocalGameApi.LobbyMinutes * 60f), 0, 1);
+            _countdownBar.FillColor = live ? Ui.Success : Ui.Warning;
+            _countdownBar.QueueRedraw();
         }
-    }
-
-    private void PaintReady()
-    {
-        if (_readyButton == null || !GodotObject.IsInstanceValid(_readyButton)) return;
-        _readyButton.Text = _ready ? "✓  LISTO" : "ESTOY LISTO";
+        if (_goButton == null) return;
+        // Painted only when it changes: a button restyled every frame never shows its pressed state.
+        string text = live ? "IR AL GRAN PREMIO  ›" : _ready ? "✓  LISTO" : "ESTOY LISTO";
+        if (_goButton.Text == text) return;
+        _goButton.Text = text;
+        Ui.Style(_goButton, live || !_ready ? Ui.Variant.Primary : Ui.Variant.Success);
+        if (_readyNote != null) _readyNote.Text = live ? "La carrera ya está en marcha." : _ready ? "Al dar la salida entras solo en el Gran Premio." : "Avisa a los demás de que estás. La carrera sale a su hora igualmente.";
     }
 
     private void PaintManagers()
@@ -223,24 +282,39 @@ public partial class LeagueScreen
         Ui.Clear(_managers);
         var state = _lobbyState;
         if (state == null) { _managers.AddChild(Ui.Label("Cargando…", 20, Ui.TextMuted)); return; }
+        if (_managersHead != null) _managersHead.Text = $"{state.Managers.Count(m => m.Ready)} de {state.Managers.Count} listos";
         foreach (var m in state.Managers)
         {
-            var team = Team(m.TeamId);
-            var row = Ui.HBox(14, _managers);
-            var bar = new ColorRect { Color = team != null ? new Color(team.Branding.PrimaryColor) : Ui.SurfaceLight, CustomMinimumSize = new Vector2(8, 64) };
-            row.AddChild(bar);
-            row.AddChild(new AvatarView(m.Name, m.Avatar, 56));
-            var v = Ui.VBox(0, row);
-            v.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            var color = TeamColor(m.TeamId);
+            var card = Ui.Card(Ui.Panel.Blend(new Color(color, 0.14f)), new Color(color, m.Present ? 0.7f : 0.25f), 16, 10);
+            _managers.AddChild(card);
+            var h = Ui.HBox(14, card);
+            h.AddChild(new AvatarView(m.Name, m.Avatar, 56));
+            var v = Ui.Expand(Ui.VBox(3, h));
             v.Alignment = BoxContainer.AlignmentMode.Center;
-            v.AddChild(Ui.Label(m.PlayerId == Menu.User?.UserId ? $"{m.Name} (tú)" : m.Name, 22, m.Present ? Ui.Text : Ui.TextMuted, Ui.Bold));
-            v.AddChild(Ui.Label(team?.Name ?? "", 18, Ui.TextSecondary));
+            v.AddChild(Fitted(Ui.Label(m.Name, 20, m.Present ? Ui.Text : Ui.TextMuted, Ui.Black)));
+            v.AddChild(Fitted(Ui.Label((Team(m.TeamId)?.Name ?? "") + (m.PlayerId == Menu.User?.UserId ? " · tú" : ""), 17, Ui.TextSecondary, Ui.Bold)));
             var pill = Pill(m.Ready ? "LISTO" : m.Present ? "EN LA SALA" : "FUERA", m.Ready ? Ui.Success : m.Present ? Ui.Secondary : Ui.TextMuted);
             pill.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            row.AddChild(pill);
+            h.AddChild(pill);
         }
-        if (state.AiTeams > 0)
-            _managers.AddChild(Ui.Label($"+ {state.AiTeams} escuderías de la IA", 20, Ui.TextMuted));
+        if (state.AiTeams == 0) return;
+        // The rest of the grid.
+        var ai = Ui.Card(Ui.Panel, Ui.Border, 16, 12);
+        _managers.AddChild(ai);
+        var av = Ui.VBox(8, ai);
+        av.AddChild(Ui.Label($"{state.AiTeams} escudería{(state.AiTeams == 1 ? "" : "s")} de la IA", 17, Ui.TextSecondary, Ui.Bold));
+        var tags = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore };
+        tags.AddThemeConstantOverride("h_separation", 6);
+        tags.AddThemeConstantOverride("v_separation", 6);
+        av.AddChild(tags);
+        foreach (var t in _leagueTeams.Where(t => state.Managers.All(m => m.LeagueTeamId != t.Id)))
+        {
+            var tag = new PanelContainer { CustomMinimumSize = new Vector2(66, 36) };
+            tag.AddThemeStyleboxOverride("panel", Ui.Box(new Color(TeamColor(t.TeamId), 0.2f), 6, 4, 2, new Color(TeamColor(t.TeamId), 0.7f)));
+            tag.AddChild(Ui.Label(Team(t.TeamId)?.Branding.Abbreviation ?? "?", 16, Ui.Text, Ui.Bold, HorizontalAlignment.Center));
+            tags.AddChild(tag);
+        }
     }
 
     /// <summary>Keeps my place in the lobby (with my ready state) and reads who else is there.</summary>

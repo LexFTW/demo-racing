@@ -398,10 +398,12 @@ public partial class LeagueScreen : MenuScreen
         foreach (var sc in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()) sc.ScrollVertical = named == null ? value : named.GetValueOrDefault(sc.Name.ToString());
     }
 
-    private Control BuildHeader()
+    /// <param name="back">Where the arrow goes (null = out of the league).</param>
+    /// <param name="status">What stands for the league's status pill (null = its status).</param>
+    private Control BuildHeader(Action? back = null, Control? status = null)
     {
         var h = Ui.HBox(18);
-        h.AddChild(Ui.Button("‹", () => Menu.Go(new HomeScreen()), Ui.Variant.Ghost, 64, 60));
+        h.AddChild(Ui.Button("‹", back ?? (() => Menu.Go(new HomeScreen())), Ui.Variant.Ghost, 64, 60));
         var name = Ui.Title(_league!.Name, 30);
         // A long name is cut with dots instead of pushing the money off the screen.
         float wide = Ui.Wide.GetStringSize(name.Text, fontSize: (int)(30 * 0.72f)).X + 4;
@@ -409,7 +411,7 @@ public partial class LeagueScreen : MenuScreen
         if (wide > 460) { name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; }
         h.AddChild(name);
         h.AddChild(Ui.Label($"T{_league.SeasonNumber} · {Eras.Get(_league.EraId).Name}", 20, Ui.TextSecondary, Ui.Bold));
-        h.AddChild(HomeScreen.StatusPill(_league.Status));
+        h.AddChild(status ?? HomeScreen.StatusPill(_league.Status));
         h.AddChild(Ui.Spacer());
         h.AddChild(new UpdateBadge());
         if (MyTeam is { } mine && Team(mine.TeamId) is { } t)
