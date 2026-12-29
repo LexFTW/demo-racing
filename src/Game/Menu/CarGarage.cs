@@ -23,13 +23,13 @@ public partial class CarGarage : Control
         [CarPartType.RearWing] = new(0.5f, 0.98f, 0.02f),
     };
 
-    /// <summary>Where each sponsor's logo goes.</summary>
+    /// <summary>Next to where each sponsor's logo goes (not over it).</summary>
     public static readonly IReadOnlyDictionary<SponsorSlot, Vector3> SponsorPlaces = new Dictionary<SponsorSlot, Vector3>
     {
-        [SponsorSlot.Main] = new(0.12f, 0.5f, 0.42f),
+        [SponsorSlot.Main] = new(0.1f, 0.12f, 0.42f),
         [SponsorSlot.FrontWing] = new(0.5f, 0.1f, 0.97f),
         [SponsorSlot.RearWing] = new(0.5f, 0.98f, 0.02f),
-        [SponsorSlot.Nose] = new(0.5f, 0.48f, 0.8f),
+        [SponsorSlot.Nose] = new(0.5f, 0.78f, 0.82f),
     };
 
     /// <summary>A place on the car: where it is (fractions of the car's box), what its label says, its colour and whether it's the chosen one.</summary>
@@ -46,8 +46,14 @@ public partial class CarGarage : Control
     /// <summary>How much of the right side a sheet covers: the markers stay out of it.</summary>
     public float Covered { get; init; }
 
-    /// <summary>Moves the car to the left (metres), for a wider sheet.</summary>
-    public float Shift { init => _room.Camera.HOffset += value; }
+    public override void _Notification(int what)
+    {
+        if (what != NotificationResized || Size.Y < 1 || _room == null) return;
+        // The car sits in the middle of what the sheet leaves free, whatever the screen's shape.
+        var cam = _room.Camera;
+        float halfWidth = Mathf.Tan(Mathf.DegToRad(cam.Fov / 2)) * cam.Position.Length() * Size.X / Size.Y;
+        cam.HOffset = halfWidth * Covered / Size.X * 0.85f;
+    }
 
     /// <summary>How far the car has been turned (kept across rebuilds of the screen).</summary>
     public float Yaw { get => _room.Yaw; set => _room.Yaw = value; }

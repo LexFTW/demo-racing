@@ -145,7 +145,7 @@ public partial class LeagueScreen : MenuScreen
         var mine = MyTeam;
         var devT = mine != null ? Menu.Call(Menu.Api.GetDevelopment(_leagueId, mine.Id), false) : Task.FromResult<DevelopmentResponse?>(null);
         // The preseason (its decisions, the test; all season: the board's objective).
-        var preT = mine != null && _league is { Status: LeagueStatus.Preseason or LeagueStatus.Season }
+        var preT = mine != null && _league is { Status: LeagueStatus.Preseason or LeagueStatus.Season or LeagueStatus.Offseason }
             ? Menu.Call(Menu.Api.GetPreseason(_leagueId, mine.Id), false) : Task.FromResult<PreseasonResponse?>(null);
         var eraT = Menu.Call(Menu.Api.GetEra(_leagueId, mine?.Id), false);
         var timelineT = Menu.Call(Menu.Api.GetTimeline(_leagueId, mine?.Id), false);
@@ -326,8 +326,9 @@ public partial class LeagueScreen : MenuScreen
         }
         if (_page == Page.Auctions) _page = Page.DriverMarket;
         var section = Sections.First(x => x.Pages.Contains(_page));
-        // The preseason's tab goes away once the season is under way.
-        var tabs = section.Pages.Where(p => p != Page.Preseason || p == _page || _league?.Status is not (LeagueStatus.Season or LeagueStatus.Offseason or LeagueStatus.Closed)).ToArray();
+        // The preseason's tab goes away once the season is under way, and the race report waits for the league's first race.
+        var tabs = section.Pages.Where(p => p != Page.Preseason || p == _page || _league?.Status is not (LeagueStatus.Season or LeagueStatus.Offseason or LeagueStatus.Closed))
+            .Where(p => p != Page.Report || p == _page || _league?.SeasonNumber > 1 || _season?.Races.Count > 0).ToArray();
         if (tabs.Length > 1) AddChild(BuildTabs(tabs));
         if (_page == Page.Summary) AddChild(BuildPaddock());
         else if (_page == Page.Facilities) AddChild(BuildHq());
@@ -477,6 +478,8 @@ public partial class LeagueScreen : MenuScreen
 
     private void Go(Page page)
     {
+        // Leaving the sponsors (or tapping their tab again) closes what was open there.
+        if (_page == Page.Sponsors) (_sponsorSel, _sponsorSlot) = (null, null);
         _page = page;
         _ = Show();
     }

@@ -31,7 +31,7 @@ public partial class LeagueScreen
                 PreseasonPhase.Launch => "Pretemporada: hoy es la presentación del coche",
                 _ => "Pretemporada: reunión con la junta, elige el objetivo",
             }, Ui.Warning, Page.Preseason));
-        else if (_preseason is { CurrentObjective: { } obj } season)
+        else if (league.Status == LeagueStatus.Season && _preseason is { CurrentObjective: { } obj } season)
         {
             int target = LocalGameApi.ObjectiveTerms(obj).Place;
             bool onTrack = season.CurrentPlace is { } at && at <= target;
@@ -181,7 +181,7 @@ public partial class LeagueScreen
             else { title = "HOY"; primary = false; }
         }
 
-        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 190) };
+        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, sub.Length > 60 ? 236 : 196) };
         foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
         {
             var box = Ui.Box(st is "pressed" or "hover_pressed" ? new Color(Ui.Primary, 0.35f) : st == "hover" ? new Color(0.12f, 0.08f, 0.1f, 0.96f) : PanelBg, 4, 0, 0);

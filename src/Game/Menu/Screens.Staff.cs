@@ -327,7 +327,8 @@ public partial class LeagueScreen
         nameRow.AddChild(name);
         nameRow.AddChild(Ui.Label(ovr.ToString(), 22, Ui.Tone(ovr), Ui.Black));
         var keys = LocalGameApi.StatOrder[m.Role].Take(2);
-        var statsLine = Ui.Label(string.Join(" · ", keys.Select(k => $"{StatLabels[k]} {m.Stats.GetValueOrDefault(k)}")) + $" · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 14, Ui.TextMuted);
+        var statsLine = Ui.Label(string.Join(" · ", keys.Select(k => $"{StatLabels[k].Replace("Fiabilidad", "Fiab.").Replace("Consistencia", "Cons.").Replace("Puesta a punto", "Reglaje")} {m.Stats.GetValueOrDefault(k)}")) + $" · {Ui.Money(m.Contract?.Salary ?? 0)}/sem", 14, Ui.TextMuted);
+        statsLine.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         statsLine.ClipText = true;
         info.AddChild(statsLine);
         if (TraitTags(m, 14) is { } tags) info.AddChild(tags);

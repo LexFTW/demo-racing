@@ -56,7 +56,7 @@ public partial class LeagueScreen
             fuelRow.AddChild(Ui.Expand(Ui.Label(mine.FuelSupplier is { } fs && fs != FuelSuppliers.Standard
                 ? $"Combustible: {FuelSuppliers.Get(fs).Name}" : "Aún no tienes proveedor de combustible: elige antes del primer GP (luego cambiar cuesta).", 17,
                 mine.FuelSupplier is null or FuelSuppliers.Standard ? Ui.Warning : Ui.TextSecondary, Ui.Bold)));
-            fuelRow.AddChild(Ui.Button("COMBUSTIBLE  ›", () => Go(Page.Sponsors), Ui.Variant.Ghost, 0, 48));
+            fuelRow.AddChild(Ui.Button("COMBUSTIBLE  ›", () => { _sponsorSel = FuelSheet; Go(Page.Sponsors); }, Ui.Variant.Ghost, 0, 48));
         }
 
         VBoxContainer Card(string title, string? subtitle, bool active)
@@ -233,7 +233,7 @@ public partial class LeagueScreen
             string togo = left_ > 0 ? $"Quedan {left_} carrera{(left_ == 1 ? "" : "s")}." : "La temporada ha terminado.";
             int ours = rows.FirstOrDefault(r => r.TeamId == MyTeam.TeamId)?.Points ?? 0;
             var edge = rows.FirstOrDefault(r => r.Position == (ok ? target + 1 : target));
-            pt.AddChild(Ui.Label(ok ? "Cumplimos el objetivo" : $"{at - target} puesto{(at - target == 1 ? "" : "s")} por subir", 24, Ui.Text, Ui.Black));
+            pt.AddChild(Ui.Label(left_ <= 0 ? (ok ? "Objetivo cumplido" : "Objetivo no cumplido") : ok ? "Cumplimos el objetivo" : $"{at - target} puesto{(at - target == 1 ? "" : "s")} por subir", 24, Ui.Text, Ui.Black));
             pt.AddChild(Ui.Paragraph(edge == null ? togo
                 : ok ? $"{ours - edge.Points} puntos de margen sobre {Team(edge.TeamId)?.Name}, que está fuera. {togo}"
                 : $"{Team(edge.TeamId)?.Name}, en el {target}.º puesto, tiene {edge.Points - ours} puntos más. {togo}", 18, Ui.TextSecondary));

@@ -175,7 +175,7 @@ public partial class LeagueScreen
             if (!_constructors) h.AddChild(Cell(team?.Name ?? "", 210, 17, Ui.TextSecondary));
             h.AddChild(Cell(r.Wins.ToString(), 90, 19, r.Wins > 0 ? Ui.Text : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
             h.AddChild(Cell(r.Podiums.ToString(), 100, 19, r.Podiums > 0 ? Ui.Text : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
-            h.AddChild(Cell(r.Points == leader ? "—" : $"−{leader - r.Points}", 90, 19, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+            h.AddChild(Cell(r.Points == leader ? r.Position == 1 ? "—" : "=" : $"−{leader - r.Points}", 90, 19, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
             h.AddChild(Cell(r.Points.ToString(), 90, 22, Ui.Text, Ui.Black, HorizontalAlignment.Center));
         }
         table.AddChild(Ui.Paragraph("Empates: cuentan las victorias, los podios y el mejor resultado.", 17, Ui.TextMuted));
@@ -212,7 +212,7 @@ public partial class LeagueScreen
         var pts = Ui.VBox(0, h);
         pts.Alignment = BoxContainer.AlignmentMode.Center;
         pts.AddChild(Ui.Label(r.Points.ToString(), first ? 42 : 34, Ui.Text, Ui.Black, HorizontalAlignment.Right));
-        pts.AddChild(Ui.Label(first ? "PUNTOS" : $"−{leader - r.Points}", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        pts.AddChild(Ui.Label(first ? "PUNTOS" : r.Points == leader ? "IGUALADO" : $"−{leader - r.Points}", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
         return card;
     }
 

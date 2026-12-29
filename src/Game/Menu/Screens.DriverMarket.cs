@@ -244,7 +244,10 @@ public partial class LeagueScreen
         h.AddChild(t);
         t.AddChild(Ui.Label(ShortName(d).ToUpperInvariant(), 28, Ui.Text, Ui.Black));
         t.AddChild(Ui.Label($"{AgeOf(d)} años · media {LocalGameApi.RaceOverall(d)} · {Ui.Money(cd.Salary)}/temp. · nº {Math.Max(1, cd.Role)}", 18, Ui.TextSecondary));
-        h.AddChild(d.Retiring ? Pill("SE RETIRA AL ACABAR LA TEMPORADA", Ui.Warning)
+        // (Its own line: next to the name it takes the width from the market's table.)
+        var state = Ui.HBox(0, t);
+        t.AddThemeConstantOverride("separation", 4);
+        state.AddChild(d.Retiring ? Pill("SE RETIRA AL ACABAR LA TEMPORADA", Ui.Warning)
             : cd.Leaving ? Pill("SE VA AL FINAL DE TEMPORADA", Ui.Warning)
             : cd.Expiring ? Pill(c.Window ? "ACABA CONTRATO" : "ACABA ESTA TEMPORADA", Ui.Warning)
             : Pill($"HASTA LA T{cd.ContractUntil}", Ui.TextSecondary));

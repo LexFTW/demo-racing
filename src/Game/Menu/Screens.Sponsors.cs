@@ -53,7 +53,7 @@ public partial class LeagueScreen
         }).ToList();
         var driver = Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
         var parts = _cars.FirstOrDefault(c => c.LeagueTeamId == mine.Id && c.Slot == 1)?.Parts;
-        var garage = _garage = new CarGarage(team, driver, markers, parts != null ? CarKits.Generations(parts) : null) { Covered = 780, Shift = 0.12f };
+        var garage = _garage = new CarGarage(team, driver, markers, parts != null ? CarKits.Generations(parts) : null) { Covered = 780 };
         if (_garageYaw is { } yaw) garage.Yaw = yaw;
         garage.SetAnchorsPreset(LayoutPreset.FullRect);
         garage.Tapped += id => Rebuild(() => { var tapped = ((SponsorSlot)id).ToString(); _sponsorSel = _sponsorSel == tapped ? null : tapped; _sponsorSlot = null; });
@@ -120,7 +120,7 @@ public partial class LeagueScreen
 
     private Button SheetRow(Control? logo, string title, string under, string money, Color tone, string target)
     {
-        var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 86) };
+        var b = new Button { Name = target, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 86) };
         foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
             var box = Ui.Box(st == "normal" ? Ui.Panel : Ui.Surface, 8, 0, 0);
@@ -248,7 +248,7 @@ public partial class LeagueScreen
     {
         Brand(v, c.SponsorId, c.Name, c.Sector, c.Prestige);
         Figures(v, ("Por carrera", Ui.Money(c.PerRace), Ui.Text), ("Bonus", "+" + Ui.Money(c.Bonus), Ui.Success), ("Cobrado", Ui.Money(c.Paid), Ui.TextSecondary));
-        v.AddChild(Ui.Paragraph($"Bonus: {ObjectiveText(c.Objective)}. Conseguido en {c.BonusesWon} de {c.Races - c.RacesLeft} carreras.", 18, Ui.TextSecondary));
+        v.AddChild(Ui.Paragraph($"Bonus: {ObjectiveText(c.Objective).ToLowerInvariant()}.{(c.Races > c.RacesLeft ? $" Conseguido en {c.BonusesWon} de {c.Races - c.RacesLeft} carreras." : "")}", 18, Ui.TextSecondary));
         v.AddChild(Ui.Label(c.RacesLeft == 1 ? "Le queda una carrera: después el hueco queda libre" : $"Le quedan {c.RacesLeft} de {c.Races} carreras", 18, c.RacesLeft == 1 ? Ui.Warning : Ui.Text, Ui.Bold));
         v.AddChild(Ui.Meter((c.Races - c.RacesLeft) / (double)Math.Max(1, c.Races), Ui.Secondary, 0, 12));
     }
@@ -283,7 +283,7 @@ public partial class LeagueScreen
     {
         var r = await Menu.Call(Menu.Api.SignSponsor(_leagueId, mine.Id, new SignSponsorRequest { OfferId = offer.Id, Deal = deal.ToString() }));
         if (r == null) return;
-        Menu.Toast($"{offer.Name} patrocina tu {Sponsors.SlotName(Enum.Parse<SponsorSlot>(offer.Slot)).ToLowerInvariant()}", MainMenu.ToastKind.Success);
+        Menu.Toast($"{offer.Name} patrocina tu coche: {SlotShort(Enum.Parse<SponsorSlot>(offer.Slot)).ToLowerInvariant()}", MainMenu.ToastKind.Success);
         _sponsorSlot = null;
         await Refresh();
     }
