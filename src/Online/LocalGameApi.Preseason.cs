@@ -10,13 +10,13 @@ namespace DemoRacing.Online;
 /// <summary>
 /// The preseason: five days, always the same shape.
 /// <list type="number">
-/// <item>Days 1–3, the test at Bahrain. Before it starts the team picks the car concept (downforce, low drag,
-/// balanced: car points move between corners and straights all season); each day it picks a programme
-/// (reliability: the fitted parts get more reliable; performance: the factory's designs advance a day; race
-/// simulation: engineer and driver gain chemistry) and may hide its pace. Each day ends with a public
-/// timesheet: everyone sees roughly where everyone stands.</item>
-/// <item>Day 4, the car launch (none, online, a big event): it costs money and builds hype, which makes the
-/// season's sponsors pay more.</item>
+/// <item>Day 1, the car launch (none, online, a big event): it costs money and builds hype, which makes the season's
+/// sponsors pay more. The car concept is picked with it (downforce, low drag, balanced: car points move between
+/// corners and straights all season).</item>
+/// <item>Days 2–4, the test at Bahrain, two sessions a day, looking for the new car's hidden problems (see
+/// <see cref="PreseasonTest"/> and LocalGameApi.PreseasonTest.cs). Each day ends with a public timesheet, and the
+/// pace may be hidden. Preseasons under way when this came in end with the older test (programmes on days 1–3,
+/// launch on day 4).</item>
 /// <item>Day 5, the board meeting: from the test it proposes an objective in the constructors' (title, top 3,
 /// top 5, top 8); the manager takes it or goes one bolder or one safer. The board advances money for the factory
 /// when the season starts, pays a bonus if the objective is met and fines the team if it isn't.</item>
@@ -73,13 +73,16 @@ public sealed partial class LocalGameApi
             s[CarStat.Acceleration] = s.GetValueOrDefault(CarStat.Acceleration) + power;
         }
         var league = _s.Leagues.FirstOrDefault(l => l.Id == team.LeagueId);
+        // What the test hasn't found (or the factory hasn't solved yet).
+        foreach (var (issue, scale) in ActiveIssues(team))
+            foreach (var (stat, d) in issue.Stats) s[stat] = s.GetValueOrDefault(stat) - d * scale;
         if (league == null || team.Preseason is not { } plan || plan.Season != league.SeasonNumber) return s;
         foreach (var (stat, d) in ConceptShift(plan.Concept)) s[stat] = s.GetValueOrDefault(stat) + d;
         return s;
     }
 
     private static int TestDaysOf(LeagueResponse league) => MaxTestDays;
-    public const int LaunchDay = 4, BoardDay = 5;
+    public const int LaunchDay = 1, BoardDay = 5;
 
     /// <summary>The preseason's first day.</summary>
     private int PreseasonStart(LeagueResponse league) => OpeningOf(league) - LeagueSchedule.DefaultPreseasonDays;
@@ -106,20 +109,22 @@ public sealed partial class LocalGameApi
     }
 
     /// <summary>
-    /// The preseason as the days pass: each test day runs at the end of its day (so its programme can be picked
-    /// that day), the launch is paid at the end of day 4, and the board makes its proposal as day 5 begins.
+    /// The preseason as the days pass: the launch is paid at the end of its day, each test day closes at midnight
+    /// (what its manager didn't run goes on its own), and the board makes its proposal as day 5 begins.
     /// </summary>
     private void AdvancePreseason(LeagueResponse league, int day)
     {
         if (league.Status != LeagueStatus.Preseason) return;
         int start = PreseasonStart(league);
+        bool old = OldTest(league);
+        if (day >= start + LaunchDayOf(league)) LaunchCars(league);
         for (int k = 1; k <= MaxTestDays; k++)
         {
-            if (start + k > day) break;
+            if (start + k + (old ? 0 : LaunchDay) > day) break;
             if (_s.TestLaps.Any(l => l.LeagueId == league.Id && l.Season == league.SeasonNumber && l.Day == k)) continue;
-            RunTestDay(league, k);
+            if (old) RunTestDay(league, k);
+            else CloseTestDay(league, k);
         }
-        if (day >= start + LaunchDay) LaunchCars(league);
         if (day >= start + BoardDay - 1) BoardMeeting(league);
     }
 
@@ -176,7 +181,7 @@ public sealed partial class LocalGameApi
         }
     }
 
-    /// <summary>One day of the test: every team runs its programme and leaves a time on the sheet.</summary>
+    /// <summary>One day of the older test: every team runs its programme and leaves a time on the sheet.</summary>
     private void RunTestDay(LeagueResponse league, int k)
     {
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
@@ -248,6 +253,7 @@ public sealed partial class LocalGameApi
     private void SettlePreseason(LeagueResponse league)
     {
         AdvancePreseason(league, int.MaxValue);
+        CarryIssues(league);
         RunAiFuel(league, seasonStarts: true);
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
         {
@@ -314,7 +320,8 @@ public sealed partial class LocalGameApi
         {
             Open = open,
             Day = day,
-            Phase = day <= MaxTestDays ? PreseasonPhase.Test : day == LaunchDay ? PreseasonPhase.Launch : PreseasonPhase.Board,
+            Phase = day == LaunchDayOf(league) ? PreseasonPhase.Launch : day >= BoardDay ? PreseasonPhase.Board : PreseasonPhase.Test,
+            Test = TestView(league, team, day - LaunchDay),
             Proposed = plan.Proposed,
             TestPlace = TestPlace(league, team),
             Season = league.SeasonNumber,
@@ -385,13 +392,14 @@ public sealed partial class LocalGameApi
         Sync(leagueId);
         if (league.Status != LeagueStatus.Preseason) return Done(Conflict<PreseasonResponse>("La pretemporada ha terminado"));
         var plan = PlanOf(team, league);
-        bool tested = _s.TestLaps.Any(l => l.LeagueId == league.Id && l.Season == league.SeasonNumber);
+        bool old = OldTest(league);
+        bool tested = _s.TestLaps.Any(l => l.LeagueId == league.Id && l.Season == league.SeasonNumber) || TestOf(team, league)?.Sessions.Count > 0;
         int preDay = TodayOf(league) - PreseasonStart(league) + 1;
         if (request.Launch != null)
         {
             if (!CarLaunch.All.Contains(request.Launch)) return Done(Invalid<PreseasonResponse>("Presentación desconocida"));
             if (plan.Launched) return Done(Conflict<PreseasonResponse>("El coche ya se ha presentado"));
-            if (preDay < LaunchDay) return Done(Conflict<PreseasonResponse>("La presentación es el día 4, tras el test"));
+            if (preDay < LaunchDayOf(league)) return Done(Conflict<PreseasonResponse>("La presentación es el día 4, tras el test"));
             plan.Launch = request.Launch;
         }
         if (request.Objective != null)
@@ -409,7 +417,7 @@ public sealed partial class LocalGameApi
         }
         if (request.TestDay is { } day)
         {
-            if (day < 1 || day > TestDaysOf(league) || request.Program == null || !TestProgram.All.Contains(request.Program))
+            if (!old || day < 1 || day > TestDaysOf(league) || request.Program == null || !TestProgram.All.Contains(request.Program))
                 return Done(Invalid<PreseasonResponse>("Día o programa de test no válido"));
             if (_s.TestLaps.Any(l => l.LeagueId == league.Id && l.Season == league.SeasonNumber && l.Day == day))
                 return Done(Conflict<PreseasonResponse>("Ese día de test ya se ha rodado"));
@@ -417,9 +425,10 @@ public sealed partial class LocalGameApi
         }
         if (request.HidePace is { } hide)
         {
-            if (preDay > MaxTestDays) return Done(Conflict<PreseasonResponse>("El test ha terminado"));
+            if (preDay > MaxTestDays + (old ? 0 : LaunchDay)) return Done(Conflict<PreseasonResponse>("El test ha terminado"));
             plan.HidePace = hide;
         }
+        if (TestOrder(league, team, request, preDay - LaunchDay) is { } refused) return Done(refused);
         Commit();
         return Done(ApiResult<PreseasonResponse>.Ok(PreseasonView(league, team)));
     }

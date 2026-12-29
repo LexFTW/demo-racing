@@ -233,14 +233,16 @@ public sealed partial class LocalGameApi
             Drivers.UseLineup(lineup, TrainedOf(league.Id));
             var pace = CarDevelopment.GridPace(cars, CarDevelopment.EraWeights(track.SpeedKmh, era), era);
             Teams.CarOverride = pace;
-            Teams.Traits = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", T: LeagueRaceSetup.TraitsOf(Level(t, Facility.Simulator), Level(t, Facility.DataCentre), t.Specialties, era))))
-                .ToDictionary(x => x.Id, x => x.T);
+            var leagueCars = GetLeagueCars(league.Id).Result.Value ?? new();
+            Teams.Traits = LeagueRaceSetup.Traits(leagueCars, era);
             Drivers.SkillScale = era.DriverScale;
             var crew = teams.SelectMany(t => new[] { 1, 2 }.Select(slot => (Id: $"{t.TeamId}-{slot}", C: CrewOf(t, slot)))).ToDictionary(x => x.Id, x => x.C);
             // The sets as they come out of a practice and qualifying nobody watched.
-            var leagueCars = GetLeagueCars(league.Id).Result.Value ?? new();
             var sets = leagueCars.ToDictionary(c => c.CarId, c => (IReadOnlyList<TyreSet>)TyreAllocation.AfterQualifying(LeagueRaceSetup.TyreSplit(c, track.TyreEnergy)));
-            var engine = new RaceEngine(new RaceSimulationConfig((uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9), trackId, track.RaceLaps, teams[0].TeamId, TyreSets: sets, Crew: crew, Tyres: WeekendNobodyWatched(round, track.TyreEnergy, teams.Select(t => t.TeamId)),
+            uint seed = (uint)(Roll(league.Id + league.SeasonNumber + round) * 1e9);
+            var engine = new RaceEngine(new RaceSimulationConfig(seed, trackId, track.RaceLaps, teams[0].TeamId, TyreSets: sets, Crew: crew, Tyres: WeekendNobodyWatched(round, track.TyreEnergy, teams.Select(t => t.TeamId)),
+                // Cars break down here too, as in a race somebody watches.
+                Failures: LeagueRaceSetup.Failures(leagueCars, seed, track.RaceLaps),
                 FuelEfficiency: LeagueRaceSetup.FuelEfficiency(leagueCars)), track);
             engine.SimulateToEnd();
             entries = engine.LastSnapshot!.Cars.OrderBy(c => c.Position).Select((c, i) =>

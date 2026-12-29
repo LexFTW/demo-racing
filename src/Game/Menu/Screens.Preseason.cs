@@ -11,7 +11,7 @@ public partial class LeagueScreen
     private PreseasonResponse? _preseason;
 
     /// <summary>
-    /// Paddock › Pretemporada: five days in a row. Days 1–3 the test in Bahrain (the car concept before it starts,
+    /// A preseason that began with the older test (see LocalGameApi.OldTest), or none at all: five days in a row. Days 1–3 the test in Bahrain (the car concept before it starts,
     /// a programme each day, the pace shown or hidden, the timesheet); day 4 the car launch; day 5 the board
     /// meeting, which proposes the season's objective from the test. A strip on top says where we are.
     /// </summary>
@@ -24,7 +24,7 @@ public partial class LeagueScreen
             // Before the preseason (auction, staff market) or once the season is over: nothing to decide yet.
             _body.AddChild(Ui.Title("Pretemporada", 30));
             _body.AddChild(Ui.Paragraph(_league?.Status is LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations or LeagueStatus.Waiting
-                ? "Empieza cuando se cierre el mercado de personal y dura cinco días: tres de test en Baréin, la presentación del coche y la reunión con la junta."
+                ? "Empieza cuando se cierre el mercado de personal y dura cinco días: la presentación del coche, tres de test en Baréin y la reunión con la junta."
                 : "La próxima pretemporada empieza con la nueva temporada.", 19, Ui.TextSecondary));
             return;
         }

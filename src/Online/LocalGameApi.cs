@@ -97,6 +97,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         /// <summary>Bids in the staff auctions.</summary>
         public List<StaffBidResponse> StaffBids { get; set; } = new();
         public List<TestLapResponse> TestLaps { get; set; } = new();
+        /// <summary>Each team's preseason test: its car's hidden problems (never sent as they are) and its sessions.</summary>
+        public List<TeamTest> Tests { get; set; } = new();
         /// <summary>The engineers' car analysis of each race (never sent as is: the post-race report reads it).</summary>
         public List<RaceAnalysis> Analyses { get; set; } = new();
     }
@@ -565,6 +567,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s.BlindTimerAttempts.RemoveAll(x => x.LeagueId == leagueId);
         _s.StaffBids.RemoveAll(x => x.LeagueId == leagueId);
         _s.TestLaps.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Tests.RemoveAll(x => x.LeagueId == leagueId);
         _s.Analyses.RemoveAll(x => x.LeagueId == leagueId);
         _live.Remove(leagueId);
         Commit();

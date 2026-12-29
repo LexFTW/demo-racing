@@ -1101,6 +1101,9 @@ public sealed class LeagueCarResponse
     /// <summary>From the fuel supplier: the consumption, and the engine and gearbox failure chance (1 = standard).</summary>
     public double FuelEfficiency { get; set; } = 1;
     public double PowerUnitCare { get; set; } = 1;
+    /// <summary>From the problems the test didn't find: tyre wear and breakdown chance multipliers (1 = none).</summary>
+    public double TyreWear { get; set; } = 1;
+    public double Breakdowns { get; set; } = 1;
 }
 
 public sealed class DevelopmentResponse

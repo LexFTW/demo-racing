@@ -27,7 +27,9 @@ public partial class LeagueScreen
         if (_preseason is { Open: true } pre)
             list.Add(new("Paddock", pre.Phase switch
             {
-                PreseasonPhase.Test => $"Test de pretemporada: día {pre.Day} de {pre.TestDays}" + (pre.Day == 1 ? " · elige el concepto del coche" : ""),
+                PreseasonPhase.Test when pre.Test is { } test => $"Test de pretemporada · día {test.Day} de {pre.TestDays}: " + (test.Sessions.Any(s => !s.Done) ? "hay que decidir en pista"
+                    : test.NextSession switch { 1 => "el coche espera para salir", 2 => "queda la tanda de la tarde", _ => "terminado por hoy" }),
+                PreseasonPhase.Test => $"Test de pretemporada: día {pre.Day} de {pre.TestDays}",
                 PreseasonPhase.Launch => "Pretemporada: hoy es la presentación del coche",
                 _ => "Pretemporada: reunión con la junta, elige el objetivo",
             }, Ui.Warning, Page.Preseason));
@@ -37,6 +39,9 @@ public partial class LeagueScreen
             bool onTrack = season.CurrentPlace is { } at && at <= target;
             list.Add(new("Junta", $"Objetivo: {LocalGameApi.ObjectiveName(obj).ToLowerInvariant()}" + (season.CurrentPlace is { } now ? $" · vais {now}.º" : ""), season.CurrentPlace == null ? Ui.TextSecondary : onTrack ? Ui.Success : Ui.Danger, Page.Board));
         }
+        // What the car brought from the test, until the factory solves it.
+        if (league.Status == LeagueStatus.Season && _preseason?.Test?.Carried is { Count: > 0 } carried)
+            list.Add(new("Coche", $"{carried[0].Name} · {carried[0].RacesLeft} GP más" + (carried.Count > 1 ? $" (y {carried.Count - 1} más)" : ""), Ui.Danger, Page.Cars));
         if (PendingMessages.Count is var n and > 0)
             list.Add(new("Paddock", $"{n} mensaje{(n > 1 ? "s" : "")} por decidir", Ui.Warning, Page.Messages));
         if (UnreadNotices.Count is var news and > 0)
@@ -220,7 +225,7 @@ public partial class LeagueScreen
     {
         LeagueStatus.DriverAuction => $"Subasta de pilotos, ronda {Math.Min(4, 1 + ((_timeline?.Day ?? 0) - league.SeasonStartDay) * 4 / Math.Max(1, league.AuctionDays))} de 4.",
         LeagueStatus.StaffNegotiations => "Ficha a tu personal en Mercado › Personal.",
-        LeagueStatus.Preseason => $"Pretemporada: presentación, objetivo, concepto y test antes del {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
+        LeagueStatus.Preseason => $"Pretemporada: presentación, test y junta antes del {LeagueCalendar.Get(league.Calendar.FirstOrDefault() ?? "").Name}.",
         LeagueStatus.Offseason or LeagueStatus.Closed => ChampionText(),
         _ => "",
     };

@@ -32,6 +32,7 @@ if (args.Contains("fb"))
     return 0;
 }
 
+if (args.Contains("preseason")) { PreseasonChecks(); return 0; }
 if (args.Contains("bench"))
 {
     // How much CPU a live weekend takes on the server: ms per tick (30 ticks per real second at 1x).
@@ -2579,7 +2580,7 @@ void ReportChecks()
 
 void PreseasonChecks()
 {
-    // The preseason: always five days. Test (days 1–3), the car launch (day 4), the board meeting (day 5).
+    // The preseason: always five days. The car launch (day 1), the test (days 2–4), the board meeting (day 5).
     var now = new DateTime(2027, 3, 1, 9, 0, 0);
     var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
     var me = api.RegisterUser("user-pre", "Alexis");
@@ -2594,47 +2595,62 @@ void PreseasonChecks()
     PreseasonResponse P() => api.GetPreseason(league.Id, team.Id).Result.Value!;
     for (int i = 0; i < 10 && L().Status != LeagueStatus.Preseason; i++) now = now.AddDays(1);
     var p = P();
-    Check(L().Status == LeagueStatus.Preseason && p.Open && p.Day == 1 && p.Phase == PreseasonPhase.Test && p.TestDays == 3 && p.TestDaysDone == 0
-        && p.Proposed == null && p.DaysLeft == 5, $"the preseason opens on test day 1 (day {p.Day}, {p.DaysLeft} days left)");
-    Check(api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Launch = CarLaunch.Grand }).Result.IsFailure
-        && api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Objective = BoardObjective.Top5 }).Result.IsFailure,
-        "during the test there's no launch nor objective to pick yet");
+    ApiResult<PreseasonResponse> Set(PreseasonRequest r) => api.SetPreseason(league.Id, team.Id, r).Result;
+    Check(L().Status == LeagueStatus.Preseason && p.Open && p.Day == 1 && p.Phase == PreseasonPhase.Launch && p.TestDays == 3 && p.TestDaysDone == 0
+        && p.Proposed == null && p.DaysLeft == 5 && p.Test is { NextSession: 0, Areas.Count: 4 }, $"the preseason opens on the launch day (day {p.Day}, {p.DaysLeft} days left)");
+    Check(Set(new PreseasonRequest { RunFocus = PreseasonTest.Aero }).IsFailure && Set(new PreseasonRequest { Objective = BoardObjective.Top5 }).IsFailure,
+        "on the launch day there's no test nor objective yet");
+    Check(p.Test!.Areas.Sum(a => a.Issues.Count) >= 1 && p.Test.Areas.All(a => a.Issues.All(x => !x.Found && x.Id == null)), "the shakedown leaves one clue, not what it is");
     var car0 = api.GetLeagueCars(league.Id).Result.Value!.First(c => c.LeagueTeamId == team.Id && c.Slot == 1);
-    var set = api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Concept = CarConcept.LowDrag, HidePace = true }).Result;
-    api.SetPreseason(league.Id, team.Id, new PreseasonRequest { TestDay = 1, Program = TestProgram.Performance }).Wait();
-    api.SetPreseason(league.Id, team.Id, new PreseasonRequest { TestDay = 2, Program = TestProgram.Reliability }).Wait();
-    api.SetPreseason(league.Id, team.Id, new PreseasonRequest { TestDay = 3, Program = TestProgram.RaceSim }).Wait();
+    var stored = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
+    long cash0 = stored.Finances.Balance, dev0 = stored.Finances.DevelopmentBudget;
+    var set = Set(new PreseasonRequest { Concept = CarConcept.LowDrag, HidePace = true, Launch = CarLaunch.Grand });
     var car1 = api.GetLeagueCars(league.Id).Result.Value!.First(c => c.LeagueTeamId == team.Id && c.Slot == 1);
     Check(set.IsSuccess && Math.Abs(car1.Stats["TopSpeed"] - car0.Stats["TopSpeed"] - 1.5) < 0.01 && car1.Stats["HighSpeedCorners"] < car0.Stats["HighSpeedCorners"],
         "the low-drag concept moves car points from the corners to the straights");
-    var stored = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
-    double rel0 = api.Snapshot.Parts.Where(x => x.LeagueTeamId == team.Id && x.FittedTo != null).Average(x => x.Reliability);
-    long cash0 = stored.Finances.Balance, dev0 = stored.Finances.DevelopmentBudget;
     now = now.AddDays(1);
     var d2 = P();
-    Check(d2.Day == 2 && d2.TestDaysDone == 1 && d2.Laps.Count(l => l.Day == 1) == api.GetLeagueTeams(league.Id).Result.Value!.Count,
-        "test day 1 runs at the end of the day: every team leaves a time on the sheet");
-    Check(api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Concept = CarConcept.Balanced }).Result.IsFailure,
-        "the concept is fixed once the test has started");
+    stored = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
+    Check(d2.Day == 2 && d2.Phase == PreseasonPhase.Test && d2.Plan.Launched && stored.Finances.Balance <= cash0 - 2_000_000 && d2.Test is { Day: 1, NextSession: 1 },
+        "the launch is paid at the end of its day and the test starts");
+    // Runs what's left of a day, answering what comes up.
+    PreseasonResponse RunSession(string focus, int slot = 1, int answer = 0)
+    {
+        var r = Set(new PreseasonRequest { RunFocus = focus, RunSlot = slot });
+        Check(r.IsSuccess, $"the car goes out ({focus})");
+        if (r.Value!.Test!.Sessions[^1] is { Done: false } waiting)
+        {
+            Check(waiting.Answers.Count == 2 && Set(new PreseasonRequest { RunFocus = focus }).IsFailure, $"something came up ({waiting.EventId}): the session waits for its answer");
+            r = Set(new PreseasonRequest { Answer = answer });
+        }
+        return r.Value!;
+    }
+    double Rel() => api.Snapshot.Parts.Where(x => x.LeagueTeamId == team.Id && x.FittedTo != null).Average(x => x.Reliability);
+    double rel0 = Rel();
+    var run = RunSession(PreseasonTest.Reliability);
+    var first = run.Test!.Sessions[^1];
+    Check(first is { Done: true, Number: 1, Laps: > 30 } && first.After > first.Before && first.LapMs is > 85_000 and < 100_000 && Rel() > rel0 - 0.001 && run.Test.NextSession == 2,
+        $"a session runs at once: {first.Laps} laps, {LocalGameApi.LapText(first.LapMs)}, evidence {first.Before:0} → {first.After:0}");
+    Check(Set(new PreseasonRequest { Concept = CarConcept.Balanced }).IsFailure, "the concept is fixed once the test has started");
+    run = RunSession(PreseasonTest.Reliability, 2);
+    Check(run.Test!.NextSession == 0 && Set(new PreseasonRequest { RunFocus = PreseasonTest.Aero }).IsFailure && run.Laps.Count == 0, "two sessions a day; the sheet waits for midnight");
     now = now.AddDays(1);
     var mid = P();
-    var day1 = mid.Laps.Where(l => l.Day == 1).ToList();
-    double rel1 = api.Snapshot.Parts.Where(x => x.LeagueTeamId == team.Id && x.FittedTo != null).Average(x => x.Reliability);
-    Check(mid.TestDaysDone == 2 && day1.All(l => l.LapMs is > 85_000 and < 100_000) && Math.Abs(rel1 - rel0 - 0.01) < 0.001,
-        $"each test day sets times (fastest {LocalGameApi.LapText(day1.Min(l => l.LapMs))}); the reliability day makes the parts 1 % more reliable");
-    Check(api.SetPreseason(league.Id, team.Id, new PreseasonRequest { TestDay = 1, Program = TestProgram.RaceSim }).Result.IsFailure,
-        "a test day that has run can't change its programme");
+    Check(mid.TestDaysDone == 1 && mid.Laps.Count(l => l.Day == 1) == api.GetLeagueTeams(league.Id).Result.Value!.Count && mid.Test is { Day: 2, NextSession: 1, Estimates.Count: > 5 },
+        "at midnight every team leaves its best time on the sheet, and the engineers estimate the real pace");
+    double Doubt(PreseasonResponse r) => r.Test!.Estimates.Where(e => e.TeamId != team.TeamId).Average(e => e.HighMs - e.LowMs);
+    var watched = RunSession(PreseasonTest.Rivals);
+    Check(Doubt(watched) < Doubt(mid) * 0.8, $"looking at the rivals narrows the estimates ({Doubt(mid):0} → {Doubt(watched):0} ms)");
     Check(api.GetMessages(league.Id, team.Id).Result.Value!.Any(m => m.Notice && m.Subject.StartsWith("Test de pretemporada")), "the manager hears how each test day went");
     now = now.AddDays(1);
-    var launchDay = P();
-    Check(launchDay.Day == 4 && launchDay.Phase == PreseasonPhase.Launch && launchDay.TestDaysDone == 3 && launchDay.Proposed == null
-        && api.SetPreseason(league.Id, team.Id, new PreseasonRequest { Launch = CarLaunch.Grand }).Result.IsSuccess,
-        "day 4, after the test: the car launch");
+    var third = P();
+    Check(third.Test!.Sessions.Count(s => s.Day == 2) == 2 && third.Test.Sessions.Single(s => s.Day == 2 && s.Number == 2) is { Auto: true, Done: true },
+        "what the manager didn't run goes on its own at midnight");
     now = now.AddDays(1);
     stored = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id);
     var boardDay = P();
-    Check(boardDay.Day == 5 && boardDay.Phase == PreseasonPhase.Board && boardDay.Plan.Launched && stored.Finances.Balance <= cash0 - 2_000_000,
-        "the launch is paid at the end of its day");
+    Check(boardDay.Day == 5 && boardDay.Phase == PreseasonPhase.Board && boardDay.TestDaysDone == 3 && boardDay.Test is { NextSession: 0 } && boardDay.Test.Sessions.Count == 6,
+        "three test days, six sessions, and the board on day 5");
     Check(boardDay.Proposed != null && boardDay.TestPlace != null && boardDay.Plan.Objective == boardDay.Proposed
         && boardDay.Objectives.Count is >= 2 and <= 3 && boardDay.Objectives.Any(o => o.Id == boardDay.Proposed),
         $"day 5 the board proposes an objective from the test ({boardDay.Proposed}, {boardDay.TestPlace:0.0}.º on average)");
@@ -2658,6 +2674,79 @@ void PreseasonChecks()
     var ai = api.Snapshot.LeagueTeams.Where(t => t.LeagueId == league.Id && api.IsAiTeam(t)).ToList();
     Check(ai.All(t => t.Preseason is { Settled: true, Launched: true, Proposed: not null } x && x.Objective == x.Proposed) && ai.Select(t => t.Preseason!.Concept).Distinct().Count() > 1,
         "the AI teams go through the preseason too (concepts vary, they take the board's proposal)");
+    // What the test didn't find is on the car for the first races, then it's solved.
+    var tests = api.Snapshot.Tests.Where(t => t.LeagueId == league.Id).ToList();
+    Check(tests.Count == api.Snapshot.LeagueTeams.Count(t => t.LeagueId == league.Id) && tests.All(t => t.Issues.Count is 3 or 4 && t.Issues.All(i => i.Found ? i.RacesLeft == null : i.RacesLeft is >= 1 and <= 4)),
+        $"the problems not found go to the season ({tests.Sum(t => t.Issues.Count(i => i.Found))} of {tests.Sum(t => t.Issues.Count)} found)");
+    int LeftOn() => api.Snapshot.Tests.Where(t => t.LeagueId == league.Id).Sum(t => t.Issues.Count(i => i.RacesLeft > 0));
+    int left0 = LeftOn();
+    for (int i = 0; i < 60 && api.GetSeason(league.Id).Result.Value!.Races.Count < 4; i++) now = now.AddDays(1);
+    var cars = api.GetLeagueCars(league.Id).Result.Value!;
+    Check(left0 > 0 && LeftOn() == 0 && cars.All(c => c.TyreWear == 1 && c.Breakdowns == 1), $"four races later the factory has solved them all ({left0} at the start)");
+    PreseasonBalance();
+    // A preseason that began with the older test ends with it.
+    var oldNow = new DateTime(2027, 3, 1, 9, 0, 0);
+    var old = new LocalGameApi(new MemoryStore()) { Clock = () => oldNow };
+    var u = old.RegisterUser("user-old", "Alexis");
+    var ol = old.CreateLeague(new CreateLeagueRequest { Name = "Antigua", MaxPlayers = 2, OwnerId = u.UserId, AuctionDays = 1, StaffDays = 1 }).Result.Value!;
+    var ot = old.GetLeagueTeams(ol.Id).Result.Value!.First();
+    old.AssignPlayer(ol.Id, ot.Id, u.UserId).Wait(); old.FillWithBots(ol.Id).Wait(); old.StartLeague(ol.Id).Wait();
+    for (int i = 0; i < 10 && old.GetLeague(ol.Id).Result.Value!.Status != LeagueStatus.Preseason; i++) oldNow = oldNow.AddDays(1);
+    old.Snapshot.Tests.Clear();
+    foreach (var t in old.Snapshot.LeagueTeams)
+        old.Snapshot.TestLaps.Add(new TestLapResponse { LeagueId = ol.Id, Season = 1, Day = 1, LeagueTeamId = t.Id, TeamId = t.TeamId, Program = TestProgram.Reliability, LapMs = 92_000, Laps = 100 });
+    oldNow = oldNow.AddDays(1);
+    var o2 = old.GetPreseason(ol.Id, ot.Id).Result.Value!;
+    bool programme = old.SetPreseason(ol.Id, ot.Id, new PreseasonRequest { TestDay = 3, Program = TestProgram.RaceSim }).Result.IsSuccess;
+    oldNow = oldNow.AddDays(2);
+    var o4 = old.GetPreseason(ol.Id, ot.Id).Result.Value!;
+    for (int i = 0; i < 5 && old.GetLeague(ol.Id).Result.Value!.Status == LeagueStatus.Preseason; i++) oldNow = oldNow.AddDays(1);
+    Check(o2.Test == null && o2.Phase == PreseasonPhase.Test && programme && o4.Phase == PreseasonPhase.Launch && o4.TestDaysDone == 3 && old.Snapshot.Tests.Count == 0
+        && old.GetLeague(ol.Id).Result.Value!.Status == LeagueStatus.Season, "a preseason that began with the older test ends with it, without hidden problems");
+}
+
+void PreseasonBalance()
+{
+    // Plans of a manager over many leagues: how many problems he finds, and what the rest cost per lap.
+    var weights = CarDevelopment.EraWeights(TrackLibrary.Get("bahrain-circuit").SpeedKmh, Eras.Get(null));
+    double perPoint = Eras.Get(null).PacePerPoint * 92;
+    foreach (var (name, plan) in new (string, string[])[]
+    {
+        ("two areas in depth", new[] { "SETUP", "SETUP", "RACE", "RACE", "AERO", "AERO" }),
+        ("a bit of everything", new[] { "AERO", "SETUP", "RACE", "RELIABILITY", "AERO", "SETUP" }),
+        ("following the clues", new[] { "?", "?", "?", "?", "?", "?" }),
+        ("nobody at the wheel", Array.Empty<string>()),
+    })
+    {
+        int found = 0, total = 0, suspected = 0, n = 0; double lost = 0, worst = 0, events = 0;
+        for (int k = 0; k < 40; k++)
+        {
+            var now = new DateTime(2027, 3, 1, 9, 0, 0);
+            var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+            var me = api.RegisterUser("user-b" + k, "A");
+            var lg = api.CreateLeague(new CreateLeagueRequest { Name = "Balance " + k, MaxPlayers = 2, OwnerId = me.UserId, AuctionDays = 1, StaffDays = 1 }).Result.Value!;
+            var team = api.GetLeagueTeams(lg.Id).Result.Value!.First();
+            api.AssignPlayer(lg.Id, team.Id, me.UserId).Wait(); api.FillWithBots(lg.Id).Wait(); api.StartLeague(lg.Id).Wait();
+            for (int i = 0; i < 10 && api.GetLeague(lg.Id).Result.Value!.Status != LeagueStatus.Preseason; i++) now = now.AddDays(1);
+            for (int s = 0; s < plan.Length; s++)
+            {
+                if (s % 2 == 0) now = now.AddDays(1);
+                var view = api.GetPreseason(lg.Id, team.Id).Result.Value!.Test!;
+                string focus = plan[s] != "?" ? plan[s] : view.Areas.OrderByDescending(a => a.Issues.Any(x => !x.Found)).ThenBy(a => a.Evidence).First().Id;
+                var ran = api.SetPreseason(lg.Id, team.Id, new PreseasonRequest { RunFocus = focus, RunSlot = 1 + s % 2 }).Result;
+                if (ran.IsFailure) { Check(false, $"session {s} runs: {ran.Error!.Message}"); continue; }
+                var r = ran.Value!;
+                if (!r.Test!.Sessions[^1].Done) { events++; api.SetPreseason(lg.Id, team.Id, new PreseasonRequest { Answer = 0 }).Wait(); }
+            }
+            for (int i = 0; i < 10 && api.GetLeague(lg.Id).Result.Value!.Status == LeagueStatus.Preseason; i++) now = now.AddDays(1);
+            var test = api.Snapshot.Tests.First(t => t.LeagueTeamId == team.Id);
+            total += test.Issues.Count; found += test.Issues.Count(i => i.Found); suspected += test.Issues.Count(i => i.RacesLeft == 2); n++;
+            double cost = test.Issues.Where(i => !i.Found).Sum(i => PreseasonTest.Get(i.Id).Stats.Sum(x => x.Value * weights[x.Key]) * PreseasonTest.Scale(i.Severity)) * perPoint;
+            lost += cost; worst = Math.Max(worst, cost);
+        }
+        Console.WriteLine($"  {name}: finds {found / (double)n:0.0} of {total / (double)n:0.0}, {suspected / (double)n:0.0} suspected, {lost / n:0.00} s/lap left (worst {worst:0.00}), {events / n:0.0} events");
+        if (plan.Length > 0) Check(found / (double)n is > 1 and < 3 && worst < 0.7, $"the test can't find everything nor ruin a season ({name})");
+    }
 }
 
 void ContractChecks()

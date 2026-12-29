@@ -76,7 +76,96 @@ public sealed class PreseasonOptionResponse
     public int Place { get; set; }
 }
 
-/// <summary>The five days of the preseason: three of test, the car launch, the board meeting.</summary>
+/// <summary>A problem of the new car as its team knows it: with a symptom only, or found.</summary>
+public sealed class CarIssueResponse
+{
+    /// <summary>Its area always; what it is, only once found.</summary>
+    public string Area { get; set; } = "";
+    public string? Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public int Severity { get; set; }
+    public bool Found { get; set; }
+    /// <summary>During the season: Grands Prix it will still be on the car (0 = solved).</summary>
+    public int RacesLeft { get; set; }
+}
+
+/// <summary>What the test has looked at in an area (0–100) and what came out.</summary>
+public sealed class TestAreaResponse
+{
+    public string Id { get; set; } = "";
+    public double Evidence { get; set; }
+    public bool Clean { get; set; }
+    public List<CarIssueResponse> Issues { get; set; } = new();
+}
+
+public sealed class TestAnswerResponse
+{
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public long Cost { get; set; }
+}
+
+/// <summary>A line of what a session left: FOUND, SYMPTOM, CLEAN, BREAK, BONUS or INFO.</summary>
+public sealed class TestNewsResponse
+{
+    public const string Found = "FOUND", Symptom = "SYMPTOM", Clean = "CLEAN", Break = "BREAK", Bonus = "BONUS", Info = "INFO";
+    public string Kind { get; set; } = Info;
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
+/// <summary>A session of the test (two a day): who drove, with what plan, what happened halfway and what it left.</summary>
+public sealed class TestSessionResponse
+{
+    public int Day { get; set; }
+    /// <summary>1 = morning, 2 = afternoon.</summary>
+    public int Number { get; set; }
+    public string Focus { get; set; } = "";
+    public int Slot { get; set; } = 1;
+    public string DriverId { get; set; } = "";
+    public int Laps { get; set; }
+    public long LapMs { get; set; }
+    /// <summary>Something unforeseen halfway: the session waits for an answer (0 or 1) to go on.</summary>
+    public string? EventId { get; set; }
+    public string EventTitle { get; set; } = "";
+    public string EventText { get; set; } = "";
+    public List<TestAnswerResponse> Answers { get; set; } = new();
+    public int? Answer { get; set; }
+    public bool Done { get; set; }
+    /// <summary>Nobody ran it: the engineers did it on their own, with less to show for it.</summary>
+    public bool Auto { get; set; }
+    /// <summary>The evidence in the session's area before and after it.</summary>
+    public double Before { get; set; }
+    public double After { get; set; }
+    public List<TestNewsResponse> News { get; set; } = new();
+}
+
+/// <summary>What the engineers make of a team's real pace: between two laps.</summary>
+public sealed class PaceEstimateResponse
+{
+    public string TeamId { get; set; } = "";
+    public long LowMs { get; set; }
+    public long HighMs { get; set; }
+}
+
+/// <summary>A team's test: what it has found, its sessions and its idea of the grid.</summary>
+public sealed class PreseasonTestResponse
+{
+    /// <summary>The test day that is on (1–3), or 0 before and after.</summary>
+    public int Day { get; set; }
+    /// <summary>The next session to run today (1 or 2; 0 = nothing left today).</summary>
+    public int NextSession { get; set; }
+    public List<TestAreaResponse> Areas { get; set; } = new();
+    public List<TestSessionResponse> Sessions { get; set; } = new();
+    /// <summary>How well the rivals are known (0–100) and where each team really is.</summary>
+    public int Scouting { get; set; }
+    public List<PaceEstimateResponse> Estimates { get; set; } = new();
+    /// <summary>The problems the car took to the season and still has (once a race has shown them).</summary>
+    public List<CarIssueResponse> Carried { get; set; } = new();
+}
+
+/// <summary>The five days of the preseason: the car launch, three of test, the board meeting.</summary>
 public static class PreseasonPhase
 {
     public const string Test = "TEST", Launch = "LAUNCH", Board = "BOARD";
@@ -85,7 +174,7 @@ public static class PreseasonPhase
 public sealed class PreseasonResponse
 {
     public bool Open { get; set; }
-    /// <summary>TEST (days 1–3), LAUNCH (day 4) or BOARD (day 5).</summary>
+    /// <summary>LAUNCH (day 1), TEST (days 2–4) or BOARD (day 5).</summary>
     public string Phase { get; set; } = PreseasonPhase.Test;
     /// <summary>Day of the preseason (1–5).</summary>
     public int Day { get; set; }
@@ -107,6 +196,8 @@ public sealed class PreseasonResponse
     public List<PreseasonOptionResponse> Programs { get; set; } = new();
     public List<TestLapResponse> Laps { get; set; } = new();
     public string TestTrackId { get; set; } = "";
+    /// <summary>The test session by session (null: this preseason began with the older, simpler test: days 1–3, launch on day 4).</summary>
+    public PreseasonTestResponse? Test { get; set; }
     /// <summary>The objective of the season in course (shown all season), and whether it is being met.</summary>
     public string? CurrentObjective { get; set; }
     public int? CurrentPlace { get; set; }
@@ -120,4 +211,9 @@ public sealed class PreseasonRequest
     public int? TestDay { get; set; }
     public string? Program { get; set; }
     public bool? HidePace { get; set; }
+    /// <summary>Runs today's next session with this plan and the driver of this car (1 or 2).</summary>
+    public string? RunFocus { get; set; }
+    public int? RunSlot { get; set; }
+    /// <summary>Answers what came up in the session on track (0 or 1).</summary>
+    public int? Answer { get; set; }
 }

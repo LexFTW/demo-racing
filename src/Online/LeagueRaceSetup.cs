@@ -40,7 +40,11 @@ public static class LeagueRaceSetup
     /// <summary>Each car's medical noise and tyre wear from its team's facilities (null = none).</summary>
     public static Dictionary<string, CarTraits>? Traits(IReadOnlyList<LeagueCarResponse>? cars, Era era) =>
         cars is not { Count: > 0 } ? null
-            : cars.ToDictionary(c => c.CarId, c => TraitsOf(Level(c, Facility.Simulator), Level(c, Facility.DataCentre), c.Specialties, era));
+            : cars.ToDictionary(c => c.CarId, c =>
+            {
+                var t = TraitsOf(Level(c, Facility.Simulator), Level(c, Facility.DataCentre), c.Specialties, era);
+                return t with { TyreWear = t.TyreWear * c.TyreWear };
+            });
 
     /// <summary>What a base does for its cars in the race: steadier laps and tyres that last longer.</summary>
     public static CarTraits TraitsOf(int driversCentre, int dataCentre, IReadOnlyDictionary<string, string> specialties, Era era) => new(
@@ -75,7 +79,7 @@ public static class LeagueRaceSetup
         {
             // The fuel supplier's oil and fuel can be gentler on the engine and gearbox.
             var parts = car.Parts.Select(p => (Part: p, Chance: CarDevelopment.FailureChance(p.Reliability, p.Condition)
-                * (p.Type is nameof(CarPartType.Engine) or nameof(CarPartType.Gearbox) ? car.PowerUnitCare : 1))).ToList();
+                * car.Breakdowns * (p.Type is nameof(CarPartType.Engine) or nameof(CarPartType.Gearbox) ? car.PowerUnitCare : 1))).ToList();
             if (parts.Count == 0) continue;
             double chance = 1 - parts.Aggregate(1.0, (keep, p) => keep * (1 - p.Chance));
             if (LocalGameApi.Roll($"{seed}-{car.CarId}-fail") >= chance) continue;
