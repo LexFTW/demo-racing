@@ -4,7 +4,8 @@
     <TargetFramework>net9.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
+    <!-- Fija: con "latest" cada SDK compila un C# distinto (el 14 cambia lo que hace Reverse() en un array). -->
+    <LangVersion>13</LangVersion>
     <RootNamespace>DemoRacing</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

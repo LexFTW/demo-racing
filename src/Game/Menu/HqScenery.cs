@@ -783,7 +783,7 @@ void fragment() {
                     Place(lamp, new Vector3(side * (half + 1.5f), 0, 0), side * -90); lamps.AddChild(lamp);
                 });
         }
-        Lamps(Loop, Half, 8, 17); Lamps(BackEast, Half, 10, 18, false); Lamps(BackWest.Reverse().ToArray(), Half, 4, 18, false); Lamps(West, Half, 14, 19, false); Lamps(Avenue, AvenueHalf, 9, 10); Lamps(Road, 6.9f, 215, 30, false);
+        Lamps(Loop, Half, 8, 17); Lamps(BackEast, Half, 10, 18, false); Lamps(Enumerable.Reverse(BackWest).ToArray(), Half, 4, 18, false); Lamps(West, Half, 14, 19, false); Lamps(Avenue, AvenueHalf, 9, 10); Lamps(Road, 6.9f, 215, 30, false);
         AddChild(lamps);
         MeshFlattener.Batch(lamps);
 
@@ -795,7 +795,7 @@ void fragment() {
             if (!ResourceLoader.Exists(path)) continue;
             var car = RoadCar(path, 1.7f);
             var way = Beside(Road, k % 4 < 2 ? 1.8f : 5, 0.04f);
-            if (k % 2 == 1) way = Beside(Road.Reverse().ToArray(), k % 4 < 2 ? 1.8f : 5, 0.04f);
+            if (k % 2 == 1) way = Beside(Enumerable.Reverse(Road).ToArray(), k % 4 < 2 ? 1.8f : 5, 0.04f);
             _movers.Add((car, new Lane(way, false), k * 91 + 200, k % 4 < 2 ? 17 : 13));
         }
         if (ResourceLoader.Exists(ModelLibrary.CarKit + "van.glb"))
@@ -839,7 +839,7 @@ void fragment() {
             for (int k = 0; k < count; k++)
             {
                 var way = Beside(line, off + Roll(-0.3f, 0.3f), off == 0 ? 0 : 0.05f);
-                if (Roll() < 0.5f) way = way.Reverse().ToArray();
+                if (Roll() < 0.5f) way = Enumerable.Reverse(way).ToArray();
                 var lane = new Lane(way, true);
                 float at = (k + Roll(0, 0.7f)) * lane.Length / count, pace = Roll(1.1f, 1.6f);
                 _walks.Add((lane, at, pace, Shirt()));

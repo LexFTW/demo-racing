@@ -120,7 +120,12 @@ jobs:
       - name: Import the project
         run: |
           "$GODOT" --headless --path . --import || true
-          "$GODOT" --headless --path . --build-solutions --quit || true
+
+      - name: Compile the C# code
+        # On its own, so that an error is seen here and stops the build (Godot exports the app without its code and carries on).
+        run: |
+          dotnet build -c ExportRelease -p:GodotTargetPlatform=android demo-racing.csproj
+          "$GODOT" --headless --path . --build-solutions --quit
 
       - name: Export the APK
         env:
@@ -134,6 +139,11 @@ jobs:
           "$GODOT" --headless --path . --export-release "Android" build/demo-racing.apk
           rm -f "$RUNNER_TEMP/release.keystore"
           test -s build/demo-racing.apk
+          # The app without its code installs, but doesn't start.
+          if ! unzip -l build/demo-racing.apk | grep -q "mono/publish/arm64/demo-racing.dll"; then
+            echo "::error::El APK no lleva el código del juego (demo-racing.dll): no se publica"
+            exit 1
+          fi
           ls -la build
 
       - name: Publish the release
