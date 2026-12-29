@@ -29,7 +29,7 @@ def centred(size, img, fill=(0, 0, 0, 0)):
     return canvas
 
 
-fg = fit(logo, 290)  # adaptive icons show the central ~66% (288 of 432 px)
+fg = fit(logo, 262)  # adaptive icons show the central 288 of 432 px, often as a circle: 264 is always safe
 centred(432, fg).save(os.path.join(OUT, "adaptive_foreground_432.png"))
 Image.new("RGBA", (432, 432), BG).save(os.path.join(OUT, "adaptive_background_432.png"))
 white = Image.new("RGBA", fg.size, (255, 255, 255, 255))

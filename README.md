@@ -1,6 +1,6 @@
 # Motorsport Manager (Godot 4.7 · C# · móvil)
 
-> El nombre visible es `config/name` (`project.godot`) y `package/name` (`export_presets.cfg`). Por dentro sigue siendo `demo-racing` a propósito: el paquete `com.sailex.demoracing` (actualizaciones y entrada con Google), el ensamblado, el APK y la carpeta de datos del PC (`config/custom_user_dir_name`), para no perder partidas ni sesiones.
+> El nombre visible es `config/name` (`project.godot`) y `package/name` (`export_presets.cfg`). Por dentro sigue siendo `demo-racing` a propósito: el paquete `com.sailex.demoracing` (actualizaciones y entrada con Google), el ensamblado, el APK y la carpeta de datos del PC (`config/custom_user_dir_name`), para no perder partidas ni sesiones. El logo y el icono se dibujan con `python tools/logo/make_logo.py` y después `python tools/make_icons.py` (iconos de Android).
 
 Port a Godot del simulador de carreras web (`MotorsportManagerRaceSimulatorDemo`), en 3D low poly con los kits de Kenney y pensado para Android.
 

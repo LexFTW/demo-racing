@@ -197,7 +197,7 @@ public partial class MainMenu : Control
             Texture = logoTex,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            CustomMinimumSize = new Vector2(176, 76),
+            TextureFilter = TextureFilterEnum.LinearWithMipmaps, CustomMinimumSize = new Vector2(176, 76),
         };
         var logoButton = new Button { Flat = true, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(176, 76) };
         logoButton.AddChild(logo);

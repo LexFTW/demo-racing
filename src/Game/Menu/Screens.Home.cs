@@ -34,7 +34,7 @@ public partial class LoginScreen : MenuScreen
         col.AddChild(new TextureRect
         {
             Texture = GD.Load<Texture2D>("res://assets/ui/logo.png"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspect, CustomMinimumSize = new Vector2(500, 218), SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspect, TextureFilter = TextureFilterEnum.LinearWithMipmaps, CustomMinimumSize = new Vector2(500, 218), SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
         });
         col.AddChild(Ui.Paragraph("Dirige tu escudería y compite contra tus amigos.", 34, new Color("C9CCD6")));
 
