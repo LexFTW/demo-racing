@@ -363,6 +363,8 @@ public sealed partial class LocalGameApi
         CatchUp(league);
         var t = Timeline(league, leagueTeamId);
         if (t.RaceToday) return Done(Conflict<TimelineResponse>("Hoy hay Gran Premio: córrelo para seguir"));
+        // The staff auctions run on the real clock (12 h, and 12 h a turn): a skipped day counts for them too.
+        HurryStaffAuctions(league, null, passTurns: true);
         league.DayOffset++;
         CatchUp(league);
         Commit();

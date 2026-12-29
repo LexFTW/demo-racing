@@ -459,6 +459,14 @@ public partial class LeagueScreen
         head.AddChild(Ui.Expand(new Control { MouseFilter = MouseFilterEnum.Ignore }));
         head.AddChild(Ui.Chip("Solo libres", _marketFreeOnly, () => { _marketFreeOnly = !_marketFreeOnly; Build(); }));
         head.AddChild(ViewToggle("staff"));
+        // Nobody waits 12 hours to try the game: test leagues end the open auctions by hand.
+        int bidding = _staffAuctions.Values.Count(a => a.Phase == "BIDDING" && a.Managers > 0);
+        if (bidding > 0 && CanHurry)
+        {
+            var hurry = Ui.HBox(14, _body);
+            hurry.AddChild(Ui.Expand(Ui.Paragraph($"Liga de pruebas: {bidding} subasta{(bidding == 1 ? "" : "s")} con pujas de jugadores. Al cerrar, negocia el que vaya ganando.", 18, Ui.TextSecondary)));
+            hurry.AddChild(Ui.Button("CERRAR SUBASTAS  ›", () => HurryAuction(null), Ui.Variant.Secondary, 300, 60));
+        }
 
         var visible = _staff.Where(s => Shown(s) && (_marketFilter == "ALL" || s.Role == _marketFilter))
             .OrderByDescending(s => s.LeagueTeamId == null).ThenByDescending(Overall).ToList();
@@ -676,6 +684,7 @@ public partial class LeagueScreen
             var bid = Ui.Button($"PUJAR {Ui.Money(amount)}", () => Place(amount), Ui.Variant.Primary, 0, 70);
             bid.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             row.AddChild(bid);
+            if (a.Phase == "BIDDING" && CanHurry) root.AddChild(Ui.Button("CERRAR LA SUBASTA YA (LIGA DE PRUEBAS)", () => HurryAuction(item), Ui.Variant.Ghost, 0, 60));
         }
         async void Place(long value)
         {
@@ -699,6 +708,19 @@ public partial class LeagueScreen
         }
         Render();
         Menu.OpenDialog(root, 900, $"Subasta · {StaffName(item)}");
+    }
+
+    /// <summary>Ends a member's auction now, or passes the turn on (null: every open auction).</summary>
+    private async void HurryAuction(LeagueStaffMarketItemResponse? item)
+    {
+        var mine = MyTeam;
+        var r = await Menu.Call(Menu.Api.CloseStaffAuctions(_leagueId, mine?.Id, item?.Id));
+        if (r == null || !IsInsideTree()) return;
+        Menu.CloseDialog();
+        if (item != null && mine != null && r.FirstOrDefault(x => x.LeagueStaffId == item.Id) is { Phase: "TURNS" } a && a.CurrentTeamId == mine.Id) { OpenNegotiation(item); return; }
+        int won = r.Count(x => x.Phase == "TURNS" && x.CurrentTeamId == mine?.Id);
+        Menu.Toast(item != null ? "Subasta cerrada" : won > 0 ? $"Subastas cerradas: te toca negociar con {won}" : "Subastas cerradas", MainMenu.ToastKind.Success);
+        await Refresh();
     }
 
     /// <summary>Before the first bid on a member: the «Cronómetro a ciegas», which settles equal bids.</summary>
@@ -749,6 +771,7 @@ public partial class LeagueScreen
             h.AddChild(Ui.Label(Ui.Money(o.Amount) + (o.TimerDiffMs is { } d ? $" · ±{BlindTimer.Seconds(d / 1000.0, 3)} s" : ""), 20, me ? Ui.Secondary : Ui.TextSecondary, Ui.Bold));
             v.AddChild(card);
         }
+        if (CanHurry) v.AddChild(Ui.Button("PASAR EL TURNO (LIGA DE PRUEBAS)", () => HurryAuction(item), Ui.Variant.Ghost, 0, 60));
         v.AddChild(Ui.Button("ENTENDIDO", () => Menu.CloseDialog(), Ui.Variant.Secondary, 0, 64));
         Menu.OpenDialog(v, 820, $"Turnos · {StaffName(item)}");
     }

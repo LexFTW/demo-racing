@@ -86,6 +86,7 @@ public sealed partial class LocalGameApi
         if (Online && !league.TestMode) return Done(Conflict<TimelineResponse>("Solo en las ligas de pruebas"));
         if (league.Status == LeagueStatus.Waiting) return Done(Conflict<TimelineResponse>("La liga todavía no ha empezado"));
         CatchUp(league);
+        if (!Timeline(league, leagueTeamId).RaceToday) HurryStaffAuctions(league, null, passTurns: true);
         for (int i = 0; i < 500 && !Timeline(league, leagueTeamId).RaceToday && league.Status != LeagueStatus.Closed; i++)
         {
             league.DayOffset++;

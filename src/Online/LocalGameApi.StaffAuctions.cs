@@ -130,6 +130,8 @@ public sealed partial class LocalGameApi
         }
     }
 
+    private int Players(ContestState st) => st.Order.Count(o => _s.LeagueTeams.FirstOrDefault(t => t.Id == o.LeagueTeamId) is { } t && !IsAiTeam(t));
+
     /// <summary>The auction of one member, as a team sees it.</summary>
     private StaffAuctionResponse StaffAuction(LeagueStaffMarketItemResponse staff, string? leagueTeamId)
     {
@@ -146,6 +148,7 @@ public sealed partial class LocalGameApi
             TopBid = top?.Amount,
             TopTeamId = top?.LeagueTeamId,
             Bidders = st.Order.Count,
+            Managers = Players(st),
             MinBid = min,
             MinNextBid = Math.Max(min, top?.Amount ?? 0),
             CurrentTeamId = st.CurrentTeamId,
@@ -241,6 +244,44 @@ public sealed partial class LocalGameApi
     {
         var staff = _s.Staff.First(x => x.Id == leagueStaffId && x.LeagueId == leagueId);
         if (FindBlindTimer(leagueId, staff.ContestId) is { PlayUntil: not null } c && FromIso(c.PlayUntil) > Clock()) { c.PlayUntil = Iso(Clock()); Commit(); }
+    }
+
+    /// <summary>
+    /// Local and test leagues: doesn't wait for the staff auctions. One member's (<paramref name="leagueStaffId"/>)
+    /// ends now or, if he is being negotiated, the turn passes on; without him, every open auction a
+    /// player has bid in ends (the others go on: ending them would hand the best to the computer's teams).
+    /// </summary>
+    public Task<ApiResult<List<StaffAuctionResponse>>> CloseStaffAuctions(string leagueId, string? leagueTeamId, string? leagueStaffId)
+    {
+        if (_s.Leagues.FirstOrDefault(l => l.Id == leagueId) is not { } league) return Done(NotFound<List<StaffAuctionResponse>>("Liga"));
+        if (Online && !league.TestMode) return Done(Conflict<List<StaffAuctionResponse>>("Solo en las ligas de pruebas"));
+        CatchUp(league);
+        if (HurryStaffAuctions(league, leagueStaffId, passTurns: leagueStaffId != null) == 0) return Done(Conflict<List<StaffAuctionResponse>>("No hay ninguna subasta abierta con pujas de jugadores"));
+        // The AI signs at once if it is its turn.
+        RunStaffAi(league);
+        Commit();
+        Publish(leagueId, "StaffAuctionsClosed", new { leagueStaffId });
+        return GetStaffAuctions(leagueId, leagueTeamId);
+    }
+
+    /// <summary>Open auctions with a player in them end now and, if asked, the turn being negotiated passes on (one member's or all). How many moved.</summary>
+    private int HurryStaffAuctions(LeagueResponse league, string? leagueStaffId, bool passTurns)
+    {
+        int moved = 0;
+        foreach (var staff in _s.Staff.Where(x => x.LeagueId == league.Id && x.LeagueTeamId == null && (leagueStaffId == null || x.Id == leagueStaffId)).ToList())
+        {
+            var st = Contest(staff);
+            if (st.Challenge == null || leagueStaffId == null && Players(st) == 0) continue;
+            if (st.Phase == ContestPhase.Bidding) st.Challenge.PlayUntil = Iso(Clock());
+            else if (st.Phase == ContestPhase.Turns && passTurns)
+            {
+                st.Challenge.TurnIndex++;
+                st.Challenge.TurnStartedAt = Iso(Clock());
+            }
+            else continue;
+            moved++;
+        }
+        return moved;
     }
 
     /// <summary>The signing fee a team owes for a member it won at auction (its bid), charged on signing.</summary>

@@ -227,6 +227,9 @@ public partial class LeagueScreen : MenuScreen
                     if (_page == Page.Market) _ = Refresh();
                 }
                 break;
+            case "StaffAuctionsClosed":
+                if (_page is Page.Market or Page.Personal) _ = Refresh();
+                break;
             case "DriverAuctionRoundChanged":
             {
                 // The round just closed gave its drivers away: yours first.

@@ -419,6 +419,8 @@ app.MapPost("/leagues/{id}/time/advance", (HttpContext ctx, string id) => AsTest
     Reply(await api.AdvanceTime(id, Q(ctx, "leagueTeamId")))));
 app.MapPost("/leagues/{id}/test/auction-round", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
     Reply(await api.CloseAuctionRound(id))));
+app.MapPost("/leagues/{id}/test/staff-auctions", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
+    Reply(await api.CloseStaffAuctions(id, Q(ctx, "leagueTeamId"), Q(ctx, "leagueStaffId")))));
 app.MapPost("/leagues/{id}/test/race-soon", (HttpContext ctx, string id) => AsTester(ctx, id, async _ =>
     Reply(await api.BringRaceForward(id, Q(ctx, "leagueTeamId"), LocalGameApi.TestRaceMinutes))));
 

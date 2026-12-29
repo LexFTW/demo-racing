@@ -106,6 +106,9 @@ public partial class LeagueScreen
         return view;
     }
 
+    /// <summary>May this player skip the waits? In local leagues, and the creator of a test league online.</summary>
+    private bool CanHurry => Menu.Api.IsLocal || _league is { TestMode: true } l && l.OwnerId == Menu.User?.UserId;
+
     /// <summary>
     /// The driver auction, for any screen shape: one slim bar on top (round and countdown, free budget, help,
     /// close the round), filters, the drivers as a grid whose columns follow the width, and the chosen driver
@@ -154,7 +157,7 @@ public partial class LeagueScreen
         }
         top.AddChild(Ui.Button("?", () => Tutorial.Show(Menu, Tutorial.AuctionId, "Subasta de pilotos", Tutorial.Auction), Ui.Variant.Ghost, 68, 68));
         // Local leagues, and the creator of a test league online, can close the round by hand.
-        if (open != null && (Menu.Api.IsLocal || _league is { TestMode: true } l && l.OwnerId == Menu.User?.UserId))
+        if (open != null && CanHurry)
             top.AddChild(Ui.Button(phase < 4 ? "CERRAR RONDA ›" : "RESOLVER ›", async () =>
             {
                 var r = await Menu.Call(Menu.Api.CloseAuctionRound(_leagueId));

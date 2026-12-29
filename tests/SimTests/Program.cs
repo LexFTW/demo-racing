@@ -33,6 +33,7 @@ if (args.Contains("fb"))
 }
 
 if (args.Contains("preseason")) { PreseasonChecks(); return 0; }
+if (args.Contains("lobby")) { RaceLobbyChecks(); return 0; }
 if (args.Contains("bench"))
 {
     // How much CPU a live weekend takes on the server: ms per tick (30 ticks per real second at 1x).
@@ -1838,7 +1839,8 @@ void OnlineChecks()
     Check(afterR1.Parts.Where(p => p.FittedTo != null).All(p => p.Condition < 1), "fitted parts wear in a race");
     api.FitPart(league.Id, ferrari.Id, wing!.Id, 1).Wait();
     var cars1 = api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").ToList();
-    Check(cars1.First(c => c.Slot == 1).Stats["HighSpeedCorners"] > 0 && cars1.First(c => c.Slot == 2).Stats["HighSpeedCorners"] == 0,
+    // (Both may carry the same problem from the preseason test.)
+    Check(cars1.First(c => c.Slot == 1).Stats["HighSpeedCorners"] > cars1.First(c => c.Slot == 2).Stats["HighSpeedCorners"] && cars1.First(c => c.Slot == 2).Stats["HighSpeedCorners"] <= 0,
         "a new part fitted to car 1 makes car 1 faster and leaves car 2 as it was");
     var worn = afterR1.Parts.First(p => p.FittedTo == 2);
     long fundsBefore = afterR1.Funds;
@@ -2901,6 +2903,39 @@ void RaceLobbyChecks()
     now = now.AddMinutes(8);
     tl = api.GetTimeline(league.Id, teams[0].Id).Result.Value!;
     Check(tl.RaceOpen && tl.RaceStartsIn <= 0, "at its time the Grand Prix starts");
+    // The staff market of a test league: two managers bid on the same member and nobody waits 12 hours.
+    var market = new LocalGameApi(new MemoryStore()) { Clock = () => now, Online = true };
+    var a1 = market.RegisterUser("user-st-1", "Alexis"); var a2 = market.RegisterUser("user-st-2", "Andrea");
+    var ml = market.CreateLeague(new CreateLeagueRequest { Name = "Liga Mercado", MaxPlayers = 4, OwnerId = a1.UserId, TestMode = true, AuctionDays = 1, StaffDays = 3 }).Result.Value!;
+    var mt = market.GetLeagueTeams(ml.Id).Result.Value!;
+    market.AssignPlayer(ml.Id, mt[0].Id, a1.UserId).Wait();
+    market.AddParticipant(ml.Id, new AddParticipantRequest { PlayerId = a2.UserId }).Wait();
+    market.AssignPlayer(ml.Id, mt[1].Id, a2.UserId).Wait();
+    market.StartLeague(ml.Id).Wait();
+    for (int i = 0; i < 4 && market.GetLeague(ml.Id).Result.Value!.Status == LeagueStatus.DriverAuction; i++) market.CloseAuctionRound(ml.Id).Wait();
+    StaffAuctionResponse Auction(string staffId) => market.GetStaffAuctions(ml.Id, mt[0].Id).Result.Value!.First(x => x.LeagueStaffId == staffId);
+    string Bid(int nth)
+    {
+        var who = market.Snapshot.Staff.Where(x => x.LeagueId == ml.Id && x.LeagueTeamId == null && Auction(x.Id).Phase == "NONE").Skip(nth).First();
+        long top = Auction(who.Id).MinNextBid * 6;
+        var first = market.PlaceStaffBid(ml.Id, mt[0].Id, who.Id, new StaffBidRequest { Amount = top / 2 }).Result;
+        var second = market.PlaceStaffBid(ml.Id, mt[1].Id, who.Id, new StaffBidRequest { Amount = top }).Result;
+        Check(first.IsSuccess && second.IsSuccess && Auction(who.Id).Phase == "BIDDING", $"two managers bid: the auction stays open ({first.Error?.Message}{second.Error?.Message})");
+        return who.Id;
+    }
+    string one = Bid(0);
+    Check(market.CloseStaffAuctions(ml.Id, mt[0].Id, one).Result.IsSuccess && Auction(one) is { Phase: "TURNS" } turn1 && turn1.CurrentTeamId == mt[1].Id,
+        "a test league ends a staff auction by hand: the best bidder negotiates");
+    Check(market.CloseStaffAuctions(ml.Id, mt[0].Id, one).Result.IsSuccess && Auction(one).CurrentTeamId == mt[0].Id, "and passes the turn on to the next");
+    string two = Bid(0);
+    Check(market.CloseStaffAuctions(ml.Id, mt[0].Id, null).Result.IsSuccess && Auction(two).Phase == "TURNS" && Auction(one).CurrentTeamId == mt[0].Id, "all the open ones at once, without touching the turns");
+    int aiOnly() => market.GetStaffAuctions(ml.Id, mt[0].Id).Result.Value!.Count(x => x.Phase == "BIDDING" && x.Managers == 0);
+    int aiOpen = aiOnly();
+    Check(aiOpen > 0 && Auction(two).Managers == 2, $"the auctions only the computer bids in go on ({aiOpen})");
+    string three = Bid(0);
+    market.AdvanceTime(ml.Id, mt[0].Id).Wait();
+    Check(Auction(three).Phase == "TURNS", "skipping a day ends them too");
+    Check(!api.CloseStaffAuctions(real.Id, null, null).Result.IsSuccess, "a real online league can't end them by hand");
     var realTl = api.GetTimeline(real.Id, null).Result.Value!;
     Check(!api.CloseAuctionRound(real.Id).Result.IsSuccess, "a real online league can't close auction rounds");
     Check(!realTl.CanSkip && realTl.LiveRace && !api.BringRaceForward(real.Id, null, 11).Result.IsSuccess, "a real online league can't skip days or bring the GP forward");

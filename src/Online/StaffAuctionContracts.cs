@@ -43,6 +43,8 @@ public sealed class StaffAuctionResponse
     public long? TopBid { get; set; }
     public string? TopTeamId { get; set; }
     public int Bidders { get; set; }
+    /// <summary>How many of them are players (the rest are the computer's teams).</summary>
+    public int Managers { get; set; }
     /// <summary>Opening bid (4 weeks of what he asks).</summary>
     public long MinBid { get; set; }
     /// <summary>Smallest bid the team can make now (the top one can be matched: a tie goes to the stopwatch).</summary>
