@@ -1740,7 +1740,8 @@ void OnlineChecks()
             "a custom livery (template + 3 colours) goes on both cars and is saved");
         Check(api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = new LiveryResponse { Template = "Polka", Primary = "#000000", Secondary = "#000000", Accent = "#000000" } }).Result.IsFailure
             && api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = new LiveryResponse { Template = "Band", Primary = "red", Secondary = "#000000", Accent = "#000000" } }).Result.IsFailure
-            && Liveries.Templates.Length == 6 && Liveries.Palette.All(Liveries.IsColour),
+            && Liveries.Templates.Length == 12 && Liveries.Palette.All(Liveries.IsColour)
+            && Liveries.Templates.All(t => api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = new LiveryResponse { Template = t.ToString(), Primary = "#0a2a6b", Secondary = "#15151a", Accent = "#ffd400" } }).Result.IsSuccess),
             "only known layouts and #RRGGBB colours");
         Check(api.SetLivery(league.Id, ferrari.Id, new SetLiveryRequest { Livery = null }).Result.Value!.Livery == null
             && api.GetLeagueCars(league.Id).Result.Value!.All(c => c.Livery == null), "back to the team's real livery");

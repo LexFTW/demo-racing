@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace DemoRacing.Domain;
 
 /// <summary>Paint layouts for a custom livery: each uses the team's three chosen colours its own way.</summary>
-public enum LiveryTemplate { Classic, Band, Arrow, Nose, Fade, Chevron }
+public enum LiveryTemplate { Classic, Band, Arrow, Nose, Fade, Chevron, Wave, Blade, Pixel, Facets, Split, Lines }
 
 /// <summary>
 /// Custom liveries (as in Motorsport Manager): a layout plus three colours (main, second, accent), chosen per
@@ -23,17 +23,29 @@ public static class Liveries
         LiveryTemplate.Arrow => "Flecha",
         LiveryTemplate.Nose => "Morro",
         LiveryTemplate.Fade => "Degradado",
-        _ => "Chevrón",
+        LiveryTemplate.Chevron => "Chevrón",
+        LiveryTemplate.Wave => "Onda",
+        LiveryTemplate.Blade => "Cuchillas",
+        LiveryTemplate.Pixel => "Píxeles",
+        LiveryTemplate.Facets => "Facetas",
+        LiveryTemplate.Split => "Mitades",
+        _ => "Filetes",
     };
 
     public static string Describe(LiveryTemplate t) => t switch
     {
-        LiveryTemplate.Classic => "Dos tonos: el segundo color abajo; franja central y punta del morro en el de acento.",
-        LiveryTemplate.Band => "Una banda ancha del segundo color cruza pontón y capó; franja de acento.",
-        LiveryTemplate.Arrow => "La zaga del segundo color y una línea fina de acento, como una flecha.",
-        LiveryTemplate.Nose => "Morro y bajos del segundo color; línea de acento en el pontón.",
-        LiveryTemplate.Fade => "Del color principal delante al segundo detrás, con una línea de acento.",
-        _ => "Una uve de acento sobre el capó; bajos del segundo color.",
+        LiveryTemplate.Classic => "El segundo color recorre los bajos y sube hacia la zaga, con un filete de acento.",
+        LiveryTemplate.Band => "Una banda ancha cruza pontón y capó, entre dos líneas de acento.",
+        LiveryTemplate.Arrow => "La zaga del segundo color entra en el pontón como una punta de flecha.",
+        LiveryTemplate.Nose => "Morro y bajos del segundo color, separados por una curva de acento.",
+        LiveryTemplate.Fade => "Del principal al segundo color con una trama de puntos.",
+        LiveryTemplate.Chevron => "Una fila de uves sobre el capó, la primera en el color de acento.",
+        LiveryTemplate.Wave => "Una ola del segundo color de la nariz a la zaga, con cintas de acento.",
+        LiveryTemplate.Blade => "Cuchillas inclinadas que cubren la parte de atrás.",
+        LiveryTemplate.Pixel => "La zaga se deshace en cuadros, algunos en el color de acento.",
+        LiveryTemplate.Facets => "Caras de cristal tallado por todo el costado.",
+        LiveryTemplate.Split => "Delante un color y detrás otro, con una curva de tres líneas entre los dos.",
+        _ => "Casi todo del principal, con filetes finos de los otros dos.",
     };
 
     /// <summary>Colours to pick from (hex, #RRGGBB).</summary>

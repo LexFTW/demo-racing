@@ -48,23 +48,17 @@ public partial class LeagueScreen
 
         v.AddChild(Ui.Title("Pintura", 30));
         v.AddChild(Ui.Caption("Diseño", 16));
-        var templates = new HFlowContainer();
-        templates.AddThemeConstantOverride("h_separation", 10);
-        templates.AddThemeConstantOverride("v_separation", 10);
+        var templates = new GridContainer { Columns = 3 };
+        templates.AddThemeConstantOverride("h_separation", 8);
+        templates.AddThemeConstantOverride("v_separation", 8);
         v.AddChild(templates);
-        var original = Ui.Chip("ORIGINAL", _livDraft == null, () => { _livDraft = null; Build(); }, 150);
-        original.CustomMinimumSize = new Vector2(150, 58);
-        templates.AddChild(original);
+        templates.AddChild(DesignCard("ORIGINAL", CarLivery.Real(team), _livDraft == null, () => { _livDraft = null; Build(); }));
         foreach (var t in Liveries.Templates)
         {
-            var chip = Ui.Chip(Liveries.Name(t).ToUpperInvariant(), _livDraft?.Template == t.ToString(), () =>
-            {
-                _livDraft ??= Starting(team);
-                _livDraft.Template = t.ToString();
-                Build();
-            }, 150);
-            chip.CustomMinimumSize = new Vector2(150, 58);
-            templates.AddChild(chip);
+            // Each design in the colours being tried.
+            var tried = Copy(_livDraft) ?? Starting(team);
+            tried.Template = t.ToString();
+            templates.AddChild(DesignCard(Liveries.Name(t).ToUpperInvariant(), CarLivery.FromDesign(tried), _livDraft?.Template == t.ToString(), () => { _livDraft = tried; Build(); }));
         }
         if (_livDraft == null)
         {
@@ -137,6 +131,24 @@ public partial class LeagueScreen
         CornerRadiusTopLeft = 12, CornerRadiusTopRight = 12, CornerRadiusBottomLeft = 12, CornerRadiusBottomRight = 12,
         ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 6, ContentMarginBottom = 6,
     };
+
+    /// <summary>A design to choose: the car from the side painted in it, and its name.</summary>
+    private static Button DesignCard(string name, CarLivery livery, bool selected, Action pressed)
+    {
+        var b = Ui.Button("", pressed, Ui.Variant.Secondary, 0, 84);
+        b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        b.CustomMinimumSize = new Vector2(158, 84);
+        var box = Box(Ui.Surface, selected ? Ui.Primary : Ui.Border, selected ? 4 : 2);
+        foreach (string state in new[] { "normal", "hover", "pressed" }) b.AddThemeStyleboxOverride(state, box);
+        var col = Ui.VBox(2);
+        col.SetAnchorsPreset(LayoutPreset.FullRect);
+        col.OffsetLeft = 5; col.OffsetRight = -5; col.OffsetTop = 8; col.OffsetBottom = -6;
+        col.MouseFilter = MouseFilterEnum.Ignore;
+        b.AddChild(col);
+        col.AddChild(CarLivery.Picture(livery));
+        col.AddChild(Ui.Label(name, 15, selected ? Colors.White : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+        return b;
+    }
 
     private static Button ColourButton(string name, string hex, bool selected, Action pressed)
     {

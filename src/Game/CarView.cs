@@ -220,7 +220,7 @@ void fragment() {
         // The model's nose already points the way the Kenney car does (+Z), which is what YawOf expects.
         wheelRadius = 0.9f * scale; // tyre mesh radius (0.9 after the model's own node scales)
 
-        var livery = CarLivery.For(teamInfo);
+        var livery = CarLivery.For(teamInfo) with { Number = CarDecals.Number(driver) };
         PaintLivery(model, model, livery);
         // The parts' development shows on the car (wings, gills, fins, ducts: CarKits).
         CarKits.Apply(holder, model, parts, livery);

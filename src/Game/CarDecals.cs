@@ -49,8 +49,8 @@ public static class CarDecals
     public static void Apply(Node3D model, Team team, Driver driver, CarLivery livery, Texture2D? logo, int rearWingTier = 1)
     {
         // Ink that stands out on what is under the sticker.
-        Color On(Color paint) => paint.Luminance > 0.45f ? new Color("#16161c") : new Color("#f4f4f4");
-        Color Ink(float x, float y, float z) => On(livery.At(new Vector3(x, y, z)));
+        Color Ink(float x, float y, float z) => CarLivery.Ink(livery.At(new Vector3(x, y, z)));
+        var onWing = CarLivery.Ink(livery.Main);
         var ink = Ink(1.4f, 1.25f, 0.75f);
         uint h = 2166136261u;
         foreach (char c in team.Id) h = (h ^ c) * 16777619u;
@@ -77,7 +77,7 @@ public static class CarDecals
             Add(model, logo, Colors.White, Top, new Vector3(0, 2.0f, 4.0f), new Vector3(w * 0.85f, 1.6f, l * 1.15f));
         }
         // Race number just behind the nose tip.
-        if (Tex($"number_{Math.Clamp(driver.Number, 0, 99)}") is { } number)
+        if (Number(driver) is { } number)
             Add(model, number, Ink(0.3f, 1f, 5.75f), Top, new Vector3(0, 1.6f, 5.75f), new Vector3(0.42f, 1.4f, 0.42f));
 
         // Main sponsor on both sidepods, second on the front wing, third on the rear wing.
@@ -94,8 +94,8 @@ public static class CarDecals
         {
             // Both faces of the rear wing's flap (one read from ahead, the other from behind) and its endplates,
             // which take the livery from the second step of development on (the flap, on the third).
-            var flap = rearWingTier >= 3 ? Ink(0.5f, 2.4f, -4.64f) : Colors.White;
-            var plate = rearWingTier >= 2 ? Ink(1f, 1.9f, -4.2f) : Colors.White;
+            var flap = rearWingTier >= 3 ? onWing : Colors.White;
+            var plate = rearWingTier >= 2 ? onWing : Colors.White;
             float a = Mathf.DegToRad(FlapAngle), sin = Mathf.Sin(a), cos = Mathf.Cos(a);
             var centre = new Vector3(0, 2.4f, -4.64f);
             var ahead = new Basis(Vector3.Right, new Vector3(0, cos, sin), new Vector3(0, -sin, cos));
@@ -112,6 +112,9 @@ public static class CarDecals
             Add(model, n, Ink(0.4f, 1.02f, NoseZ), LeftSide, new Vector3(0.62f, 1.02f, NoseZ), new Vector3(0.9f, 0.7f, 0.24f));
         }
     }
+
+    /// <summary>The driver's number, white on nothing.</summary>
+    public static Texture2D? Number(Driver driver) => Tex($"number_{Math.Clamp(driver.Number, 0, 99)}");
 
     /// <summary>The team's logo from the art pack (png, webp or svg), if there is one.</summary>
     public static Texture2D? TeamLogo(Team team)

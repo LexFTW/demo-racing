@@ -8,27 +8,21 @@ using Godot;
 namespace DemoRacing.Game;
 
 /// <summary>
-/// F1-style team liveries for the F1 car model, painted by a shader from the bodywork's position in the
-/// car's own frame (glTF units: nose at +Z ~7, gearbox at -Z ~-5, floor at Y ~0.5, airbox top Y ~2.5,
-/// sidepods out to |X| ~1.35). No textures: every team is a few colour zones.
+/// The liveries of the F1 car: a design (a mask in assets/liveries, drawn by tools/liveries/make_liveries.py) in four
+/// colours and with a finish. The shader looks the mask up by where each point is on the car (glTF units: nose at +Z ~7,
+/// gearbox at -Z ~-4, floor at Y ~0.3, airbox top Y ~2.5, sidepods out to |X| ~1.35), from the side and, for what faces
+/// up, also from above. The wings of the later kits (<see cref="Wing"/>) are painted plainly.
 /// </summary>
-public sealed record CarLivery(
-    Color Main,            // most of the bodywork
-    Color Second,          // lower split / rear / nose zone
-    Color Stripe,          // centre stripe along the engine cover and nose
-    Color Band,            // diagonal band across the sidepod and engine cover
-    Color Tip,             // nose tip
-    float LowY = -10f,     // below this height: Second (two-tone split)
-    float RearZ = -100f,   // behind this: Second (rear fade)
-    float NoseZ = 100f,    // ahead of this: Second
-    float BandCentre = 0f, // band: |z + 0.6 y - centre| < width
-    float BandWidth = 0f,
-    float StripeWidth = 0f,
-    float TipZ = 6.4f,
-    float FadeFront = 0f,  // Fade: Main at z > FadeFront, Second at z < -FadeFront (0 = no fade)
-    bool Chevron = false)  // band as a V over the engine cover (|x| instead of height)
+/// <param name="Design">The mask's name.</param>
+/// <param name="Main">Most of the bodywork.</param>
+public sealed record CarLivery(string Design, Color Main, Color Second, Color Third, Color Accent, float Rough = 0.36f, float Metal = 0.1f)
 {
-    private static readonly Color White = new("#f2f2f2"), Black = new("#15151a"), Carbon = new("#24242a");
+    private static readonly Color White = new("#f2f2f2"), Black = new("#15151a");
+
+    /// <summary>The driver's number on the engine cover (null: none).</summary>
+    public Texture2D? Number { get; init; }
+    /// <summary>For the wings: the main colour, with the ends in the second.</summary>
+    public bool Wing { get; init; }
 
     /// <summary>Team id → custom livery chosen in the league on show (see <see cref="UseLeague"/>).</summary>
     private static Dictionary<string, LiveryResponse> _custom = new();
@@ -61,42 +55,57 @@ public sealed record CarLivery(
         var s = Hex(d.Secondary, Black);
         var a = Hex(d.Accent, White);
         var t = Enum.TryParse<LiveryTemplate>(d.Template, out var tt) ? tt : LiveryTemplate.Classic;
-        return t switch
-        {
-            LiveryTemplate.Band => new(p, p.Darkened(0.35f), a, s, a, LowY: 0.8f, BandCentre: 0.6f, BandWidth: 0.5f, StripeWidth: 0.09f),
-            LiveryTemplate.Arrow => new(p, s, a, a, s, LowY: 0.85f, RearZ: -0.6f, BandCentre: 0.2f, BandWidth: 0.06f, StripeWidth: 0.1f),
-            LiveryTemplate.Nose => new(p, s, a, a, s, LowY: 0.85f, NoseZ: 3.2f, BandCentre: 1.4f, BandWidth: 0.06f),
-            LiveryTemplate.Fade => new(p, s, a, a, a, BandCentre: 0.3f, BandWidth: 0.05f, FadeFront: 2.5f),
-            LiveryTemplate.Chevron => new(p, s, a, a, a, LowY: 0.85f, BandCentre: 1.6f, BandWidth: 0.28f, Chevron: true),
-            _ => new(p, s, a, a, a, LowY: 0.95f, StripeWidth: 0.1f),
-        };
+        return new("t_" + t.ToString().ToLowerInvariant(), p, s, p.Lerp(s, 0.45f), a);
     }
 
-    /// <summary>Approximate 2025-26 colours and layouts per team; other teams get a generic two-tone.</summary>
+    /// <summary>Our own design for each team, in its colours; other teams get the classic one.</summary>
     public static CarLivery Real(Team team) => team.Id switch
     {
-        "ferrari" => new(new("#d8001f"), Black, White, White, new("#d8001f"), LowY: 0.95f, BandCentre: 0.3f, BandWidth: 0.12f, TipZ: 100f),
-        "redbull" => new(new("#1b2a4e"), new("#121c36"), new("#d4002a"), new("#d4002a"), new("#ffd400"), LowY: 0.8f, BandCentre: 0.6f, BandWidth: 0.55f, StripeWidth: 0.12f),
-        "mercedes" => new(new("#c3c8cc"), Black, new("#00d2be"), new("#00d2be"), Black, LowY: 0.85f, RearZ: -0.6f, BandCentre: 0.2f, BandWidth: 0.06f, StripeWidth: 0.1f),
-        "mclaren" => new(new("#ff8000"), Carbon, Carbon, new("#47c7fc"), Carbon, LowY: 1.3f, BandCentre: -1.2f, BandWidth: 0.05f),
-        "astonmartin" => new(new("#00594f"), new("#00352f"), new("#cedc00"), new("#cedc00"), new("#cedc00"), LowY: 0.8f, BandCentre: 0.9f, BandWidth: 0.08f, StripeWidth: 0.08f),
-        "alpine" => new(new("#0b5fbf"), Black, new("#ff87bc"), new("#ff87bc"), new("#ff87bc"), LowY: 1.0f, RearZ: -2.4f, BandCentre: 0.8f, BandWidth: 0.35f),
-        "williams" => new(new("#0a2a6b"), new("#1868db"), White, new("#00a0de"), White, LowY: 1.15f, BandCentre: 0.5f, BandWidth: 0.07f, StripeWidth: 0.07f),
-        "racingbulls" => new(White, new("#1534cc"), new("#1534cc"), new("#d4002a"), new("#1534cc"), LowY: 1.05f, BandCentre: 0.4f, BandWidth: 0.3f),
-        "haas" => new(White, Black, Black, new("#e6002b"), Black, LowY: 1.1f, BandCentre: 0.2f, BandWidth: 0.18f, TipZ: 6.0f),
-        "audi" => new(new("#b9bec2"), Black, new("#f50537"), new("#f50537"), Black, RearZ: 0.4f, LowY: 0.85f, BandCentre: 0.5f, BandWidth: 0.06f, StripeWidth: 0.06f),
-        "cadillac" => new(Black, White, new("#b9bec2"), White, White, LowY: 0.85f, NoseZ: 3.2f, BandCentre: 1.4f, BandWidth: 0.05f),
-        _ => new(new(team.Color), new Color(team.Color).Darkened(0.45f), White, White, White, LowY: 0.95f),
+        "ferrari" => new("ferrari", new("#d8001f"), Black, new("#8c0014"), White, 0.42f),
+        "redbull" => new("redbull", new("#18254a"), new("#d4002a"), new("#24407e"), new("#ffd400"), 0.5f, 0.15f),
+        "mercedes" => new("mercedes", new("#c3c8cc"), Black, new("#7d858c"), new("#00d2be"), 0.3f, 0.3f),
+        "mclaren" => new("mclaren", new("#ff8000"), new("#24242a"), new("#d95f00"), new("#47c7fc"), 0.38f),
+        "astonmartin" => new("astonmartin", new("#00665a"), new("#003b34"), new("#101614"), new("#cedc00"), 0.3f, 0.25f),
+        "alpine" => new("alpine", new("#0b63c8"), new("#ff87bc"), Black, White, 0.36f, 0.15f),
+        "williams" => new("williams", new("#0a2a6b"), new("#1868db"), new("#47a8f0"), White, 0.34f, 0.15f),
+        "racingbulls" => new("racingbulls", White, new("#1534cc"), new("#0a1a66"), new("#e4002b"), 0.36f, 0),
+        "haas" => new("haas", White, Black, new("#4a4d54"), new("#e6002b"), 0.4f, 0),
+        "audi" => new("audi", new("#b9bec2"), Black, new("#43484d"), new("#f50537"), 0.32f, 0.3f),
+        "cadillac" => new("cadillac", new("#141418"), White, new("#5a5f66"), new("#b9bec2"), 0.34f),
+        _ => new("t_classic", new(team.Color), new Color(team.Color).Darkened(0.55f), new Color(team.Color).Darkened(0.3f), White),
     };
 
-    /// <summary>The colour the shader paints at a point of the car's frame.</summary>
+    // ---------------------------------------------------------------- the mask
+
+    private const string Dir = "res://assets/liveries/";
+    // Where the mask is on the car, as in make_liveries.py.
+    private const float Rear = -5.2f, Length = 12.4f, Top = 2.9f, Units = 1024 / 12.4f;
+    private const int Width = 1024, Height = 384, Side = 224;
+
+    /// <summary>The mask of a design (the classic one if it isn't there).</summary>
+    public static Texture2D? Mask(string design)
+    {
+        string path = Dir + design + ".png";
+        if (!ResourceLoader.Exists(path)) path = Dir + "t_classic.png";
+        return ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+    }
+    public static Texture2D? SideView => ResourceLoader.Exists(Dir + "side.png") ? GD.Load<Texture2D>(Dir + "side.png") : null;
+
+    private static readonly Dictionary<string, Image?> Images = new();
+
+    /// <summary>The colour the shader paints at a point of the car's side.</summary>
     public Color At(Vector3 p)
     {
-        if (p.Z > TipZ) return Tip;
-        if (StripeWidth > 0 && Mathf.Abs(p.X) < StripeWidth && p.Y > 1.55f) return Stripe;
-        if (BandWidth > 0 && p.Z < 3 && Mathf.Abs(p.Z + 0.6f * p.Y + (Chevron ? 0.9f * Mathf.Abs(p.X) : 0) - BandCentre) < BandWidth) return Band;
-        if (p.Y < LowY || p.Z < RearZ || p.Z > NoseZ) return Second;
-        return FadeFront > 0 ? Second.Lerp(Main, Mathf.SmoothStep(-FadeFront, FadeFront, p.Z)) : Main;
+        if (Wing) return Main;
+        if (!Images.TryGetValue(Design, out var image))
+        {
+            image = Mask(Design)?.GetImage();
+            if (image != null && image.IsCompressed()) image.Decompress();
+            Images[Design] = image;
+        }
+        if (image == null) return Main;
+        var m = image.GetPixel(Math.Clamp((int)((p.Z - Rear) * Units), 0, Width - 1), Math.Clamp((int)((Top - p.Y) * Units), 0, Side - 1));
+        return m.B > 0.5f ? Accent : m.G > 0.5f ? Third : m.R > 0.5f ? Second : Main;
     }
 
     private static Shader? _shader;
@@ -107,57 +116,112 @@ public sealed record CarLivery(
     {
         var m = new ShaderMaterial { Shader = Shader };
         m.SetShaderParameter("to_car", new Projection(toCar));
+        m.SetShaderParameter("design", Mask(Design)!);
         m.SetShaderParameter("col_main", Main);
         m.SetShaderParameter("col_second", Second);
-        m.SetShaderParameter("col_stripe", Stripe);
-        m.SetShaderParameter("col_band", Band);
-        m.SetShaderParameter("col_tip", Tip);
-        m.SetShaderParameter("low_y", LowY);
-        m.SetShaderParameter("rear_z", RearZ);
-        m.SetShaderParameter("nose_z", NoseZ);
-        m.SetShaderParameter("band_centre", BandCentre);
-        m.SetShaderParameter("band_width", BandWidth);
-        m.SetShaderParameter("stripe_width", StripeWidth);
-        m.SetShaderParameter("tip_z", TipZ);
-        m.SetShaderParameter("fade_front", FadeFront);
-        m.SetShaderParameter("chevron", Chevron ? 1.0f : 0.0f);
+        m.SetShaderParameter("col_third", Third);
+        m.SetShaderParameter("col_accent", Accent);
+        m.SetShaderParameter("rough", Rough);
+        m.SetShaderParameter("metal", Metal);
+        m.SetShaderParameter("wing", Wing ? 1.0f : 0.0f);
+        if (Number != null && !Wing)
+        {
+            m.SetShaderParameter("number", Number);
+            m.SetShaderParameter("numbered", 1.0f);
+            m.SetShaderParameter("ink", Ink(At(new Vector3(0, 1.78f, -0.70f))));
+        }
         return m;
     }
+
+    private static Shader? _picture;
+
+    /// <summary>The car from the side in a livery, flat, for the menus.</summary>
+    public static Control Picture(CarLivery livery)
+    {
+        var m = new ShaderMaterial { Shader = _picture ??= new Shader { Code = PictureCode } };
+        m.SetShaderParameter("design", Mask(livery.Design)!);
+        m.SetShaderParameter("col_main", livery.Main);
+        m.SetShaderParameter("col_second", livery.Second);
+        m.SetShaderParameter("col_third", livery.Third);
+        m.SetShaderParameter("col_accent", livery.Accent);
+        return new TextureRect
+        {
+            Texture = SideView, Material = m, MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
+        };
+    }
+
+    private const string PictureCode = @"
+shader_type canvas_item;
+uniform sampler2D design : filter_linear_mipmap, repeat_disable;
+uniform vec4 col_main;
+uniform vec4 col_second;
+uniform vec4 col_third;
+uniform vec4 col_accent;
+void fragment() {
+    vec4 car = texture(TEXTURE, UV);
+    vec3 a = smoothstep(vec3(0.25), vec3(0.75), texture(design, vec2(UV.x, clamp(UV.y * 248.0, 1.0, 222.0) / 384.0)).rgb);
+    vec3 c = mix(mix(mix(col_main.rgb, col_second.rgb, a.r), col_third.rgb, a.g), col_accent.rgb, a.b);
+    float light = car.r / max(car.a, 0.01);
+    vec3 painted = (c + 0.05) * light * 1.12 + max(light - 0.82, 0.0) * 0.8;
+    COLOR = vec4(mix(vec3(light * 0.55 + 0.10), painted, car.g / max(car.a, 0.01)), car.a);
+}
+";
+
+    /// <summary>Ink that stands out on a paint.</summary>
+    public static Color Ink(Color paint) => paint.Luminance > 0.45f ? new Color("#16161c") : new Color("#f4f4f4");
 
     private const string ShaderCode = @"
 shader_type spatial;
 uniform mat4 to_car;
+uniform sampler2D design : filter_linear_mipmap, repeat_disable;
+uniform sampler2D number : filter_linear_mipmap, repeat_disable, hint_default_transparent;
+uniform float numbered = 0.0;
+uniform vec4 ink : source_color;
 uniform vec4 col_main : source_color;
 uniform vec4 col_second : source_color;
-uniform vec4 col_stripe : source_color;
-uniform vec4 col_band : source_color;
-uniform vec4 col_tip : source_color;
-uniform float low_y;
-uniform float rear_z;
-uniform float nose_z;
-uniform float band_centre;
-uniform float band_width;
-uniform float stripe_width;
-uniform float tip_z;
-uniform float fade_front;
-uniform float chevron;
+uniform vec4 col_third : source_color;
+uniform vec4 col_accent : source_color;
+uniform float rough = 0.36;
+uniform float metal = 0.1;
+uniform float wing = 0.0;
 varying vec3 p;
+varying vec3 facing;
 
 void vertex() {
     p = (to_car * vec4(VERTEX, 1.0)).xyz;
+    facing = mat3(to_car) * NORMAL;
 }
 
 void fragment() {
     vec3 c = col_main.rgb;
-    if (fade_front > 0.0) c = mix(col_second.rgb, col_main.rgb, smoothstep(-fade_front, fade_front, p.z));
-    if (p.y < low_y || p.z < rear_z || p.z > nose_z) c = col_second.rgb;
-    float across = p.z + 0.6 * p.y + chevron * 0.9 * abs(p.x);
-    if (band_width > 0.0 && abs(across - band_centre) < band_width && p.z < 3.0) c = col_band.rgb;
-    if (stripe_width > 0.0 && abs(p.x) < stripe_width && p.y > 1.55) c = col_stripe.rgb;
-    if (p.z > tip_z) c = col_tip.rgb;
+    float across = abs(p.x);
+    if (wing > 0.5) {
+        // Front wing: the ends in the second colour, behind a line of accent; rear wing: the foot of its endplates.
+        float over = p.z > 0.0 ? across - 1.95 : 1.62 - p.y;
+        float soft = fwidth(over);
+        c = mix(c, col_accent.rgb, smoothstep(-soft, soft, over));
+        c = mix(c, col_second.rgb, smoothstep(-soft, soft, over - 0.07));
+    } else {
+        vec3 n = normalize(facing);
+        float z = (p.z + 5.2) / 12.4;
+        vec2 side = vec2(z, clamp((2.9 - p.y) * 82.58, 1.0, 222.0) / 384.0), top = vec2(z, (225.0 + clamp(across * 82.58, 0.0, 157.0)) / 384.0);
+        // The mask's soft edges, cut as sharp as a pixel here allows; from far off, as they come.
+        vec3 a = texture(design, side).rgb, b = texture(design, top).rgb;
+        vec3 wa = clamp(fwidth(a) * 0.75, 0.02, 0.5), wb = clamp(fwidth(b) * 0.75, 0.02, 0.5);
+        a = smoothstep(0.5 - wa, 0.5 + wa, a);
+        b = smoothstep(0.5 - wb, 0.5 + wb, b) * smoothstep(0.35, 0.60, n.y);
+        c = mix(mix(mix(c, col_second.rgb, a.r), col_third.rgb, a.g), col_accent.rgb, a.b);
+        c = mix(mix(mix(c, col_second.rgb, b.r), col_third.rgb, b.g), col_accent.rgb, b.b);
+        // The number on both sides of the engine cover, read from each.
+        vec2 at = vec2(0.5 - sign(p.x) * (p.z + 0.70) / 0.62, 0.5 - (p.y - 1.78) / 0.62);
+        float on = numbered * step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0) * step(0.3, abs(n.x)) * step(across, 0.6);
+        c = mix(c, ink.rgb, texture(number, clamp(at, 0.0, 1.0)).a * on);
+        c *= mix(0.80, 1.0, smoothstep(0.30, 0.75, p.y));          // the shade under the car
+    }
     ALBEDO = c;
-    ROUGHNESS = 0.38;
-    METALLIC = 0.12;
+    ROUGHNESS = rough;
+    METALLIC = metal;
     SPECULAR = 0.6;
 }
 ";

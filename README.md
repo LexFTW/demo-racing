@@ -1158,9 +1158,11 @@ acciones principales confirman, los «‹» vuelven atrás, los avisos suenan y 
 
 ### Pintura del coche (`Liveries`, `CarLivery.FromDesign`, Coche → Pintura)
 
-- Seis diseños (Clásica, Banda, Flecha, Morro, Degradado, Chevrón) y tres colores elegibles de una paleta de 20: principal, secundario y acento. "Original" deja los colores reales del equipo.
+- Doce diseños (Clásica, Banda, Flecha, Morro, Degradado, Chevrón, Onda, Cuchillas, Píxeles, Facetas, Mitades, Filetes) y tres colores elegibles de una paleta de 20: principal, secundario y acento. Cada diseño se elige por su miniatura, con los colores que se están probando (`CarLivery.Picture`). "Original" deja la pintura del equipo.
+- **Los dibujos** salen de `tools/liveries/make_liveries.py` (curvas, filetes, tramas) y van en `assets/liveries/`: una máscara por diseño, con el segundo color en el rojo, el tercero en el verde y el de acento en el azul. La mitad de arriba es el coche de lado y la de abajo, desde arriba. El shader de `CarLivery` la busca por la posición de cada punto y corta los bordes al píxel. Sus `.import` llevan mipmaps y sin compresión de vídeo (`detect_3d` a 0). La silueta de las miniaturas, `side.png`, sale de `make_side.py`.
+- Los once equipos tienen diseño propio (`CarLivery.Real`), con cuatro colores y su acabado (satinado, metalizado). Los dibujos dejan libres los huecos del patrocinador y del dorsal, que va también en la cubierta del motor. Los alerones de las piezas evolucionadas van lisos, con las puntas en el segundo color.
 - El taller enseña el coche con la pintura al momento (`CarLivery.Preview`). Al guardar (`SetLivery`, PUT `/leagues/{id}/teams/{teamId}/livery`), los dos coches la llevan en garaje, paddock y carrera, y así la ven todos los jugadores (`LeagueCarResponse.Livery` → `CarLivery.UseLeague`).
-- La pintan el mismo shader de zonas de siempre (con degradado y uve nuevos) y los kits de piezas Mk. Las carreras rápidas usan los colores reales.
+- Las carreras rápidas usan la pintura de cada equipo.
 
 ### Desarrollo del coche (como en Motorsport Manager)
 
