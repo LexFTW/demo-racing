@@ -432,6 +432,9 @@ public partial class TrackOutline : Control
 {
     private readonly Vector2[] _points;
 
+    /// <summary>Of the line (thinner on a small picture).</summary>
+    public float Thickness { get; init; } = 6;
+
     public TrackOutline(TrackDefinition track)
     {
         MouseFilter = MouseFilterEnum.Ignore;
@@ -444,10 +447,11 @@ public partial class TrackOutline : Control
         var min = _points.Aggregate((a, b) => new Vector2(Mathf.Min(a.X, b.X), Mathf.Min(a.Y, b.Y)));
         var max = _points.Aggregate((a, b) => new Vector2(Mathf.Max(a.X, b.X), Mathf.Max(a.Y, b.Y)));
         var span = max - min;
-        float scale = Mathf.Min((Size.X - 20) / Mathf.Max(span.X, 1), (Size.Y - 20) / Mathf.Max(span.Y, 1));
+        float room = Thickness * 3.3f;
+        float scale = Mathf.Min((Size.X - room) / Mathf.Max(span.X, 1), (Size.Y - room) / Mathf.Max(span.Y, 1));
         var offset = (Size - span * scale) / 2;
         var pts = _points.Select(p => (p - min) * scale + offset).Append((_points[0] - min) * scale + offset).ToArray();
-        DrawPolyline(pts, new Color(1, 1, 1, 0.9f), 6, true);
-        DrawCircle(pts[0], 9, Ui.Primary);
+        DrawPolyline(pts, new Color(1, 1, 1, 0.9f), Thickness, true);
+        DrawCircle(pts[0], Thickness * 1.5f, Ui.Primary);
     }
 }

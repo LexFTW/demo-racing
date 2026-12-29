@@ -75,12 +75,12 @@ public partial class LeagueScreen
         _ => "",
     };
 
-    /// <summary>The sender: the driver's photo when it's a driver, else a coloured circle with initials.</summary>
+    /// <summary>The sender: the driver's photo when it's a driver, else what stands for it (<see cref="MailBadge"/>).</summary>
     private Control SenderPicture(TeamMessageResponse m, float size)
     {
         var color = SenderColor(m.Sender);
-        if (m.Sender is "driver" or "teammate" && m.DriverId != null
-            && _drivers.FirstOrDefault(d => d.DriverId == (m.Sender == "teammate" ? m.TeammateId : m.DriverId)) is { } d
+        if (m.Sender is "driver" or "teammate"
+            && _drivers.FirstOrDefault(d => m.DriverId != null ? d.DriverId == (m.Sender == "teammate" ? m.TeammateId : m.DriverId) : FullName(d) == m.SenderName) is { } d
             && DriverArt.Portrait(d.DriverId, MyTeam?.TeamId ?? "", $"{d.Identity.FirstName} {d.Identity.LastName}") is { } photo)
         {
             var frame = Ui.Card(new Color(color, 0.18f), color, 0, 0);
@@ -94,7 +94,7 @@ public partial class LeagueScreen
             });
             return frame;
         }
-        return Ui.Badge(Ui.Initials(m.SenderName), color, size);
+        return MailBadge(m, size);
     }
 
     private static string Left(long seconds) =>
@@ -160,20 +160,24 @@ public partial class LeagueScreen
 
     // ---------- The inbox ----------
 
-    private void BuildMessagesPage()
+    /// <summary>The list and the open message, each scrolling on its own.</summary>
+    private Control BuildMessagesPage()
     {
         if (_messages.Count == 0)
         {
             _body.AddChild(Ui.Paragraph("No hay mensajes. Dos días antes de cada Gran Premio y al día siguiente, tu equipo te contará lo que pasa y tendrás que decidir. Aquí también te avisaremos cuando salga una pieza de fábrica, acaben unas obras de la sede o termine un patrocinio.", 22, Ui.TextMuted));
-            return;
+            return Ui.Scroll(_body);
         }
         if (_msgSel == null || _messages.All(m => m.Id != _msgSel)) _msgSel = (PendingMessages.FirstOrDefault() ?? UnreadNotices.FirstOrDefault() ?? _messages[0]).Id;
-        var row = Ui.HBox(14, _body);
+        var row = Ui.HBox(16);
         row.SizeFlagsVertical = SizeFlags.ExpandFill;
 
         var list = Ui.VBox(8);
-        list.CustomMinimumSize = new Vector2(440, 0);
-        row.AddChild(list);
+        var listScroll = Ui.Scroll(list);
+        listScroll.Name = "MailList";
+        listScroll.SizeFlagsHorizontal = SizeFlags.Fill;
+        listScroll.CustomMinimumSize = new Vector2(470, 0);
+        row.AddChild(listScroll);
         void Group(string title, IEnumerable<TeamMessageResponse> items)
         {
             var some = items.ToList();
@@ -189,7 +193,10 @@ public partial class LeagueScreen
 
         var sel = _messages.First(m => m.Id == _msgSel);
         MarkRead(sel);
-        row.AddChild(MessageDetail(sel));
+        var open = Ui.Scroll(MailView(sel));
+        open.Name = "Mail_" + sel.Id;
+        row.AddChild(open);
+        return row;
     }
 
     private Control MessageRow(TeamMessageResponse m)
@@ -220,62 +227,6 @@ public partial class LeagueScreen
         string id = m.Id;
         b.Pressed += () => { _msgSel = id; Build(); };
         return b;
-    }
-
-    private Control MessageDetail(TeamMessageResponse m)
-    {
-        var card = Ui.Card(Ui.Panel, Ui.Border, 26, 20);
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var v = Ui.VBox(14, card);
-        var head = Ui.HBox(18, v);
-        head.AddChild(SenderPicture(m, 88));
-        var who = Ui.Expand(Ui.VBox(2));
-        head.AddChild(who);
-        who.AddChild(Ui.Caption($"{m.SenderName} · {SenderRole(m)}", 15));
-        var subject = Ui.Title(m.Subject, 30);
-        subject.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        who.AddChild(subject);
-        if (m.AnsweredOptionId == null && m.ExpiresInSeconds > 0)
-        {
-            var due = Ui.Card(new Color(Ui.Warning, 0.16f), Ui.Warning, 14, 8);
-            due.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            var dv = Ui.VBox(0, due);
-            dv.AddChild(Ui.Label(m.Kind == "pre" ? "DECIDE ANTES DEL GP" : "DECIDE EN", 13, Ui.Warning, Ui.Bold, HorizontalAlignment.Center));
-            dv.AddChild(Ui.Label(Left(m.ExpiresInSeconds), 20, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-            head.AddChild(due);
-        }
-        v.AddChild(Ui.Paragraph(m.Body, 21, Ui.TextSecondary));
-
-        if (m.Raise is { } raise) RaiseBlock(v, m, raise);
-        else if (m.Notice)
-        {
-            if (LinkOf(m) is { } link)
-            {
-                var go = Ui.HBox(0, v);
-                go.AddChild(Ui.Button(link.Label + "  ›", () => Go(link.Page), Ui.Variant.Primary, 320, 64));
-            }
-        }
-        else if (m.AnsweredOptionId == null)
-        {
-            v.AddChild(Ui.Caption("¿Qué haces?", 15));
-            foreach (var o in m.Options) v.AddChild(OptionButton(m, o));
-            v.AddChild(Ui.Label("Si no contestas a tiempo, se aplica la opción marcada «por defecto».", 15, Ui.TextMuted));
-        }
-        else
-        {
-            var chosen = m.Options.FirstOrDefault(o => o.Id == m.AnsweredOptionId);
-            var done = Ui.Card(new Color(m.Expired ? Ui.TextSecondary : Ui.Success, 0.12f), m.Expired ? Ui.Border : Ui.Success, 18, 12);
-            var dv = Ui.VBox(8, done);
-            dv.AddChild(Ui.Label(m.Expired ? "SE ACABÓ EL TIEMPO · SE APLICÓ LA OPCIÓN POR DEFECTO" : "DECIDIDO", 14, m.Expired ? Ui.TextSecondary : Ui.Success, Ui.Black));
-            if (chosen != null)
-            {
-                dv.AddChild(Ui.Label(chosen.Label, 22, Ui.Text, Ui.Bold));
-                dv.AddChild(EffectChips(chosen));
-            }
-            if (!string.IsNullOrEmpty(m.Reply)) dv.AddChild(Ui.Paragraph(m.Reply!, 20, Ui.TextSecondary));
-            v.AddChild(done);
-        }
-        return card;
     }
 
     // ---------- A driver asking for a raise: negotiated ----------
@@ -420,20 +371,21 @@ public partial class LeagueScreen
         v.AddChild(EffectChips(o));
         foreach (var c in v.FindChildren("*", "Control", true, false).OfType<Control>()) c.MouseFilter = MouseFilterEnum.Ignore;
         b.AddChild(v);
-        b.Pressed += async () =>
-        {
-            if (MyTeam is not { } mine) return;
-            var r = await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = o.Id }));
-            if (r == null) return;
-            int i = _messages.FindIndex(x => x.Id == r.Id);
-            if (i >= 0) _messages[i] = r;
-            if (after != null) { after(); return; }
-            if (!string.IsNullOrEmpty(r.Reply)) Menu.Toast($"{r.SenderName}: {r.Reply}", MainMenu.ToastKind.Success);
-            // The form changed: read the drivers again for the next race.
-            _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? _drivers;
-            Build();
-        };
+        b.Pressed += () => _ = ChooseOption(m, o, after);
         return b;
+    }
+
+    private async Task ChooseOption(TeamMessageResponse m, TeamMessageOption o, Action? after)
+    {
+        if (MyTeam is not { } mine) return;
+        var r = await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = o.Id }));
+        if (r == null) return;
+        int i = _messages.FindIndex(x => x.Id == r.Id);
+        if (i >= 0) _messages[i] = r;
+        if (after != null) { after(); return; }
+        // The form changed: read the drivers again for the next race.
+        _drivers = await Menu.Call(Menu.Api.GetLeagueDrivers(_leagueId), false) ?? _drivers;
+        Build();
     }
 
     // ---------- Before the Grand Prix ----------

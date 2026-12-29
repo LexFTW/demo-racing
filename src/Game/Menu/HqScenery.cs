@@ -66,6 +66,8 @@ public sealed partial class HqScenery : Node3D
     private Transform3D _at = Transform3D.Identity;
     private readonly List<(Node3D Node, Lane Path, float Offset, float Speed)> _movers = new();
     private MultiMesh? _walkers;
+    /// <summary>A single building, with no roads to reach.</summary>
+    private readonly bool _alone;
     private float _time;
 
     public HqScenery(IReadOnlyDictionary<string, int> levels, string? works, Team? team, Color colour)
@@ -86,6 +88,21 @@ public sealed partial class HqScenery : Node3D
         foreach (var (f, plot) in Plots()) { _at = plot; Staff(f, Level(levels, f)); }
         _at = Transform3D.Identity;
         Strollers();
+        Finish();
+        MeshFlattener.Forget();
+    }
+
+    /// <summary>One building on its own, on its lawn (the messages about it).</summary>
+    public HqScenery(Facility facility, int level, Team? team, Color colour)
+    {
+        _colour = colour;
+        _flat.Begin(Mesh.PrimitiveType.Triangles);
+        _ground.Begin(Mesh.PrimitiveType.Triangles);
+        Lights();
+        _alone = true;
+        Slab(-170, 170, -170, 170, 0, Lawn, Mown);
+        Building(facility, Math.Clamp(level, 1, Eras.MaxLevel), false, team);
+        Staff(facility, Math.Clamp(level, 1, Eras.MaxLevel));
         Finish();
         MeshFlattener.Forget();
     }
@@ -589,7 +606,8 @@ void fragment() {
     private void WayIn(float x, float width, float from, Color colour)
     {
         float z = PlotD / 2;
-        while (z < 40)
+        if (_alone) z += 9;
+        else while (z < 40)
         {
             var p = _at * new Vector3(x, 0, z);
             if (Mathf.Min(Mathf.Min(Distance(Loop, p.X, p.Z), Mathf.Min(Distance(BackEast, p.X, p.Z), Distance(BackWest, p.X, p.Z))), Mathf.Min(Distance(West, p.X, p.Z), Distance(East, p.X, p.Z))) < 1.4f) break;

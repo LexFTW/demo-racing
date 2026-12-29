@@ -314,6 +314,9 @@ public partial class LeagueScreen : MenuScreen
         if (_page != Page.Livery) { CarLivery.EndPreview(); _livLoaded = false; }
         // Rebuilding the page (after a tap, a refresh) keeps where its list was scrolled to.
         int keep = _builtPage == _page ? FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Select(x => x.ScrollVertical).DefaultIfEmpty(0).Max() : 0;
+        // The inbox has two (the list and the open message): each goes back to its own place.
+        var inbox = _builtPage == Page.Messages && _page == Page.Messages
+            ? FindChildren("Mail*", "ScrollContainer", true, false).OfType<ScrollContainer>().ToDictionary(x => x.Name.ToString(), x => x.ScrollVertical) : null;
         _builtPage = _page;
         KeepCampus();
         Ui.Clear(this);
@@ -341,13 +344,14 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Drivers) AddChild(BuildDrivers());
         else if (_page == Page.Sponsors) AddChild(BuildSponsorStage());
         else if (_page == Page.Standings) AddChild(BuildStandings());
+        else if (_page == Page.Messages) AddChild(BuildMessagesPage());
         else AddChild(Ui.Scroll(_body));
         AddChild(BuildNav());
-        if (keep > 0) RestoreScroll(keep);
+        if (keep > 0) RestoreScroll(keep, inbox);
         switch (_page)
         {
             case Page.Factory: BuildFactoryPage(); break;
-            case Page.Messages: BuildMessagesPage(); break;
+            case Page.Messages: break;
             case Page.Preseason: BuildPreseason(); break;
             case Page.Report: BuildReport(); break;
             case Page.Board: BuildBoard(); break;
@@ -371,12 +375,12 @@ public partial class LeagueScreen : MenuScreen
 
     private Page? _builtPage;
 
-    private async void RestoreScroll(int value)
+    private async void RestoreScroll(int value, Dictionary<string, int>? named = null)
     {
         // The new content has no size until it is laid out: wait for that, then put the list back.
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!IsInsideTree()) return;
-        foreach (var sc in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()) sc.ScrollVertical = value;
+        foreach (var sc in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()) sc.ScrollVertical = named == null ? value : named.GetValueOrDefault(sc.Name.ToString());
     }
 
     private Control BuildHeader()
