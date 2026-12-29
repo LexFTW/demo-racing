@@ -228,6 +228,8 @@ public sealed class LeagueTeamResponse
     public int FocusDays { get; set; }
     /// <summary>The split of dry sets for the next Grand Prix [soft, medium, hard] (null = the engineer's).</summary>
     public int[]? TyreAllocation { get; set; }
+    /// <summary>The sponsor contract whose objective the team races for in the next Grand Prix (null = the easiest one).</summary>
+    public string? SponsorTarget { get; set; }
 }
 
 /// <summary>The weekend decisions of a team's staff.</summary>
@@ -784,6 +786,8 @@ public sealed class SponsorContractResponse
     public int Races { get; set; }
     public int RacesLeft { get; set; }
     public int BonusesWon { get; set; }
+    /// <summary>Races its objective was the one the team went for.</summary>
+    public int Chosen { get; set; }
     /// <summary>Money received so far (signing included).</summary>
     public long Paid { get; set; }
 }
@@ -796,6 +800,16 @@ public sealed class SponsorsResponse
     public int Standing { get; set; }
     public int MaxPrestige { get; set; }
     public long Balance { get; set; }
+    /// <summary>The contract whose objective counts in the next Grand Prix: the only bonus the team can earn (null = no sponsors).</summary>
+    public string? TargetId { get; set; }
+    /// <summary>The team chose it (otherwise it is the easiest one).</summary>
+    public bool TargetChosen { get; set; }
+}
+
+/// <summary>Body of PUT /leagues/{id}/teams/{teamId}/sponsor-target: the contract to race for in the next Grand Prix.</summary>
+public sealed class SponsorTargetRequest
+{
+    public string ContractId { get; set; } = "";
 }
 
 public sealed class SignSponsorRequest

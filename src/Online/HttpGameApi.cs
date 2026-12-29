@@ -110,6 +110,7 @@ public sealed class HttpGameApi : IGameApi
     private static string Dev(string leagueId, string leagueTeamId) => $"/league-teams/{E(leagueId)}/{E(leagueTeamId)}/development";
     public Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId) => Send<List<LeagueCarResponse>>(HttpMethod.Get, $"/leagues/{E(leagueId)}/cars");
     public Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId) => Send<SponsorsResponse>(HttpMethod.Get, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/sponsors");
+    public Task<ApiResult<SponsorsResponse>> SetSponsorTarget(string leagueId, string leagueTeamId, SponsorTargetRequest req) => Send<SponsorsResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/sponsor-target", req);
     public Task<ApiResult<LeagueTeamResponse>> SetTyreAllocation(string leagueId, string leagueTeamId, TyreAllocationRequest req) => Send<LeagueTeamResponse>(HttpMethod.Put, $"/leagues/{E(leagueId)}/teams/{E(leagueTeamId)}/tyres", req);
 
     public Task<ApiResult<BlindTimerChallengeResponse>> GetBlindTimer(string leagueId, string negotiationId, string? leagueTeamId) =>

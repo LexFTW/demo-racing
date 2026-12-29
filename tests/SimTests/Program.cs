@@ -1707,6 +1707,7 @@ void OnlineChecks()
         $"parts are built in days: the conservative wing after {CarDevelopment.Spec(DesignApproach.Conservative).Days} ({wing?.Name} +{wing?.Performance}), the engine still on its way");
     // Sponsors: four places on the car, three offers each, three ways to sign; the AI fills its places.
     var sponsorDeals = new Dictionary<string, long>();
+    string sponsorTarget = "";
     {
         var sp = api.GetSponsors(league.Id, ferrari.Id).Result.Value!;
         Check(sp.Contracts.Count == 0 && sp.Offers.Count == Sponsors.Slots.Length * LocalGameApi.OffersPerSlot && sp.Offers.All(o => o.Prestige <= sp.MaxPrestige)
@@ -1727,6 +1728,16 @@ void OnlineChecks()
         foreach (var c in api.GetSponsors(league.Id, ferrari.Id).Result.Value!.Contracts) sponsorDeals[c.Name] = c.PerRace;
         Check(sponsorDeals.Count == 4 && api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").All(c => c.Sponsors.Count == 4),
             "the four signed sponsors go on both cars");
+        // One objective a race: the easiest until the team chooses.
+        var spT = api.GetSponsors(league.Id, ferrari.Id).Result.Value!;
+        Check(spT.TargetId != null && !spT.TargetChosen, "with sponsors signed, one objective counts for the next race");
+        var hardest = spT.Contracts.OrderByDescending(c => c.Bonus).First(c => c.Id != spT.TargetId);
+        var goalSet = api.SetSponsorTarget(league.Id, ferrari.Id, new SponsorTargetRequest { ContractId = hardest.Id }).Result;
+        Check(goalSet.IsSuccess && goalSet.Value!.TargetId == hardest.Id && goalSet.Value.TargetChosen
+            && api.SetSponsorTarget(league.Id, ferrari.Id, new SponsorTargetRequest { ContractId = "x" }).Result.IsFailure, "the team chooses whose objective to race for");
+        sponsorTarget = hardest.Name;
+        Check(Sponsors.Best(new[] { (SponsorObjective.Finish, 100L), (SponsorObjective.Podium, 700L) }, 1) == 1 && Sponsors.Best(new[] { (SponsorObjective.Finish, 100L), (SponsorObjective.Podium, 700L) }, 11) == 0
+            && Sponsors.Safest(new[] { (SponsorObjective.Podium, 900L), (SponsorObjective.BothFinish, 50L) }) == 1, "the front of the grid goes for the podium, the back for the finish; nobody choosing, the easiest");
         Check(Sponsors.Met(SponsorObjective.Podium, new[] { (3, false), (12, false) }) && !Sponsors.Met(SponsorObjective.BothPoints, new[] { (3, false), (11, false) })
             && !Sponsors.Met(SponsorObjective.Finish, new[] { (19, true), (20, true) }), "sponsor objectives");
     }
@@ -1811,6 +1822,9 @@ void OnlineChecks()
     {
         var lines = fm.Lines.Where(l => l.Label.StartsWith("Patrocinio: ")).ToList();
         var spAfter = api.GetSponsors(league.Id, ferrari.Id).Result.Value!;
+        Check(spAfter.Contracts.Single(c => c.Chosen == 1).Name == sponsorTarget && !spAfter.TargetChosen
+            && fm.Lines.Count(l => l.Label.StartsWith("Bonus ") || l.Label.StartsWith("Objetivo de ")) == 1 && fm.Lines.Any(l => (l.Label.StartsWith("Bonus ") || l.Label.StartsWith("Objetivo de ")) && l.Label.Contains(sponsorTarget)),
+            "only the chosen sponsor's objective counts, and the next race starts with none chosen");
         Check(lines.Count == 4 && lines.All(l => sponsorDeals[l.Label[12..]] == l.Amount) && !fm.Lines.Any(l => l.Label.StartsWith("Patrocinadores"))
             && spAfter.Contracts.All(c => c.RacesLeft == c.Races - 1),
             $"each race the contracts pay their fee ({lines.Sum(l => l.Amount):N0}) and count down");
@@ -1849,6 +1863,7 @@ void OnlineChecks()
     var aiTeams = api.GetLeagueTeams(league.Id).Result.Value!.Where(t => api.IsAiTeam(t)).Select(t => t.TeamId).ToHashSet();
     Check(season.Races.All(rc => rc.Finances.Where(f => aiTeams.Contains(f.TeamId)).All(f => f.Lines.Count(l => l.Label.StartsWith("Patrocinio: ")) == 4))
         && season.Races.Any(rc => rc.Finances.Any(f => f.Lines.Any(l => l.Label.StartsWith("Bonus "))))
+        && season.Races.All(rc => rc.Finances.All(f => f.Lines.Count(l => l.Label.StartsWith("Bonus ")) <= 1))
         && api.GetSponsors(league.Id, api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.TeamId == lead1).Id).Result.Value!.MaxPrestige >= 4,
         $"sponsors all season: contracts end and are renewed, objectives pay bonuses, leaders attract bigger brands ({lead1})");
     Check(season.Races.Count == cal.Count && season.Calendar.All(c => c.Status == RoundStatus.Done && c.WinnerDriverId != null)

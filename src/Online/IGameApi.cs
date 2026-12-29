@@ -61,6 +61,7 @@ public interface IGameApi
     // Car development
     Task<ApiResult<List<LeagueCarResponse>>> GetLeagueCars(string leagueId);                    // GET  /leagues/{id}/cars
     Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId);        // GET  /leagues/{id}/teams/{teamId}/sponsors
+    Task<ApiResult<SponsorsResponse>> SetSponsorTarget(string leagueId, string leagueTeamId, SponsorTargetRequest req); // PUT /leagues/{id}/teams/{teamId}/sponsor-target
     Task<ApiResult<LeagueTeamResponse>> SetLivery(string leagueId, string leagueTeamId, SetLiveryRequest req); // PUT /leagues/{id}/teams/{teamId}/livery
     Task<ApiResult<LeagueTeamResponse>> SetWeekendPlan(string leagueId, string leagueTeamId, WeekendPlanRequest req); // PUT /leagues/{id}/teams/{teamId}/weekend-plan
     Task<ApiResult<LeagueTeamResponse>> SetTyreAllocation(string leagueId, string leagueTeamId, TyreAllocationRequest req); // PUT /leagues/{id}/teams/{teamId}/tyres

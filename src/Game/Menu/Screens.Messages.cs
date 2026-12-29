@@ -445,13 +445,20 @@ public partial class LeagueScreen
     private void GoToRace(Action launch)
     {
         var open = PendingMessages.Where(m => m.Kind == "pre").ToList();
-        if (open.Count == 0) { launch(); return; }
+        // Whose objective to race for, if it's still open (online the weekend has already started: it's chosen before).
+        bool goal = _timeline?.LiveRace != true && _sponsors is { TargetChosen: false, Contracts.Count: > 1 };
+        if (open.Count == 0 && !goal) { launch(); return; }
         var v = Ui.VBox(16);
         void Paint()
         {
             Ui.Clear(v);
             var left = PendingMessages.Where(m => m.Kind == "pre").ToList();
-            v.AddChild(Ui.Paragraph(left.Count == 0 ? "Todo decidido." : $"Te queda{(left.Count > 1 ? "n" : "")} {left.Count} decisi{(left.Count > 1 ? "ones" : "ón")}. Si sales sin decidir, se aplica la opción por defecto.", 19, Ui.TextSecondary));
+            if (goal)
+            {
+                v.AddChild(Ui.Caption(_sponsors!.TargetChosen ? "Objetivo de patrocinador" : "Elige el objetivo de un patrocinador: solo ese paga bonus", 17));
+                v.AddChild(TargetPicker(Paint));
+            }
+            if (open.Count > 0) v.AddChild(Ui.Paragraph(left.Count == 0 ? "Todo decidido." : $"Te queda{(left.Count > 1 ? "n" : "")} {left.Count} decisi{(left.Count > 1 ? "ones" : "ón")}. Si sales sin decidir, se aplica la opción por defecto.", 19, Ui.TextSecondary));
             var grid = new GridContainer { Columns = Math.Min(2, Math.Max(1, open.Count)) };
             grid.AddThemeConstantOverride("h_separation", 14);
             grid.AddThemeConstantOverride("v_separation", 14);
@@ -498,6 +505,6 @@ public partial class LeagueScreen
             nav.AddChild(go);
         }
         Paint();
-        Menu.OpenDialog(v, 1240, "Antes de la salida");
+        Menu.OpenDialog(v, open.Count > 0 ? 1240 : 900, "Antes de la salida");
     }
 }

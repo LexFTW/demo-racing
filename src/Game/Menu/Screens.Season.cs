@@ -56,6 +56,8 @@ public partial class LeagueScreen
             v.AddChild(Ui.Label("Tus pilotos: " + string.Join("  ·  ", ours.Select(c => $"{DriverName(c.DriverId)} {(c.Retired ? "abandono" : c.Position + "º")}{(c.Points > 0 ? $" (+{c.Points})" : "")}")), 18, Ui.TextSecondary));
         if (race.Finances.FirstOrDefault(f => f.TeamId == mine.TeamId) is { } money)
         {
+            if (money.Lines.FirstOrDefault(l => l.Label.StartsWith("Bonus ") || l.Label.StartsWith("Objetivo de ")) is { } goal)
+                v.AddChild(Fitted(Ui.Label(goal.Amount > 0 ? $"{goal.Label} +{Ui.Money(goal.Amount)}" : goal.Label, 17, goal.Amount > 0 ? Ui.Success : Ui.TextMuted)));
             var h = Ui.HBox(10, v);
             h.AddChild(Ui.Expand(Ui.Label($"Ingresos {Ui.Money(money.Income)}  ·  Gastos {Ui.Money(money.Expenses)}", 18, Ui.TextSecondary)));
             h.AddChild(Ui.Label(Signed(money.Net), 22, money.Net >= 0 ? Ui.Success : Ui.Danger, Ui.Bold));
@@ -119,7 +121,9 @@ public partial class LeagueScreen
 
         var row = Ui.HBox(16, _body);
         // Where it all comes from and goes to, biggest first.
-        var sums = races.SelectMany(x => x.Money.Lines).GroupBy(l => l.Label.Split(" (")[0]).Select(g => (Label: g.Key, Amount: g.Sum(l => l.Amount))).ToList();
+        var sums = races.SelectMany(x => x.Money.Lines).Where(l => l.Amount != 0)
+            // Every sponsor on one line, and every bonus on another.
+            .GroupBy(l => l.Label.StartsWith("Patrocinio: ") ? "Patrocinadores" : l.Label.StartsWith("Bonus ") ? "Bonus de patrocinador" : l.Label.Split(" (")[0]).Select(g => (Label: g.Key, Amount: g.Sum(l => l.Amount))).ToList();
         var flow = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
         flow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         flow.SizeFlagsVertical = SizeFlags.ShrinkBegin;
@@ -175,7 +179,7 @@ public partial class LeagueScreen
             {
                 var lh = Ui.HBox(10, v);
                 lh.AddChild(Ui.Expand(Ui.Label(line.Label, 18, Ui.TextSecondary)));
-                lh.AddChild(Ui.Label(Signed(line.Amount), 18, line.Amount >= 0 ? Ui.Success : Ui.Danger));
+                lh.AddChild(Ui.Label(line.Amount == 0 ? "—" : Signed(line.Amount), 18, line.Amount == 0 ? Ui.TextMuted : line.Amount > 0 ? Ui.Success : Ui.Danger));
             }
         }
     }

@@ -237,7 +237,7 @@ public partial class LeagueScreen
             return card;
         }
         string? lastDate = null;
-        foreach (var e in entries.Take(5))
+        foreach (var e in entries.Take(TestTools() != null ? 4 : 5))
         {
             var row = Ui.HBox(14, v);
             row.CustomMinimumSize = new Vector2(0, 50);
@@ -307,6 +307,17 @@ public partial class LeagueScreen
                 row.AddChild(Ui.Label($"{letter} {n}", 19, color, Ui.Black));
             row.AddChild(Ui.Expand(Ui.Label(mine.TyreAllocation == null ? "· recomendado" : "· tu reparto", 15, Ui.TextMuted)));
             row.AddChild(Ui.Button("ELEGIR ›", () => OpenTyreAllocation(trackId), Ui.Variant.Secondary, 150, 46));
+            // Which sponsor's objective they race for: the only bonus of the weekend.
+            if (_sponsors is { Contracts.Count: > 0 } sp && Target(sp) is { } goal)
+            {
+                var gr = Ui.HBox(10, v);
+                gr.AddChild(Ui.Label("OBJETIVO", 15, Ui.TextMuted, Ui.Bold));
+                gr.AddChild(Fitted(Ui.Label(ObjectiveShort(goal.Objective), 17, sp.TargetChosen ? Ui.Text : Ui.Warning, Ui.Bold)));
+                gr.AddChild(Ui.Label("+" + Ui.Money(goal.Bonus), 17, Ui.Success, Ui.Bold));
+                var choose = Ui.Button("ELEGIR ›", OpenTargetDialog, Ui.Variant.Secondary, 150, 46);
+                choose.Name = "target";
+                gr.AddChild(choose);
+            }
         }
         return card;
     }

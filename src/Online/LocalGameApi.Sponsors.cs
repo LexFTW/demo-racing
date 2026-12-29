@@ -9,7 +9,7 @@ namespace DemoRacing.Online;
 /// <summary>
 /// Sponsors (see <see cref="Sponsors"/>): each team has four places on its car; every free one gets three
 /// offers, renewed after each race. Signing pays the upfront money at once; each race the contracts pay their
-/// fee and, when the objective is met, the bonus. Computer-run teams sign the richest offer for every free
+/// fee; the bonus only the sponsor whose objective the team chose for that Grand Prix, if it is met. Computer-run teams sign the richest offer for every free
 /// place straight away.
 /// </summary>
 public sealed partial class LocalGameApi
@@ -71,7 +71,37 @@ public sealed partial class LocalGameApi
             Standing = place,
             MaxPrestige = Sponsors.MaxPrestige(place),
             Balance = team.Finances.Balance,
+            TargetId = TargetOf(league, team, place)?.Id,
+            TargetChosen = ContractsOf(team.Id).Any(c => c.Id == team.SponsorTarget),
         };
+    }
+
+    /// <summary>
+    /// The contract the team races for in the next Grand Prix: the one it chose, the easiest if it hasn't, and for a
+    /// computer-run team the one worth the most for what it can do.
+    /// </summary>
+    private SponsorContractResponse? TargetOf(LeagueResponse league, LeagueTeamResponse team, int? place = null)
+    {
+        var contracts = ContractsOf(team.Id).ToList();
+        if (contracts.FirstOrDefault(c => c.Id == team.SponsorTarget) is { } chosen) return chosen;
+        var goals = contracts.Select(c => (Enum.TryParse<SponsorObjective>(c.Objective, out var o) ? o : default, c.Bonus)).ToList();
+        int i = IsAiTeam(team) ? Sponsors.Best(goals, place ?? ConstructorsPlace(league, team)) : Sponsors.Safest(goals);
+        return i < 0 ? null : contracts[i];
+    }
+
+    /// <summary>Chooses the sponsor whose objective counts in the next Grand Prix (until its weekend starts).</summary>
+    public Task<ApiResult<SponsorsResponse>> SetSponsorTarget(string leagueId, string leagueTeamId, SponsorTargetRequest req)
+    {
+        var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
+        if (league == null) return Done(NotFound<SponsorsResponse>("Liga"));
+        var team = _s.LeagueTeams.FirstOrDefault(t => t.Id == leagueTeamId && t.LeagueId == leagueId);
+        if (team == null) return Done(NotFound<SponsorsResponse>("Equipo"));
+        if (ContractsOf(team.Id).All(c => c.Id != req.ContractId)) return Done(NotFound<SponsorsResponse>("Patrocinador"));
+        if (LiveRunning(leagueId, RacesOf(leagueId).Count + 1)) return Done(Conflict<SponsorsResponse>("El Gran Premio ya ha empezado: el objetivo no se puede cambiar"));
+        team.SponsorTarget = req.ContractId;
+        Commit();
+        Publish(leagueId, "WeekendPlanChanged", new { leagueTeamId });
+        return Done(ApiResult<SponsorsResponse>.Ok(SponsorsOf(league, team)));
     }
 
     public Task<ApiResult<SponsorsResponse>> GetSponsors(string leagueId, string leagueTeamId)
@@ -127,18 +157,20 @@ public sealed partial class LocalGameApi
             foreach (var slot in Sponsors.Slots.Select(s => s.ToString()))
             {
                 var best = _s.SponsorOffers.Where(o => o.LeagueTeamId == team.Id && o.Slot == slot)
-                    .OrderByDescending(o => o.Upfront + (o.PerRace + o.Bonus * 0.5) * o.Races).FirstOrDefault();
+                    .OrderByDescending(o => o.Upfront + (o.PerRace + o.Bonus * 0.2) * o.Races).FirstOrDefault();
                 if (best != null) Sign(team, best, SponsorDeal.Balanced);
             }
         }
     }
 
     /// <summary>
-    /// A race's sponsor money for a team: each contract's fee, and its bonus if the objective was met; each
-    /// contract has one race fewer (finished ones free their place).
+    /// A race's sponsor money for a team: each contract's fee, and the bonus of the one it raced for if its objective
+    /// was met; each contract has one race fewer (finished ones free their place). The next race starts with nothing chosen.
     /// </summary>
-    private List<RaceEconomy.Line> SponsorRace(LeagueTeamResponse team, IReadOnlyList<RaceEntry> cars)
+    private List<RaceEconomy.Line> SponsorRace(LeagueResponse league, LeagueTeamResponse team, int place, IReadOnlyList<RaceEntry> cars)
     {
+        var target = TargetOf(league, team, place);
+        team.SponsorTarget = null;
         var lines = new List<RaceEconomy.Line>();
         var result = cars.Select(c => (c.Position, c.Retired)).ToList();
         foreach (var c in ContractsOf(team.Id).ToList())
@@ -147,11 +179,16 @@ public sealed partial class LocalGameApi
             long fixedPay = (long)(c.PerRace * (Has(team, Facility.Offices, "FIXED") ? 1.15 : 1)), bonus = (long)(c.Bonus * (Has(team, Facility.Offices, "BONUS") ? 1.5 : 1));
             lines.Add(new RaceEconomy.Line($"Patrocinio: {c.Name}", fixedPay));
             c.Paid += fixedPay;
-            if (Enum.TryParse<SponsorObjective>(c.Objective, out var o) && Sponsors.Met(o, result))
+            if (c == target && Enum.TryParse<SponsorObjective>(c.Objective, out var o))
             {
-                lines.Add(new RaceEconomy.Line($"Bonus {c.Name}: {Sponsors.ObjectiveName(o).ToLowerInvariant()}", bonus));
-                c.Paid += bonus;
-                c.BonusesWon++;
+                c.Chosen++;
+                if (Sponsors.Met(o, result))
+                {
+                    lines.Add(new RaceEconomy.Line($"Bonus {c.Name}: {Sponsors.ObjectiveName(o).ToLowerInvariant()}", bonus));
+                    c.Paid += bonus;
+                    c.BonusesWon++;
+                }
+                else lines.Add(new RaceEconomy.Line($"Objetivo de {c.Name} sin cumplir: {Sponsors.ObjectiveName(o).ToLowerInvariant()}", 0));
             }
             if (--c.RacesLeft == 0) NotifySponsorEnded(team, c);
         }

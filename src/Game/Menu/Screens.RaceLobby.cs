@@ -132,6 +132,19 @@ public partial class LeagueScreen
             dv.AddChild(Ui.Label(FullName(d), 28, Ui.Text, Ui.Bold));
             dv.AddChild(Ui.Label(d.Role == 1 ? "Primer piloto" : d.Role == 2 ? "Segundo piloto" : "Piloto", 20, Ui.TextSecondary));
         }
+        if (_sponsors is { Contracts.Count: > 0 })
+        {
+            // Whose objective they race for: until the lights go out.
+            var goals = Ui.VBox(8, mv);
+            void PaintGoals()
+            {
+                if (!GodotObject.IsInstanceValid(goals) || _sponsors is not { } sp) return;
+                Ui.Clear(goals);
+                goals.AddChild(TargetHead(sp));
+                goals.AddChild(TargetPicker(PaintGoals));
+            }
+            PaintGoals();
+        }
         mv.AddChild(Ui.Spacer(false));
         var open = PendingMessages.Count(m => m.Kind == "pre");
         if (open > 0)

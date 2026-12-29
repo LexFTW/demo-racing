@@ -149,9 +149,13 @@ public partial class LeagueScreen : MenuScreen
             ? Menu.Call(Menu.Api.GetPreseason(_leagueId, mine.Id), false) : Task.FromResult<PreseasonResponse?>(null);
         var eraT = Menu.Call(Menu.Api.GetEra(_leagueId, mine?.Id), false);
         var timelineT = Menu.Call(Menu.Api.GetTimeline(_leagueId, mine?.Id), false);
-        await Task.WhenAll(devT, preT, eraT, timelineT, LoadMessages(), LoadPageData());
+        // The sponsors are on the Paddock too: which one's objective counts in the next Grand Prix.
+        var sponsorsT = mine != null && _league.Status is (LeagueStatus.Preseason or LeagueStatus.Season) && _page != Page.Sponsors
+            ? Menu.Call(Menu.Api.GetSponsors(_leagueId, mine.Id), false) : Task.FromResult<SponsorsResponse?>(null);
+        await Task.WhenAll(devT, preT, eraT, timelineT, sponsorsT, LoadMessages(), LoadPageData());
         if (id != _refreshId) return;
         _dev = devT.Result;
+        if (_page != Page.Sponsors) _sponsors = sponsorsT.Result;
         _preseason = preT.Result;
         _era = eraT.Result;
         _timeline = timelineT.Result;

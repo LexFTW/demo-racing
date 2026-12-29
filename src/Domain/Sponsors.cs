@@ -24,7 +24,8 @@ public enum SponsorDeal { Balanced, Upfront, PerRace }
 /// rear wings, the nose), each with a contract for some races. Offers come in for every free place: money on
 /// signing, every race, and a bonus for a result (finishing, the top ten, points, a podium...). Better teams
 /// and better Offices (<see cref="Eras.SponsorFactor"/>) get richer offers, and only they get the most
-/// prestigious brands. The contracts replace the old fixed race sponsorship.
+/// prestigious brands. Every contract pays its fee, but in each Grand Prix the team races for the objective of
+/// one sponsor only: that is the only bonus it can earn. The contracts replace the old fixed race sponsorship.
 /// </summary>
 public static class Sponsors
 {
@@ -79,6 +80,18 @@ public static class Sponsors
         _ => "Subir al podio",
     };
 
+    /// <summary>The objective in a few words, for the cards where it's chosen.</summary>
+    public static string ObjectiveShort(SponsorObjective o) => o switch
+    {
+        SponsorObjective.Finish => "Acabar con un coche",
+        SponsorObjective.BothFinish => "Acabar con los dos",
+        SponsorObjective.TopTen => "Un coche en el top 10",
+        SponsorObjective.Points => "Sumar puntos",
+        SponsorObjective.BothPoints => "Puntos con los dos",
+        SponsorObjective.TopFive => "Un coche en el top 5",
+        _ => "Subir al podio",
+    };
+
     /// <summary>Per-race value of a slot for a mid-table team before the Offices: about 3.2 M for the four.</summary>
     public static long SlotValue(SponsorSlot s) => s switch
     {
@@ -117,6 +130,31 @@ public static class Sponsors
         SponsorObjective.TopFive => 0.9,
         _ => 1.3,
     };
+
+    /// <summary>Roughly how often a team in this place (1..11; 0 = no race yet) meets an objective, 0..1.</summary>
+    public static double Chance(SponsorObjective o, int constructorsPosition)
+    {
+        int place = constructorsPosition <= 0 ? 6 : Math.Min(constructorsPosition, 11);
+        // At the front of the table, and what each place further back takes away.
+        var (best, step) = o switch
+        {
+            SponsorObjective.Finish => (0.98, 0.0),
+            SponsorObjective.BothFinish => (0.8, 0.005),
+            SponsorObjective.TopTen or SponsorObjective.Points => (0.98, 0.07),
+            SponsorObjective.BothPoints => (0.85, 0.09),
+            SponsorObjective.TopFive => (0.95, 0.11),
+            _ => (0.85, 0.12),
+        };
+        return Math.Clamp(best - step * (place - 1), 0.02, 1);
+    }
+
+    /// <summary>The objective a team that knows what it can do races for: the one worth the most on average (index, −1 = none).</summary>
+    public static int Best(IReadOnlyList<(SponsorObjective Objective, long Bonus)> contracts, int constructorsPosition) =>
+        contracts.Count == 0 ? -1 : Enumerable.Range(0, contracts.Count).OrderByDescending(i => Chance(contracts[i].Objective, constructorsPosition) * contracts[i].Bonus).First();
+
+    /// <summary>The objective when nobody chooses: the easiest one (index, −1 = none).</summary>
+    public static int Safest(IReadOnlyList<(SponsorObjective Objective, long Bonus)> contracts) =>
+        contracts.Count == 0 ? -1 : Enumerable.Range(0, contracts.Count).OrderBy(i => Difficulty(contracts[i].Objective)).ThenByDescending(i => contracts[i].Bonus).First();
 
     /// <summary>Objectives a team in this place could reasonably be asked for.</summary>
     private static SponsorObjective[] FairObjectives(int constructorsPosition) => constructorsPosition switch

@@ -337,6 +337,8 @@ app.MapPost("/league-teams/{id}/{teamId}/staff/{staffId}/bid", (HttpContext ctx,
 app.MapGet("/leagues/{id}/blind-timer/{negotiationId}/priority", (HttpContext ctx, string id, string negotiationId) =>
     Signed(ctx, async _ => Reply(await api.GetNegotiationPriority(id, negotiationId))));
 
+app.MapPut("/leagues/{id}/teams/{teamId}/sponsor-target", (HttpContext ctx, string id, string teamId) =>
+    AsTeam(ctx, id, teamId, async _ => Reply(await api.SetSponsorTarget(id, teamId, await Body<SponsorTargetRequest>(ctx)))));
 app.MapPut("/leagues/{id}/teams/{teamId}/tyres", (HttpContext ctx, string id, string teamId) =>
     AsTeam(ctx, id, teamId, async _ => Reply(await api.SetTyreAllocation(id, teamId, await Body<TyreAllocationRequest>(ctx)))));
 app.MapPut("/leagues/{id}/teams/{teamId}/weekend-plan", (HttpContext ctx, string id, string teamId) =>

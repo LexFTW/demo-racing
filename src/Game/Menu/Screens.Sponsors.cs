@@ -48,7 +48,7 @@ public partial class LeagueScreen
             var contract = sp.Contracts.FirstOrDefault(c => c.Slot == slot.ToString());
             int offers = sp.Offers.Count(o => o.Slot == slot.ToString());
             return new CarGarage.Marker((int)slot, CarGarage.SponsorPlaces[slot],
-                contract != null ? $"{SlotShort(slot)}  ·  {contract.Name}" : $"{SlotShort(slot)}  ·  {(offers > 0 ? $"{offers} oferta{(offers > 1 ? "s" : "")}" : "libre")}",
+                contract != null ? $"{(contract.Id == sp.TargetId ? "★  " : "")}{SlotShort(slot)}  ·  {contract.Name}" : $"{SlotShort(slot)}  ·  {(offers > 0 ? $"{offers} oferta{(offers > 1 ? "s" : "")}" : "libre")}",
                 contract == null ? Ui.Warning : contract.RacesLeft == 1 ? Ui.Danger : Ui.Success, _sponsorSel == slot.ToString());
         }).ToList();
         var driver = Drivers.All.FirstOrDefault(d => d.TeamId == team.Id) ?? Drivers.All[0];
@@ -60,7 +60,7 @@ public partial class LeagueScreen
         stage.AddChild(garage);
 
         // What the car earns, at the bottom left.
-        long perRace = sp.Contracts.Sum(c => c.PerRace), bonus = sp.Contracts.Sum(c => c.Bonus);
+        long perRace = sp.Contracts.Sum(c => c.PerRace), bonus = Target(sp)?.Bonus ?? 0;
         var sum = Ui.HBox(12);
         sum.SetAnchorsPreset(LayoutPreset.BottomLeft);
         sum.GrowVertical = GrowDirection.Begin;
@@ -101,6 +101,12 @@ public partial class LeagueScreen
         var head = Ui.HBox(12, v);
         head.AddChild(Ui.Expand(Ui.Title("Patrocinadores", 32)));
         head.AddChild(Ui.Label($"Marcas hasta {new string('★', sp.MaxPrestige)}", 18, Ui.Warning, Ui.Bold));
+        if (sp.Contracts.Count > 0)
+        {
+            v.AddChild(TargetHead(sp));
+            v.AddChild(TargetPicker(null));
+            v.AddChild(Ui.Caption("Los huecos del coche", 16));
+        }
         foreach (var slot in Sponsors.Slots)
         {
             string name = slot.ToString();
@@ -115,7 +121,7 @@ public partial class LeagueScreen
             v.AddChild(Ui.Caption("Proveedor de combustible", 16));
             v.AddChild(SheetRow(null, supplier.Name, supplier.Tagline, "", Ui.Secondary, FuelSheet));
         }
-        v.AddChild(Ui.Paragraph("Al firmar cobras la prima; en cada carrera, la cuota y, si cumples el objetivo, el bonus. Cuanto mejor vas en el campeonato, y mejores son tus oficinas, mejores marcas llaman. Las ofertas cambian tras cada carrera.", 17, Ui.TextMuted));
+        v.AddChild(Ui.Paragraph("Al firmar cobras la prima; en cada carrera, la cuota de todos y el bonus de uno solo: el del objetivo que elijas, si lo cumples. Cuanto mejor vas en el campeonato, y mejores son tus oficinas, mejores marcas llaman. Las ofertas cambian tras cada carrera.", 17, Ui.TextMuted));
     }
 
     private Button SheetRow(Control? logo, string title, string under, string money, Color tone, string target)
@@ -193,11 +199,78 @@ public partial class LeagueScreen
     {
         string name = slot.ToString();
         v.AddChild(SheetHead($"Vale unos {Ui.Money(Sponsors.SlotValue(slot))} por carrera", SlotShort(slot)));
-        if (sp.Contracts.FirstOrDefault(c => c.Slot == name) is { } contract) { FillContract(v, contract); return; }
+        if (sp.Contracts.FirstOrDefault(c => c.Slot == name) is { } contract) { FillContract(v, contract, sp); return; }
         var offers = sp.Offers.Where(o => o.Slot == name).OrderByDescending(o => o.Prestige).ToList();
         if (offers.Count == 0) v.AddChild(Ui.Paragraph("Nadie llama esta semana. Vuelve tras la próxima carrera.", 19, Ui.TextSecondary));
         foreach (var offer in offers) v.AddChild(OfferCard(mine, slot, offer));
     }
+
+    // ---------- The objective of the next Grand Prix ----------
+
+    private bool LiveNow => _timeline?.LiveNow ?? false;
+
+    private static SponsorContractResponse? Target(SponsorsResponse? sp) => sp?.Contracts.FirstOrDefault(c => c.Id == sp.TargetId);
+
+    private Control TargetHead(SponsorsResponse sp)
+    {
+        var h = Ui.HBox(10);
+        h.AddChild(Ui.Expand(Ui.Caption(NextRound is { } r ? $"Objetivo para el {LeagueCalendar.Get(r.TrackId).Name}" : "Objetivo del próximo GP", 16)));
+        h.AddChild(Ui.Label(LiveNow ? "En marcha" : sp.TargetChosen ? "Elegido" : "Por defecto, el más fácil", 16, sp.TargetChosen ? Ui.Success : Ui.Warning, Ui.Bold));
+        return h;
+    }
+
+    /// <summary>
+    /// The signed sponsors to choose from: only the chosen one can pay its bonus. <paramref name="after"/> runs once it
+    /// is saved (null: the page is built again).
+    /// </summary>
+    private VBoxContainer TargetPicker(Action? after)
+    {
+        var v = Ui.VBox(8);
+        if (_sponsors is not { } sp) return v;
+        foreach (var c in sp.Contracts.OrderBy(c => c.Bonus))
+        {
+            bool on = c.Id == sp.TargetId;
+            var b = new Button { Name = "target" + c.Slot, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 72), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = LiveNow };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+                b.AddThemeStyleboxOverride(st, Ui.Box(on ? Ui.Panel.Blend(new Color(Ui.Success, 0.18f)) : st == "hover" ? Ui.Surface : Ui.Panel, 8, 0, 0, on ? Ui.Success : Ui.Border, on ? 3 : 2));
+            var h = Ui.HBox(14);
+            h.SetAnchorsPreset(LayoutPreset.FullRect);
+            h.OffsetLeft = 18; h.OffsetRight = -18;
+            b.AddChild(h);
+            h.AddChild(Cell(on ? "★" : "", 26, 24, Ui.Success, Ui.Black));
+            var t = Ui.Expand(Ui.VBox(2, h));
+            t.Alignment = BoxContainer.AlignmentMode.Center;
+            t.AddChild(Fitted(Ui.Label(ObjectiveShort(c.Objective), 19, Ui.Text, Ui.Bold)));
+            t.AddChild(Fitted(Ui.Label(c.Name, 16, Ui.TextSecondary)));
+            h.AddChild(Ui.Label("+" + Ui.Money(c.Bonus), 21, on ? Ui.Success : Ui.TextSecondary, Ui.Black));
+            IgnoreMouse(h);
+            string id = c.Id;
+            b.Pressed += () => _ = ChooseTarget(id, after);
+            v.AddChild(b);
+        }
+        return v;
+    }
+
+    private async System.Threading.Tasks.Task ChooseTarget(string contractId, Action? after)
+    {
+        if (MyTeam is not { } mine) return;
+        var r = await Menu.Call(Menu.Api.SetSponsorTarget(_leagueId, mine.Id, new SponsorTargetRequest { ContractId = contractId }));
+        if (r == null || !IsInsideTree()) return;
+        _sponsors = r;
+        if (after != null) after(); else Rebuild(() => { });
+    }
+
+    /// <summary>The choice in a dialog, from the Paddock.</summary>
+    private void OpenTargetDialog()
+    {
+        if (_sponsors is not { Contracts.Count: > 0 }) { Go(Page.Sponsors); return; }
+        var v = Ui.VBox(16);
+        v.AddChild(Ui.Paragraph("Todos tus patrocinadores pagan su cuota, pero en cada Gran Premio solo puedes correr por el objetivo de uno. Si lo cumples, cobras su bonus. Si no eliges, cuenta el más fácil.", 19, Ui.TextSecondary));
+        v.AddChild(TargetPicker(() => { Menu.CloseDialog(); Build(); }));
+        Menu.OpenDialog(v, 900, "Objetivo del Gran Premio");
+    }
+
+    private static string ObjectiveShort(string objective) => Enum.TryParse<SponsorObjective>(objective, out var o) ? Sponsors.ObjectiveShort(o) : objective;
 
     private static string ObjectiveText(string objective) => Enum.TryParse<SponsorObjective>(objective, out var o) ? Sponsors.ObjectiveName(o) : objective;
 
@@ -244,13 +317,18 @@ public partial class LeagueScreen
         foreach (var (label, value, tone) in figures) tiles.AddChild(RuleTile(label, value, tone));
     }
 
-    private static void FillContract(VBoxContainer v, SponsorContractResponse c)
+    private void FillContract(VBoxContainer v, SponsorContractResponse c, SponsorsResponse sp)
     {
         Brand(v, c.SponsorId, c.Name, c.Sector, c.Prestige);
         Figures(v, ("Por carrera", Ui.Money(c.PerRace), Ui.Text), ("Bonus", "+" + Ui.Money(c.Bonus), Ui.Success), ("Cobrado", Ui.Money(c.Paid), Ui.TextSecondary));
-        v.AddChild(Ui.Paragraph($"Bonus: {ObjectiveText(c.Objective).ToLowerInvariant()}.{(c.Races > c.RacesLeft ? $" Conseguido en {c.BonusesWon} de {c.Races - c.RacesLeft} carreras." : "")}", 18, Ui.TextSecondary));
+        v.AddChild(Ui.Paragraph($"Bonus: {ObjectiveText(c.Objective).ToLowerInvariant()}.{(c.Chosen > 0 ? $" Lo has elegido {c.Chosen} {(c.Chosen == 1 ? "vez" : "veces")} y cumplido {c.BonusesWon}." : "")}", 18, Ui.TextSecondary));
         v.AddChild(Ui.Label(c.RacesLeft == 1 ? "Le queda una carrera: después el hueco queda libre" : $"Le quedan {c.RacesLeft} de {c.Races} carreras", 18, c.RacesLeft == 1 ? Ui.Warning : Ui.Text, Ui.Bold));
         v.AddChild(Ui.Meter((c.Races - c.RacesLeft) / (double)Math.Max(1, c.Races), Ui.Secondary, 0, 12));
+        bool on = c.Id == sp.TargetId;
+        var b = Ui.Button(on ? "★  ES EL OBJETIVO DEL PRÓXIMO GP" : "CORRER POR ESTE OBJETIVO", () => _ = ChooseTarget(c.Id, null), on ? Ui.Variant.Secondary : Ui.Variant.Primary, 0, 64);
+        b.Disabled = on && sp.TargetChosen || LiveNow;
+        v.AddChild(b);
+        v.AddChild(Ui.Paragraph("En cada Gran Premio solo paga el bonus un patrocinador.", 17, Ui.TextMuted));
     }
 
     private Control OfferCard(LeagueTeamResponse mine, SponsorSlot slot, SponsorOfferResponse offer)

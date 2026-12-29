@@ -110,7 +110,7 @@ public sealed partial class LocalGameApi
             var lines = RaceEconomy.For(next == 1 ? 0 : standing.GetValueOrDefault(team.TeamId), req.TrackId,
                 cars.Select(c => new RaceEconomy.CarResult(c.Position, c.Retired, c.PitStops)).ToList(),
                 0, team.Finances.DriverPayroll.Committed, league.Calendar.Count, Upkeep(team), Eras.SponsorFactor(Level(team, Facility.Offices), Eras.Get(league.EraId)),
-                SponsorRace(team, cars));
+                SponsorRace(league, team, next == 1 ? 0 : standing.GetValueOrDefault(team.TeamId), cars));
             // The fuel contract: the supplier pays, or the team pays it.
             if (SupplierOf(team) is { PerRace: not 0 } fuel) lines.Add(new RaceEconomy.Line($"Combustible · {fuel.Name}", fuel.PerRace));
             if (AcademyCost(team) is > 0 and var school) lines.Add(new RaceEconomy.Line("Academia de pilotos", -school));
