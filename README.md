@@ -1136,6 +1136,14 @@ Reglas del servidor local: el repo de la API todavía no tiene personal ni subas
   - Un piloto que acaba de cambiar de equipo no puede volver a moverse hasta la siguiente carrera. Un asiento vacío lo ocupa el mejor agente libre el día de la carrera, sin coste de fichaje.
 - **Carrera**: `Drivers.UseLineup` sienta la parrilla según la liga, y `Drivers.KeyOf` es el id estable de cada piloto.
 
+### Sonido del motor
+
+`EngineSound` (uno por coche, un solo reproductor 3D) mezcla tres bucles de 2,4 s según vueltas y gas: a fondo con pocas
+vueltas, a fondo con muchas y sin gas (borboteo y petardeo). Lleva una caja de ocho marchas: corte y chasquido al subir,
+golpe de gas y detonaciones al reducir (solo en los coches cercanos). Cada coche va afinado un poco distinto. Los bucles
+salen de `tools/make_engine.py`: la grabación de `tools/sounds_src` con el tono enderezado, sobre un V6 generado
+explosión a explosión. Un limitador en la salida evita que motores, público y megafonía saturen juntos.
+
 ### Música y sonidos del menú
 
 Todo sintetizado (numpy + scipy, ffmpeg para el `.ogg`). `tools/make_menu_music.py` hace `menu_music.ogg`: un

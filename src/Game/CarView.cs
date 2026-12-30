@@ -94,23 +94,7 @@ void fragment() {
         Root.Name = driver.Id;
         parent.AddChild(Root);
         _contact = new CarContactFx(Root);
-        // Engine: a 3D loop on the car, pitched by speed (GameAudio.EnginePitch).
-        if (GameAudio.Load("engine_loop", true) is { } engine)
-        {
-            _engine = new AudioStreamPlayer3D
-            {
-                Name = "Engine",
-                Stream = engine,
-                UnitSize = 3.5f,
-                MaxDistance = 80f,
-                VolumeDb = -4,
-                AttenuationFilterCutoffHz = 4000,
-                AttenuationFilterDb = -18,
-                Bus = GameAudio.EngineBus,
-                PanningStrength = 0.8f,
-            };
-            Root.GetParent().AddChild(_engine);
-        }
+        _engine = EngineSound.Create(Root.GetParent(), driver.Id.Aggregate(17, (h, c) => h * 31 + c));
         // T-cam: on the F1 model, sitting on the car's own onboard-camera pod above the airbox (behind it the
         // pod filled the picture), so the driver's helmet shows just below and ahead; otherwise from the car's size.
         if (FindNode(Root, "Onboard Camera") is Node3D pod && ModelLibrary.ComputeAabb(pod, RelativeTo(pod, Root.GetParent() as Node ?? Root)) is { } podBox)
@@ -403,7 +387,7 @@ void fragment() {
         Root.Visible = !curr.InGarage && !Removed;
         if (curr.InGarage || Removed)
         {
-            if (_engine?.Playing == true) _engine.Stop();
+            _engine?.Stop();
             // Keep the (hidden) car at its pit box, so a camera following it looks at the pits, not at the map origin.
             if (curr.InGarage)
             {
@@ -538,9 +522,8 @@ void fragment() {
 
     // ---------- Sound ----------
 
-    private AudioStreamPlayer3D? _engine;
+    private readonly EngineSound? _engine;
     private AudioStreamPlayer3D? _squeal;
-    private float _engineKmh;
     private MistakeKind _lastMistake;
 
     /// <summary>Louder for the car being followed.</summary>
@@ -552,20 +535,10 @@ void fragment() {
         bool onTrack = Root.Visible && running && curr.Status != CarStatus.Retired && !curr.Retired;
         if (!onTrack)
         {
-            if (_engine.Playing) _engine.Stop();
+            _engine.Stop();
             return;
         }
-        if (!_engine.Playing) _engine.Play((float)(GD.Randf() * 0.9));
-        _engine.GlobalPosition = Root.GlobalPosition;
-        _engine.DopplerTracking = GameAudio.Doppler ? AudioStreamPlayer3D.DopplerTrackingEnum.IdleStep : AudioStreamPlayer3D.DopplerTrackingEnum.Disabled;
-        float kmh = (float)curr.Speed;
-        float accel = (kmh - _engineKmh) / Mathf.Max(delta, 1e-3f);
-        _engineKmh = Mathf.Lerp(_engineKmh, kmh, 1f - Mathf.Exp(-delta * 8f));
-        // Off the throttle (braking): quieter and a little lower.
-        bool lifting = accel < -20f;
-        _engine.PitchScale = GameAudio.EnginePitch(_engineKmh) * (lifting ? 0.94f : 1f);
-        float target = (Followed ? 3f : -4f) + (lifting ? -5f : 0f);
-        _engine.VolumeDb = Mathf.Lerp(_engine.VolumeDb, target, 1f - Mathf.Exp(-delta * 6f));
+        _engine.Update(Root.GlobalPosition, (float)curr.Speed, Followed, delta);
 
         // Lock-up squeal.
         if (curr.Mistake == MistakeKind.LockUp && _lastMistake != MistakeKind.LockUp && GameAudio.Load("lockup") is { } squeal)

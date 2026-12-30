@@ -1,5 +1,5 @@
 """
-Procedural sound effects for the game (no recordings): engine loop, crowd ambience and cheer, circuit PA
+Procedural sound effects for the game (no recordings; the engines are in make_engine.py): crowd ambience and cheer, circuit PA
 (chime + unintelligible announcer with stadium echo), tyre lock-up squeal and the start-light beeps.
 
 Run:  python tools/make_sounds.py      (needs numpy + scipy; writes assets/sounds/*.wav, 22.05 kHz mono)
@@ -52,33 +52,6 @@ def fade(x, a=0.01, b=0.05):
     if na: env[:na] = np.linspace(0, 1, na)
     if nb: env[-nb:] = np.linspace(1, 0, nb)
     return x * env
-
-
-# ---------------------------------------------------------------- engine (loop, pitch-shifted in game)
-def engine():
-    # V6 turbo-hybrid, kept low and warm (a bright buzz gets tiring fast): a harmonic stack that falls off
-    # steeply, every third harmonic a little stronger (V6 firing), a growl from uneven firing (sub-harmonic
-    # amplitude modulation), gentle saturation, a breath of low exhaust noise, and everything above ~2.8 kHz
-    # rolled off. 1 s loop, every component a whole number of cycles. The game plays it at pitch ~0.7-1.8
-    # (f0 here = 120 Hz, so 85-215 Hz at the fundamental).
-    t = t_axis(1.0)
-    f0 = 120.0
-    x = np.zeros_like(t)
-    for k in range(1, 22):
-        amp = 1.0 / k ** 1.15
-        if k % 3 == 0: amp *= 1.45
-        x += amp * np.sin(2 * np.pi * f0 * k * t + rng.uniform(0, 2 * np.pi))
-    growl = 1 + 0.25 * np.sin(2 * np.pi * (f0 / 3) * t) + 0.12 * np.sin(2 * np.pi * (f0 / 6) * t + 1.0)
-    x *= growl
-    x = np.tanh(1.1 * x / np.max(np.abs(x)))
-    x += 0.07 * periodic_noise(1.0, 120, 1800, tilt=1.0)
-    # Roll off the highs in the frequency domain (keeps the loop seamless).
-    n = len(x)
-    spec = np.fft.rfft(x)
-    f = np.fft.rfftfreq(n, 1 / SR)
-    spec *= 1 / np.sqrt(1 + (f / 2800.0) ** 4)
-    x = np.fft.irfft(spec, n)
-    save("engine_loop", x, 0.8)
 
 
 # ---------------------------------------------------------------- crowd
@@ -198,9 +171,6 @@ def light_beep():
     save("light_on", fade(x, 0.003, 0.03), 0.6)
 
 
-# engine() is no longer used: assets/sounds/engine_loop.wav now comes from a real recording
-# (tools/make_engine_from_recording.py). Uncomment to go back to the synthesised engine.
-# engine()
 crowd_loop()
 crowd_cheer()
 pa_announcement()
