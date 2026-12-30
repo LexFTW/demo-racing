@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DemoRacing.Domain.Track;
 using DemoRacing.Simulation;
+using DemoRacing.Domain;
 using Godot;
 
 namespace DemoRacing.Game;
@@ -108,9 +109,11 @@ public static class TracksideSigns
                 }
         }
 
-        // ---- 2026-style boards: OT where each Overtake Mode zone starts, SM at the start of the long straights
-        // (Straight Mode). Low white blocks on the grass, on the side away from the pits.
-        if (ResourceLoader.Exists(Dir + "board_ot.glb"))
+        // ---- Boards where one can have help to overtake, by regulation: DRS, or 2026's OT (Overtake Mode) with SM at
+        // the start of the long straights (Straight Mode). Low white blocks on the grass, on the side away from the pits.
+        var aid = Eras.Get(Menu.GameSession.EraId).Race.Overtake;
+        string board = aid == OvertakeAid.Drs ? "board_drs.glb" : "board_ot.glb";
+        if (aid != OvertakeAid.None && ResourceLoader.Exists(Dir + board))
         {
             var boards = new Node3D { Name = "ModeBoards" };
             root.AddChild(boards);
@@ -119,9 +122,9 @@ public static class TracksideSigns
             {
                 float s = layout.ArcAt(layout.IndexOf(zone.Start));
                 otArcs.Add(s);
-                if ((Spot(s, -layout.PitSign, 0.6f) ?? Spot(s, layout.PitSign, 0.6f)) is { } at) Place("board_ot.glb", at, boards);
+                if ((Spot(s, -layout.PitSign, 0.6f) ?? Spot(s, layout.PitSign, 0.6f)) is { } at) Place(board, at, boards);
             }
-            if (ResourceLoader.Exists(Dir + "board_sm.glb"))
+            if (aid == OvertakeAid.Boost && ResourceLoader.Exists(Dir + "board_sm.glb"))
                 foreach (float s in StraightStarts(layout, perMetre))
                 {
                     // Not on top of an OT board.

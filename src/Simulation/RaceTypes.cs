@@ -184,6 +184,10 @@ public sealed class RaceCarState
     public double FuelReference { get; set; }
     /// <summary>The supplier's consumption (1 = average; 0.97 burns 3 % less).</summary>
     public double FuelEfficiency { get; set; } = 1;
+    /// <summary>With refuelling: the lap at whose end the car is due to take more fuel (0 = it has enough to the flag).</summary>
+    public int FuelToLap { get; set; }
+    /// <summary>With refuelling: the kilos going in at the stop it is making (0 otherwise).</summary>
+    public double RefuelKg { get; set; }
     /// <summary>Lifting and coasting to save fuel.</summary>
     public bool FuelSave { get; set; }
 
@@ -280,8 +284,12 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     IReadOnlyDictionary<string, CarCrew>? Crew = null,
     TyreWeekend? Tyres = null,
     IReadOnlyDictionary<string, double>? FuelEfficiency = null,
-    IReadOnlyCollection<string>? AbsentTeamIds = null)
+    IReadOnlyCollection<string>? AbsentTeamIds = null,
+    DemoRacing.Domain.RaceRules? Rules = null)
 {
+    /// <summary>What the regulation allows in the race (2026's when it doesn't say).</summary>
+    public DemoRacing.Domain.RaceRules Race => Rules ?? DemoRacing.Domain.RaceRules.Default;
+
     /// <summary>The people behind a car (the average crew when unknown).</summary>
     public CarCrew CrewOf(string carId) => Crew != null && Crew.TryGetValue(carId, out var c) ? c : CarCrew.Average;
 
@@ -309,6 +317,8 @@ public sealed record RaceSnapshot(
 {
     /// <summary>Race start: red lights lit on the gantry (0-5) while the cars wait on the grid; -1 once they are out.</summary>
     public int StartLights { get; init; } = -1;
+    /// <summary>What the regulation allows (refuelling, KERS, DRS…).</summary>
+    public DemoRacing.Domain.RaceRules Rules { get; init; } = DemoRacing.Domain.RaceRules.Default;
     /// <summary>Rain, track wetness, temperatures and the forecast.</summary>
     public WeatherInfo Weather { get; init; } = WeatherInfo.Dry;
 }

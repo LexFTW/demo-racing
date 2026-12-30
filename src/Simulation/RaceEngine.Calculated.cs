@@ -25,6 +25,8 @@ public sealed partial class RaceEngine
 {
 	private const double SimPassMargin = 0.35;     // seconds a lap a car needs over the one ahead to get by
 	private const double SimStreetMargin = 1.1;
+	/// <summary>Getting by without DRS or Overtake Mode takes more of an advantage; with the DRS, less.</summary>
+	private double SimAidMargin => Rules.Overtake switch { OvertakeAid.None => 1.45, OvertakeAid.Drs => 0.85, _ => 1 };
 	private const double SimHeldGap = 0.95;         // a car held up crosses the line this far behind
 	private const int SimSafetyCarLaps = 3;
 	private const double SimSafetyCarPace = 1.35;   // laps behind the safety car take this much longer
@@ -99,6 +101,8 @@ public sealed partial class RaceEngine
 				var s = road[i];
 				s.Pitted = false;
 				var car = s.Car;
+				// Where it is, for whoever decides by the lap (the plan, the fuel).
+				(car.Lap, car.Progress) = (s.Done + 1, 0);
 				var ability = _carSimulator.AbilitiesOf(car.CarId);
 				var crew = _config.CrewOf(car.CarId);
 				int lapsLeft = Math.Max(0, total - s.Done);
@@ -109,7 +113,8 @@ public sealed partial class RaceEngine
 					GapAhead: ahead == null ? double.PositiveInfinity : Math.Max(0, s.T - ahead.LapStartT),
 					GapBehind: behind == null ? double.PositiveInfinity : Math.Max(0, behind.T - s.T),
 					LapsRemaining: lapsLeft, TotalLaps: total, Caution: sc)
-				{ Wetness = wet, WetnessSoon = soon, WetRace = _weather.EverWet, Crew = crew };
+				{ Wetness = wet, WetnessSoon = soon, WetRace = _weather.EverWet, Crew = crew, Rules = Rules };
+				FollowPlan(car);
 				var d = _controllers[car.CarId].Decide(ctx);
 				bool pit = d.Pit;
 				var next = d.NextCompound;
@@ -136,7 +141,7 @@ public sealed partial class RaceEngine
 					double grip = TyreModel.Grip(car, wet);
 					double part = lapBase / Math.Max(0.6, pace * grip) / steps;
 					lap += part;
-					TyreModel.Update(car, part, car.Mode, 0, sc, 1.0 / steps, total, ability.TyreManagement, 1, wet, _tyres.WearFactor(car.TyreCompound, _trackTemp) * FuelModel.WearFactor(car), _trackTemp);
+					TyreModel.Update(car, part, car.Mode, 0, sc, 1.0 / steps, total, ability.TyreManagement, 1, wet, _tyres.WearFactor(car.TyreCompound, _trackTemp) * RulesWear * FuelModel.WearFactor(car), _trackTemp);
 					_tyres.Drive(car.TeamId, car.TyreCompound, 1.0 / steps, false);
 				}
 				lap += s.Rng.Noise(lap * 0.0035 * (1.4 - ability.Consistency / 100.0));
@@ -179,7 +184,7 @@ public sealed partial class RaceEngine
 				// Getting by the car ahead on the same lap takes a real pace advantage; lapped cars let it by.
 				if (ahead != null && !ahead.Pitted && ahead.Done == s.Done + 1 && end < ahead.T + SimHeldGap)
 				{
-					double margin = (_carSimulator.Street ? SimStreetMargin : SimPassMargin) * (1.3 - ability.Racecraft / 200.0);
+					double margin = (_carSimulator.Street ? SimStreetMargin : SimPassMargin) * SimAidMargin * (1.3 - ability.Racecraft / 200.0);
 					bool passes = !sc && LapGain(s, ahead, lap) > margin && rng.Next() < 0.55 + 0.35 * (ability.Racecraft - 50) / 50.0;
 					if (passes)
 					{
@@ -203,13 +208,23 @@ public sealed partial class RaceEngine
 				// The stop, at the end of the lap.
 				if (pit && lapsLeft > 1)
 				{
-					double loss = StrategyPlanner.PitLossSeconds - 2.4 + crew.StationarySeconds(rng.Next(), rng.Next(), rng.Next(), false, false);
-					s.T += sc ? loss * 0.55 : loss;
 					car.NextCompound = next;
+					double still = crew.StationarySeconds(rng.Next(), rng.Next(), rng.Next(), false, false);
+					if (Rules.Refuelling)
+					{
+						// The lap is over: the fuel for the ones after it.
+						car.Lap = s.Done + 1;
+						double kg = FuelToTake(car);
+						car.Fuel += kg;
+						_carSimulator.LastRefuel[car.CarId] = kg;
+						still = Math.Max(still, FuelModel.RefuelSeconds(kg));
+					}
+					double loss = StrategyPlanner.PitLossSeconds - 2.4 + still;
+					s.T += sc ? loss * 0.55 : loss;
 					FitFromPool(car, next);
 					car.PitStopCount++;
 					s.Pitted = true;
-					Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes (vuelta {s.Done}): neumático {CompoundName(car.TyreCompound)}", car.CarId);
+					Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes (vuelta {s.Done}): {(!Rules.TyreChanges && car.TyreAge > 1 ? "repostaje" : $"neumático {CompoundName(car.TyreCompound)}")}", car.CarId);
 					_previousStops[car.CarId] = car.PitStopCount;
 					if (_playerControllers.TryGetValue(car.CarId, out var p)) p.PitDone();
 				}

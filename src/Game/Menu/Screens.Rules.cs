@@ -107,22 +107,30 @@ public partial class LeagueScreen
         EraFactors(asks, era);
     }
 
-    /// <summary>A regulation in short: its name, what it is like and its four figures.</summary>
+    /// <summary>A regulation in short: its name, what it is like, how one races with it and its four figures.</summary>
     private void EraSheet(VBoxContainer v, Era era)
     {
         v.AddChild(Ui.Label(era.Name, 36, Ui.Text, Ui.Black));
         v.AddChild(Ui.Paragraph(era.Description, 19, Ui.TextSecondary));
-        var rules = _league!.Rules;
-        foreach (var row in new[]
+        // What the race is like with it, thing by thing.
+        foreach (var (name, text) in era.Race.Explained())
         {
-            Tiles(v, ("Coche", $"{era.CarShare * 100:0} %", Ui.Text), ("Piloto", $"{(1 - era.CarShare) * 100:0} %", Ui.Text)),
-            Tiles(v, ("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", Ui.Warning), ("Desarrollo", Ui.Money(rules.Allowance(era)), Ui.Success)),
-        })
-        {
-            // They share the height left, each figure in the middle of its tile.
-            row.SizeFlagsVertical = SizeFlags.ExpandFill;
-            foreach (var tile in row.GetChildren()) tile.GetChild<VBoxContainer>(0).Alignment = BoxContainer.AlignmentMode.Center;
+            var h = Ui.HBox(16, v);
+            h.SizeFlagsVertical = SizeFlags.ExpandFill;
+            h.AddChild(Cell(name, 240, 18, Ui.Text, Ui.Bold));
+            var t = Ui.Expand(Ui.Paragraph(text, 17, Ui.TextSecondary));
+            t.VerticalAlignment = VerticalAlignment.Center;
+            h.AddChild(t);
         }
+        EraFigures(v, era);
+    }
+
+    /// <summary>What decides (car or driver) and the money, in a row of tiles.</summary>
+    private void EraFigures(VBoxContainer v, Era era, int size = 28)
+    {
+        var rules = _league!.Rules;
+        Tiles(v, size, ("Coche", $"{era.CarShare * 100:0} %", Ui.Text), ("Piloto", $"{(1 - era.CarShare) * 100:0} %", Ui.Text),
+            ("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", Ui.Warning), ("Desarrollo", Ui.Money(rules.Allowance(era)), Ui.Success));
     }
 
     /// <summary>What the circuits reward and what the designs give, two short lists of bars.</summary>
@@ -232,9 +240,10 @@ public partial class LeagueScreen
         v.AddChild(Ui.Caption("Propuesta", 17));
         v.AddChild(Ui.Label(era.Name, 40, Ui.Text, Ui.Black));
         v.AddChild(Ui.Paragraph(era.Description, 20, Ui.TextSecondary));
-        var rules = _league!.Rules;
-        Tiles(v, ("Coche", $"{era.CarShare * 100:0} %", Ui.Text), ("Piloto", $"{(1 - era.CarShare) * 100:0} %", Ui.Text),
-            ("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", Ui.Warning), ("Desarrollo", Ui.Money(rules.Allowance(era)), Ui.Success));
+        EraFigures(v, era, 36);
+        // The race with it: what would change stands out from what stays as it is.
+        var now = Eras.Get(_league!.EraId).Race.Named;
+        Tiles(v, 26, era.Race.Named.Zip(now, (x, y) => (x.What, x.Value, x.Value == y.Value ? Ui.TextSecondary : Ui.Success)).ToArray());
         EraFactors(v, era);
         if (MyTeam is not { } mine) return;
         bool voted = vote.YourVote == open;
@@ -451,7 +460,10 @@ public partial class LeagueScreen
         Row("Túnel de viento por GP", rules.TunnelScale == 0 ? $"{Hours(rules.TunnelGrant(1, 11))} para todos" : $"{Hours(rules.TunnelGrant(1, 11))} el 1.º · {Hours(rules.TunnelGrant(11, 11))} el último", rules.TunnelScale != 1);
         Row("Neumáticos de seco", $"{Simulation.TyreAllocation.DrySets} juegos por GP");
         Row("Neumáticos de lluvia", $"{Simulation.TyreAllocation.Intermediates} intermedios · {Simulation.TyreAllocation.FullWets} de lluvia extrema");
-        Row("Compuestos en carrera", $"2 distintos, o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s");
+        Row("Neumáticos en carrera", era.Race.TyreChanges ? $"2 compuestos distintos, o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s" : "Un juego, sin cambios salvo lluvia o daños");
+        Row("Repostaje", era.Race.Refuelling ? "Permitido en cada parada" : "Prohibido");
+        Row("Energía", era.Race.HybridName);
+        Row("Para adelantar", era.Race.OvertakeName);
         Row("Calendario", $"{league.Calendar.Count} GP{(days.Length > 0 ? $" · {days}" : "")} a las {league.RaceHour:00}:00");
         Row("Ventana de contratos", $"{league.ContractDays} días al acabar la temporada");
         if (info.PastRuleVotes.Count == 0)

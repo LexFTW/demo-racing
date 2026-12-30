@@ -23,6 +23,8 @@ public sealed class RemoteRace : IRaceSession
     private readonly string _leagueTeamId;
     private readonly string _teamId;
     private readonly int _totalLaps;
+    /// <summary>The league's regulation on track, the same the server races with.</summary>
+    private readonly DemoRacing.Domain.RaceRules _rules;
 
     private sealed record Frame(long Tick, LiveFrame Data);
     private readonly List<Frame> _frames = new();
@@ -35,8 +37,9 @@ public sealed class RemoteRace : IRaceSession
     private double _sincePing = PingSeconds;
     private LiveFrame? _last;
 
-    public RemoteRace(IGameApi api, string leagueId, string leagueTeamId, string teamId, int totalLaps)
+    public RemoteRace(IGameApi api, string leagueId, string leagueTeamId, string teamId, int totalLaps, DemoRacing.Domain.RaceRules? rules = null)
     {
+        _rules = rules ?? DemoRacing.Domain.RaceRules.Default;
         _api = api;
         _leagueId = leagueId;
         _leagueTeamId = leagueTeamId;
@@ -190,6 +193,10 @@ public sealed class RemoteRace : IRaceSession
             c.Mistake = (MistakeKind)(int)vb[8];
             // (A server from before contacts sends nine values.)
             if (vb.Length > 10) { c.Contacts = (int)vb[9]; c.ContactForce = vb[10]; }
+            bool stopped = vb.Length > 13;
+            c.PitStopSeconds = stopped ? vb[11] : 0;
+            c.RefuelKg = stopped ? vb[12] : 0;
+            if (stopped) c.NextCompound = (TyreCompound)(int)vb[13];
             cars.Add(c);
         }
         var d = b.Data;
@@ -198,6 +205,7 @@ public sealed class RemoteRace : IRaceSession
         {
             Weather = _weather,
             StartLights = d.StartLights,
+            Rules = _rules,
         };
         SnapshotPublished?.Invoke(snapshot);
     }
@@ -230,7 +238,7 @@ public sealed class RemoteRace : IRaceSession
     public IReadOnlyDictionary<string, IReadOnlyList<TyreSet>>? TyreSetsByCar() => null;
     public IReadOnlyList<RaceCarState> PlayerCars() => _states.Values.Where(c => c.TeamId == _teamId).OrderBy(c => c.Position).Select(c => c.Clone()).ToList();
     public List<StrategyOption> StrategyOptions(string carId) => _states.TryGetValue(carId, out var car)
-        ? StrategyPlanner.ForCar(car, _totalLaps, _weather.Wetness) : StrategyPlanner.Options(_totalLaps, _weather.Wetness);
+        ? StrategyPlanner.ForCar(car, _totalLaps, _weather.Wetness, rules: _rules) : StrategyPlanner.Options(_totalLaps, _weather.Wetness);
 
     // ---------- This manager's cars ----------
 

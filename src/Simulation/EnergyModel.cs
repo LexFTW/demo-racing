@@ -1,4 +1,5 @@
 using System;
+using DemoRacing.Domain;
 
 namespace DemoRacing.Simulation;
 
@@ -14,6 +15,9 @@ public enum EnergyMode { Harvest, Balanced, Boost }
 /// extra deployment for that straight. As in the 2026 rules it is an extra allowance on top of the normal one:
 /// it doesn't come out of the battery, so attacking doesn't leave the car without energy for the next laps,
 /// and it works even with the battery flat.
+/// Other regulations (<see cref="RaceRules"/>): the KERS is a small battery that fills up every lap and gives a few
+/// seconds of extra power, spread by the driver (Balanced), kept (Harvest) or spent at once (Boost); without a hybrid
+/// there is nothing to manage; and the DRS gives more than Overtake Mode, but not on a wet track.
 /// </summary>
 public static class EnergyModel
 {
@@ -53,6 +57,12 @@ public static class EnergyModel
     public const double EmptyPace = 0.982;
     /// <summary>Overtake Mode: extra pace on the zone's straight (its own energy allowance, not the battery).</summary>
     public const double OvertakeGain = 0.025;
+    /// <summary>DRS: extra pace with the rear wing open.</summary>
+    public const double DrsGain = 0.032;
+    /// <summary>Water on the track from which race control disables the DRS.</summary>
+    public const double DrsMaxWetness = 0.2;
+    /// <summary>The KERS: extra pace while it pushes, and the seconds a full charge lasts.</summary>
+    public const double KersGain = 0.045, KersSeconds = 6.7;
     /// <summary>Gap (s) to the car ahead at the detection point that earns Overtake Mode.</summary>
     public const double OvertakeGap = 1.0;
     /// <summary>Battery at the start of the race.</summary>
@@ -80,8 +90,12 @@ public static class EnergyModel
     /// </summary>
     /// <param name="straightSeconds">Seconds per lap spent on the straights at this circuit.</param>
     /// <param name="cornerSeconds">Seconds per lap spent braking / cornering.</param>
-    public static double Update(RaceCarState car, double dt, double speedRatio, bool caution, double straightSeconds, double cornerSeconds)
+    public static double Update(RaceCarState car, double dt, double speedRatio, bool caution, double straightSeconds, double cornerSeconds, RaceRules? rules = null)
     {
+        rules ??= RaceRules.Default;
+        double aid = speedRatio >= StraightRatio && car.OvertakeActive ? 1 + (rules.Overtake == OvertakeAid.Drs ? DrsGain : OvertakeGain) : 1;
+        if (rules.Hybrid == HybridKind.None) return aid;
+        if (rules.Hybrid == HybridKind.Kers) return aid * Kers(car, dt, speedRatio, caution, straightSeconds, cornerSeconds);
         var mode = caution ? EnergyMode.Harvest : car.Energy;
         double factor = 1;
         if (speedRatio >= StraightRatio)
@@ -94,7 +108,7 @@ public static class EnergyModel
             }
             else factor = EmptyPace;
             // Overtake Mode's extra deployment comes on top, from its own allowance.
-            if (car.OvertakeActive) factor *= 1 + OvertakeGain;
+            factor *= aid;
         }
         else if (speedRatio < CornerRatio)
         {
@@ -102,6 +116,27 @@ public static class EnergyModel
         }
         return factor;
     }
+
+    /// <summary>The KERS for one tick: it fills up braking, once a lap, and pushes on the straights as the driver was told.</summary>
+    private static double Kers(RaceCarState car, double dt, double speedRatio, bool caution, double straightSeconds, double cornerSeconds)
+    {
+        if (speedRatio < CornerRatio)
+        {
+            car.Battery = Math.Min(1, car.Battery + dt / Math.Max(1, cornerSeconds) * 1.05);
+            return 1;
+        }
+        if (speedRatio < StraightRatio || caution || car.Energy == EnergyMode.Harvest || car.Battery <= 0.001) return 1;
+        // Spread over the lap's straights, or all it has at once.
+        double seconds = car.Energy == EnergyMode.Boost ? KersSeconds : Math.Max(KersSeconds, straightSeconds);
+        car.Battery = Math.Max(0, car.Battery - dt / seconds);
+        return 1 + KersGain * KersSeconds / seconds;
+    }
+
+    /// <summary>The name of an energy order under these rules.</summary>
+    public static string Name(EnergyMode m, RaceRules rules) => rules.Hybrid != HybridKind.Kers ? Name(m) : m switch
+    {
+        EnergyMode.Harvest => "GUARDAR", EnergyMode.Boost => "¡KERS!", _ => "REPARTIR",
+    };
 
     public static string Name(EnergyMode m) => m switch
     {

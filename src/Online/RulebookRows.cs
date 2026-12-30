@@ -29,6 +29,11 @@ public static class RulebookRows
         public int TemporadasMin { get; set; } = 2;
         public int TemporadasMax { get; set; } = 6;
         public double PesoCoche { get; set; } = 0.8;
+        // What changes in the race itself (RaceRules).
+        public bool Repostaje { get; set; }
+        public bool CambioNeumaticos { get; set; } = true;
+        public string Energia { get; set; } = "bateria";
+        public string AyudaAdelantar { get; set; } = "modo";
         public double VelocidadPunta { get; set; } = 1;
         public double Aceleracion { get; set; } = 1;
         public double Frenada { get; set; } = 1;
@@ -81,6 +86,9 @@ public static class RulebookRows
         public double Hasta { get; set; }
     }
 
+    private static readonly Dictionary<string, HybridKind> Energies = new() { ["bateria"] = HybridKind.Battery, ["kers"] = HybridKind.Kers, ["ninguna"] = HybridKind.None };
+    private static readonly Dictionary<string, OvertakeAid> Aids = new() { ["modo"] = OvertakeAid.Boost, ["drs"] = OvertakeAid.Drs, ["ninguna"] = OvertakeAid.None };
+
     /// <summary>The tables' JSON (as PostgREST gives it) as a rulebook. Rows that make no sense stay out, told in <paramref name="problems"/>.</summary>
     public static Rulebook? Read(string regulations, string norms, string causes, List<string> problems)
     {
@@ -111,6 +119,8 @@ public static class RulebookRows
             : r.CostePiezas is < 0.2 or > 4 || r.DesgastePiezas is < 0 or > 4 ? "coste_piezas o desgaste_piezas fuera de rango"
             : r.Fiabilidad is < -0.3 or > 0.15 ? "fiabilidad va de -0,3 a 0,15"
             : r.TopeGasto < 0 || r.DineroDesarrollo < 0 ? "dinero negativo"
+            : !Energies.ContainsKey(r.Energia) ? $"energia tiene que ser {string.Join(", ", Energies.Keys)}"
+            : !Aids.ContainsKey(r.AyudaAdelantar) ? $"ayuda_adelantar tiene que ser {string.Join(", ", Aids.Keys)}"
             : r.TemporadasMin < 1 || r.TemporadasMax < Math.Max(2, r.TemporadasMin) ? "temporadas_max tiene que ser 2 o más, y no menos que temporadas_min"
             : null),
             r => new Era(r.Id, r.Nombre.Trim(), r.Descripcion.Trim(), r.PesoCoche,
@@ -126,7 +136,8 @@ public static class RulebookRows
                     [Facility.WindTunnel] = r.SedeTunel, [Facility.EngineCentre] = r.SedeMotores, [Facility.ChassisWorkshop] = r.SedeChasis, [Facility.Simulator] = r.SedePilotos,
                     [Facility.Factory] = r.SedeFabrica, [Facility.TestTrack] = r.SedePista, [Facility.Offices] = r.SedeComercial, [Facility.DataCentre] = r.SedeDatos,
                 })
-            { Answers = r.RespondeA ?? new(), Chance = Math.Max(0, r.Probabilidad), MinSeasons = r.TemporadasMin, MaxSeasons = r.TemporadasMax });
+            { Answers = r.RespondeA ?? new(), Chance = Math.Max(0, r.Probabilidad), MinSeasons = r.TemporadasMin, MaxSeasons = r.TemporadasMax,
+                Race = new() { Refuelling = r.Repostaje, TyreChanges = r.CambioNeumaticos, Hybrid = Energies[r.Energia], Overtake = Aids[r.AyudaAdelantar] } });
 
         string[] kinds = { SportingNorm.Points, SportingNorm.Money, SportingNorm.Development, SportingNorm.Calendar };
         var rules = All<Norm, SportingNorm>(norms, "normas", n => (n.Id,
@@ -165,10 +176,11 @@ public static class RulebookRows
         void Table(string name, string columns, IEnumerable<string> rows) =>
             sql.Append($"insert into public.{name} ({columns}) values\n  ").Append(string.Join(",\n  ", rows.Select((r, i) => $"({r}, {(i + 1) * 10})"))).Append("\non conflict (id) do nothing;\n\n");
 
-        Table("reglamentos", "id, nombre, descripcion, probabilidad, responde_a, temporadas_min, temporadas_max, peso_coche, velocidad_punta, aceleracion, frenada, curvas_rapidas, curvas_lentas, "
+        Table("reglamentos", "id, nombre, descripcion, probabilidad, responde_a, temporadas_min, temporadas_max, repostaje, cambio_neumaticos, energia, ayuda_adelantar, peso_coche, velocidad_punta, aceleracion, frenada, curvas_rapidas, curvas_lentas, "
             + "diseno_aero, diseno_motor, diseno_chasis, coste_piezas, fiabilidad, desgaste_piezas, tope_gasto, dinero_desarrollo, "
             + "sede_tunel, sede_motores, sede_chasis, sede_pilotos, sede_fabrica, sede_pista, sede_comercial, sede_datos, orden",
-            Eras.All.Select(e => string.Join(", ", new[] { T(e.Id), T(e.Name), T(e.Description), N(e.Chance), $"array[{string.Join(", ", e.Answers.Select(T))}]::text[]", N(e.MinSeasons), N(e.MaxSeasons), N(e.CarShare) }
+            Eras.All.Select(e => string.Join(", ", new[] { T(e.Id), T(e.Name), T(e.Description), N(e.Chance), $"array[{string.Join(", ", e.Answers.Select(T))}]::text[]", N(e.MinSeasons), N(e.MaxSeasons),
+                    B(e.Race.Refuelling), B(e.Race.TyreChanges), T(Energies.First(x => x.Value == e.Race.Hybrid).Key), T(Aids.First(x => x.Value == e.Race.Overtake).Key), N(e.CarShare) }
                 .Concat(new[] { CarStat.TopSpeed, CarStat.Acceleration, CarStat.Braking, CarStat.HighSpeedCorners, CarStat.LowSpeedCorners }.Select(s => N(e.Weight(s))))
                 .Concat(new[] { "AERO", "POWERTRAIN", "CHASSIS" }.Select(d => N(e.Gain(d))))
                 .Concat(new[] { N(e.CostFactor), N(e.ReliabilityShift), N(e.WearFactor), e.BudgetCap.ToString(), e.SeasonAllowance.ToString() })

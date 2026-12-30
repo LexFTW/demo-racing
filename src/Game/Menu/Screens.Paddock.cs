@@ -345,7 +345,7 @@ public partial class LeagueScreen
         var rec = Simulation.TyreAllocation.Recommended(TrackLibrary.Get(trackId).TyreEnergy);
         var v = Ui.VBox(16);
         v.AddChild(Ui.Paragraph($"Reparte {Simulation.TyreAllocation.DrySets} juegos de seco para todo el fin de semana: libres, clasificación y carrera tiran de los mismos, y lo que gastes en libres no lo tendrás el domingo. "
-            + $"En seco hay que usar dos compuestos en carrera (o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s). Los de lluvia ({Simulation.TyreAllocation.Intermediates} intermedios y {Simulation.TyreAllocation.FullWets} de lluvia extrema) van aparte.", 17, Ui.TextSecondary));
+            + (Eras.Get(_league?.EraId).Race.TwoCompounds ? $"En seco hay que usar dos compuestos en carrera (o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s)." : "La carrera se corre entera con el juego de la salida: guarda uno nuevo que aguante.") + $" Los de lluvia ({Simulation.TyreAllocation.Intermediates} intermedios y {Simulation.TyreAllocation.FullWets} de lluvia extrema) van aparte.", 17, Ui.TextSecondary));
         var labels = new Label[3];
         var left = Ui.Label("", 18, Ui.Text, Ui.Bold);
         Button save = null!;

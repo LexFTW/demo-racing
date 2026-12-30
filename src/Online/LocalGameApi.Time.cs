@@ -243,7 +243,7 @@ public sealed partial class LocalGameApi
             var engine = new RaceEngine(new RaceSimulationConfig(seed, trackId, track.RaceLaps, teams[0].TeamId, TyreSets: sets, Crew: crew, Tyres: WeekendNobodyWatched(round, track.TyreEnergy, teams.Select(t => t.TeamId)),
                 // Cars break down here too, as in a race somebody watches.
                 Failures: LeagueRaceSetup.Failures(leagueCars, seed, track.RaceLaps),
-                FuelEfficiency: LeagueRaceSetup.FuelEfficiency(leagueCars)), track);
+                FuelEfficiency: LeagueRaceSetup.FuelEfficiency(leagueCars), Rules: era.Race), track);
             engine.SimulateToEnd();
             entries = engine.LastSnapshot!.Cars.OrderBy(c => c.Position).Select((c, i) =>
             {

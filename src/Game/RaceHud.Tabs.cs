@@ -123,7 +123,9 @@ public partial class RaceHud
             int total = _last?.TotalLaps ?? 30;
             int lastLap = plan.Count > 0 ? plan[^1].Lap : CurrentLap(card.CarId);
             int lap = Math.Min(total - 2, lastLap + Math.Max(3, (total - lastLap) / 2));
-            plan.Add(new PlannedStop(Math.Max(lap, CurrentLap(card.CarId) + 1), TyreCompound.Medium));
+            // One set for the race: the stop is only for fuel.
+            var tyre = Rules.TyreChanges ? TyreCompound.Medium : _last?.Cars.FirstOrDefault(c => c.CarId == card.CarId)?.TyreCompound ?? TyreCompound.Medium;
+            plan.Add(new PlannedStop(Math.Max(lap, CurrentLap(card.CarId) + 1), tyre));
         });
         v.AddChild(add);
         page.AddChild(v);
@@ -196,6 +198,16 @@ public partial class RaceHud
             plus.Disabled = stop.Lap >= total - 1;
             plus.Pressed += () => EditStrategy(car.CarId, p => p[index] = p[index] with { Lap = p[index].Lap + 1 });
             row.AddChild(plus);
+            if (Rules.Refuelling)
+            {
+                // What the hose will put in for the stint after it.
+                double kg = FuelModel.StintLoad(car.FuelLoad, car.FuelPerLap * car.FuelEfficiency, (i + 1 < plan.Count ? plan[i + 1].Lap : total) - stop.Lap) - FuelModel.Reserve;
+                var fuel = Text($"{kg:0} kg", _bold, 14, Muted);
+                fuel.CustomMinimumSize = new Vector2(48, 0);
+                fuel.HorizontalAlignment = HorizontalAlignment.Right;
+                fuel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                row.AddChild(fuel);
+            }
             var tyre = SmallButton(TyreLetter(stop.Compound), 44);
             tyre.AddThemeColorOverride("font_color", Colors.Black);
             tyre.AddThemeStyleboxOverride("normal", Style(TyreColor(stop.Compound), 22, 0, 0));
@@ -206,13 +218,15 @@ public partial class RaceHud
                 int k = Array.IndexOf(DryOrder, p[index].Compound);
                 p[index] = p[index] with { Compound = DryOrder[(k + 1 + DryOrder.Length) % DryOrder.Length] };
             });
-            row.AddChild(tyre);
+            if (Rules.TyreChanges) row.AddChild(tyre);
+            else tyre.QueueFree();
             var remove = SmallButton("×", 40);
             remove.Pressed += () => EditStrategy(car.CarId, p => p.RemoveAt(index));
             row.AddChild(remove);
             tabs.StopRows.AddChild(row);
         }
-        tabs.AddStop.Visible = plan.Count < 3 && lap < total - 3;
+        tabs.AddStop.Visible = plan.Count < 3 && lap < total - 3 && (Rules.TyreChanges || Rules.Refuelling);
+        tabs.AddStop.Text = Rules.TyreChanges ? "+ AÑADIR PARADA" : "+ AÑADIR REPOSTAJE";
     }
 
     private Button SmallButton(string text, int width)
@@ -293,8 +307,11 @@ public partial class RaceHud
         Set("wear", $"{left * 100:0}%", left < 0.3 ? Loss : Colors.White, left, left < 0.3 ? Loss : left < 0.55 ? TyreMedium : Gain);
         bool cold = car.TyreTemp < spec.WindowLow, hot = car.TyreTemp > spec.WindowHigh;
         Set("temp", $"{car.TyreTemp:0}°  {(cold ? "FRÍOS" : hot ? "CALIENTES" : "ÓPTIMOS")}", cold ? Cyan : hot ? Loss : Gain);
-        Set("battery", $"{car.Battery * 100:0}%", null, car.Battery, car.Battery < 0.2 ? Loss : Cyan);
-        Set("energy", car.OvertakeActive ? "OVERTAKE" : EnergyName(car.Energy), car.OvertakeActive ? Gain : Colors.White);
+        bool hybrid = Rules.Hybrid != HybridKind.None;
+        if (r["battery"].Value.GetParent() is Control charge) charge.Visible = hybrid;
+        if (r["energy"].Value.GetParent() is Control order) order.Visible = hybrid;
+        Set("battery", $"{car.Battery * 100:0}%", null, car.Battery, car.Battery < 0.2 && Rules.Hybrid == HybridKind.Battery ? Loss : Cyan);
+        Set("energy", car.OvertakeActive ? Rules.Overtake == OvertakeAid.Drs ? "DRS" : "OVERTAKE" : Rules.Hybrid == HybridKind.Kers ? EnergyModel.Name(car.Energy, Rules) : EnergyName(car.Energy), car.OvertakeActive ? Gain : Colors.White);
         double sat = car.SetupFactor;
         string setup = sat >= 1.004 ? "MUY BUENO" : sat >= 1.0 ? "BUENO" : sat >= 0.995 ? "CORRECTO" : "MEJORABLE";
         Set("setup", setup, sat >= 1.0 ? Gain : sat >= 0.995 ? Colors.White : TyreMedium);

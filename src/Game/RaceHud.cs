@@ -1175,7 +1175,7 @@ public partial class RaceHud : CanvasLayer
         row.TeamBar.Color = new Color(team.Color);
         row.Name.Text = Surname(driver);
         row.Badge.Text = car.Retired ? "OUT" : car.PitLane ? "PIT" : car.UnderInvestigation ? "INV" : car.BlueFlag ? "AZUL" : car.YieldTo != null ? "CEDE"
-            : car.PenaltySeconds > 0 ? $"+{car.PenaltySeconds:0}s" : car.OvertakeActive ? "OVT" : car.Battery < 0.05 ? "BAT" : "";
+            : car.PenaltySeconds > 0 ? $"+{car.PenaltySeconds:0}s" : car.OvertakeActive ? Rules.Overtake == OvertakeAid.Drs ? "DRS" : "OVT" : Rules.Hybrid == HybridKind.Battery && car.Battery < 0.05 ? "BAT" : "";
 
         bool timed = s.Session is { IsTimed: true };
         double gap = _showLeaderGap ? car.GapToLeader : car.GapToCarAhead;
@@ -1365,7 +1365,9 @@ public partial class RaceHud : CanvasLayer
         card.BehindCaption.Text = "DETRÁS";
         card.ModeCaption.Text = "MODO";
         card.SetupButton.Visible = false;
-        card.EnergyRow.Visible = true;
+        bool hybrid = Rules.Hybrid != HybridKind.None;
+        if (card.EnergyRow.Visible != hybrid) card.EnergyRow.Visible = hybrid;
+        if (card.EnergyRow.GetChild(0) is Label caption) caption.Text = Rules.Hybrid == HybridKind.Kers ? "KERS" : "BATERÍA";
         if (card.FuelRow != null && card.FuelRow.Visible != car.FuelPerLap > 0) card.FuelRow.Visible = car.FuelPerLap > 0;
         // The qualifying controls (set, out-lap, temperature, "no time for another lap") stay on the card
         // after qualifying when the race follows in the same weekend: hide them (only when shown, so a tap
@@ -1382,7 +1384,7 @@ public partial class RaceHud : CanvasLayer
         var orders = OrdersProvider?.Invoke(car.CarId);
         var mode = orders?.Mode ?? car.Mode;
         int modeIndex = Array.IndexOf(Modes, mode);
-        card.ModeValue.Text = car.OvertakeActive ? "OVERTAKE" : mode switch { DriverMode.Push => "ATACAR", DriverMode.Conserve => "CONSERVAR", _ => "NORMAL" };
+        card.ModeValue.Text = car.OvertakeActive ? Rules.Overtake == OvertakeAid.Drs ? "DRS ABIERTO" : "OVERTAKE" : mode switch { DriverMode.Push => "ATACAR", DriverMode.Conserve => "CONSERVAR", _ => "NORMAL" };
         card.ModeValue.AddThemeColorOverride("font_color", car.OvertakeActive ? Drs : mode switch { DriverMode.Push => Loss, DriverMode.Conserve => Cyan, _ => Colors.White });
         for (int i = 0; i < card.ModeDots.GetChildCount(); i++)
         {
@@ -1405,13 +1407,15 @@ public partial class RaceHud : CanvasLayer
         double pct = car.Battery * 100;
         card.Battery.Value = pct;
         card.BatteryText.Text = $"{pct:0}%";
-        card.BatteryText.AddThemeColorOverride("font_color", pct < 15 ? Loss : Colors.White);
+        // (The KERS empties every lap: nothing to worry about.)
+        card.BatteryText.AddThemeColorOverride("font_color", pct < 15 && Rules.Hybrid == HybridKind.Battery ? Loss : Colors.White);
         var ordered = EnergyProvider?.Invoke(car.CarId) ?? car.Energy;
+        string energyName = EnergyModel.Name(ordered, Rules);
+        if (card.EnergyButton.Text != energyName) card.EnergyButton.Text = energyName;
         if (card.ShownEnergy != ordered)
         {
             // Restyle only on change (re-applying styles every refresh disturbs a tap in progress).
             card.ShownEnergy = ordered;
-            card.EnergyButton.Text = EnergyModel.Name(ordered);
             var c = EnergyColor(ordered);
             card.EnergyButton.AddThemeStyleboxOverride("normal", Style(c, 6, 6, 4));
             card.EnergyButton.AddThemeStyleboxOverride("hover", Style(c.Lightened(0.12f), 6, 6, 4));
@@ -1422,13 +1426,20 @@ public partial class RaceHud : CanvasLayer
         card.EnergyButton.Disabled = !active;
     }
 
+    /// <summary>What the race's regulation allows (refuelling, KERS, DRS…).</summary>
+    private RaceRules Rules => _last?.Rules ?? RaceRules.Default;
+
+    /// <summary>"32 kg · +1,2 v" to the flag; with refuelling, to the stop it is meant for ("· V.23").</summary>
+    private static string FuelLine(RaceCarState car, double margin) =>
+        $"{car.Fuel:0} kg · {(margin >= 0 ? "+" : "−")}{Math.Abs(margin):0.0} v".Replace('.', ',') + (car.FuelToLap > 0 ? $" · V.{car.FuelToLap}" : "");
+
     /// <summary>Fuel left, the margin in laps at the flag, and the "save fuel" order.</summary>
     private void FillFuel(DriverCard card, RaceCarState car)
     {
         if (card.FuelText == null || card.FuelButton == null || car.FuelPerLap <= 0 || _last == null) return;
         int left = Math.Max(0, _last.TotalLaps - car.Lap + 1);
         double margin = FuelModel.MarginLaps(car, left);
-        card.FuelText.Text = $"{car.Fuel:0.0} kg · {(margin >= 0 ? "+" : "−")}{Math.Abs(margin):0.0} v";
+        card.FuelText.Text = FuelLine(car, margin);
         card.FuelText.AddThemeColorOverride("font_color", margin < 0 ? Loss : margin < 0.4 ? Amber : Colors.White);
         card.FuelButton.SetPressedNoSignal(car.FuelSave);
         card.FuelButton.Text = car.FuelSave ? "AHORRANDO" : "AHORRAR";

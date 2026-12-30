@@ -183,7 +183,7 @@ public sealed partial class LocalGameApi
         w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, w.Track.RaceLaps, "", stage,
             race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, w.TyreSets, null, null,
             race ? w.Failures : null, w.Managed.Values.ToHashSet(), w.Crew, w.Tyres ??= new TyreWeekend(w.Seed, w.Track.TyreEnergy), w.FuelEfficiency,
-            w.Managed.Values.Where(t => !w.Humans.Contains(t)).ToHashSet()), w.Track);
+            w.Managed.Values.Where(t => !w.Humans.Contains(t)).ToHashSet(), Eras.Get(w.League.EraId).Race), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));
         w.Engine.SnapshotPublished += s => w.Last = s;
         w.Engine.EventRaised += e => w.Pending.Add(e);
@@ -319,7 +319,9 @@ public sealed partial class LocalGameApi
                 | (c.Status == CarStatus.Finished ? LiveCarFlags.Finished : 0) | (c.OffTrack ? LiveCarFlags.OffTrack : 0) | (c.Limping ? LiveCarFlags.Limping : 0)
                 | (c.BlueFlag ? LiveCarFlags.BlueFlag : 0) | (c.OvertakeActive ? LiveCarFlags.Overtake : 0) | (c.Passing ? LiveCarFlags.Passing : 0)
                 | (c.Defending ? LiveCarFlags.Defending : 0) | (c.Eliminated ? LiveCarFlags.Eliminated : 0) | (c.PitRequested ? LiveCarFlags.PitRequested : 0);
-            f.Cars.Add(new[] { c.Position, c.Lap, c.Progress, c.Lateral, c.Speed, c.GapToLeader, c.GapToCarAhead, (double)flags, (double)c.Mistake, c.Contacts, c.ContactForce });
+            double[] car = { c.Position, c.Lap, c.Progress, c.Lateral, c.Speed, c.GapToLeader, c.GapToCarAhead, (double)flags, (double)c.Mistake, c.Contacts, c.ContactForce };
+            // (At its box: how long it stops and what fuel it takes, for the crew.)
+            f.Cars.Add(c.PitStopSeconds > 0 ? car.Concat(new[] { c.PitStopSeconds, c.RefuelKg, (double)c.NextCompound }).ToArray() : car);
         }
         if (full)
         {

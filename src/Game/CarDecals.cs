@@ -100,8 +100,10 @@ public static class CarDecals
             var centre = new Vector3(0, 2.4f, -4.64f);
             var ahead = new Basis(Vector3.Right, new Vector3(0, cos, sin), new Vector3(0, -sin, cos));
             var behind = new Basis(Vector3.Left, new Vector3(0, -cos, -sin), new Vector3(0, -sin, cos));
-            Add(model, r, flap, ahead, centre, new Vector3(1.6f, 0.3f, 0.4f));
-            Add(model, r, flap, behind, centre, new Vector3(1.6f, 0.3f, 0.4f));
+            // (On the flap itself: when the DRS opens it, they go with it.)
+            var moving = CarView.MovableFlap(model);
+            Add(moving ?? model, r, flap, ahead, centre - (moving?.Position ?? Vector3.Zero), new Vector3(1.6f, 0.3f, 0.4f));
+            Add(moving ?? model, r, flap, behind, centre - (moving?.Position ?? Vector3.Zero), new Vector3(1.6f, 0.3f, 0.4f));
             Add(model, r, plate, RightSide, new Vector3(-1f, 1.95f, -4.2f), new Vector3(1.2f, 0.4f, 0.3f));
             Add(model, r, plate, LeftSide, new Vector3(1f, 1.95f, -4.2f), new Vector3(1.2f, 0.4f, 0.3f));
         }

@@ -25,7 +25,7 @@ public partial class RaceHud
     public bool StrategyPickerOpen => _picker != null;
 
     public void ShowStrategyPicker(IReadOnlyList<(string CarId, Driver Driver, Team Team)> cars, IReadOnlyDictionary<string, IReadOnlyList<StrategyOption>> optionsByCar,
-        IReadOnlyDictionary<string, RaceCarState> states, int totalLaps)
+        IReadOnlyDictionary<string, RaceCarState> states, int totalLaps, RaceRules rules)
     {
         CloseStrategyPicker();
         _picked.Clear();
@@ -54,6 +54,19 @@ public partial class RaceHud
         lapsLabel.VerticalAlignment = VerticalAlignment.Center;
         titleRow.AddChild(lapsLabel);
         inner.AddChild(titleRow);
+        // What is special about this regulation (2026's needs no introduction).
+        if (rules != RaceRules.Default)
+        {
+            var tags = Box(new HBoxContainer(), 8);
+            foreach (string name in new[] { rules.RefuelName, rules.TyreChanges ? null : rules.TyreName, rules.HybridName, rules.OvertakeName }.OfType<string>())
+            {
+                var tag = new PanelContainer();
+                tag.AddThemeStyleboxOverride("panel", Style(CarbonRow, 4, 10, 3));
+                tag.AddChild(Text(name.ToUpperInvariant(), _black, 13, Amber));
+                tags.AddChild(tag);
+            }
+            inner.AddChild(tags);
+        }
         _pickerNote = Text("", _bold, 16, Amber);
         _pickerNote.Visible = false;
         inner.AddChild(_pickerNote);
@@ -78,28 +91,35 @@ public partial class RaceHud
             head.AddChild(Text(Surname(driver).ToUpperInvariant(), _black, 20, Colors.White));
             col.AddChild(head);
             var group = new ButtonGroup();
+            // With refuelling, the kilos on the grid depend on the plan's first stop.
+            Action<StrategyOption>? refuel = null;
             for (int i = 0; i < options.Count; i++)
             {
                 var option = options[i];
                 var button = OptionButton(option, option.Seconds - best, i == 0, group, totalLaps);
                 button.ButtonPressed = i == 0;
-                button.Toggled += on => { if (on) _picked[carId] = option; };
+                button.Toggled += on => { if (on) { _picked[carId] = option; refuel?.Invoke(option); } };
                 col.AddChild(button);
             }
             _picked[carId] = options[0];
 
-            // The fuel load: how much it starts with (no refuelling).
+            // The fuel load: how much it starts with.
             if (states.TryGetValue(carId, out var st) && st.FuelPerLap > 0)
             {
-                col.AddChild(Text("GASOLINA DE SALIDA", _bold, 12, Muted));
+                col.AddChild(Text(rules.Refuelling ? "GASOLINA HASTA LA PRIMERA PARADA" : "GASOLINA DE SALIDA", _bold, 12, Muted));
                 var fuelRow = Box(new HBoxContainer(), 6);
-                var fuelNote = Text(FuelModel.Describe(FuelLoad.Normal), _semi, 13, Muted);
+                string Describe(FuelLoad l) => rules.Refuelling ? FuelModel.DescribeStint(l) : FuelModel.Describe(l);
+                double perLap = st.FuelPerLap * st.FuelEfficiency;
+                double Kg(FuelLoad l, StrategyOption o) => !rules.Refuelling ? FuelModel.LoadFor(l, perLap, totalLaps)
+                    : Math.Min(FuelModel.LoadFor(l, perLap, totalLaps), FuelModel.StintLoad(l, perLap, o.Stops.Count > 0 ? o.Stops[0].Lap : totalLaps));
+                var loads = new List<(FuelLoad Load, Button Button)>();
+                var fuelNote = Text(Describe(FuelLoad.Normal), _semi, 13, Muted);
                 fuelNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
                 fuelNote.CustomMinimumSize = new Vector2(400, 0);
                 var fuelGroup = new ButtonGroup();
                 foreach (var load in new[] { FuelLoad.Short, FuelLoad.Normal, FuelLoad.Safe })
                 {
-                    double kg = FuelModel.LoadFor(load, st.FuelPerLap * st.FuelEfficiency, totalLaps);
+                    double kg = Kg(load, options[0]);
                     var fb = new Button { Text = $"{FuelModel.Name(load).ToUpperInvariant()}\n{kg:0} kg", ToggleMode = true, ButtonGroup = fuelGroup, FocusMode = Control.FocusModeEnum.None,
                         CustomMinimumSize = new Vector2(0, 54), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                     fb.AddThemeFontOverride("font", _black);
@@ -110,10 +130,13 @@ public partial class RaceHud
                     fb.AddThemeStyleboxOverride("hover_pressed", Style(CarbonRow.Lightened(0.08f), 6, 0, 0, F1Red));
                     fb.ButtonPressed = load == FuelLoad.Normal;
                     var l = load;
-                    fb.Toggled += on => { if (on) { _pickedFuel[carId] = l; fuelNote.Text = FuelModel.Describe(l); } };
+                    fb.Toggled += on => { if (on) { _pickedFuel[carId] = l; fuelNote.Text = Describe(l); } };
+                    loads.Add((load, fb));
                     fuelRow.AddChild(fb);
                 }
                 _pickedFuel[carId] = FuelLoad.Normal;
+                if (rules.Refuelling)
+                    refuel = o => { foreach (var (load, button) in loads) button.Text = $"{FuelModel.Name(load).ToUpperInvariant()}\n{Kg(load, o):0} kg"; };
                 col.AddChild(fuelRow);
                 col.AddChild(Text($"Consumo previsto: {st.FuelPerLap * st.FuelEfficiency:0.00} kg por vuelta", _semi, 13, Muted));
                 col.AddChild(fuelNote);

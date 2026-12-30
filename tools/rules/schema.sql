@@ -10,6 +10,10 @@ create table public.reglamentos (
   responde_a text[] not null default '{}' check (responde_a <@ array['dominio','aburrimiento','dinero','seguridad','desgaste']),
   temporadas_min int not null default 2 check (temporadas_min >= 1),
   temporadas_max int not null default 6 check (temporadas_max >= 2 and temporadas_max >= temporadas_min),
+  repostaje boolean not null default false,
+  cambio_neumaticos boolean not null default true,
+  energia text not null default 'bateria' check (energia in ('bateria', 'kers', 'ninguna')),
+  ayuda_adelantar text not null default 'modo' check (ayuda_adelantar in ('modo', 'drs', 'ninguna')),
   peso_coche numeric not null default 0.8 check (peso_coche between 0.3 and 0.97),
   velocidad_punta numeric not null default 1 check (velocidad_punta between 0.2 and 3),
   aceleracion numeric not null default 1 check (aceleracion between 0.2 and 3),
@@ -40,6 +44,10 @@ comment on column public.reglamentos.probabilidad is '1 = normal, 2 = sale el do
 comment on column public.reglamentos.responde_a is 'Causas de reglamento_presion a las que da respuesta: sale tres veces más cuando una de ellas ha provocado el cambio';
 comment on column public.reglamentos.temporadas_min is 'Temporadas que dura como mínimo, aunque la presión esté llena';
 comment on column public.reglamentos.temporadas_max is 'Temporadas que dura como máximo, aunque no haya presión';
+comment on column public.reglamentos.repostaje is 'Se sale con la gasolina de la primera tanda y se reposta en las paradas';
+comment on column public.reglamentos.cambio_neumaticos is 'false: un juego para toda la carrera (solo se cambia por lluvia o daños)';
+comment on column public.reglamentos.energia is 'bateria (la híbrida de hoy), kers (unos segundos de potencia por vuelta) o ninguna';
+comment on column public.reglamentos.ayuda_adelantar is 'A menos de un segundo del de delante: modo (energía extra), drs (alerón trasero) o ninguna';
 comment on column public.reglamentos.peso_coche is 'Parte del resultado que pone el coche: 0.8 = 80 % coche, 20 % piloto';
 comment on column public.reglamentos.velocidad_punta is 'Cuánto la premian los circuitos: 1 = normal, 1.4 = un 40 % más (igual en aceleracion, frenada y curvas)';
 comment on column public.reglamentos.diseno_aero is 'Cuánto rinden los diseños de aerodinámica: 1 = normal, 0.35 = casi congelado (igual en motor y chasis)';

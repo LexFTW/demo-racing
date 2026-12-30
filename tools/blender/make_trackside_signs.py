@@ -4,7 +4,7 @@ Trackside signs, made procedurally in Blender (bpy), with their faces drawn with
 - brake_150 / brake_100 / brake_50: braking-distance boards, low white blocks with big black numbers.
 - led_panel: a marshal LED flag panel on a pole; its face is a separate object named "Screen" that the
   game lights in the flag colour (yellow, red, blue...).
-- board_ot / board_sm: 2026-style low white blocks with big black letters: OT where Overtake Mode can be
+- board_ot / board_sm / board_drs: low white blocks with big black letters: OT (or DRS, by regulation) where it can be
   activated, SM where Straight Mode starts.
 
 Faces point to Blender -Y (glTF +Z): the game turns that towards the oncoming cars.
@@ -131,7 +131,7 @@ export("led_panel")
 # ---------------------------------------------------------------- OT / SM boards (2026 style)
 # Low white blocks standing on the grass with big black letters: OT where Overtake Mode can be activated,
 # SM where Straight Mode (open wings) starts.
-for code in ("OT", "SM"):
+for code in ("OT", "SM", "DRS"):
     reset()
     white = material("BoardWhite", (0.93, 0.93, 0.92), 0.55)
     img = face_image(f"board_{code}", code, 600, 420, (238, 238, 236), (14, 14, 16), size=330)

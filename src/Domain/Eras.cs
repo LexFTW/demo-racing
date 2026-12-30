@@ -46,6 +46,8 @@ public sealed record Era(
     /// <summary>Seasons it lasts at least and at most, whatever the pressure for a change.</summary>
     public int MinSeasons { get; init; } = 2;
     public int MaxSeasons { get; init; } = 6;
+    /// <summary>What it changes in the race itself.</summary>
+    public RaceRules Race { get; init; } = RaceRules.Default;
 
     public double Weight(CarStat s) => Emphasis.TryGetValue(s, out var v) ? v : 1;
     public double Gain(string department) => DepartmentGain.TryGetValue(department, out var v) ? v : 1;
@@ -89,40 +91,45 @@ public static partial class Eras
             0.80, E(), D(1, 1, 1), 1.0, 0, 1.0, 70_000_000, 40_000_000, F(1, 1, 1, 1, 1, 1, 1, 1))
             { Answers = new[] { PressureCause.Money } },
         new Era("v10", "Era V10",
-            "Motores gritones y frágiles: la velocidad punta manda, el piloto pesa más que nunca y no hay tope de gasto. Motores baratos pero que se rompen.",
+            "Vuelven el repostaje y los motores gritones y frágiles: la velocidad punta manda y el piloto pesa más que nunca. Sin DRS ni híbrido, adelantar es cosa tuya.",
             0.65, E((CarStat.TopSpeed, 1.45), (CarStat.Acceleration, 1.1), (CarStat.HighSpeedCorners, 0.9), (CarStat.LowSpeedCorners, 0.85)),
             D(0.9, 1.25, 1), 0.8, -0.05, 1.3, 0, 50_000_000, F(0.8, 1.35, 1, 1.25, 1, 1.35, 1.15, 0.75))
-            { Answers = new[] { PressureCause.Boredom, PressureCause.Dominance } },
+            { Answers = new[] { PressureCause.Money, PressureCause.Dominance }, Race = new() { Refuelling = true, Hybrid = HybridKind.None, Overtake = OvertakeAid.None } },
         new Era("v8", "V8 congelados",
-            "El motor queda congelado: el desarrollo se va a la aerodinámica y las curvas rápidas. Piezas fiables y duraderas.",
+            "El motor queda congelado y llegan el KERS y el DRS: el desarrollo se va a la aerodinámica y las curvas rápidas. Piezas fiables y duraderas.",
             0.75, E((CarStat.HighSpeedCorners, 1.35), (CarStat.LowSpeedCorners, 1.1), (CarStat.TopSpeed, 0.8)),
             D(1.3, 0.35, 1), 1.0, 0.04, 0.8, 0, 45_000_000, F(1.5, 0.4, 1, 1, 1, 0.7, 1, 1.1))
-            { Answers = new[] { PressureCause.Safety, PressureCause.Money } },
+            { Answers = new[] { PressureCause.Boredom, PressureCause.Safety }, Race = new() { Hybrid = HybridKind.Kers, Overtake = OvertakeAid.Drs } },
         new Era("hybrid", "Era híbrida",
             "Unidades de potencia complejísimas: motor y aceleración lo son todo, el coche decide el 88 %. Piezas caras y delicadas.",
             0.88, E((CarStat.Acceleration, 1.4), (CarStat.TopSpeed, 1.2), (CarStat.LowSpeedCorners, 0.9)),
             D(1, 1.4, 0.95), 1.4, -0.06, 1.1, 0, 40_000_000, F(1, 1.6, 0.9, 0.85, 1.2, 1.35, 0.9, 1.2))
-            { Answers = new[] { PressureCause.Age } },
+            { Answers = new[] { PressureCause.Age }, Race = new() { Overtake = OvertakeAid.Drs } },
         new Era("ground-effect", "Efecto suelo",
             "El suelo genera la carga: curvas rápidas y frenada, túnel de viento y chasis al máximo valor. Tope de gasto estricto.",
             0.80, E((CarStat.HighSpeedCorners, 1.4), (CarStat.Braking, 1.15), (CarStat.LowSpeedCorners, 0.9)),
             D(1.2, 0.9, 1.15), 1.1, 0, 1.0, 50_000_000, 45_000_000, F(1.3, 0.9, 1.3, 1.1, 1, 1, 1, 1.15))
-            { Answers = new[] { PressureCause.Boredom, PressureCause.Money } },
+            { Answers = new[] { PressureCause.Boredom, PressureCause.Money }, Race = new() { Overtake = OvertakeAid.Drs } },
         new Era("sustainable", "Combustible sostenible",
             "Recuperación de energía en frenada y aceleración, reglas económicas muy duras y más peso del piloto. El simulador vale oro.",
             0.72, E((CarStat.Braking, 1.25), (CarStat.Acceleration, 1.2), (CarStat.TopSpeed, 0.85)),
             D(1, 1.1, 1.05), 0.9, 0.03, 0.9, 40_000_000, 35_000_000, F(1, 1.1, 1, 1.35, 1.2, 0.85, 0.85, 1.2))
             { Answers = new[] { PressureCause.Money, PressureCause.Safety } },
         new Era("turbo-80", "Turbos de los 80",
-            "Vuelven los turbos salvajes: aceleración brutal, frenadas imposibles y motores que revientan. Sin tope de gasto y con mucho piloto.",
+            "Vuelven los turbos salvajes y el repostaje: aceleración brutal, frenadas imposibles y motores que revientan. Sin tope de gasto y con mucho piloto.",
             0.68, E((CarStat.Acceleration, 1.45), (CarStat.TopSpeed, 1.25), (CarStat.Braking, 1.1), (CarStat.HighSpeedCorners, 0.75)),
             D(0.85, 1.45, 1), 0.9, -0.08, 1.4, 0, 50_000_000, F(0.75, 1.6, 1, 1.2, 1.1, 1.4, 1.1, 0.7))
-            { Answers = new[] { PressureCause.Boredom, PressureCause.Dominance }, Chance = 0.8 },
+            { Answers = new[] { PressureCause.Age, PressureCause.Dominance }, Chance = 0.8, Race = new() { Refuelling = true, Hybrid = HybridKind.None, Overtake = OvertakeAid.None } },
         new Era("active-suspension", "Suspensión activa",
             "El chasis piensa solo: la suspensión copia el asfalto, las curvas lentas y la frenada mandan y el taller de chasis vale oro. Muy caro.",
             0.86, E((CarStat.LowSpeedCorners, 1.4), (CarStat.Braking, 1.25), (CarStat.HighSpeedCorners, 1.1), (CarStat.TopSpeed, 0.8)),
             D(1, 0.8, 1.45), 1.3, -0.02, 1.0, 0, 45_000_000, F(1.05, 0.8, 1.6, 0.85, 1.2, 1, 1, 1.3))
-            { Answers = new[] { PressureCause.Age, PressureCause.Safety }, Chance = 0.8 },
+            { Answers = new[] { PressureCause.Age, PressureCause.Safety }, Chance = 0.8, Race = new() { Hybrid = HybridKind.None, Overtake = OvertakeAid.None } },
+        new Era("one-set", "Un juego por carrera",
+            "Como en 2005: las gomas de la salida tienen que llegar a meta y en boxes solo se reposta. Gana quien cuida el coche; los frenos y la suspensión mandan.",
+            0.70, E((CarStat.Braking, 1.3), (CarStat.LowSpeedCorners, 1.15), (CarStat.TopSpeed, 1.1), (CarStat.Acceleration, 0.85)),
+            D(1, 1.1, 1.2), 0.85, 0, 1.1, 60_000_000, 40_000_000, F(1, 1.1, 1.25, 1.2, 1, 1, 1, 1.35))
+            { Answers = new[] { PressureCause.Money, PressureCause.Safety }, Chance = 0.8, Race = new() { Refuelling = true, TyreChanges = false, Hybrid = HybridKind.None, Overtake = OvertakeAid.None } },
     };
 
     // ---------- Facilities ----------

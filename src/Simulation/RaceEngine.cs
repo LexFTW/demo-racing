@@ -76,9 +76,9 @@ public sealed partial class RaceEngine : IRaceSession
 	{
 		_config = config;
 		Track = track;
-		_radios.Add(new TeamRadio(config.PlayerTeamId, config.Seed, config.TotalLaps));
+		_radios.Add(new TeamRadio(config.PlayerTeamId, config.Seed, config.TotalLaps) { Rules = config.Race });
 		foreach (var team in config.HumanTeamIds ?? Array.Empty<string>())
-			if (team != config.PlayerTeamId) _radios.Add(new TeamRadio(team, config.Seed ^ (uint)StableHash(team), config.TotalLaps));
+			if (team != config.PlayerTeamId) _radios.Add(new TeamRadio(team, config.Seed ^ (uint)StableHash(team), config.TotalLaps) { Rules = config.Race });
 		// Lights-out delay: 0.6-3 s after the fifth light, deterministic per race (doesn't touch the RNG stream).
 		_lightsHoldTicks = 18 + (int)((config.Seed * 2654435761u >> 8) % 72);
 		_rng = new SeededRandom(config.Seed);
@@ -142,7 +142,9 @@ public sealed partial class RaceEngine : IRaceSession
 			Street = track.Id == "monaco-circuit",
 			TrackWetness = _weather.Wetness,
 			TrackTemp = _trackTemp,
-			TyreWearOf = c => _tyres.WearFactor(c, _trackTemp),
+			TyreWearOf = c => _tyres.WearFactor(c, _trackTemp) * RulesWear,
+			Rules = Rules,
+			FuelToTake = FuelToTake,
 			Drove = (car, share) => { if (!car.InGarage) _tyres.Drive(car.TeamId, car.TyreCompound, share, practice); },
 		};
 		if (IsTimed)
@@ -164,6 +166,13 @@ public sealed partial class RaceEngine : IRaceSession
 		foreach (var car in _cars) _previousPositions[car.CarId] = car.Position;
 		_safetyCar = new SafetyCarController(_rng.Fork(), track.PitLane, track.CornerFactor);
 	}
+
+	/// <summary>What the regulation allows (refuelling, tyre changes, KERS, DRS).</summary>
+	public RaceRules Rules => _config.Race;
+
+	/// <summary>One set for the whole race comes in harder rubber: it wears less than half as fast.</summary>
+	private const double OneSetWear = 0.45;
+	private double RulesWear => Rules.TyreChanges || IsTimed ? 1 : OneSetWear;
 
 	/// <summary>
 	/// Race fuel: each car starts with its team's load (the AI teams choose theirs: most run normal, the bold
@@ -191,8 +200,64 @@ public sealed partial class RaceEngine : IRaceSession
 
 	private void FillTank(RaceCarState car)
 	{
+		if (Rules.Refuelling)
+		{
+			// Fuel to the first stop.
+			int to = NextFuelStop(car, 0, 1);
+			car.FuelToLap = to;
+			car.Fuel = car.StartFuel = Math.Min(FuelModel.LoadFor(car.FuelLoad, car.FuelPerLap * car.FuelEfficiency, _config.TotalLaps),
+				FuelModel.StintLoad(car.FuelLoad, car.FuelPerLap * car.FuelEfficiency, to > 0 ? to : _config.TotalLaps));
+			return;
+		}
 		car.Fuel = car.StartFuel = FuelModel.LoadFor(car.FuelLoad, car.FuelPerLap * car.FuelEfficiency, _config.TotalLaps);
 	}
+
+	/// <summary>
+	/// With refuelling, the lap at whose end the car will stop next once it has made <paramref name="stops"/> stops
+	/// (0 = none: to the flag). A manager's plan says it; a computer-run car goes as far as its tyres.
+	/// </summary>
+	private int NextFuelStop(RaceCarState car, int stops, int fromLap)
+	{
+		int total = _config.TotalLaps;
+		if (_playerControllers.ContainsKey(car.CarId))
+		{
+			var plan = Strategy(car.CarId);
+			var next = plan != null && plan.Count > stops ? plan[stops] : null;
+			return next == null || next.Lap >= total ? 0 : Math.Max(fromLap, next.Lap);
+		}
+		var tyre = stops == 0 && fromLap <= 1 ? car.TyreCompound : car.NextCompound;
+		int left = total - fromLap + 1;
+		double roll = Hash01(car.CarId + _config.Seed + stops);
+		double life;
+		if (!Rules.TyreChanges) life = total * (0.36 + 0.24 * roll);          // one or two refuellings
+		else if (TyreWeekend.Index(tyre) is var i and >= 0) life = _tyres.Estimate(car.TeamId, tyre, total, _trackTemp).Laps / Teams.TraitsOf(car.CarId).TyreWear * (0.9 + 0.12 * roll);
+		else life = total * 0.5;
+		if (left <= life * 1.08 + 1) return 0;
+		return Math.Clamp(fromLap + (int)Math.Round(life) - 1, fromLap, total - 2);
+	}
+
+	/// <summary>The kilos for the stint after the stop a car is making.</summary>
+	private double FuelToTake(RaceCarState car)
+	{
+		// The box can be past the line: the lap it is on may already be the first of the next stint.
+		int fromLap = car.Progress > 0.5 ? car.Lap + 1 : car.Lap;
+		double thisLap = car.Progress > 0.5 ? 1 - car.Progress : -car.Progress;
+		int to = NextFuelStop(car, car.PitStopCount + 1, fromLap);
+		double perLap = car.FuelPerLap * car.FuelEfficiency;
+		double laps = (to > 0 ? to : _config.TotalLaps) - fromLap + 1 + thisLap;
+		double want = to > 0 ? FuelModel.StintLoad(car.FuelLoad, perLap, laps) : perLap * (laps + 0.6) + FuelModel.Reserve;
+		car.FuelToLap = to;
+		return Math.Max(0, want - car.Fuel);
+	}
+
+	/// <summary>With refuelling, the fuel on board is judged against the manager's plan as it stands now.</summary>
+	private void FollowPlan(RaceCarState car)
+	{
+		if (!Rules.Refuelling || car.PitLane || !_playerControllers.ContainsKey(car.CarId)) return;
+		car.FuelToLap = NextFuelStop(car, car.PitStopCount, Math.Max(1, car.Lap));
+	}
+
+	private static double Hash01(string s) => ((uint)StableHash(s) * 2654435761u >> 8) % 1000 / 1000.0;
 
 	/// <summary>The player's fuel load, before the start.</summary>
 	public bool SetFuelLoad(string carId, FuelLoad load)
@@ -336,11 +401,13 @@ public sealed partial class RaceEngine : IRaceSession
 	}
 
 	/// <summary>Starting tyres: a deterministic spread (about 40% soft, 45% medium, 15% hard) so strategies differ.</summary>
-	private static TyreCompound StartingCompound(RaceCarState car)
+	private TyreCompound StartingCompound(RaceCarState car)
 	{
 		int h = 0;
 		foreach (char ch in car.DriverId) h = h * 31 + ch;
 		int bucket = Math.Abs(h) % 20;
+		// One set for the race: nobody trusts the soft one.
+		if (!Rules.TyreChanges && !IsTimed) return bucket < 13 ? TyreCompound.Medium : TyreCompound.Hard;
 		return bucket < 8 ? TyreCompound.Soft : bucket < 17 ? TyreCompound.Medium : TyreCompound.Hard;
 	}
 
@@ -395,7 +462,7 @@ public sealed partial class RaceEngine : IRaceSession
 		if (_cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return StrategyPlanner.Options(_config.TotalLaps, _weather.Wetness);
 		_tyreInfoAt = double.NegativeInfinity;
 		RefreshTyreInfo();
-		return StrategyPlanner.ForCar(car, _config.TotalLaps, _weather.Wetness);
+		return StrategyPlanner.ForCar(car, _config.TotalLaps, _weather.Wetness, rules: Rules);
 	}
 
 	/// <summary>Before the start lights: put a player car on a different starting tyre.</summary>
@@ -453,7 +520,8 @@ public sealed partial class RaceEngine : IRaceSession
 			{
 				var c = TyreWeekend.Dry[i];
 				(life[i], spread[i]) = _tyres.Estimate(car.TeamId, c, _config.TotalLaps, _trackTemp);
-				life[i] /= Teams.TraitsOf(car.CarId).TyreWear;
+				life[i] /= Teams.TraitsOf(car.CarId).TyreWear * RulesWear;
+				spread[i] /= RulesWear;
 				data[i] = _tyres.Data(car.TeamId, c);
 			}
 			IReadOnlyList<TyreSet>? sets = timedSets != null && timedSets.TryGetValue(car.CarId, out var ts) ? ts : _session == null ? Pool(car.CarId) : null;
@@ -489,9 +557,11 @@ public sealed partial class RaceEngine : IRaceSession
 	/// </summary>
 	private void FitFromPool(RaceCarState car, TyreCompound compound)
 	{
+		// One set for the race: refuelled and away on the same tyres (unless they are destroyed, or it rains).
+		if (!Rules.TyreChanges && TyreAllocation.Bit(compound) != 0 && TyreAllocation.Bit(car.TyreCompound) != 0 && car.TyreWear < 0.93) return;
 		var pool = Pool(car.CarId);
 		if (pool == null) { TyreModel.Fit(car, compound, TyreModel.ColdOffset); MarkDry(car); return; }
-		bool dryRule = !_weather.EverWet && TyreAllocation.Bit(compound) != 0;
+		bool dryRule = Rules.TwoCompounds && !_weather.EverWet && TyreAllocation.Bit(compound) != 0;
 		if (dryRule && !Driven(car.CarId) && TyreAllocation.DryCount(car.DryCompoundsUsed) < 2
 			&& (car.DryCompoundsUsed & TyreAllocation.Bit(compound)) != 0)
 		{
@@ -547,7 +617,7 @@ public sealed partial class RaceEngine : IRaceSession
 	private void ApplyPenalties()
 	{
 		if (IsTimed) return;
-		if (!_weather.EverWet)
+		if (!_weather.EverWet && Rules.TwoCompounds)
 			foreach (var car in _cars.Where(c => c.Status == CarStatus.Finished && !c.Retired && TyreAllocation.DryCount(c.DryCompoundsUsed) < 2))
 			{
 				car.PenaltySeconds += TyreAllocation.TwoCompoundPenalty;
@@ -573,7 +643,10 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Player's pit wall: the strategy for one car (planned stops in order; empty = no more stops).</summary>
 	public void SetStrategy(string carId, IReadOnlyList<PlannedStop> stops)
 	{
-		if (_playerControllers.TryGetValue(carId, out var p)) p.Plan = stops.OrderBy(s => s.Lap).ToList();
+		if (!_playerControllers.TryGetValue(carId, out var p)) return;
+		p.Plan = stops.OrderBy(s => s.Lap).ToList();
+		// Still on the grid: the fuel for its first stint.
+		if (Rules.Refuelling && !IsTimed && _status.Status == RaceStatus.Formation && _lightsTick < 0 && _cars.FirstOrDefault(c => c.CarId == carId) is { FuelPerLap: > 0 } car) FillTank(car);
 	}
 
 	/// <summary>
@@ -587,6 +660,13 @@ public sealed partial class RaceEngine : IRaceSession
 		var car = _cars.FirstOrDefault(c => c.CarId == carId);
 		var start = car?.TyreCompound ?? TyreCompound.Medium;
 		int laps = _config.TotalLaps;
+		if (!Rules.TyreChanges)
+		{
+			// One set for the race: only fuel, halfway (nothing to stop for without refuelling).
+			int half = Math.Max(laps / 2, car is { PitStopCount: 0 } && IsRunning ? car.Lap + 2 : 0);
+			p.Plan = Rules.Refuelling && half < laps - 1 ? new List<PlannedStop> { new(half, start) } : new List<PlannedStop>();
+			return p.Plan;
+		}
 		double share = start switch { TyreCompound.Soft => 0.38, TyreCompound.Hard => 0.6, _ => 0.5 };
 		var next = start == TyreCompound.Hard ? TyreCompound.Medium : TyreCompound.Hard;
 		int lap = (int)Math.Round(laps * share);
@@ -858,7 +938,9 @@ public sealed partial class RaceEngine : IRaceSession
 				WetnessSoon = _weather.WetnessIn(1.5 * RaceOrderCalculator.BaseLapSeconds),
 				WetRace = _weather.EverWet,
 				Crew = _config.CrewOf(car.CarId),
+				Rules = Rules,
 			};
+			FollowPlan(car);
 			var decision = _controllers[car.CarId].Decide(context);
 			car.Mode = decision.Mode;
 			car.Energy = decision.Energy;
@@ -925,6 +1007,9 @@ public sealed partial class RaceEngine : IRaceSession
 		}
 	}
 
+	/// <summary>Seconds the fuel of a car's last stop kept it beyond a normal tyre change.</summary>
+	private double Refuel(RaceCarState car) => Math.Max(0, FuelModel.RefuelSeconds(_carSimulator.LastRefuel.GetValueOrDefault(car.CarId)) - 2);
+
 	private void DetectPitStops()
 	{
 		foreach (var car in _cars)
@@ -932,8 +1017,11 @@ public sealed partial class RaceEngine : IRaceSession
 			if (car.PitStopCount == _previousStops[car.CarId]) continue;
 			_previousStops[car.CarId] = car.PitStopCount;
 			if (_playerControllers.TryGetValue(car.CarId, out var p)) p.PitDone();
-			string time = _carSimulator.LastStationary.TryGetValue(car.CarId, out var s) ? $" ({s:0.0} s{(s > 6 ? ", ¡problemas en la parada!" : s > 4 ? ", parada lenta" : "")})" : "";
-			Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes: neumático {CompoundName(car.TyreCompound)}{time}", car.CarId);
+			string time = _carSimulator.LastStationary.TryGetValue(car.CarId, out var s) ? $" ({s:0.0} s{(s > 6 + Refuel(car) ? ", ¡problemas en la parada!" : s > 4 + Refuel(car) ? ", parada lenta" : "")})" : "";
+			bool same = !Rules.TyreChanges && car.TyreAge > 1;
+			double kg = _carSimulator.LastRefuel.GetValueOrDefault(car.CarId);
+			string did = (same ? "" : $"neumático {CompoundName(car.TyreCompound)}") + (kg >= 1 ? $"{(same ? "" : " y ")}{kg:0} kg de gasolina" : "");
+			Emit(RaceEventType.PitStop, $"{ShortName(car)} para en boxes{(did.Length > 0 ? ": " + did : "")}{time}", car.CarId);
 		}
 	}
 
@@ -1048,6 +1136,7 @@ public sealed partial class RaceEngine : IRaceSession
 		{
 			Weather = _weather.Info(Track.TimeOfDay),
 			StartLights = StartLights,
+			Rules = Rules,
 		};
 		SnapshotPublished?.Invoke(LastSnapshot);
 	}

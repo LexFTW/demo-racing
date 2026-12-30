@@ -45,7 +45,7 @@ public sealed class LiveFrame
     public SafetyCarState? SafetyCar { get; set; }
     /// <summary>Car ids, in the order of <see cref="Cars"/>.</summary>
     public List<string> CarIds { get; set; } = new();
-    /// <summary>Per car: position, lap, lap fraction, lateral, speed, gap to the leader, gap to the car ahead, flags (<see cref="LiveCarFlags"/>), mistake.</summary>
+    /// <summary>Per car: position, lap, lap fraction, lateral, speed, gap to the leader, gap to the car ahead, flags (<see cref="LiveCarFlags"/>), mistake, contacts, their force; and at its box, the stop's seconds, the fuel it takes (kg) and the tyres it gets.</summary>
     public List<double[]> Cars { get; set; } = new();
     /// <summary>Full frames: every car's whole state.</summary>
     public List<RaceCarState>? States { get; set; }

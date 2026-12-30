@@ -148,6 +148,11 @@ public sealed class CarSimulator
 
 	private readonly TrafficModel _traffic;
 
+	/// <summary>What the regulation allows.</summary>
+	public RaceRules Rules { get; init; } = RaceRules.Default;
+	/// <summary>With refuelling: the kilos a car takes at the stop it is starting.</summary>
+	public Func<RaceCarState, double>? FuelToTake { get; set; }
+
 	/// <summary>Race stops: fits a set of this compound from the car's weekend sets.</summary>
 	public Action<RaceCarState, TyreCompound>? FitTyres { get; set; }
 
@@ -163,6 +168,8 @@ public sealed class CarSimulator
 	private double _clock;
 	/// <summary>Car → seconds stationary at its last race stop (the pit wall reads it out).</summary>
 	public Dictionary<string, double> LastStationary { get; } = new();
+	/// <summary>Car → kilos of fuel it took at its last stop.</summary>
+	public Dictionary<string, double> LastRefuel { get; } = new();
 
 	public CarSimulator(IReadOnlyList<RaceCarState> cars, SeededRandom rng, double[] cornerFactor, double[] speedKmh, PitLaneDefinition? pitZone, IReadOnlyList<EscapeZoneDefinition> escapeZones, TrafficModel traffic, IReadOnlyList<DrsZone>? drsZones = null, Func<string, CarCrew>? crew = null, TrackDefinition? track = null)
 	{
@@ -462,9 +469,10 @@ public sealed class CarSimulator
 		// Overtake Mode detection uses whichever car is physically within reach ahead, lapped cars
 		// included: a leader closing on a backmarker within a second gets it too.
 		double detectGap = car.PitLane ? double.PositiveInfinity : Math.Min(gap, _roadGap.GetValueOrDefault(car.CarId, double.PositiveInfinity));
-		UpdateOvertake(car, detectGap, conditions.DrsEnabled && !caution);
+		bool aid = Rules.Overtake != OvertakeAid.None && (Rules.Overtake != OvertakeAid.Drs || TrackWetness < EnergyModel.DrsMaxWetness);
+		UpdateOvertake(car, detectGap, aid && conditions.DrsEnabled && !caution);
 		// Power unit: battery deployment / harvesting, plus the Overtake Mode boost (its own allowance, not the battery).
-		if (!car.PitLane) f *= EnergyModel.Update(car, dt, ratio, caution, _straightSeconds, _cornerSeconds);
+		if (!car.PitLane) f *= EnergyModel.Update(car, dt, ratio, caution, _straightSeconds, _cornerSeconds, Rules);
 		// Blue flag: the lapped car lifts a little and moves off the line (TrafficModel) to let the leader by.
 		if (car.BlueFlag) f *= 1 - (_blueGap.GetValueOrDefault(car.CarId, 9) < 0.7 ? BlueFlagLift : BlueFlagLift * 0.3);
 		// Team orders: lifts to let the teammate with priority by.
@@ -638,6 +646,9 @@ public sealed class CarSimulator
 						state.DwellRemaining = _crew(car.CarId).StationarySeconds(PitRoll(car, 1), PitRoll(car, 2), PitRoll(car, 3), pressure, queue);
 						// A new nose for a damaged car.
 						if (car.Damage > IncidentModel.RepairThreshold) { state.DwellRemaining += IncidentModel.RepairSeconds; car.Damage = 0; }
+						// The fuel goes in while the tyres are changed: whichever takes longer.
+						car.RefuelKg = Rules.Refuelling ? FuelToTake?.Invoke(car) ?? 0 : 0;
+						state.DwellRemaining = Math.Max(state.DwellRemaining, FuelModel.RefuelSeconds(car.RefuelKg));
 						_boxBusyUntil[car.TeamId] = _clock + state.DwellRemaining;
 						LastStationary[car.CarId] = state.DwellRemaining;
 						car.PitStopSeconds = state.DwellRemaining;
@@ -670,6 +681,9 @@ public sealed class CarSimulator
 						else TyreModel.Fit(car, car.NextCompound, TyreModel.ColdOffset);
 					}
 					state.FromGarage = false;
+					car.Fuel += car.RefuelKg;
+					LastRefuel[car.CarId] = car.RefuelKg;
+					car.RefuelKg = 0;
 					car.PitRequested = false;
 				}
 				return (0, 0);

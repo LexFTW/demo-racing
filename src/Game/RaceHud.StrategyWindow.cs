@@ -224,14 +224,14 @@ public partial class RaceHud
         if (!race) return;
         var full = StrategyProvider?.Invoke(car.CarId) ?? Array.Empty<PlannedStop>();
         var current = full.Skip(car.PitStopCount).ToList();
-        var plans = running && !wet ? StrategyPlanner.FromHere(car, total) : new List<StrategyOption>();
+        var plans = running && !wet ? StrategyPlanner.FromHere(car, total, rules: Rules) : new List<StrategyOption>();
         var firstStop = plans.FirstOrDefault(p => p.Stops.Count > 0);
         col.Stints.Window = firstStop == null ? null : (firstStop.WindowFrom, firstStop.WindowTo);
         col.Stints.Set(total, Math.Clamp(car.Lap, 1, total), StartCompound(car), full, car.PitStopCount, car.TyreCompound);
         col.Window.Text = firstStop == null ? "-" : firstStop.WindowFrom == firstStop.WindowTo ? $"V.{firstStop.WindowFrom}" : $"V.{firstStop.WindowFrom}–{firstStop.WindowTo}";
         col.Window.AddThemeColorOverride("font_color", Amber);
         col.Mine.Text = current.Count == 0 ? "Tu plan: sin más paradas."
-            : "Tu plan: " + string.Join("  ·  ", current.Select(x => $"V.{x.Lap} → {TyreName(x.Compound).ToLowerInvariant()}"));
+            : "Tu plan: " + string.Join("  ·  ", current.Select(x => Rules.TyreChanges ? $"V.{x.Lap} → {TyreName(x.Compound).ToLowerInvariant()}" : $"V.{x.Lap}, repostar"));
 
         string key = string.Join("|", plans.Select(p => $"{p.Sequence}{string.Join(",", p.Stops.Select(x => x.Lap))}{p.Seconds - plans[0].Seconds:0}"))
             + "#" + string.Join(",", current.Select(x => $"{x.Lap}{x.Compound}"));
@@ -345,6 +345,7 @@ public partial class RaceHud
         Color tagColor = Gain;
         if (rival.PitLane) { tag = "EN BOXES"; tagColor = Cyan; }
         else if (rival.TeamId == car.TeamId) tag = null;
+        else if (!Rules.TyreChanges) tag = null;
         else if (ahead && car.TyreWear > 0.3 && rival.TyreWear >= car.TyreWear - 0.05 && gap < StrategyPlanner.UndercutGain(rival.TyreWear, rival.TyreCompound)) tag = "UNDERCUT";
         else if (!ahead && rival.TyreWear > 0.3 && car.TyreWear >= rival.TyreWear - 0.05 && gap < StrategyPlanner.UndercutGain(car.TyreWear, car.TyreCompound)) { tag = "RIESGO"; tagColor = Amber; }
         var tagBox = new PanelContainer { CustomMinimumSize = new Vector2(96, 0) };

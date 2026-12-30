@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DemoRacing.Domain;
 using DemoRacing.Simulation;
 using Godot;
 
@@ -279,7 +280,8 @@ public partial class RaceHud
 
         // Race: driving modes and the battery.
         Show(q.Modes, !timed);
-        Show(q.BatteryRow, !timed);
+        Show(q.BatteryRow, !timed && Rules.Hybrid != HybridKind.None);
+        if (q.BatteryRow.GetChild(0) is Label powered) powered.Text = Rules.Hybrid == HybridKind.Kers ? "KERS" : "BATERÍA";
         if (!timed)
         {
             double pct = car.Battery * 100;
@@ -287,7 +289,7 @@ public partial class RaceHud
             var energy = EnergyProvider?.Invoke(car.CarId) ?? car.Energy;
             q.Battery.AddThemeStyleboxOverride("fill", Style(energy == EnergyMode.Boost ? new Color("#ff8a00") : energy == EnergyMode.Harvest ? new Color("#2ecc71") : Cyan, 4, 0, 0));
             q.BatteryText.Text = $"{pct:0}%";
-            q.BatteryText.AddThemeColorOverride("font_color", pct < 15 ? Loss : Colors.White);
+            q.BatteryText.AddThemeColorOverride("font_color", pct < 15 && Rules.Hybrid == HybridKind.Battery ? Loss : Colors.White);
         }
         if (q.FuelText != null && q.FuelSave != null)
         {
@@ -296,7 +298,7 @@ public partial class RaceHud
             if (fuel && _last != null)
             {
                 double margin = FuelModel.MarginLaps(car, Math.Max(0, _last.TotalLaps - car.Lap + 1));
-                q.FuelText.Text = $"{car.Fuel:0.0} kg · {(margin >= 0 ? "+" : "−")}{Math.Abs(margin):0.0} v";
+                q.FuelText.Text = FuelLine(car, margin);
                 q.FuelText.AddThemeColorOverride("font_color", margin < 0 ? Loss : margin < 0.4 ? Amber : Colors.White);
                 q.FuelSave.Text = car.FuelSave ? "AHORRANDO" : "AHORRAR";
                 Paint(q.FuelSave, car.FuelSave ? new Color("#2e7d4f") : Segment, Colors.White);

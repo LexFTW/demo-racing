@@ -6,7 +6,7 @@ The F1 car and its upgrade kits, modelled from scratch (bpy): lofted bodywork, a
 
 It keeps what the game relies on (src/Game/CarView.cs, CarKits.cs, CarDecals.cs, CarLivery.cs):
   - the frame and the size: 12.15 units from the front wing to the rear one, wheels where they were;
-  - node names: "Front Wing Base", "Rear Wing", "Onboard Camera", "<FL|FR|RL|RR>_Tire" (its origin is the hub);
+  - node names: "Front Wing Base", "Rear Wing" (its "DRS Flap" apart), "Onboard Camera", "<FL|FR|RL|RR>_Tire" (its origin is the hub);
   - material names: BaseColor (painted in the livery), Dark_Black (carbon), Bloody_Red (the tyre's stripe).
 
 Run:  python3 tools/blender/make_car_hd.py [out_dir]     (bpy module)
@@ -443,6 +443,15 @@ def front_wing(tier):
 
 
 FLAP = 38      # degrees: CarDecals.FlapAngle
+HINGE = (4.40 + 0.6 * math.cos(math.radians(FLAP)), 2.22 + 0.6 * math.sin(math.radians(FLAP)))    # its trailing edge
+
+
+def rear_flap(tier, wing):
+    """The flap on its own, turning about its trailing edge: the DRS opens it (CarView)."""
+    b = Part("DRS Flap")
+    spoon = (0.0, 0.05, 0.13)[tier - 1]
+    b.element(-0.99, 0.99, lambda x: 4.40 - HINGE[0], lambda x: 2.22 + 0.5 * spoon * (abs(x) / 0.99) ** 2 - HINGE[1], lambda x: 0.60, lambda x: math.radians(FLAP), PAINT if tier == 3 else CARBON, 0.09, 14)
+    return b.finish(wing, (0, *HINGE))
 
 
 def rear_wing(tier):
@@ -451,7 +460,6 @@ def rear_wing(tier):
     e = lambda x: (abs(x) / half) ** 2
     spoon = (0.0, 0.05, 0.13)[tier - 1]
     b.element(-half, half, lambda x: 3.55 - 0.05 * e(x), lambda x: 2.06 + spoon * e(x), lambda x: 0.86 - 0.12 * spoon * 7 * e(x), lambda x: math.radians(9), CARBON, 0.10, 14)
-    b.element(-half, half, lambda x: 4.40, lambda x: 2.22 + 0.5 * spoon * e(x), lambda x: 0.60, lambda x: math.radians(FLAP), PAINT if tier == 3 else CARBON, 0.09, 14)
     for k in range(tier - 1): b.element(-0.72, 0.72, lambda x, k=k: 4.3 + 0.24 * k, lambda x, k=k: 1.38 + 0.09 * k + 0.05 * e(x), lambda x: 0.32, lambda x, k=k: math.radians(12 + 12 * k), CARBON, 0.09, 8)
     if tier == 1: b.element(-0.72, 0.72, lambda x: 4.32, lambda x: 1.30, lambda x: 0.3, lambda x: math.radians(10), CARBON, 0.08, 6)
     def ends(s):
@@ -567,7 +575,8 @@ for o in shell:
     k = len(vs); vs += [o.matrix_world @ v.co for v in o.data.vertices]; ps += [[k + i for i in p.vertices] for p in o.data.polygons]
 BVH = BVHTree.FromPolygons(vs, ps)
 for n, x, y, h, s in (("FL", 2.0, HUB_F, 0.44, 1), ("FR", -2.0, HUB_F, 0.44, -1), ("RL", 1.98, HUB_R, 0.50, 1), ("RR", -1.98, HUB_R, 0.50, -1)): wheel(car, n, x, y, h, s)
-for part in (front_wing(1), rear_wing(1)): part.finish(car)
+front_wing(1).finish(car)
+rear_flap(1, rear_wing(1).finish(car))
 pod = Part("Onboard Camera")
 pod.box((0, -0.03, 2.54), (0.09, 0.2, 0.16), CARBON, bevel=0.02); pod.element(-0.3, 0.3, lambda x: -0.14, lambda x: 2.62, lambda x: 0.24, lambda x: 0, CARBON, 0.2, 6, 5)
 pod.finish(car)
@@ -575,4 +584,5 @@ export([car, *car.children_recursive], os.path.join(OUT, "f1_hd.glb"))
 for t in (2, 3):
     for make in (front_wing, rear_wing, engine, gearbox, suspension, brakes):
         o = make(t).finish()
-        export([o], os.path.join(OUT, "kits_hd", o.name + ".glb"))
+        if make is rear_wing: rear_flap(t, o)
+        export([o, *o.children], os.path.join(OUT, "kits_hd", o.name + ".glb"))

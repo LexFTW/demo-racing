@@ -45,6 +45,10 @@ public sealed partial class LocalGameApi
         var tally = vote.Candidates.ToDictionary(c => c, c => vote.Votes.Values.Count(v => v == c));
         vote.Winner = vote.Candidates.OrderByDescending(c => tally[c]).ThenBy(c => Roll(league.Id + "tie" + c)).First();
         league.NextEraId = vote.Winner;
+        var era = Eras.Get(vote.Winner);
+        foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && !IsAiTeam(t)))
+            Notify(team, "hq", "FIA", $"Reglamento de la temporada {league.SeasonNumber + 1}: {era.Name}",
+                $"{era.Description} En carrera: {era.Race.Summary}. Ya puedes preparar el coche nuevo en la fábrica.", "rules");
         Publish(league.Id, "EraVoteClosed", new { eraId = vote.Winner, from = league.SeasonNumber + 1 });
     }
 

@@ -259,7 +259,9 @@ public partial class LeagueScreen
         v.AddChild(card);
     }
 
-    private static HBoxContainer Tiles(VBoxContainer v, params (string Label, string Value, Color Tone)[] tiles)
+    private static HBoxContainer Tiles(VBoxContainer v, params (string Label, string Value, Color Tone)[] tiles) => Tiles(v, 36, tiles);
+
+    private static HBoxContainer Tiles(VBoxContainer v, int size, params (string Label, string Value, Color Tone)[] tiles)
     {
         var row = Ui.HBox(12, v);
         foreach (var (label, value, tone) in tiles)
@@ -267,7 +269,7 @@ public partial class LeagueScreen
             var c = Ui.Card(Ui.Panel, Ui.Border, 22, 14);
             c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             var cv = Ui.VBox(4, c);
-            cv.AddChild(Ui.Label(value, 36, tone, Ui.Black));
+            cv.AddChild(Ui.Label(value, size, tone, Ui.Black));
             cv.AddChild(Ui.Label(label, 17, Ui.TextMuted, Ui.Bold));
             row.AddChild(c);
         }

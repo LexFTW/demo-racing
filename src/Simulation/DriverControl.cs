@@ -19,6 +19,8 @@ public sealed record DriverContext(
 {
 	/// <summary>Water on the track now, and expected in about a lap and a half (forecast).</summary>
 	public double Wetness { get; init; }
+	/// <summary>What the regulation allows: refuelling, tyre changes, KERS, DRS.</summary>
+	public RaceRules Rules { get; init; } = RaceRules.Default;
 	/// <summary>The car's race engineer and pit crew.</summary>
 	public CarCrew Crew { get; init; } = CarCrew.Average;
 	public double WetnessSoon { get; init; }
@@ -68,6 +70,10 @@ public sealed class AiDriverController : IDriverController
 	{
 		double battery = c.Car.Battery;
 		double aggression = c.Abilities.Aggression / 100.0;
+		if (c.Rules.Hybrid == HybridKind.None) return EnergyMode.Balanced;
+		// The KERS fills up every lap: all of it to attack or defend, spread over the lap otherwise.
+		if (c.Rules.Hybrid == HybridKind.Kers)
+			return !c.Caution && (c.GapAhead < 0.6 + 0.3 * aggression || c.GapBehind < 0.6) ? EnergyMode.Boost : EnergyMode.Balanced;
 		if (c.Caution) return EnergyMode.Harvest;
 		if (battery < 0.2) return EnergyMode.Harvest;
 		if (c.LapsRemaining <= 2 && battery > 0.1) return EnergyMode.Boost;
@@ -125,8 +131,9 @@ public sealed class AiDriverController : IDriverController
 	{
 		var weather = WeatherModel.WetCompoundFor(PlanningWetness(c));
 		if (weather is { } wet) return wet;
+		if (!c.Rules.TyreChanges && !WeatherModel.IsWetTyre(c.Car.TyreCompound)) return c.Car.TyreCompound;
 		var next = TyreModel.ChooseFor(c.LapsRemaining, c.TotalLaps);
-		if (!c.WetRace && !c.Car.UsedWetTyres && c.Car.PitStopCount == 0 && next == c.Car.TyreCompound)
+		if (c.Rules.TwoCompounds && !c.WetRace && !c.Car.UsedWetTyres && c.Car.PitStopCount == 0 && next == c.Car.TyreCompound)
 			next = next == TyreCompound.Soft ? TyreCompound.Medium : TyreCompound.Soft;
 		return next;
 	}
@@ -136,19 +143,33 @@ public sealed class AiDriverController : IDriverController
 	public static bool WantsPit(DriverContext c, bool weather = true)
 	{
 		if (weather && WeatherStopDue(c, Boldness(c) * c.Crew.WeatherBoldness)) return true;
-		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
+		bool dryRule = c.Rules.TwoCompounds && !c.WetRace && !c.Car.UsedWetTyres;
 		if (dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= MandatoryStopBy && c.LapsRemaining > 1) return true;
+		if (FuelStopDue(c)) return true;
 		if (c.LapsRemaining <= 2) return false;
 		// A broken wing: in for a new nose (worth it with a few laps left).
 		if (c.Car.Damage >= 0.4 && c.LapsRemaining > 4) return true;
 		double wear = c.Car.TyreWear;
+		// One set for the race: only a destroyed tyre comes off (and a cheap refuelling behind the safety car).
+		if (!c.Rules.TyreChanges)
+			return wear >= DestroyedTyre || c.Caution && c.Rules.Refuelling && c.Car.FuelToLap > 0 && c.Car.FuelToLap - c.Car.Lap < 8;
 		// Near the end, stay out if the tyres will last (worn but not over the cliff) to the flag.
 		double perLap = c.Car.TyreAge > 0.5 ? wear / c.Car.TyreAge : 0;
 		bool lastsToFlag = wear + perLap * c.LapsRemaining < 0.97;
 		if (wear >= TyreModel.StopThreshold && !lastsToFlag) return true;
 		if (c.Caution && wear >= 0.4 && !lastsToFlag) return true;
+		// Behind the safety car the fuel for the rest of the race goes in cheaper too.
+		if (c.Caution && c.Rules.Refuelling && c.Car.FuelToLap > 0 && c.Car.FuelToLap - c.Car.Lap < 6) return true;
 		return false;
 	}
+
+	/// <summary>Wear at which a dry tyre is changed even when the regulation allows a single set.</summary>
+	public const double DestroyedTyre = 0.95;
+
+	/// <summary>With refuelling: this lap is the one the fuel was meant for, or the last one it lasts.</summary>
+	public static bool FuelStopDue(DriverContext c) =>
+		c.Rules.Refuelling && c.LapsRemaining > 1 && (c.Car.FuelToLap > 0 && c.Car.Lap >= c.Car.FuelToLap && FuelModel.Margin(c.Car, c.LapsRemaining, true) < 0
+			|| FuelModel.MustRefuel(c.Car, c.LapsRemaining));
 }
 
 /// <summary>Player-controlled car: driving mode and box calls come from the pit wall (the HUD).
@@ -196,11 +217,12 @@ public sealed class PlayerDriverController : IDriverController
 
 	private DriverDecision Manual(DriverContext c)
 	{
-		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
+		bool dryRule = c.Rules.TwoCompounds && !c.WetRace && !c.Car.UsedWetTyres;
 		bool mandatory = dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= AiDriverController.MandatoryStopBy - 1 && c.LapsRemaining > 1;
 		PlannedStop? planned = Plan != null && c.Car.PitStopCount < Plan.Count ? Plan[c.Car.PitStopCount] : null;
 		bool planDue = planned != null && c.Car.Lap >= planned.Lap && c.LapsRemaining > 1;
-		bool rescue = c.Car.TyreWear >= 0.93 && c.LapsRemaining > 2;
+		// Nor a car that would run dry on the way round when it could take fuel.
+		bool rescue = c.Car.TyreWear >= 0.93 && c.LapsRemaining > 2 || c.Rules.Refuelling && c.LapsRemaining > 1 && FuelModel.MustRefuel(c.Car, c.LapsRemaining);
 		// No weather assist for the player: the car comes in when he says (his call, his plan, a destroyed tyre,
 		// the mandatory stop), never because it rains, and it gets the tyre he chose, slicks in a downpour
 		// included. The radio and the weather panel tell him; the decision is his.

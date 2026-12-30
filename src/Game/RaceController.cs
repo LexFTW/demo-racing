@@ -266,7 +266,7 @@ public partial class RaceController : Node3D
     private void StartLive(string leagueId, string leagueTeamId)
     {
         TotalLaps = TrackLibrary.Get(TrackId).RaceLaps;
-        _remote = new RemoteRace(Menu.GameServices.Api, leagueId, leagueTeamId, PlayerTeamId, TotalLaps);
+        _remote = new RemoteRace(Menu.GameServices.Api, leagueId, leagueTeamId, PlayerTeamId, TotalLaps, Eras.Get(Menu.GameSession.EraId).Race);
         _engine = _remote;
         _hud.SetLive(true);
         _remote.SnapshotPublished += OnSnapshot;
@@ -434,7 +434,7 @@ public partial class RaceController : Node3D
             var engine = new RaceEngine(new RaceSimulationConfig(Seed, track.Id, TotalLaps, PlayerTeamId, session, _grid, _setup,
                 _tyreSets, climate, ForcedShowers, session == SessionType.Race ? LeagueFailures(track) : null,
                 Crew: LeagueRaceSetup.Crew(Menu.GameSession.Cars), Tyres: _tyreWeekend,
-                FuelEfficiency: LeagueRaceSetup.FuelEfficiency(Menu.GameSession.Cars)), track);
+                FuelEfficiency: LeagueRaceSetup.FuelEfficiency(Menu.GameSession.Cars), Rules: Eras.Get(Menu.GameSession.EraId).Race), track);
             engine.SnapshotPublished += OnSnapshot;
             engine.EventRaised += OnEvent;
             _engine = engine;
@@ -447,15 +447,16 @@ public partial class RaceController : Node3D
         _nightShown = false;
         _hud.SetClimate(Climate);
 
+        var rules = Eras.Get(Menu.GameSession.EraId).Race;
         foreach (var driver in Drivers.All)
         {
             // League cars show their parts' development (CarKits); quick races the car as it comes.
             var car = Menu.GameSession.Cars?.FirstOrDefault(c => c.CarId == driver.Id);
             var parts = car != null ? CarKits.Generations(car.Parts) : null;
-            _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId), parts);
+            _views[driver.Id] = new CarView(_carsRoot, layout, driver, Teams.Get(driver.TeamId), parts) { Drs = rules.Overtake == OvertakeAid.Drs };
         }
         _safetyCarView = new SafetyCarView(_carsRoot, layout);
-        _pitCrews = new PitCrews(layout);
+        _pitCrews = new PitCrews(layout) { Refuelling = rules.Refuelling, TyreChanges = rules.TyreChanges };
         _carsRoot.AddChild(_pitCrews);
         _pools.Clear();
         if (_world != null) _pools.Register(_world);
@@ -498,7 +499,7 @@ public partial class RaceController : Node3D
         var mine = _engine.PlayerCars()
             .Select(c => (c.CarId, Drivers.Get(c.DriverId), Teams.Get(c.TeamId))).ToList();
         _hud.ShowStrategyPicker(mine, mine.ToDictionary(m => m.CarId, m => (IReadOnlyList<StrategyOption>)_engine.StrategyOptions(m.CarId)),
-            _engine.PlayerCars().ToDictionary(c => c.CarId), TotalLaps);
+            _engine.PlayerCars().ToDictionary(c => c.CarId), TotalLaps, Eras.Get(Menu.GameSession.EraId).Race);
     }
 
     /// <summary>

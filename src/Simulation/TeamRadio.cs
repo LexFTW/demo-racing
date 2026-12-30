@@ -67,6 +67,9 @@ public sealed class TeamRadio
         public string? BehindId;
     }
 
+    /// <summary>What the regulation allows (what there is to talk about).</summary>
+    public RaceRules Rules { get; init; } = RaceRules.Default;
+
     private readonly string _teamId;
     private readonly uint _seed;
     private readonly int _totalLaps;
@@ -342,7 +345,7 @@ public sealed class TeamRadio
             }
 
             // Battery.
-            if (!s.BatterySaid && car.Battery < 0.12 && car.Energy != EnergyMode.Harvest)
+            if (Rules.Hybrid == HybridKind.Battery && !s.BatterySaid && car.Battery < 0.12 && car.Energy != EnergyMode.Harvest)
             {
                 if (Say(car, now, RadioSpeaker.Driver, "battery", "Me quedo sin batería en las rectas.", false, R("MODO RECARGA", RadioAction.Harvest), R("IGNORAR", RadioAction.None)))
                     s.BatterySaid = true;
@@ -357,7 +360,7 @@ public sealed class TeamRadio
                 if (!s.FuelShortSaid && !car.FuelSave && margin < 0.1 && left > 1)
                 {
                     if (Say(car, now, RadioSpeaker.Engineer, "fuel",
-                        margin < -0.5 ? $"Vamos cortos de gasolina: no llegamos a meta al ritmo de ahora. Hay que ahorrar ya." : "Vamos justos de gasolina. Empieza a levantar antes de frenar.",
+                        margin < -0.5 ? car.FuelToLap > 0 ? $"Vamos cortos de gasolina: no llegamos a la parada de la vuelta {car.FuelToLap}. Ahorra o para antes." : "Vamos cortos de gasolina: no llegamos a meta al ritmo de ahora. Hay que ahorrar ya." : "Vamos justos de gasolina. Empieza a levantar antes de frenar.",
                         true, R("AHORRA GASOLINA", RadioAction.SaveFuel), R("SEGUIMOS", RadioAction.None)))
                     { s.FuelShortSaid = true; s.FuelOkSaid = false; }
                 }
@@ -393,7 +396,7 @@ public sealed class TeamRadio
             s.CloseBehindSeconds = behind != null && !behind.Retired && !behind.PitLane && behind.GapToCarAhead < 0.8 ? s.CloseBehindSeconds + dt : 0;
             if (ahead != null && s.CloseAheadSeconds > 12 && car.Lap - s.AttackSaidLap >= 5 && !Mine(ahead))
             {
-                if (Say(car, now, RadioSpeaker.Driver, "attack", Pick(car, "atk", $"Estoy en el DRS de {Surname(ahead)}, tengo ritmo para pasarle.", $"{Surname(ahead)} va más lento, déjame atacar."),
+                if (Say(car, now, RadioSpeaker.Driver, "attack", Pick(car, "atk", Rules.Overtake == OvertakeAid.Drs ? $"Estoy en el DRS de {Surname(ahead)}, tengo ritmo para pasarle." : $"Estoy pegado a {Surname(ahead)}, tengo ritmo para pasarle.", $"{Surname(ahead)} va más lento, déjame atacar."),
                         false, R("¡ATACA!", RadioAction.Push), R("PACIENCIA", RadioAction.Normal)))
                     s.AttackSaidLap = car.Lap;
             }

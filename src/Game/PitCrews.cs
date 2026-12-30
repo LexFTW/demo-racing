@@ -25,6 +25,8 @@ public sealed partial class PitCrews : Node3D
 
     // The stop, as a share of its length: jacks up, old wheels off, new ones on, jacks down.
     private const float JacksUp = 0.10f, OldOff = 0.18f, OldAway = 0.42f, NewIn = 0.40f, NewOn = 0.68f, JacksDown = 0.90f;
+    private const float HoseOut = 0.92f;
+    private const double TyreSeconds = 3.4;    // the wheels, when the fuel takes longer
     private const float JackHeight = 0.05f;
     private const float Run = 2.8f;            // m per simulated second
     private const float PersonScale = 0.43f;
@@ -33,7 +35,7 @@ public sealed partial class PitCrews : Node3D
     private const float DoorSeconds = 0.9f;    // simulated seconds for the door to go up or down
     private const float Inside = 0.35f;        // how far (m) behind the doorway the first ones wait
 
-    private enum Role { Gun, OldWheel, NewWheel, FrontJack, RearJack, Lollipop }
+    private enum Role { Gun, OldWheel, NewWheel, FrontJack, RearJack, Lollipop, Fuel, Hose }
 
     private sealed class Member
     {
@@ -61,10 +63,25 @@ public sealed partial class PitCrews : Node3D
         public bool Called;
         public string? Serviced;               // the car being worked on
         public double Elapsed, Total;
-        public float Share => Total > 0 ? (float)Math.Min(1, Elapsed / Total) : 0;
+        /// <summary>The tyres' share of the stop: while the fuel still goes in, the car already stands on its new wheels.</summary>
+        public float Share => Total > 0 ? (float)Math.Min(1, Elapsed / (Fuelling ? Math.Min(Total, TyreSeconds) : Total)) : 0;
+        public float FuelShare => Total > 0 ? (float)Math.Min(1, Elapsed / Total) : 0;
+        public bool Fuelling;                  // fuel goes in too
+        public bool NewTyres = true;           // false: it takes fuel only, on the set it has
         public bool HasNew, HasOld;            // wheels in the crew's hands
         public Color NewStripe, OldStripe;
     }
+
+    /// <summary>The regulation has refuelling: a man with the nozzle and one behind him with the hose, on the garage side.</summary>
+    public bool Refuelling { get; init; }
+    /// <summary>False: one set for the whole race (<see cref="RaceRules.TyreChanges"/>), only changed for the rain or when destroyed.</summary>
+    public bool TyreChanges { get; init; } = true;
+    private bool TakesTyres(RaceCarState car) => TyreChanges || Dry(car.NextCompound) != Dry(car.TyreCompound) || !Dry(car.NextCompound) && car.NextCompound != car.TyreCompound || car.TyreWear >= 0.93;
+    private static bool Dry(TyreCompound c) => c is TyreCompound.Soft or TyreCompound.Medium or TyreCompound.Hard;
+    // The hose: from the garage, along the ground, up to the nozzle in the car's side.
+    private const int HoseParts = 14;
+    private const float HoseRadius = 0.022f;
+    private MultiMesh? _hose, _nozzle;
 
     private static readonly string[] Poses = { "crew_stand", "crew_gun", "crew_carry", "crew_lollipop", "crew_work" };
 
@@ -199,6 +216,16 @@ public sealed partial class PitCrews : Node3D
                 AddChild(node);
                 _loose.Add((wheel, part, mm));
             }
+        if (Refuelling)
+        {
+            var rubber = new StandardMaterial3D { AlbedoColor = new Color(0.05f, 0.05f, 0.055f), Roughness = 0.7f };
+            var steel = new StandardMaterial3D { AlbedoColor = new Color(0.72f, 0.74f, 0.77f), Roughness = 0.35f, Metallic = 0.5f };
+            // (Each part a little longer than it is, so the bends don't open.)
+            _hose = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new CylinderMesh { TopRadius = HoseRadius, BottomRadius = HoseRadius, Height = 1.08f, RadialSegments = 7, Rings = 0, Material = rubber }, InstanceCount = _crews.Count * HoseParts, VisibleInstanceCount = 0 };
+            _nozzle = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.034f, Height = 0.22f, RadialSegments = 10, Rings = 0, Material = steel }, InstanceCount = _crews.Count, VisibleInstanceCount = 0 };
+            foreach (var (name, mesh) in new[] { ("Hose", _hose), ("Nozzle", _nozzle) })
+                AddChild(new MultiMeshInstance3D { Name = name, Multimesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
         Draw();
     }
 
@@ -240,6 +267,10 @@ public sealed partial class PitCrews : Node3D
         Add(Role.FrontJack, 0, new Vector2(1.32f, 0), Mathf.Pi, new Vector2(1.32f, 0.62f));
         Add(Role.RearJack, 0, new Vector2(-1.32f, 0), 0, new Vector2(-1.32f, 0.62f));
         Add(Role.Lollipop, 0, new Vector2(1.45f, 0.42f), Mathf.Pi);
+        if (!Refuelling) return;
+        // Between the wheels, where the filler is.
+        Add(Role.Fuel, 0, new Vector2(-0.12f, 0.58f), -Mathf.Pi / 2, new Vector2(-0.12f, 0.95f));
+        Add(Role.Hose, 0, new Vector2(-0.18f, 0.98f), -Mathf.Pi / 2, new Vector2(-0.18f, 1.3f));
     }
 
     /// <summary>A wheel's hub from the box: (along the car, towards the garages).</summary>
@@ -311,17 +342,19 @@ public sealed partial class PitCrews : Node3D
                 {
                     crew.Serviced = inBox.CarId;
                     crew.Elapsed = 0;
-                    crew.HasNew = true;
+                    crew.NewTyres = TakesTyres(inBox);
+                    crew.HasNew = crew.NewTyres;
                     crew.HasOld = false;
                     crew.OldStripe = CarView.CompoundColor(inBox.TyreCompound);
                 }
                 else crew.Elapsed += simSeconds;
                 crew.Total = inBox.PitStopSeconds;
+                crew.Fuelling = inBox.RefuelKg > 0;
                 crew.NewStripe = CarView.CompoundColor(inBox.NextCompound);
                 float u = crew.Share;
-                if (u >= OldOff) crew.HasOld = true;
-                float lift = JackHeight * Mathf.SmoothStep(0, JacksUp, u) * (1 - Mathf.SmoothStep(JacksDown, 1, u));
-                if (views.TryGetValue(inBox.CarId, out var view)) view.SetPitService(lift, u >= OldOff);
+                if (u >= OldOff && crew.NewTyres) crew.HasOld = true;
+                float lift = !crew.NewTyres ? 0 : JackHeight * Mathf.SmoothStep(0, JacksUp, u) * (1 - Mathf.SmoothStep(JacksDown, 1, u));
+                if (views.TryGetValue(inBox.CarId, out var view)) view.SetPitService(lift, crew.NewTyres && u >= OldOff);
             }
             else if (crew.Serviced != null)
             {
@@ -335,7 +368,8 @@ public sealed partial class PitCrews : Node3D
             if (coming != null && inBox == null)
             {
                 if (!crew.Called) crew.HasOld = false;
-                crew.HasNew = true;
+                crew.NewTyres = TakesTyres(coming);
+                crew.HasNew = crew.NewTyres;
                 crew.NewStripe = CarView.CompoundColor(coming.NextCompound);
             }
             else if (!called) crew.HasNew = false;
@@ -345,16 +379,20 @@ public sealed partial class PitCrews : Node3D
             bool home = true;
             foreach (var m in crew.Members)
             {
-                bool atCar = inBox != null && crew.Share < JacksDown;
-                var target = !called ? m.Idle : atCar ? m.Work : m.Clear;
+                bool atCar = inBox != null && crew.NewTyres && crew.Share < JacksDown;
+                // (The hose only when there is fuel to take, and out first.)
+                if (m.Role is Role.Fuel or Role.Hose) atCar = inBox != null && crew.Fuelling && crew.FuelShare < HoseOut;
+                // (With no tyres to change only the ones with the fuel come out, and the lollipop.)
+                bool needed = called && (crew.NewTyres || m.Role is Role.Fuel or Role.Hose or Role.Lollipop);
+                var target = !needed ? m.Idle : atCar ? m.Work : m.Clear;
                 var d = target - m.At;
                 float len = d.Length();
                 m.At = len <= step ? target : m.At + d / len * step;
                 m.Stride += Mathf.Min(len, step) * 6.5f;
                 m.Moving = Mathf.MoveToward(m.Moving, len > 0.12f ? 1 : 0, (float)simSeconds * 5);
-                float yaw = len > 0.2f ? Mathf.Atan2(d.Y, d.X) : called ? m.WorkYaw : -Mathf.Pi / 2;
+                float yaw = len > 0.2f ? Mathf.Atan2(d.Y, d.X) : needed ? m.WorkYaw : -Mathf.Pi / 2;
                 m.Yaw = Mathf.LerpAngle(m.Yaw, yaw, 1 - Mathf.Exp(-(float)simSeconds * 7));
-                if (len > 0.05f) home = false;
+                if (len > 0.05f || needed) home = false;
             }
             if (!called && home) crew.HasOld = false;   // the old set goes into the garage
             crew.Open = Mathf.MoveToward(crew.Open, called || !home ? 1 : 0, (float)simSeconds / DoorSeconds);
@@ -366,7 +404,7 @@ public sealed partial class PitCrews : Node3D
     {
         var used = _people.Keys.ToDictionary(k => k, _ => 0);
         var loose = new int[_loose.Count];
-        int doors = 0;
+        int doors = 0, hoses = 0;
         foreach (var crew in _crews)
         {
             if (crew.Open <= 0) continue;              // everybody inside, the door closed
@@ -376,6 +414,7 @@ public sealed partial class PitCrews : Node3D
                 _doorways!.SetInstanceTransform(doors++, new Transform3D(new Basis(x * d.Width, Vector3.Up * (d.Height * crew.Open), d.Facing), d.Foot));
             }
             float u = crew.Share;
+            if (Refuelling && crew.Members.FirstOrDefault(m => m.Role == Role.Fuel) is { } fueller) Hose(crew, fueller, hoses++);
             foreach (var m in crew.Members)
             {
                 bool there = crew.Called && m.At.DistanceTo(m.Work) < 0.12f;
@@ -387,6 +426,8 @@ public sealed partial class PitCrews : Node3D
                     Role.NewWheel => newInHands ? "crew_carry" : "crew_stand",
                     Role.OldWheel => oldInHands ? "crew_carry" : there ? "crew_work" : "crew_stand",
                     Role.Lollipop => "crew_lollipop",
+                    Role.Fuel => "crew_gun",
+                    Role.Hose => "crew_carry",
                     _ => there ? "crew_work" : "crew_stand",
                 };
                 var at = crew.Origin + crew.Forward * m.At.X + crew.Side * m.At.Y + Vector3.Up * Ground;
@@ -395,7 +436,7 @@ public sealed partial class PitCrews : Node3D
                 {
                     int i = used[pose]++;
                     mm.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, Mathf.Atan2(facing.X, facing.Z)).Scaled(Vector3.One * PersonScale), at));
-                    mm.SetInstanceColor(i, CrowdBuilder.Stride(m.Stride, pose == "crew_gun" ? 0 : m.Moving, swingArms: pose == "crew_stand"));
+                    mm.SetInstanceColor(i, CrowdBuilder.Stride(m.Stride, pose == "crew_gun" && m.Role != Role.Fuel ? 0 : m.Moving, swingArms: pose == "crew_stand"));
                     mm.SetInstanceCustomData(i, new Color(crew.Paint.R, crew.Paint.G, crew.Paint.B, m.Look));
                 }
                 // The wheels: in the man's hands, on their way to or from the hub, or on the car until it leaves.
@@ -406,8 +447,41 @@ public sealed partial class PitCrews : Node3D
             }
         }
         if (_doorways != null) _doorways.VisibleInstanceCount = doors;
+        if (_hose != null) _hose.VisibleInstanceCount = hoses * HoseParts;
+        if (_nozzle != null) _nozzle.VisibleInstanceCount = hoses;
         foreach (var (pose, mm) in _people) mm.VisibleInstanceCount = used[pose];
         for (int k = 0; k < _loose.Count; k++) _loose[k].Mesh.VisibleInstanceCount = loose[k];
+    }
+
+    /// <summary>The hose from the garage to the nozzle in the man's hands: down to the ground, across it and up again.</summary>
+    private void Hose(Crew crew, Member man, int index)
+    {
+        Vector3 At(Vector2 p, float up) => crew.Origin + crew.Forward * p.X + crew.Side * p.Y + Vector3.Up * (Ground + up);
+        // Pointing at the car from wherever he is.
+        var facing = crew.Forward * Mathf.Cos(man.Yaw) + crew.Side * Mathf.Sin(man.Yaw);
+        var hands = At(man.At, 0.40f) + facing * 0.20f;
+        var mate = crew.Members.First(m => m.Role == Role.Hose);
+        var held = At(mate.At, 0.36f);
+        var door = At(mate.Idle, 0);
+        var points = new[] { hands - facing * 0.10f, hands - facing * 0.26f + Vector3.Up * 0.02f, held, held.Lerp(door, 0.4f) with { Y = door.Y + 0.05f }, door + Vector3.Up * 0.03f, door + crew.Side * 0.6f + Vector3.Up * 0.03f };
+        Vector3 Curve(float t)
+        {
+            float s = Mathf.Clamp(t, 0, 0.9999f) * (points.Length - 1);
+            int i = (int)s;
+            Vector3 P(int k) => points[Math.Clamp(k, 0, points.Length - 1)];
+            return P(i).CubicInterpolate(P(i + 1), P(i - 1), P(i + 2), s - i);
+        }
+        Transform3D Along(Vector3 a, Vector3 b, bool stretch)
+        {
+            var d = b - a;
+            float length = Math.Max(0.001f, d.Length());
+            var y = d / length;
+            var x = y.Cross(Mathf.Abs(y.Y) > 0.95f ? Vector3.Right : Vector3.Up).Normalized();
+            return new Transform3D(new Basis(x, stretch ? y * length : y, x.Cross(y)), (a + b) / 2);
+        }
+        for (int k = 0; k < HoseParts; k++)
+            _hose!.SetInstanceTransform(index * HoseParts + k, Along(Curve(k / (float)HoseParts), Curve((k + 1) / (float)HoseParts), true));
+        _nozzle!.SetInstanceTransform(index, Along(hands - facing * 0.10f, hands + facing * 0.12f, false));
     }
 
     /// <param name="held">0 on the car's hub, 1 in the man's hands.</param>

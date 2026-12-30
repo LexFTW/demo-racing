@@ -35,6 +35,42 @@ if (args.Contains("fb"))
 if (args.Contains("rules")) { RulesChecks(); Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed."); return failures == 0 ? 0 : 1; }
 // The SQL that fills Supabase's rule tables with the game's own: dotnet run -- seed > ../../tools/rules/seed.sql
 if (args.Contains("seed")) { Console.Write(RulebookRows.Seed()); return 0; }
+// Races under each regulation, run and calculated: stops, fuel, overtakes. dotnet run -- track [races]
+if (args.Contains("track"))
+{
+    int races = int.TryParse(args.Last(), out int nr) ? nr : 3;
+    foreach (var era in Eras.All)
+        foreach (bool calculated in new[] { false, true })
+        {
+            int stops = 0, outs = 0, dry = 0, over = 0, cars = 0, aid = 0, penal = 0; double still = 0, kg = 0; int refuels = 0;
+            var stopCounts = new Dictionary<int, int>();
+            double lap = 0; int seen = 0; double winner = 0, spread = 0;
+            var texts = new List<string>();
+            for (int r = 0; r < races; r++)
+            {
+                string id = new[] { "barcelona-circuit", "spa-circuit", "austria-circuit", "monza-circuit" }[r % 4];
+                var track = TrackLibrary.Get(id);
+                var e = new RaceEngine(new RaceSimulationConfig((uint)(100 + r * 31), id, track.RaceLaps, "ferrari", Rules: era.Race, Showers: Array.Empty<Shower>()), track);
+                e.EventRaised += x => { if (x.Message.Contains("sin gasolina")) dry++; if (x.Type == RaceEventType.PitStop) { stops++; if (texts.Count < 3) texts.Add(x.Message); } };
+                var wasRefuelling = new Dictionary<string, double>();
+                e.SnapshotPublished += sn =>
+                {
+                    foreach (var c in sn.Cars)
+                    {
+                        if (c.OvertakeActive) aid++;
+                        if (c.RefuelKg > 0 && !wasRefuelling.ContainsKey(c.CarId)) { wasRefuelling[c.CarId] = 1; kg += c.RefuelKg; still += c.PitStopSeconds; refuels++; }
+                        else if (c.RefuelKg <= 0) wasRefuelling.Remove(c.CarId);
+                    }
+                };
+                if (calculated) e.SimulateCalculated(); else e.SimulateToEnd();
+                var final = e.LastSnapshot!.Cars;
+                foreach (var c in final) { cars++; if (c.Retired) outs++; else stopCounts[c.PitStopCount] = stopCounts.GetValueOrDefault(c.PitStopCount) + 1; over += c.Overtakes; if (c.PenaltySeconds >= 20) penal++; if (c.BestLap > 0) { lap += c.BestLap; seen++; } }
+                winner += final.Where(c => !c.Retired).Max(c => c.TyreAge);
+            }
+            Console.WriteLine($"{era.Id,-18}{(calculated ? "calc" : "run "),-5} stops {string.Join(" ", stopCounts.OrderBy(k => k.Key).Select(k => $"{k.Key}:{k.Value}"))}  out {outs}/{cars} dry {dry} pen {penal}  over/car {over / (double)cars:0.0}  aid {aid}  best {lap / Math.Max(1, seen):0.00}  refuel {(refuels > 0 ? $"{kg / refuels:0} kg {still / refuels:0.0} s" : "-")}  longest set {winner / races:0}  | {string.Join(" / ", texts)}");
+        }
+    return 0;
+}
 // The tables as they are in Supabase ({regs, normas, presion}) against the game's own: dotnet run -- tables file.json
 if (args.Contains("tables"))
 {
@@ -1944,7 +1980,7 @@ void OnlineChecks()
     Check(s2.SeasonNumber == 2 && s2.Status == LeagueStatus.Preseason && season2.Races.Count == 0 && season2.History.Count == 1
         && season2.History[0].DriverChampionId == champions.Drivers[0].Id, "the off-season leads to season 2 (champions kept in the history)");
     // The prize was paid right after the last Grand Prix (the game celebrates it then), not again now.
-    Check(champions.Season == 1 && Fer().Finances.Balance == cashS1 - Eras.Dividend(cashS1) && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
+    Check(champions.Season == 1 && Fer().Finances.Balance == cashS1 - Eras.Dividend(cashS1) && Fer().Finances.DevelopmentBudget - devS1 == s2.Rules.Allowance(Eras.Get(s2.EraId)) && Fer().SeasonSpent == 0,
         $"constructors' prize money paid once ({ferPos}º: {new SportingRules().Prize(ferPos):N0}), and the era's development money for the new season");
     Check(api.GetDevelopment(league.Id, ferrari.Id).Result.Value!.Parts.Where(p => p.FittedTo != null).All(p => p.Condition == 1), "the winter rebuild: fitted parts start the season as new");
     var eraView = api.GetEra(league.Id, ferrari.Id).Result.Value!;
@@ -1959,9 +1995,9 @@ void OnlineChecks()
     api.AdvanceLeagueStage(league.Id).Wait();
     var capTeam = api.Snapshot.LeagueTeams.First(t => t.Id == ferrari.Id);
     long spentBefore = capTeam.SeasonSpent;
-    capTeam.SeasonSpent = Eras.Get(null).BudgetCap - 1_000_000;
-    Check(api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Suspension", Approach = "Conservative", Units = 1 }).Result.Error?.Message.Contains("tope") == true,
-        "the era's budget cap stops a design over it");
+    capTeam.SeasonSpent = s2.Rules.Cap(Eras.Get(s2.EraId)) - 1_000_000;
+    var capped = api.StartDesign(league.Id, ferrari.Id, new DesignRequest { Type = "Suspension", Approach = "Conservative", Units = 1 }).Result;
+    Check(capped.Error?.Message.Contains("tope") == true, $"the era's budget cap stops a design over it ({capped.Error?.Message ?? "it doesn't"})");
     capTeam.SeasonSpent = spentBefore;
     var cal2 = api.GetLeague(league.Id).Result.Value!.Calendar;
     int closes = eraView.Vote.ClosesAfterRound;
@@ -1992,8 +2028,94 @@ void OnlineChecks()
 }
 
 // The rules: regulations stamped and carried by the league, the pressure that ends them, the season's vote.
+/// <summary>What a regulation changes on the track: refuelling, KERS, DRS and one set of tyres.</summary>
+void RaceRulesChecks()
+{
+    Console.WriteLine("== Race rules ==");
+    var track = TrackLibrary.Get("spa-circuit");
+    const int laps = 24;
+    (RaceEngine Engine, List<RaceEvent> Events) Race(string era, bool calculated = false, Shower[]? rain = null, Action<RaceEngine>? prepare = null, Action<RaceSnapshot>? watch = null, uint seed = 12)
+    {
+        var e = new RaceEngine(new RaceSimulationConfig(seed, track.Id, laps, "ferrari", Rules: Eras.Get(era).Race, Showers: rain ?? Array.Empty<Shower>()), track);
+        var events = new List<RaceEvent>();
+        e.EventRaised += events.Add;
+        if (watch != null) e.SnapshotPublished += watch;
+        prepare?.Invoke(e);
+        if (calculated) e.SimulateCalculated(); else e.SimulateToEnd();
+        return (e, events);
+    }
+    bool Dry(List<RaceEvent> events) => events.Any(x => x.Message.Contains("sin gasolina"));
+
+    // As always: the fuel for the whole race, nobody refuels.
+    double grid = 0, refuelled = 0; int aid = 0;
+    Race("reg-2026", watch: s => { if (grid == 0) grid = s.Cars.Average(c => c.Fuel); refuelled += s.Cars.Sum(c => c.RefuelKg); aid += s.Cars.Count(c => c.OvertakeActive); });
+    Check(refuelled == 0 && aid > 0 && grid > 30, $"2026: the whole race's fuel from the start ({grid:0} kg) and Overtake Mode");
+
+    // V10: a light start, fuel at every stop, no help to overtake; the player's plan is what he refuels for.
+    foreach (bool calculated in new[] { false, true })
+    {
+        double start = 0; int helped = 0; var short_ = new List<string>(); var taken = new Dictionary<string, List<(int Lap, double Kg)>>(); var at = new Dictionary<string, bool>();
+        var plan = new List<PlannedStop> { new(8, TyreCompound.Medium), new(16, TyreCompound.Hard) };
+        var (v10, said) = Race("v10", calculated, prepare: e => { foreach (var c in e.PlayerCars()) e.SetStrategy(c.CarId, plan); }, watch: s =>
+        {
+            if (start == 0) start = s.Cars.Average(c => c.Fuel);
+            helped += s.Cars.Count(c => c.OvertakeActive);
+            foreach (var c in s.Cars)
+            {
+                if (c.RefuelKg > 0 && !at.GetValueOrDefault(c.CarId))
+                {
+                    (taken.TryGetValue(c.CarId, out var l) ? l : taken[c.CarId] = new()).Add((c.Lap, c.RefuelKg));
+                    if (c.PitStopSeconds < FuelModel.RefuelSeconds(c.RefuelKg) - 0.01) short_.Add(c.CarId);
+                }
+                at[c.CarId] = c.RefuelKg > 0;
+            }
+        });
+        var done = v10.LastSnapshot!.Cars.Where(c => !c.Retired).ToList();
+        string how = calculated ? "calculated" : "raced";
+        Check(!Dry(said) && done.All(c => c.PitStopCount >= 1) && (calculated || start < grid * 0.75) && helped == 0, $"V10, {how}: {(calculated ? "" : $"they start light ({start:0} kg of {grid:0}), ")}everybody refuels, nobody runs dry");
+        if (!calculated)
+        {
+            Check(short_.Count == 0 && taken.Count >= done.Count && taken.Values.SelectMany(x => x).Average(x => x.Kg) > 10, $"the stop lasts what the fuel takes ({taken.Values.SelectMany(x => x).Average(x => x.Kg):0} kg on average)");
+            var ours = done.Where(c => c.TeamId == "ferrari").ToList();
+            Check(ours.All(c => taken[c.CarId].Count >= 2 && Math.Abs(taken[c.CarId][0].Lap - 8) <= 2 && taken[c.CarId][0].Kg < grid * 0.6), $"the player's cars stop on his laps and take the next stint's fuel ({string.Join(" | ", ours.Select(c => string.Join(", ", taken[c.CarId].Select(x => $"lap {x.Lap}: {x.Kg:0} kg"))))})");
+            Check(said.Any(x => x.Message.Contains("kg")), "the kilos are told in the race's messages");
+        }
+    }
+
+    // KERS and DRS.
+    double low = 1, high = 0; int open = 0, wetOpen = 0, wetSeen = 0;
+    Race("v8", watch: s => { open += s.Cars.Count(c => c.OvertakeActive); foreach (var c in s.Cars.Where(c => c.Lap > 2)) { low = Math.Min(low, c.Battery); high = Math.Max(high, c.Battery); } });
+    Race("v8", rain: new[] { new Shower(0, 99999, 0.8) }, watch: s => { if (s.Weather?.Wetness > EnergyModel.DrsMaxWetness + 0.05) { wetSeen++; wetOpen += s.Cars.Count(c => c.OvertakeActive); } });
+    Check(open > 0 && low < 0.2 && high > 0.95, $"V8: the KERS empties and fills up again within the lap ({low:0.00}-{high:0.00}) and the DRS opens in the dry");
+    Check(wetSeen > 100 && wetOpen == 0, "but never on a wet track");
+    var kers = Eras.Get("v8").Race;
+    double Push(EnergyMode mode, double seconds)
+    {
+        var car = new RaceCarState { CarId = "x", DriverId = "x", TeamId = "x", Battery = 1, Energy = mode };
+        double gained = 0;
+        for (double t = 0; t < seconds; t += 0.05) gained += (EnergyModel.Update(car, 0.05, 1, false, 30, 40, kers) - 1) * 0.05;
+        return gained;
+    }
+    Check(Push(EnergyMode.Boost, 7) > Push(EnergyMode.Balanced, 7) * 3 && Math.Abs(Push(EnergyMode.Boost, 40) - Push(EnergyMode.Balanced, 40)) < 0.02 && Push(EnergyMode.Harvest, 40) == 0,
+        "the KERS gives the same all at once or spread over the lap, and nothing while it is kept");
+
+    // One set: the tyres of the start reach the flag and it only stops for fuel; in the rain they can be changed.
+    foreach (bool calculated in new[] { false, true })
+    {
+        var first = new Dictionary<string, TyreCompound>();
+        var (one, said) = Race("one-set", calculated, watch: s => { if (first.Count == 0) foreach (var c in s.Cars) first[c.CarId] = c.TyreCompound; });
+        var done = one.LastSnapshot!.Cars.Where(c => !c.Retired).ToList();
+        int kept = done.Count(c => c.TyreCompound == first[c.CarId] && c.TyreAge >= laps - 1);
+        Check(!Dry(said) && kept >= done.Count - 2 && done.All(c => c.PitStopCount >= 1) && !said.Any(x => x.Message.Contains("dos compuestos")),
+            $"one set, {(calculated ? "calculated" : "raced")}: {kept} of {done.Count} finish on the tyres they started on, with stops for fuel only");
+    }
+    var (soaked, _) = Race("one-set", rain: new[] { new Shower(900, 99999, 0.8) });
+    Check(soaked.LastSnapshot!.Cars.Count(c => !c.Retired && c.TyreCompound is TyreCompound.Intermediate or TyreCompound.Wet) > 10, "and the rain lets them change");
+}
+
 void RulesChecks()
 {
+    RaceRulesChecks();
     var plain = new SportingRules();
     // Regulations: the game's own as they are; a retouched one is a copy that travels with the league.
     Check(Eras.All.All(e => Eras.Stamp(e).Id == e.Id) && Eras.Get("nope").Id == Eras.StartId, "the game's regulations keep their id");
@@ -2005,9 +2127,9 @@ void RulesChecks()
     var read = System.Text.Json.JsonSerializer.Deserialize<LeagueResponse>(sent, Json.Options)!;
     Check(Eras.Get(read.EraId) is { BudgetCap: 12 } v8 && v8.Gain("POWERTRAIN") == 0.35 && v8.Impact(Facility.WindTunnel) == 1.5 && v8.Weight(CarStat.HighSpeedCorners) == 1.35 && v8.Answers.Count == 2
         && read.Rules.SameAs(plain) && !sent.Contains("pacePerPoint"), "and whoever reads the league can look it up");
-    int asked = Enumerable.Range(0, 400).Count(i => Eras.Candidates(Eras.All, "reg-2026", PressureCause.Boredom, $"s{i}", LocalGameApi.Roll).Any(e => e.Id == "v10"));
-    int idle = Enumerable.Range(0, 400).Count(i => Eras.Candidates(Eras.All, "reg-2026", PressureCause.Age, $"s{i}", LocalGameApi.Roll).Any(e => e.Id == "v10"));
-    Check(asked > idle * 1.4 && idle > 40, $"what broke the regulation weighs on the proposals (V10 in {asked} of 400 out of boredom, {idle} otherwise)");
+    int asked = Enumerable.Range(0, 400).Count(i => Eras.Candidates(Eras.All, "reg-2026", PressureCause.Boredom, $"s{i}", LocalGameApi.Roll).Any(e => e.Id == "v8"));
+    int idle = Enumerable.Range(0, 400).Count(i => Eras.Candidates(Eras.All, "reg-2026", PressureCause.Age, $"s{i}", LocalGameApi.Roll).Any(e => e.Id == "v8"));
+    Check(asked > idle * 1.4 && idle > 40, $"what broke the regulation weighs on the proposals (V8 in {asked} of 400 out of boredom, {idle} otherwise)");
 
     // Points.
     var cars = new List<(int, bool, int, long)> { (1, false, 2, 90_500), (2, false, 1, 90_900), (3, false, 3, 90_000), (4, false, 4, 91_000), (12, false, 5, 89_000), (13, true, 6, 0) };
@@ -2032,11 +2154,11 @@ void RulesChecks()
 
     // The tables: what the server reads from Supabase is what the game ships with, and nonsense stays out.
     var problems = new List<string>();
-    string row = """{"id":"v8","nombre":"V8 congelados","descripcion":"El motor queda congelado: el desarrollo se va a la aerodinámica y las curvas rápidas. Piezas fiables y duraderas.","activo":true,"probabilidad":1,"responde_a":["dinero","seguridad"],"temporadas_min":2,"temporadas_max":6,"peso_coche":0.75,"velocidad_punta":0.8,"aceleracion":1,"frenada":1,"curvas_rapidas":1.35,"curvas_lentas":1.1,"diseno_aero":1.3,"diseno_motor":0.35,"diseno_chasis":1,"coste_piezas":1,"fiabilidad":0.04,"desgaste_piezas":0.8,"tope_gasto":0,"dinero_desarrollo":45000000,"sede_tunel":1.5,"sede_motores":0.4,"sede_chasis":1,"sede_pilotos":1,"sede_fabrica":1,"sede_pista":0.7,"sede_comercial":1,"sede_datos":1.1,"orden":30,"notas":null}""";
-    var book = RulebookRows.Read($"[{row},{row.Replace("\"v8\"", "\"mio\"")},{row.Replace("0.75", "7")},{{\"id\":\"roto\",\"peso_coche\":\"mucho\"}}]",
+    string row = """{"id":"v8","nombre":"V8 congelados","descripcion":"El motor queda congelado y llegan el KERS y el DRS: el desarrollo se va a la aerodinámica y las curvas rápidas. Piezas fiables y duraderas.","activo":true,"probabilidad":1,"responde_a":["aburrimiento","seguridad"],"temporadas_min":2,"temporadas_max":6,"repostaje":false,"cambio_neumaticos":true,"energia":"kers","ayuda_adelantar":"drs","peso_coche":0.75,"velocidad_punta":0.8,"aceleracion":1,"frenada":1,"curvas_rapidas":1.35,"curvas_lentas":1.1,"diseno_aero":1.3,"diseno_motor":0.35,"diseno_chasis":1,"coste_piezas":1,"fiabilidad":0.04,"desgaste_piezas":0.8,"tope_gasto":0,"dinero_desarrollo":45000000,"sede_tunel":1.5,"sede_motores":0.4,"sede_chasis":1,"sede_pilotos":1,"sede_fabrica":1,"sede_pista":0.7,"sede_comercial":1,"sede_datos":1.1,"orden":30,"notas":null}""";
+    var book = RulebookRows.Read($"[{row},{row.Replace("\"v8\"", "\"mio\"")},{row.Replace("0.75", "7")},{row.Replace("\"kers\"", "\"nuclear\"")},{{\"id\":\"roto\",\"peso_coche\":\"mucho\"}}]",
         """[{"id":"a","tipo":"puntos","nombre":"Mía","descripcion":"","probabilidad":2,"puntos":[9,6,1],"punto_pole":null},{"id":"b","tipo":"puntos","nombre":"Mal","puntos":[1,6]}]""",
         """[{"id":"dominio","nombre":"Dominio","descripcion":"x","puntos_temporada":50,"desde":0.3,"hasta":0.9}]""", problems)!;
-    Check(Eras.Stamp(book.Eras[0]).Id == "v8" && book.Eras.Count == 2 && Eras.Stamp(book.Eras[1]).Id.StartsWith("mio#") && book.Norms.Single().PointsTable!.Count == 3 && book.Causes.Single().PerSeason == 50 && problems.Count == 3,
+    Check(Eras.Stamp(book.Eras[0]).Id == "v8" && book.Eras.Count == 2 && Eras.Stamp(book.Eras[1]).Id.StartsWith("mio#") && book.Norms.Single().PointsTable!.Count == 3 && book.Causes.Single().PerSeason == 50 && problems.Count == 4,
         $"the tables' rows become the rulebook; the wrong ones stay out ({string.Join(" | ", problems)})");
     Check(RulebookRows.Read("[]", "[]", "[]", new List<string>()) == null, "with no regulations the server keeps what it had");
 

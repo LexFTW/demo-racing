@@ -84,6 +84,7 @@ void fragment() {
         {
             Root = BuildF1(team, driver, HelmetAccent(driver), out _wheelRadius, out _tyreStripe, parts);
             CollectF1Wheels(Root);
+            _flap = MovableFlap(Root);
         }
         else
         {
@@ -104,6 +105,17 @@ void fragment() {
     }
 
     private readonly List<Node3D> _wheels = new();
+
+    /// <summary>The regulation has DRS: the rear wing's flap opens while the car uses it.</summary>
+    public bool Drs { get; set; }
+    private readonly Node3D? _flap;
+    private float _flapOpen;
+    /// <summary>How far the flap turns when it opens (degrees): from its slope to almost flat.</summary>
+    private const float FlapTravel = 33f;
+
+    /// <summary>The flap of the rear wing the car wears (its own or its kit's), turning about its trailing edge.</summary>
+    public static Node3D? MovableFlap(Node car) =>
+        car.FindChildren("DRS Flap*", nameof(MeshInstance3D), true, false).OfType<Node3D>().FirstOrDefault(f => f.GetParent() is not Node3D { Visible: false });
     /// <summary>Sidewall stripe of the F1 tyres, coloured by the compound fitted (S red, M yellow, H white).</summary>
     private StandardMaterial3D? _tyreStripe;
     private TyreCompound? _shownCompound;
@@ -505,6 +517,11 @@ void fragment() {
             Root.Basis = new Basis(b.Z.Normalized(), Mathf.Atan(bankGrade * across)) * b;
         }
         UpdateTyreEffects(curr.Mistake, travelled);
+        if (_flap != null && (_flapOpen > 0 || Drs && curr.OvertakeActive))
+        {
+            _flapOpen = Mathf.MoveToward(_flapOpen, Drs && curr.OvertakeActive ? 1 : 0, delta * 6);
+            _flap.Rotation = new Vector3(-Mathf.DegToRad(FlapTravel) * _flapOpen, 0, 0);
+        }
 
         // For the onboard camera: speed, how far up the kerb the car is, and whether it is in trouble.
         SpeedKmh = (float)curr.Speed;
