@@ -64,6 +64,7 @@ public static partial class TrackBuilder
         Bakeable(root, "Muro de boxes", () => AddPitWall(root, layout));
         AddPitMarkers(root, layout);
         var structures = new List<Structure>();
+        StandModules.Clear();
         var crowd = new CrowdBuilder(layout.Def.Id);
         if (manual != null) UseManualScene(root, manual, structures, crowd);
         Bakeable(root, "Edificios de boxes", () => AddPitBuildings(root, layout, structures, crowd));
@@ -109,10 +110,13 @@ public static partial class TrackBuilder
         foreach (var st in structures)
             if (st.Height > 2.5f) CameraBlockers.Add((st.Position, st.Size * 0.5f, st.Position.Y + st.Height));
         var posts = AddMarshals(layout, structures, crowd);
+        var marshals = posts.Select(o => layout.PointAt(o.Arc, o.Side * o.Distance, raw: true)).ToList();
+        var soil = useBaked && manual == null ? UseBakedScenery(root, layout, structures, marshals) : null;
+        soil ??= Settle(root, root, marshals);
         // LED flag panels beside the marshal posts, behind the barriers.
-        TracksideSigns.AddFlagPanels(root, layout, posts);
+        TracksideSigns.AddFlagPanels(root, layout, posts, soil.Gap);
+        crowd.GroundMarshals(soil.Gap);
         crowd.Build(root);
-        if (useBaked && manual == null) UseBakedScenery(root, layout, structures, posts.Select(o => layout.PointAt(o.Arc, o.Side * o.Distance, raw: true)).ToList());
         _manual = false;
         GD.Print($"[track] {layout.Def.Id} built in {Time.GetTicksMsec() - started} ms");
         return root;
@@ -217,11 +221,18 @@ public static partial class TrackBuilder
     /// run first, so everything the race reads from them (camera blockers, sign and marshal places, the pit
     /// markers) stays as it was. Meshes the baked scene repeats are drawn as multimeshes again, as when generated.
     /// </summary>
-    private static void UseBakedScenery(Node3D root, TrackLayout layout, List<Structure> structures, List<Vector3> marshals)
+    private static SoilProbe? UseBakedScenery(Node3D root, TrackLayout layout, List<Structure> structures, List<Vector3> marshals)
     {
         string path = BakedPath(layout.Def.Id);
-        if (!ResourceLoader.Exists(path)) return;
+        if (!ResourceLoader.Exists(path)) return null;
         var baked = GD.Load<PackedScene>(path).Instantiate<Node3D>();
+        // The grandstands are always the ones just built: the crowd and the lamps are placed on them, and they follow
+        // the current models.
+        if (root.GetNodeOrNull<Node3D>("Grandstands") is { } stands && StandModules.Count > 0)
+        {
+            foreach (var old in baked.FindChildren("Grandstands*", nameof(MeshInstance3D), true, false).ToList()) { old.GetParent().RemoveChild(old); old.Free(); }
+            stands.RemoveMeta("bake");
+        }
         foreach (var child in root.GetChildren().Where(c => c.HasMeta("bake")).ToList())
         {
             root.RemoveChild(child);
@@ -235,9 +246,11 @@ public static partial class TrackBuilder
         RefreshPitWallStands(baked);
         AddTvCrews(root, layout, baked, structures, marshals);
         WeldPitBuilding(baked, layout);
+        var soil = Settle(baked, root, marshals);
         var wilds = Wilds.Build(root, layout, baked, structures.Select(o => (o.Position, o.Size)).ToList());
         root.AddChild(Reinstance(baked, layout.Def.Biome == TrackBiome.Desert, Enumerable.Range(0, layout.N).Any(layout.Aloft)));
         root.AddChild(wilds);
+        return soil;
     }
 
     /// <summary>
@@ -2245,6 +2258,10 @@ public static partial class TrackBuilder
     /// <summary>Scale of the Blender grandstand modules (metres -> world units) and their footprint.</summary>
     private const float StandScale = 0.45f, StandModuleWidth = 8f * StandScale, StandModuleDepth = 12f * StandScale;
 
+    /// <summary>The grandstand modules of the circuit just built: model metres to world (bent along the track) and
+    /// their kind, for what goes on them (<see cref="AddStandLights"/>).</summary>
+    private static readonly List<(Func<Vector3, Vector3> Map, string Model)> StandModules = new();
+
     /// <summary>
     /// A grandstand of any length, F1 style: 8 m modules made in Blender (stand_open / stand_roof /
     /// stand_sails) chained side by side along the block's stretch of track. Each module is bent onto the
@@ -2316,15 +2333,17 @@ public static partial class TrackBuilder
             var (a, b, front, pos, yaw, baseY) = placed[m];
             // Model space (metres): X across the module -4..4, seats rising from the front (+Z 6) to the back
             // (-Z 6). Mapped onto the track: X along the bend between a and b, depth away from the circuit.
+            // Straight from one end of the module to the other, like its walls and steps (their corners are at the
+            // ends): along the arc instead, whatever sits mid-module (people, windows, lamps) comes off them in a tight bend.
             Vector3 Map(Vector3 v)
             {
-                float u = (v.X + 4f) / 8f;
-                float depth = (6f - v.Z) * StandScale;
-                var p = At(Mathf.Lerp(a, b, u), side * (front + depth));
+                float depth = side * (front + (6f - v.Z) * StandScale);
+                var p = At(a, depth).Lerp(At(b, depth), (v.X + 4f) / 8f);
                 return new Vector3(p.X, baseY + v.Y * StandScale, p.Z);
             }
             batch.Add(piece, Map);
             crowd.AddBentModuleStand(Map);
+            StandModules.Add((Map, model));
             // The base's side walls: at the ends of the stand and wherever the next module is higher or lower.
             bool Joined(int k) => k >= 0 && k < placed.Count && placed[k].Pos.DistanceTo(pos) < StandModuleWidth * 1.4f
                 && Mathf.Abs(placed[k].BaseY - baseY) < 0.01f;
@@ -2364,7 +2383,11 @@ public static partial class TrackBuilder
     private static void AddStandBase(MeshBatch batch, TrackLayout layout, Func<Vector3, Vector3> map, bool startWall, bool endWall)
     {
         const float lip = 0.35f, frontZ = 6.08f, backZ = -5.4f, half = 4f, sink = 0.9f;
-        _standBase ??= new StandardMaterial3D { ResourceName = "StandBase", AlbedoColor = new Color(0.50f, 0.50f, 0.48f).LinearToSrgb(), Roughness = 0.9f };
+        // Both sides, like the stairs that share it (stand_stairs.glb): their faces don't all look outwards.
+        _standBase ??= new StandardMaterial3D
+        {
+            ResourceName = "StandBase", AlbedoColor = new Color(0.50f, 0.50f, 0.48f).LinearToSrgb(), Roughness = 0.9f, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+        };
         var verts = new List<Vector3>();
         var middle = map(Vector3.Zero);
         Vector3 Ground(Vector3 top) => top with { Y = Mathf.Min(top.Y - 0.1f, layout.TerrainHeight(top.X, top.Z) - sink) };
@@ -2838,53 +2861,67 @@ public static partial class TrackBuilder
     }
 
     /// <summary>
-    /// Grandstand lighting: a lamp bar along the front of the roof every few metres (sharing the floodlights'
-    /// material, so it switches with them) and a light source above it that lights the seats and the crowd.
+    /// Grandstand lighting: every module carries a bank of three lamps on a frame bolted to it, bent along the track
+    /// with it: on the front edge of the roof (or of the sails), or on tall posts on the back wall where there is no
+    /// roof. They share the floodlights' material, so they switch with them; every other bank also gets a light
+    /// source above it that lights the seats and the crowd.
     /// </summary>
     private static void AddStandLights(Node3D holder, TrackLayout layout, List<Structure> structures)
     {
         if (FloodlightMaterial == null) return;
-        var bar = new BoxMesh { Size = new Vector3(2.6f, 0.22f, 0.3f), Material = FloodlightMaterial };
-        var mast = new BoxMesh { Size = new Vector3(0.08f, 1f, 0.08f), Material = new StandardMaterial3D { AlbedoColor = new Color("#8a8f96"), Metallic = 0.5f, Roughness = 0.5f } };
-        var placed = new List<Vector3>();
-        foreach (var st in structures.Where(o => o.Berm))
+        var steel = new StandardMaterial3D { AlbedoColor = new Color("#8a8f96"), Metallic = 0.5f, Roughness = 0.5f };
+        // Metres, like the modules.
+        var bar = new BoxMesh { Size = new Vector3(3.5f, 0.12f, 0.12f), Material = steel };
+        var head = new BoxMesh { Size = new Vector3(0.95f, 0.55f, 0.18f), Material = FloodlightMaterial };
+        var posts = new Dictionary<float, BoxMesh>();
+        void Bank(Vector3 foot, Vector3 facing, float post, float scale)
         {
-            if (placed.Any(p => p.DistanceTo(st.Position) < 7f)) continue;
-            placed.Add(st.Position);
-            // Nearest point of the track: the stand faces it.
-            Vector3 near = layout.Center[0];
-            float best = float.MaxValue;
-            foreach (var c in layout.Center)
+            var bank = new Node3D { Transform = new Transform3D(Basis.LookingAt(facing, Vector3.Up, true).Scaled(Vector3.One * scale), foot) };
+            holder.AddChild(bank);
+            void Part(Mesh mesh, Vector3 at, float tilt = 0) => bank.AddChild(new MeshInstance3D
             {
-                float d = (c.X - st.Position.X) * (c.X - st.Position.X) + (c.Z - st.Position.Z) * (c.Z - st.Position.Z);
-                if (d < best) { best = d; near = c; }
-            }
-            var towards = new Vector3(near.X - st.Position.X, 0, near.Z - st.Position.Z).Normalized();
-            // On the front edge of the roof; without one, on posts behind the top row.
-            bool module = Mathf.IsEqualApprox(st.Size, StandModuleDepth, 0.01f);
-            bool open = module ? st.Height < 9f * StandScale : st.Height < 0.95f * st.Size;
-            float depth = Mathf.Min(st.Size, 8f);
-            float roof = !module ? st.Height : open ? 8.34f * StandScale : (layout.Def.Id == "bahrain-circuit" ? 9.54f : 11.2f) * StandScale;
-            var front = open
-                ? st.Position - towards * (depth * 0.40f) + Vector3.Up * (roof + 0.9f)
-                : st.Position + towards * (depth * 0.47f) + Vector3.Up * (roof + 0.10f);
-            if (open)
-                foreach (float x in new[] { -1f, 1f })
-                    holder.AddChild(new MeshInstance3D
-                    {
-                        Mesh = mast,
-                        Position = front + new Vector3(towards.Z, 0, -towards.X) * x + Vector3.Down * 0.5f,
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                    });
-            holder.AddChild(new MeshInstance3D
-            {
-                Mesh = bar,
-                Position = front,
-                Rotation = new Vector3(0, Mathf.Atan2(towards.X, towards.Z), 0),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Mesh = mesh, Position = at, Rotation = new Vector3(Mathf.DegToRad(tilt), 0, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             });
-            var light = front + towards * 2.5f + Vector3.Up * 1.5f;
-            LightSources.Add(new Vector4(light.X, light.Y, light.Z, Mathf.Max(11f, st.Height * 2.2f)));
+            if (!posts.TryGetValue(post, out var leg)) posts[post] = leg = new BoxMesh { Size = new Vector3(0.14f, post + 0.12f, 0.14f), Material = steel };
+            foreach (float x in new[] { -1.3f, 1.3f }) Part(leg, new Vector3(x, post / 2 - 0.06f, 0));
+            Part(bar, new Vector3(0, post, 0));
+            foreach (float x in new[] { -1.2f, 0f, 1.2f }) Part(head, new Vector3(x, post + 0.12f, 0.16f), 25);
+        }
+
+        var lit = new List<Vector3>();
+        void Light(Vector3 at, Vector3 facing, float height)
+        {
+            if (lit.Any(p => p.DistanceTo(at) < 7f)) return;
+            lit.Add(at);
+            var light = at + facing * 2.5f + Vector3.Up * 1.5f;
+            LightSources.Add(new Vector4(light.X, light.Y, light.Z, Mathf.Max(11f, height * 2.2f)));
+        }
+
+        foreach (var (map, model) in StandModules)
+        {
+            // Where the frame's feet go, in the module's metres (the top of what is there: see make_circuit_props.py).
+            var (foot, post) = model switch
+            {
+                "stand_open.glb" => (new Vector3(0, 8.34f, -4.75f), 2.0f),
+                "stand_sails.glb" => (new Vector3(0, 9.60f, 5.9f), 0.5f),
+                _ => (new Vector3(0, 11.20f, 5.45f), 0.35f),
+            };
+            var at = map(foot);
+            var along = map(foot + Vector3.Right) - map(foot + Vector3.Left);
+            var facing = (map(foot + Vector3.Back) - at) with { Y = 0 };
+            // Square to the module's own front (across the bend, not along it).
+            facing = new Vector3(-along.Z, 0, along.X) is var n && n.Dot(facing) < 0 ? -n : n;
+            Bank(at, facing.Normalized(), post, StandScale);
+            Light(at, facing.Normalized(), foot.Y * StandScale);
+        }
+        // Stands of the kit (a circuit made by hand).
+        foreach (var st in structures.Where(o => o.Berm && !o.OwnBase))
+        {
+            bool open = st.Height < 0.95f * st.Size;
+            var facing = Basis.Identity.Rotated(Vector3.Up, st.Yaw) * Vector3.Back;
+            var at = st.Position + facing * (st.Size * (open ? -0.40f : 0.47f)) + Vector3.Up * st.Height;
+            Bank(at, facing, open ? 2.0f : 0.35f, StandScale);
+            Light(at, facing, st.Height);
         }
     }
 

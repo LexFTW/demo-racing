@@ -136,7 +136,7 @@ public static class TracksideSigns
     /// LED flag panels at every other marshal post, behind the barrier just past the marshal (along the
     /// lap), facing the oncoming cars.
     /// </summary>
-    public static void AddFlagPanels(Node3D root, TrackLayout layout, List<(float Arc, float Side, float Distance)> posts)
+    public static void AddFlagPanels(Node3D root, TrackLayout layout, List<(float Arc, float Side, float Distance)> posts, Func<Vector3, float> gap)
     {
         if (!ResourceLoader.Exists(Dir + "led_panel.glb") || posts.Count == 0) return;
         var panels = new FlagPanels();
@@ -149,6 +149,7 @@ public static class TracksideSigns
             var (i, _) = layout.AtArc(s);
             var node = ModelLibrary.Instance(Dir + "led_panel.glb", SignScale);
             node.Position = layout.PointAt(s, side * (dist + 0.15f), raw: true);
+            node.Position += Vector3.Down * gap(node.Position);
             node.Rotation = new Vector3(0, TrackLayout.YawOf(layout.Def.Headings[i]) + Mathf.Pi - side * 0.25f, 0);
             panels.AddChild(node);
             panels.Register(node);

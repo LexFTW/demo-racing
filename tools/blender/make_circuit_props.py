@@ -308,6 +308,11 @@ def tyre_wall(name, belt_color):
 STAND_W, STAND_ROWS = 8.0, 12          # module width (m) and seat rows
 ROW0_Y, ROW0_Z, ROW_DEPTH, ROW_RISE = -4.6, 2.3, 0.8, 0.42
 
+def strut(b, p, q, w, h, mat):
+    """A straight beam from p to q, w wide and h deep."""
+    d = q - p
+    b.box((p + q) / 2, (w, h, d.length), mat, rot=d.to_track_quat('Z', 'X').to_matrix())
+
 def stand_module(name, roof):
     """
     One 8 m module of an F1-style grandstand, made to be chained side by side along the track into a
@@ -345,11 +350,18 @@ def stand_module(name, roof):
         b.box((x, back_y + 0.6, (top_z + 1) / 2), (0.25, 0.25, top_z + 1), steel)
     if roof == "flat":
         rz = top_z + 3.2
-        for x in (-W + 0.2, W - 0.2):
-            b.box((x, back_y + 0.6, (rz) / 2), (0.25, 0.25, rz), steel)
         tilt = Matrix.Rotation(math.radians(-6), 3, 'X')
+        # The roof climbs towards the track: its underside at a depth y (everything that holds it or hangs from it
+        # is measured from here).
+        def under(y): return rz - math.tan(math.radians(6)) * (y + 0.2) - 0.125
+        for x in (-W + 0.2, W - 0.2):
+            top = under(back_y + 0.6)
+            b.box((x, back_y + 0.6, top / 2), (0.25, 0.25, top + 0.06), steel)
+            # a beam along the underside, out to the front edge, and a brace up to it from the column
+            strut(b, Vector((x, back_y + 0.6, top - 0.12)), Vector((x, -5.6, under(-5.6) - 0.12)), 0.16, 0.28, steel)
+            strut(b, Vector((x, back_y + 0.5, top_z + 1.0)), Vector((x, back_y - 2.6, under(back_y - 2.6) - 0.2)), 0.14, 0.14, steel)
         b.box((0, (back_y + 0.8 - 5.8) / 2, rz), (STAND_W, back_y + 0.8 + 5.8, 0.25), material("Roof", (0.93, 0.93, 0.92), 0.5), rot=tilt)
-        b.box((0, -5.7, rz - 0.75), (STAND_W, 0.2, 0.5), band)
+        b.box((0, -5.7, under(-5.7) - 0.17), (STAND_W, 0.2, 0.5), band)          # fascia, against the front edge
     elif roof == "sails":
         sail = SAIL()
         low, peak = top_z + 2.6, top_z + 5.0
@@ -358,7 +370,13 @@ def stand_module(name, roof):
         for i in range(4):
             b.face([c[i], c[(i + 1) % 4], p], sail)
             b.face([p, c[(i + 1) % 4], c[i]], sail)
-        b.box((0, back_y + 0.6, (peak + 0.6) / 2), (0.22, 0.22, peak + 0.6), steel)
+        # a tall mast behind, whose arm holds the peak; cables from its head to the front edge, which has its own rod
+        head = peak + 1.6
+        b.box((0, back_y + 0.6, head / 2), (0.22, 0.22, head), steel)
+        strut(b, Vector((0, back_y + 0.6, peak - 0.9)), Vector((0, -0.6, peak - 0.02)), 0.16, 0.16, steel)
+        for x in (-W, W):
+            strut(b, Vector((0, back_y + 0.6, head - 0.1)), Vector((x, -5.9, low - 0.4)), 0.05, 0.05, steel)
+        b.box((0, -5.9, low - 0.4), (STAND_W, 0.14, 0.14), steel)
         for x in (-W + 0.2, W - 0.2):
             b.box((x, back_y + 0.6, low / 2), (0.2, 0.2, low), steel)
     # the back, seen from behind the stand (nothing hides it: the game carries the walls down to the ground with

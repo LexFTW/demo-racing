@@ -170,6 +170,8 @@ Antes cada módulo de grada llevaba un montículo de hierba que subía hasta el 
 - **Trasera nueva** en `stand_open`, `stand_roof` y `stand_sails` (`make_circuit_props.py`): galería acristalada entre dos vigas y banda roja.
 - **Escaleras** (`stand_stairs.glb`, `AddStandStairs`): uno de cada tres módulos tiene escalera y puerta por detrás. La escalera se estira para que el primer escalón pise el terreno. No se pone si el desnivel es grande, si el terreno tapa el muro o si queda junto a la pista.
 - `BuildFoundations` se salta estas gradas (`Structure.OwnBase`); boxes, paddock y monumentos conservan su plataforma. Son unos 11.500 triángulos menos por circuito de media.
+- **Las gradas del juego son siempre las generadas** (`UseBakedScenery` descarta la malla `Grandstands` del `.glb`): público y focos se apoyan en ellas y siguen los modelos actuales de `assets/props`. Cambiar la colección Gradas en Blender ya no tiene efecto.
+- **Nada flota** (`TrackBuilder.Settle.cs`): con el escenario ya montado, carteles, banderas, placas de frenada, paneles LED y comisarios bajan hasta el suelo que de verdad se dibuja debajo.
 - **En los `.blend`**: solo se han sustituido las colecciones Gradas y Cimientos, con la orden nueva `sustituir`, que deja intacto todo lo demás:
   1. `godot --path . -- --bake-track=<id> --bake-out=/tmp/<id>.glb`
   2. `blender -b tools/blender/tracks/<id>.blend -P tools/blender/tracks/track_blend.py -- sustituir <id> /tmp/<id>.glb Gradas Cimientos`
@@ -749,7 +751,7 @@ En Barcelona, el tramo de la T5 a la T8 está 2,7 unidades más hacia el interio
 - Cuando un coche se queda parado junto a la pista salen cuatro comisarios (`RecoveryCrew`): saltan la barrera más cercana, corren hasta él, dos empujan por detrás y uno desde el lado de la pista, y el cuarto avisa con bandera amarilla unos metros antes. Lo arriman a la barrera (o lo adelantan en paralelo si no hay sitio), vuelven a saltarla y se van. El coche se retira cuando ninguna cámara lo está mirando.
 - Los sitios se calculan a lo largo de la pista (metros desde el coche, metros desde el centro) con la distancia real de la barrera (`TrackBuilder.WallBays`, `PitWallLateral`), así que nadie queda dentro de los neumáticos.
 - Las piernas y los brazos se mueven en el shader (`CrowdBuilder.RunnerMaterial`, con la zancada en el color de la instancia); lo usan también los mecánicos.
-- Los focos de boxes y gradas van apoyados en el borde del tejado (`EaveM` / `EaveHeightM` de cada edificio); en las gradas sin techo, en postes detrás de la última fila.
+- Los focos de boxes van apoyados en el borde del tejado (`EaveM` / `EaveHeightM` de cada edificio). En las gradas, cada módulo lleva los suyos (`AddStandLights`): un bastidor con tres focos sobre el borde del techo o de las velas, o en postes sobre el muro de atrás si no hay techo. Se colocan en los metros del propio módulo, así que siguen sus curvas.
 
 ## Circuit of the Americas (`austin-circuit`)
 

@@ -54,6 +54,12 @@ public sealed class CrowdBuilder
     public void AddStand(Transform3D stand, float size) => _stands.Add(new Stand(stand, RowHeight, RowDepth, SeatHalfWidth, 0.31f / size));
     public void AddMarshal(Vector3 position, float yaw) => _marshals.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, yaw), position));
 
+    /// <summary>Stands the marshals on the ground (<paramref name="gap"/>: how far below a point it is).</summary>
+    public void GroundMarshals(Func<Vector3, float> gap)
+    {
+        for (int i = 0; i < _marshals.Count; i++) _marshals[i] = _marshals[i] with { Origin = _marshals[i].Origin + Vector3.Down * gap(_marshals[i].Origin) };
+    }
+
     // ---------------------------------------------------------------- building
 
     private sealed class Batch
