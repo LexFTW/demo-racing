@@ -249,6 +249,20 @@ public sealed class SessionDirector
 
     public bool IsManual(string carId) => _runs[carId].Manual;
 
+    /// <summary>
+    /// A manager takes his car (it waits for his orders; out on track, it stays out until called in) or leaves
+    /// it to the team, which sends it out again soon if there is time.
+    /// </summary>
+    public void SetManual(RaceCarState car, bool manual)
+    {
+        var run = _runs[car.CarId];
+        run.Manual = manual;
+        if (manual || !car.InGarage || car.Eliminated || FlagOut || Finished || Intermission) return;
+        PlanNextRun(car, run, first: run.RunsDone == 0);
+        // Qualifying doesn't wait: he may have left with the car sitting in the garage and the clock running.
+        if (_type == SessionType.Qualifying) run.NextRelease = Math.Min(run.NextRelease, _segmentElapsed + 5 + Hash(car.CarId, 31) % 15);
+    }
+
     /// <summary>The team runs the player's cars on the AI plan (used when the session is simulated).</summary>
     public bool AutoPlayers { get; private set; }
 

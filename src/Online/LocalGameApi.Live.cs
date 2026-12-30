@@ -12,8 +12,8 @@ namespace DemoRacing.Online;
 /// The live Grand Prix weekend online: at the race hour the server runs one weekend for the whole league
 /// (free practice, qualifying and the race, one after another, at a fixed speed and without pauses) and
 /// sends every manager the same cars a few times a second (<see cref="LiveFrame"/>). Each manager gives
-/// orders to his own cars (<see cref="LiveCommand"/>); the managers who aren't there leave their cars to
-/// the AI. At the flag the server saves the result, the same for everyone.
+/// orders to his own cars (<see cref="LiveCommand"/>); the AI runs the cars of whoever isn't there, from the
+/// moment he goes until the moment he is back. At the flag the server saves the result, the same for everyone.
 /// </summary>
 public sealed partial class LocalGameApi
 {
@@ -29,7 +29,7 @@ public sealed partial class LocalGameApi
     private const int PracticeBreakSeconds = 30;
     private const int SegmentBreakSeconds = 20;
     private const int StrategySeconds = 45;
-    /// <summary>A manager drives his cars in a session if he was in the lobby or the weekend this recently.</summary>
+    /// <summary>A manager drives his cars while he has been in the lobby or the weekend this recently; then the AI does.</summary>
     private static readonly TimeSpan LivePresence = TimeSpan.FromSeconds(45);
 
     private sealed class LiveWeekend
@@ -50,7 +50,10 @@ public sealed partial class LocalGameApi
         public required Dictionary<string, string> Managed;
         /// <summary>Team id → last time its manager was seen (lobby or weekend).</summary>
         public Dictionary<string, DateTime> Seen = new();
+        /// <summary>Teams whose manager is there now (he drives; the AI runs the rest).</summary>
         public HashSet<string> Humans = new();
+        /// <summary>Someone came or went: the next frame is a full one, so every phone knows at once.</summary>
+        public bool FullNext;
         public SessionType Stage = SessionType.Practice;
         public RaceEngine Engine = null!;
         public RaceSnapshot? Last;
@@ -162,6 +165,14 @@ public sealed partial class LocalGameApi
         }
     }
 
+    /// <summary>A manager is at his pit wall, or has left it to the AI: at once, whatever the session is doing.</summary>
+    private static void SetPresent(LiveWeekend w, string team, bool present)
+    {
+        if (present ? !w.Humans.Add(team) : !w.Humans.Remove(team)) return;
+        w.FullNext = true;
+        WithContext(w, () => w.Engine.SetManagerPresent(team, present));
+    }
+
     /// <summary>Starts a session: the managers here now drive their cars, the AI the rest.</summary>
     private void NewSession(LiveWeekend w, SessionType stage)
     {
@@ -171,7 +182,8 @@ public sealed partial class LocalGameApi
         bool race = stage == SessionType.Race;
         w.Engine = new RaceEngine(new RaceSimulationConfig(w.Seed + (uint)stage, w.Track.Id, w.Track.RaceLaps, "", stage,
             race ? w.Grid : null, stage == SessionType.Practice ? null : w.Setup, w.TyreSets, null, null,
-            race ? w.Failures : null, w.Humans, w.Crew, w.Tyres ??= new TyreWeekend(w.Seed, w.Track.TyreEnergy), w.FuelEfficiency), w.Track);
+            race ? w.Failures : null, w.Managed.Values.ToHashSet(), w.Crew, w.Tyres ??= new TyreWeekend(w.Seed, w.Track.TyreEnergy), w.FuelEfficiency,
+            w.Managed.Values.Where(t => !w.Humans.Contains(t)).ToHashSet()), w.Track);
         w.Engine.SetSpeed(LiveSpeed(stage));
         w.Engine.SnapshotPublished += s => w.Last = s;
         w.Engine.EventRaised += e => w.Pending.Add(e);
@@ -200,6 +212,8 @@ public sealed partial class LocalGameApi
             if ((w.DoneTicks += ticks) > 10 * 60 * LiveTicksPerSecond) _live.Remove(w.League.Id);
             return;
         }
+        // Gone quiet (no signal, the game closed): the AI takes his cars.
+        foreach (var team in w.Humans.Where(t => !w.Seen.TryGetValue(t, out var at) || Clock() - at >= LivePresence).ToList()) SetPresent(w, team, false);
         WithContext(w, () =>
         {
             for (int i = 0; i < ticks && !w.Done; i++)
@@ -222,7 +236,12 @@ public sealed partial class LocalGameApi
                     w.Engine.Tick();
                 if (w.Done) break;
                 w.Tick++;
-                if (w.Tick % FrameEvery == 0) Frame(w, w.Tick % FullEvery == 0);
+                if (w.Tick % FrameEvery == 0)
+                {
+                    bool full = w.FullNext || w.Tick % FullEvery == 0;
+                    w.FullNext = false;
+                    Frame(w, full);
+                }
             }
         });
         if (w.Result is { } entries)
@@ -348,8 +367,9 @@ public sealed partial class LocalGameApi
         if (!_live.TryGetValue(leagueId, out var w) || w.Done) return Done(NotFound<bool>("Gran Premio en directo"));
         if (!w.Managed.TryGetValue(cmd.LeagueTeamId, out var team)) return Done(Conflict<bool>("Ese equipo no lo lleva un manager"));
         w.Seen[team] = Clock();
+        // Here (late, or back): his cars are his from this moment.
+        SetPresent(w, team, true);
         if (cmd.Kind == "ping") return Done(ApiResult<bool>.Ok(true));
-        if (!w.Humans.Contains(team)) return Done(Conflict<bool>("Esta sesión tus coches los lleva la IA: entra antes de la siguiente"));
         if (w.Last?.Cars.FirstOrDefault(c => c.CarId == cmd.CarId) is not { } car || car.TeamId != team) return Done(Conflict<bool>("Ese coche no es tuyo"));
         bool ok = true;
         var e = w.Engine;

@@ -266,6 +266,7 @@ public sealed record SafetyCarState(
 /// <param name="Setup">Set-up progress per car id (0-100) carried over from practice.</param>
 /// <param name="Climate">Overrides the circuit's climate (null = the track's own <see cref="TrackDefinition.Weather"/>).</param>
 /// <param name="Tyres">The weekend's tyre picture, kept across the sessions (null = a fresh one for this session).</param>
+/// <param name="AbsentTeamIds">Of the managers' teams, those whose manager isn't there at the start: the AI runs them until he comes (<see cref="RaceEngine.SetManagerPresent"/>).</param>
 /// <param name="Showers">Forces this session's weather (tests, chosen conditions); null = drawn from the climate.</param>
 public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLaps, string PlayerTeamId,
     SessionType Session = SessionType.Race,
@@ -278,7 +279,8 @@ public sealed record RaceSimulationConfig(uint Seed, string TrackId, int TotalLa
     IReadOnlyCollection<string>? HumanTeamIds = null,
     IReadOnlyDictionary<string, CarCrew>? Crew = null,
     TyreWeekend? Tyres = null,
-    IReadOnlyDictionary<string, double>? FuelEfficiency = null)
+    IReadOnlyDictionary<string, double>? FuelEfficiency = null,
+    IReadOnlyCollection<string>? AbsentTeamIds = null)
 {
     /// <summary>The people behind a car (the average crew when unknown).</summary>
     public CarCrew CrewOf(string carId) => Crew != null && Crew.TryGetValue(carId, out var c) ? c : CarCrew.Average;

@@ -122,6 +122,7 @@ public sealed partial class RaceEngine : IRaceSession
 			if (config.IsHuman(car.TeamId))
 			{
 				var player = new PlayerDriverController();
+				player.SetAuto(config.AbsentTeamIds?.Contains(car.TeamId) == true);
 				_playerControllers[car.CarId] = player;
 				_controllers[car.CarId] = player;
 			}
@@ -151,7 +152,7 @@ public sealed partial class RaceEngine : IRaceSession
 			_carSimulator.TimedSession = true;
 			if (config.Session == SessionType.Qualifying) _carSimulator.TyreRelaxScale = QualifyingTyres.RelaxScale;
 			_session = new SessionDirector(config.Session, _cars, _carSimulator, config.Seed,
-				id => _playerControllers.ContainsKey(id), config.Setup, track, config.TyreSets)
+				id => Driven(id), config.Setup, track, config.TyreSets)
 			{
 				Wetness = _weather.Wetness,
 				CrewOf = config.CrewOf,
@@ -177,7 +178,7 @@ public sealed partial class RaceEngine : IRaceSession
 			car.FuelPerLap = perLap;
 			car.FuelReference = reference;
 			car.FuelEfficiency = _config.FuelEfficiency != null && _config.FuelEfficiency.TryGetValue(car.CarId, out var e) ? e : 1;
-			if (!_playerControllers.ContainsKey(car.CarId))
+			if (!Driven(car.CarId))
 			{
 				int h = 0;
 				foreach (char ch in car.TeamId + _config.Seed) h = h * 31 + ch;
@@ -196,7 +197,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>The player's fuel load, before the start.</summary>
 	public bool SetFuelLoad(string carId, FuelLoad load)
 	{
-		if (IsTimed || _status.Status != RaceStatus.Formation || !_playerControllers.ContainsKey(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return false;
+		if (IsTimed || _status.Status != RaceStatus.Formation || !Driven(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return false;
 		car.FuelLoad = load;
 		FillTank(car);
 		return true;
@@ -206,6 +207,27 @@ public sealed partial class RaceEngine : IRaceSession
 	public void SetFuelSave(string carId, bool save)
 	{
 		if (_playerControllers.TryGetValue(carId, out var p)) p.FuelSave = save;
+	}
+
+	/// <summary>A manager is giving this car its orders (the player, or an online manager who is there).</summary>
+	private bool Driven(string carId) => _playerControllers.TryGetValue(carId, out var p) && !p.Auto;
+
+	/// <summary>
+	/// Live online weekends: a manager left (his cars go to the AI from this moment) or came back (they are his
+	/// again). Works in any session, at any time.
+	/// </summary>
+	public void SetManagerPresent(string teamId, bool present)
+	{
+		bool changed = false;
+		foreach (var car in _cars.Where(c => c.TeamId == teamId))
+		{
+			if (!_playerControllers.TryGetValue(car.CarId, out var p) || p.Auto == !present) continue;
+			p.SetAuto(!present);
+			_session?.SetManual(car, present);
+			changed = true;
+		}
+		if (changed && !IsFinished)
+			Emit(RaceEventType.StatusChanged, present ? $"{Teams.Get(teamId).Name}: su mánager toma el mando" : $"{Teams.Get(teamId).Name}: la IA lleva sus coches");
 	}
 
 	public event Action<RaceSnapshot>? SnapshotPublished;
@@ -236,7 +258,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Timed sessions: send one of the player's cars out of the garage on <paramref name="compound"/>.</summary>
 	public bool SendOut(string carId, TyreCompound compound, bool newSet = true)
 	{
-		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
+		if (_session == null || !Driven(carId)) return false;
 		bool ok = _session.SendOut(_cars.First(c => c.CarId == carId), compound, newSet);
 		Publish();
 		return ok;
@@ -253,7 +275,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Qualifying: how one of the player's cars prepares its tyres on the out-lap.</summary>
 	public void SetOutLapPrep(string carId, OutLapPrep prep)
 	{
-		if (_session == null || !_playerControllers.ContainsKey(carId)) return;
+		if (_session == null || !Driven(carId)) return;
 		_session.SetPrep(carId, prep);
 		Publish();
 	}
@@ -261,7 +283,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Timed sessions: call one of the player's cars back to the garage.</summary>
 	public bool CallIn(string carId)
 	{
-		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
+		if (_session == null || !Driven(carId)) return false;
 		bool ok = _session.CallIn(_cars.First(c => c.CarId == carId));
 		Publish();
 		return ok;
@@ -270,7 +292,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Practice: change the set-up of one of the player's cars (only while it is in the garage).</summary>
 	public bool SetSetup(string carId, CarSetup setup)
 	{
-		if (_session == null || !_playerControllers.ContainsKey(carId)) return false;
+		if (_session == null || !Driven(carId)) return false;
 		bool ok = _session.SetSetup(_cars.First(c => c.CarId == carId), setup);
 		Publish();
 		return ok;
@@ -352,7 +374,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Team orders: this car gets priority over its teammate (who lets it by), or loses it.</summary>
 	public void SetPriority(string carId, bool priority)
 	{
-		if (!_playerControllers.ContainsKey(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return;
+		if (!Driven(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return;
 		foreach (var mate in _cars.Where(c => c.TeamId == car.TeamId)) mate.Priority = false;
 		car.Priority = priority;
 	}
@@ -379,7 +401,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>Before the start lights: put a player car on a different starting tyre.</summary>
 	public bool SetStartingTyre(string carId, TyreCompound compound)
 	{
-		if (_session != null || IsRunning || _lightsTick >= 0 || !_playerControllers.ContainsKey(carId)) return false;
+		if (_session != null || IsRunning || _lightsTick >= 0 || !Driven(carId)) return false;
 		var car = _cars.FirstOrDefault(c => c.CarId == carId);
 		if (car == null) return false;
 		FitStartingSet(car, compound);
@@ -470,7 +492,7 @@ public sealed partial class RaceEngine : IRaceSession
 		var pool = Pool(car.CarId);
 		if (pool == null) { TyreModel.Fit(car, compound, TyreModel.ColdOffset); MarkDry(car); return; }
 		bool dryRule = !_weather.EverWet && TyreAllocation.Bit(compound) != 0;
-		if (dryRule && !_playerControllers.ContainsKey(car.CarId) && TyreAllocation.DryCount(car.DryCompoundsUsed) < 2
+		if (dryRule && !Driven(car.CarId) && TyreAllocation.DryCount(car.DryCompoundsUsed) < 2
 			&& (car.DryCompoundsUsed & TyreAllocation.Bit(compound)) != 0)
 		{
 			var other = pool.Where(s => TyreAllocation.Bit(s.Compound) != 0 && (car.DryCompoundsUsed & TyreAllocation.Bit(s.Compound)) == 0)
@@ -513,7 +535,7 @@ public sealed partial class RaceEngine : IRaceSession
 	/// <summary>One of the player's cars under investigation gives the place back (lets the other car by).</summary>
 	public bool GiveBackPosition(string carId)
 	{
-		if (!_playerControllers.ContainsKey(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return false;
+		if (!Driven(carId) || _cars.FirstOrDefault(c => c.CarId == carId) is not { } car) return false;
 		return _stewards.GiveBack(car, _cars);
 	}
 
@@ -567,7 +589,10 @@ public sealed partial class RaceEngine : IRaceSession
 		int laps = _config.TotalLaps;
 		double share = start switch { TyreCompound.Soft => 0.38, TyreCompound.Hard => 0.6, _ => 0.5 };
 		var next = start == TyreCompound.Hard ? TyreCompound.Medium : TyreCompound.Hard;
-		p.Plan = new List<PlannedStop> { new(Math.Clamp((int)Math.Round(laps * share), 2, Math.Max(2, laps - 2)), next) };
+		int lap = (int)Math.Round(laps * share);
+		// Taken over halfway through the race: the engineer's stop is still ahead, not overdue.
+		if (car is { PitStopCount: 0 } && IsRunning) lap = Math.Max(lap, car.Lap + 2);
+		p.Plan = new List<PlannedStop> { new(Math.Clamp(lap, 2, Math.Max(2, laps - 2)), next) };
 		return p.Plan;
 	}
 
@@ -976,6 +1001,7 @@ public sealed partial class RaceEngine : IRaceSession
 		foreach (var m in _radios.SelectMany(r => r.Drain()).ToList())
 		{
 			var car = _cars.First(c => c.CarId == m.CarId);
+			if (!Driven(car.CarId)) continue; // nobody listening
 			int lap = _cars.Max(c => Math.Min(c.Lap, _config.TotalLaps));
 			string who = m.Speaker == RadioSpeaker.Driver ? ShortName(car) : "Ingeniero";
 			EventRaised?.Invoke(new RaceEvent($"evt-{++_eventSeq}", _elapsed, lap, RaceEventType.TeamRadio, $"{who}: {m.Text}", new[] { m.CarId }, m));

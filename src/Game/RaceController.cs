@@ -272,6 +272,11 @@ public partial class RaceController : Node3D
         _remote.SnapshotPublished += OnSnapshot;
         _remote.EventRaised += OnEvent;
         _remote.StageChanged += stage => StartSession(LiveStage.Session(stage));
+        _remote.DrivingChanged += driving =>
+        {
+            // Just in time for the strategy window.
+            if (driving && _stage == SessionType.Race && _remote is { Break: not null, BreakEndsIn: > 4 } && !_hud.StrategyPickerOpen) PickStrategy();
+        };
         _remote.OrderFailed += message => _hud.PushEvent(new RaceEvent($"live-{Time.GetTicksMsec()}", 0, _curr?.CurrentLap ?? 1, RaceEventType.StatusChanged, message, null));
         Menu.GameServices.RealtimeMessage += OnRealtime;
         Menu.GameServices.Realtime.Connect(leagueId);
@@ -470,12 +475,8 @@ public partial class RaceController : Node3D
         {
             // Strategy screen first; the lights start once the player has chosen.
             _engine.PublishPreview();
-            var mine = _engine.PlayerCars()
-                .Select(c => (c.CarId, Drivers.Get(c.DriverId), Teams.Get(c.TeamId))).ToList();
             // Live: only a manager who drives this race picks (the AI runs the others' cars).
-            if (_remote is not { Driving: false })
-                _hud.ShowStrategyPicker(mine, mine.ToDictionary(m => m.CarId, m => (IReadOnlyList<StrategyOption>)_engine.StrategyOptions(m.CarId)),
-                    _engine.PlayerCars().ToDictionary(c => c.CarId), TotalLaps);
+            if (_remote is not { Driving: false }) PickStrategy();
             _hud.SetRunning(false, false);
         }
         else
@@ -490,6 +491,14 @@ public partial class RaceController : Node3D
         _camera.TrackCenter = layout.MidPoint;
         _camera.TrackSize = layout.Size;
         if (session != SessionType.Race) ShowCircuitAtSessionStart();
+    }
+
+    private void PickStrategy()
+    {
+        var mine = _engine.PlayerCars()
+            .Select(c => (c.CarId, Drivers.Get(c.DriverId), Teams.Get(c.TeamId))).ToList();
+        _hud.ShowStrategyPicker(mine, mine.ToDictionary(m => m.CarId, m => (IReadOnlyList<StrategyOption>)_engine.StrategyOptions(m.CarId)),
+            _engine.PlayerCars().ToDictionary(c => c.CarId), TotalLaps);
     }
 
     /// <summary>

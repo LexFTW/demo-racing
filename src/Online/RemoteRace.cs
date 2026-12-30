@@ -48,6 +48,8 @@ public sealed class RemoteRace : IRaceSession
     public event Action<RaceEvent>? EventRaised;
     /// <summary>The server moved on to another session (practice → qualifying → race).</summary>
     public event Action<string>? StageChanged;
+    /// <summary>His cars are his again (or for the first time: he came late), or the AI has them.</summary>
+    public event Action<bool>? DrivingChanged;
     /// <summary>An order the server refused (with why).</summary>
     public event Action<string>? OrderFailed;
 
@@ -57,7 +59,7 @@ public sealed class RemoteRace : IRaceSession
     /// <summary>A break between sessions (or the strategy window): what comes next, and in how many seconds.</summary>
     public string? Break => _last?.Break;
     public int BreakEndsIn => _last?.BreakEndsIn ?? 0;
-    /// <summary>This manager drives his cars this session (he wasn't there when it started: the AI does).</summary>
+    /// <summary>This manager drives his cars now (the AI does after a while without hearing from him, until he is back).</summary>
     public bool Driving => _last?.HumanTeams.Contains(_teamId) == true;
     /// <summary>The weekend is over and its result saved.</summary>
     public bool Done => _last?.Done == true;
@@ -102,6 +104,7 @@ public sealed class RemoteRace : IRaceSession
         }
         if (f.Weather != null) _weather = f.Weather;
         if (_states.Count == 0) return;
+        bool drove = Driving;
         _last = f;
         _frames.Add(new Frame(f.Tick, f));
         while (_frames.Count > 2 && _frames[^1].Tick - _frames[0].Tick > LocalGameApi.LiveTicksPerSecond * 3) _frames.RemoveAt(0);
@@ -112,14 +115,22 @@ public sealed class RemoteRace : IRaceSession
             _play = f.Tick;
             StageChanged?.Invoke(f.Stage);
         }
+        else if (Driving != drove) DrivingChanged?.Invoke(Driving);
+        // The AI has my cars and here I am (the signal is back, the phone woke up): say so now, not at the next ping.
+        if (!Driving && !Done && _sincePing >= 1) Ping();
+    }
+
+    private void Ping()
+    {
+        _sincePing = 0;
+        _ = _api.SendLiveCommand(_leagueId, new LiveCommand { LeagueTeamId = _leagueTeamId, Kind = "ping" });
     }
 
     /// <summary>Every frame of the scene: keeps this manager's place in the weekend (a ping every few seconds).</summary>
     public void Update(double delta)
     {
         if ((_sincePing += delta) < PingSeconds || Done) return;
-        _sincePing = 0;
-        _ = _api.SendLiveCommand(_leagueId, new LiveCommand { LeagueTeamId = _leagueTeamId, Kind = "ping" });
+        Ping();
     }
 
     /// <summary>One tick of playback (30 a second): a snapshot between the two frames around it.</summary>
@@ -236,6 +247,7 @@ public sealed class RemoteRace : IRaceSession
         {
             CarId = carId, Mode = current.Mode, PitRequested = current.PitRequested, Energy = current.Energy,
             Plan = current.Plan?.ToList(), TyreSets = current.TyreSets, Prep = current.Prep,
+            FuelLoad = current.FuelLoad, FuelSave = current.FuelSave,
         };
         _mine[carId] = copy;
         return copy;

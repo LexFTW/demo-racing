@@ -56,7 +56,7 @@ public sealed class LiveFrame
     /// <summary>A break between sessions (or the strategy window before the race): what comes next and when.</summary>
     public string? Break { get; set; }
     public int BreakEndsIn { get; set; }
-    /// <summary>Teams run by a manager this session (the rest by the AI).</summary>
+    /// <summary>Teams whose manager is there now (the AI runs the rest); it changes as they come and go.</summary>
     public List<string> HumanTeams { get; set; } = new();
     /// <summary>The weekend is over and the result is saved.</summary>
     public bool Done { get; set; }

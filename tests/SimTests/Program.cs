@@ -33,7 +33,7 @@ if (args.Contains("fb"))
 }
 
 if (args.Contains("preseason")) { PreseasonChecks(); return 0; }
-if (args.Contains("live")) { LiveWeekendChecks(); return 0; }
+if (args.Contains("live")) { LiveWeekendChecks(); LiveHandoverChecks(); return 0; }
 if (args.Contains("lobby")) { RaceLobbyChecks(); return 0; }
 if (args.Contains("bench"))
 {
@@ -98,6 +98,7 @@ ReportChecks();
 RosterSyncChecks();
 RaceLobbyChecks();
 LiveWeekendChecks();
+LiveHandoverChecks();
 if (args.Contains("online") || args.Contains("weather"))
 {
     Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed.");
@@ -3005,9 +3006,9 @@ void LiveWeekendChecks()
     Check(api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, CarId = mine, Kind = "send-out", Compound = TyreCompound.Medium }).Result.IsSuccess,
         "a manager sends his car out");
     Check(!api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[0].Id, CarId = theirs, Kind = "call-in" }).Result.IsSuccess, "but not someone else's");
-    Check(!api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, CarId = theirs, Kind = "call-in" }).Result.IsSuccess
-          && api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, Kind = "ping" }).Result.IsSuccess,
-        "a manager who came late watches this session (and drives from the next one)");
+    Check(api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, Kind = "ping" }).Result.IsSuccess
+          && api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = teams[1].Id, CarId = theirs, Kind = "send-out", Compound = TyreCompound.Medium }).Result.IsSuccess,
+        "a manager who comes late drives from the moment he arrives");
     var sw = System.Diagnostics.Stopwatch.StartNew();
     double worstStep = 0;
     bool ordered = false;
@@ -3053,6 +3054,118 @@ void LiveWeekendChecks()
     var pos = frames.Where(f => !f.Frame.Full).Select(f => f.Bytes).DefaultIfEmpty().Average();
     var full = frames.Where(f => f.Frame.Full).Select(f => f.Bytes).DefaultIfEmpty().Average();
     Console.WriteLine($"     live: {frames.Count} frames, {pos:F0} B per frame, {full:F0} B per full frame, ~{(pos * 10 + full / 2) / 1024:F1} KB/s per manager; {sw.ElapsedMilliseconds} ms for the weekend");
+}
+
+/// <summary>A manager loses the connection in the middle of each session, and comes back.</summary>
+void LiveHandoverChecks()
+{
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    double ms = 0;
+    var api = new LocalGameApi(new MemoryStore()) { Clock = () => now.AddMilliseconds(ms), Online = true };
+    var users = new[] { api.RegisterUser("user-ho-1", "Alexis"), api.RegisterUser("user-ho-2", "Andrea") };
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Relevo", MaxPlayers = 4, OwnerId = users[0].UserId, TestMode = true }).Result.Value!;
+    var teams = api.GetLeagueTeams(league.Id).Result.Value!;
+    api.AssignPlayer(league.Id, teams[0].Id, users[0].UserId).Wait();
+    api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = users[1].UserId }).Wait();
+    api.AssignPlayer(league.Id, teams[1].Id, users[1].UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    api.BringRaceForward(league.Id, null, 5).Wait();
+    now = now.AddMinutes(6);
+    foreach (var t in teams.Take(2)) api.EnterRaceLobby(league.Id, new RaceLobbyRequest { LeagueTeamId = t.Id, Ready = true }).Wait();
+    LiveFrame? last = null, full = null;
+    var events = new List<(string Stage, RaceEvent E)>();
+    api.Published += (id, m) =>
+    {
+        if (m.Type != "LiveFrame") return;
+        last = System.Text.Json.JsonSerializer.Deserialize<LiveFrame>(m.Payload, LiveJson.Options)!;
+        if (last.Full) full = last;
+        foreach (var e in last.Events ?? new()) events.Add((last.Stage, e));
+    };
+    string stays = teams[0].TeamId, drops = teams[1].TeamId;
+    bool gone = false;
+    // Real time: the clock moves with the ticks, and whoever is there says so every 10 s.
+    void Run(double seconds)
+    {
+        for (double t = 0; t < seconds && last?.Done != true; t += 0.2)
+        {
+            if ((int)(ms / 10000) != (int)((ms + 200) / 10000))
+                foreach (var t2 in teams.Take(gone ? 1 : 2)) api.SendLiveCommand(league.Id, new LiveCommand { LeagueTeamId = t2.Id, Kind = "ping" }).Wait();
+            ms += 200;
+            api.TickLive(6);
+        }
+    }
+    bool Until(Func<bool> there) { for (int i = 0; i < 20000 && !there(); i++) Run(1); return there(); }
+    bool Drives(string team) => last!.HumanTeams.Contains(team);
+    IEnumerable<RaceCarState> Cars(string team) => full!.States!.Where(c => c.TeamId == team);
+    bool Order(string kind, string car, Action<LiveCommand>? more = null)
+    {
+        var c = new LiveCommand { LeagueTeamId = teams[1].Id, CarId = car, Kind = kind };
+        more?.Invoke(c);
+        return api.SendLiveCommand(league.Id, c).Result.IsSuccess;
+    }
+
+    // The phone of the one who drops: hears nothing while it is away.
+    var phone = new RemoteRace(api, league.Id, teams[1].Id, teams[1].TeamId, 10);
+    var hands = new List<bool>();
+    phone.DrivingChanged += hands.Add;
+    api.Published += (id, m) => { if (m.Type == "LiveFrame" && !gone) phone.Receive(last!); };
+
+    {
+        // Rain on slicks: the AI brings the car in; with the manager there, that is his call.
+        var wall = new PlayerDriverController { Plan = new() { new(30, TyreCompound.Hard) } };
+        var car = new RaceCarState { CarId = "x-1", DriverId = Drivers.All[0].Id, TeamId = Drivers.All[0].TeamId, TyreCompound = TyreCompound.Medium, Lap = 10 };
+        var rain = new DriverContext(car, Drivers.All[0].Abilities, 5, 5, 40, 50, false) { Wetness = 0.9, WetnessSoon = 0.9, WetRace = true };
+        bool his = wall.Decide(rain).Pit;
+        wall.SetAuto(true);
+        var ai = wall.Decide(rain);
+        Check(!his && ai.Pit && WeatherModel.IsWetTyre(ai.NextCompound), "in the rain the AI boxes the absent manager's car for wet tyres");
+    }
+
+    Run(20);
+    Check(Drives(stays) && Drives(drops) && Cars(drops).All(c => c.InGarage), "two managers there: both drive, and their cars wait for them");
+    gone = true;
+    Run(30);
+    Check(Drives(drops), "half a minute without signal changes nothing");
+    Run(25);
+    Check(!Drives(drops) && Drives(stays) && events.Any(e => e.E.Message.Contains("la IA lleva sus coches")), "after 45 s the AI takes his cars, and everyone is told");
+    Run(240);
+    Check(Cars(drops).All(c => c.BestLap > 0 || !c.InGarage) && Cars(stays).All(c => c.InGarage), "it takes them out to practise; those of the one who is there still wait for him");
+
+    Check(Until(() => last!.Stage == LiveStage.Qualifying && last.Break == null), "qualifying comes");
+    gone = false;
+    Run(12);
+    Check(Drives(drops), "he comes back: his cars are his");
+    gone = true;
+    double left = ms;
+    Check(Until(() => !Drives(drops)) && ms - left < 60000, "gone again in Q1");
+    Check(Until(() => last!.Session?.Intermission == true) && Cars(drops).All(c => c.BestLap > 0), "the AI sets his times");
+    Check(Cars(stays).All(c => c.BestLap <= 0), "(the other one sat in the garage: his choice)");
+
+    Check(Until(() => last!.Stage == LiveStage.Race && last.Break != null), "the strategy window");
+    gone = false;
+    Run(11);
+    string car0 = Cars(drops).First().CarId, car1 = Cars(drops).Last().CarId;
+    Check(Drives(drops) && Order("start-tyre", car0, c => c.Compound = TyreCompound.Soft), "back in time to pick his tyres");
+    int stop = full!.TotalLaps / 3;
+    Check(Order("strategy", car0, c => c.Stops = new() { new(stop, TyreCompound.Hard) }), "and his plan");
+    Check(Until(() => last!.Status == RaceStatus.Racing && last.Lap >= 3), "racing");
+    Order("mode", car1, c => c.Mode = DriverMode.Push);
+    Run(5);
+    Check(full!.Teams!.First(t => t.TeamId == drops).Cars.First(c => c.CarId == car1).Mode == DriverMode.Push, "attacking");
+    gone = true;
+    Check(Until(() => !Drives(drops)), "and gone in the middle of the race");
+    int radios = events.Count;
+    int pitLap = 0;
+    Check(Until(() => { if (pitLap == 0 && Cars(drops).First(c => c.CarId == car0) is { PitStopCount: 1 } c) pitLap = c.Lap; return last!.Lap >= full!.TotalLaps * 2 / 3 || last.Done; }), "laps go by");
+    bool wet = events.Any(e => e.E.Message.Contains("lluvia", StringComparison.OrdinalIgnoreCase));
+    Check(wet || pitLap >= stop - 1 && pitLap <= stop + 2 || Cars(drops).First(c => c.CarId == car0).Retired, $"the AI follows the plan he left (stop planned on lap {stop}, made on {pitLap})");
+    Check(events.Skip(radios).All(e => e.E.Type != RaceEventType.TeamRadio || e.E.CarIds![0] != car0 && e.E.CarIds![0] != car1), "nobody on his radio meanwhile");
+    gone = false;
+    Run(12);
+    Check(Drives(drops) && full!.Teams!.First(t => t.TeamId == drops).Cars.All(c => c.Mode == DriverMode.Normal), "he is back: his again, and calm");
+    Check(Order("mode", car1, c => c.Mode = DriverMode.Conserve), "and they obey him");
+    Check(phone.Driving && hands.Count > 0 && hands[^1], "his phone gets the controls back by itself");
+    Check(Until(() => last!.Done) && api.GetSeason(league.Id).Result.Value!.Races.Count == 1, "and the result is saved");
 }
 
 void RosterSyncChecks()

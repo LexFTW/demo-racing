@@ -168,7 +168,33 @@ public sealed class PlayerDriverController : IDriverController
 	/// </summary>
 	public List<PlannedStop>? Plan { get; set; }
 
+	/// <summary>Nobody at this pit wall (an online manager who isn't there or lost the connection): the AI runs
+	/// the car, on the manager's plan while it stays dry.</summary>
+	public bool Auto { get; private set; }
+	private readonly AiDriverController _ai = new();
+
+	/// <summary>Hands the car to the AI, or back. The manager's standing orders are dropped (he comes back to a
+	/// calm car), not his plan nor a stop he had already called.</summary>
+	public void SetAuto(bool auto)
+	{
+		if (Auto == auto) return;
+		Auto = auto;
+		Mode = DriverMode.Normal;
+		Energy = EnergyMode.Balanced;
+		FuelSave = false;
+	}
+
 	public DriverDecision Decide(DriverContext c)
+	{
+		if (!Auto) return Manual(c);
+		var ai = _ai.Decide(c);
+		bool rain = c.WetRace || c.Car.UsedWetTyres || WeatherModel.IsWetTyre(AiDriverController.WeatherTarget(c));
+		if (Plan == null || rain) return ai with { Pit = ai.Pit || PitRequested };
+		var plan = Manual(c);
+		return ai with { Pit = plan.Pit || c.Car.Damage >= 0.4 && ai.Pit, NextCompound = plan.NextCompound };
+	}
+
+	private DriverDecision Manual(DriverContext c)
 	{
 		bool dryRule = !c.WetRace && !c.Car.UsedWetTyres;
 		bool mandatory = dryRule && c.Car.PitStopCount == 0 && c.LapsRemaining <= AiDriverController.MandatoryStopBy - 1 && c.LapsRemaining > 1;
