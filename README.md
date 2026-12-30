@@ -1275,7 +1275,23 @@ Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se 
   - El ritmo del piloto (`Drivers.SkillScale`) se escala a `0,02 × √(1 − reparto) / 0,017`. El 0,017 es la σ del roster.
   - En el reglamento inicial es un 80 % coche y un 20 % piloto: el piloto pesa ×0,53 y cada punto de coche vale un 0,75 %.
   - Las carreras rápidas estiran las diferencias de coche de la parrilla real para mantener el mismo reparto.
-- **Reglamentos** (`Eras`, tabla `reglamentos`): cuánto pone el coche, qué premian los circuitos, cuánto rinde cada departamento, el dinero y lo que vale cada edificio de la sede. El juego trae ocho: Reglamento 2026 (80 / 20, tope de 70 M), Era V10, V8 congelados, Era híbrida, Efecto suelo, Combustible sostenible, Turbos de los 80 y Suspensión activa.
+- **Reglamentos** (`Eras`, tabla `reglamentos`): cuánto pone el coche, qué premian los circuitos, cuánto rinde cada departamento, el dinero y lo que vale cada edificio de la sede. El juego trae nueve: Reglamento 2026 (80 / 20, tope de 70 M), Era V10, V8 congelados, Era híbrida, Efecto suelo, Combustible sostenible, Turbos de los 80, Suspensión activa y Un juego por carrera.
+- **Lo que cambia en el GP** (`RaceRules`, columnas `repostaje`, `cambio_neumaticos`, `energia` y `ayuda_adelantar`): la carrera, las estrategias, la IA, la radio, las pantallas y el circuito lo leen de ahí.
+
+  | Reglamento | Gasolina | Neumáticos | Energía | Para adelantar |
+  |---|---|---|---|---|
+  | Reglamento 2026, Combustible sostenible | Toda desde la salida | Libres, dos compuestos | Batería | Modo adelantamiento |
+  | Era híbrida, Efecto suelo | Toda desde la salida | Libres, dos compuestos | Batería | DRS |
+  | V8 congelados | Toda desde la salida | Libres, dos compuestos | KERS | DRS |
+  | Era V10, Turbos de los 80 | Repostaje | Libres, dos compuestos | Nada | Nada |
+  | Suspensión activa | Toda desde la salida | Libres, dos compuestos | Nada | Nada |
+  | Un juego por carrera | Repostaje | Los de la salida | Nada | Nada |
+
+  - **Repostaje** (`FuelModel`): se sale con la gasolina de la primera tanda y en cada parada entra la de la siguiente, a 9 kg/s más 1,6 s de enchufar. La parada dura lo que tarde lo más lento, gomas o gasolina. La carga justa, normal o con margen son 0,3, 1,2 o 3 vueltas de más sobre la parada prevista. En boxes salen un mecánico con la manguera y su ayudante (`PitCrews`).
+  - **KERS** (`EnergyModel`): se llena frenando en cada vuelta y da unos 6,7 s de empuje (+4,5 %): repartido por las rectas, guardado o todo de golpe.
+  - **DRS**: +3,2 % a menos de un segundo, desde la vuelta 3 y nunca con la pista mojada. Se abre de verdad el plano del alerón trasero (nodo `DRS Flap`), y los carteles de la pista dicen DRS en vez de OT.
+  - **Un juego por carrera**: las gomas se gastan un 55 % menos y no hay regla de los dos compuestos; solo se cambian por lluvia, daños o un neumático destrozado.
+  - `dotnet run -- track 2` corre carreras con todos los reglamentos y resume paradas, gasolina y adelantamientos.
 - **Cuándo cambian** (`PressureCause`, `LocalGameApi.Rules`, tabla `reglamento_presion`): no duran un número fijo de temporadas. Cada carrera suma **presión sobre la FIA** por lo que va mal: dominio (un equipo gana casi todo), aburrimiento (menos de 8,5 adelantamientos por coche), dinero (equipos con menos de 10 M), seguridad (abandonos) y desgaste (temporadas con el mismo reglamento).
   - Con 100 puntos al acabar una temporada, la FIA anuncia que la siguiente es la última (`EraLastSeason`, `EraCause`). Lo normal son 3 o 4 temporadas; como poco 2 y como mucho 6 (`temporadas_min` y `temporadas_max` de cada reglamento).
   - `dotnet run -- eras 5` simula temporadas y enseña qué pesa en cada una.
