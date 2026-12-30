@@ -9,183 +9,253 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// Campeonato › Reglamento: the season's vote while it is open, the regulation in force and what is wearing it out, the
-/// vote for the next one, the sporting rules as the votes have left them, and what was voted before.
+/// Campeonato › Reglamento, laid out like Clasificación beside it: on the left the title, what to look at and its card;
+/// on the right a table that scrolls on its own. Three things to look at: the vote under way (the season's proposal or the
+/// next regulation), the regulation in force with what is wearing it out, and the sporting rules with what was voted before.
 /// </summary>
 public partial class LeagueScreen
 {
-    private static Color CauseColor(string cause) => cause switch
-    {
-        PressureCause.Dominance => Ui.Primary,
-        PressureCause.Boredom => Ui.Secondary,
-        PressureCause.Money => Ui.Success,
-        PressureCause.Safety => Ui.Warning,
-        _ => new Color("#9B8CFF"),
-    };
+    private enum RulesTab { Vote, Regulation, Norms }
+    /// <summary>What was picked (null: the vote while there is one, else the regulation).</summary>
+    private RulesTab? _rulesTab;
+    /// <summary>The proposal open in the vote for the next regulation.</summary>
+    private string? _eraSel;
 
-    private void BuildRules()
+    private bool VotingRule => _era?.RuleVote is { Approved: null };
+    private bool VotingEra => _era is { Vote.Open: true, NextEraId: null };
+
+    private Control BuildRules()
     {
-        if (_era == null) { _body.AddChild(Ui.Paragraph("No se ha podido cargar el reglamento.")); return; }
-        var info = _era;
-        if (info.RuleVote is { Approved: null } open) _body.AddChild(RuleVoteCard(open));
-        // A vote under way comes before what is in force.
-        bool voting = info.Vote is { Open: true } && info.NextEraId == null;
-        if (voting) NextRegulation(info);
-        RegulationCard(info);
-        _body.AddChild(PressureCard(info));
-        if (!voting) NextRegulation(info);
-        SportingCards();
-        if (info.PastRuleVotes.Count > 0) PastVotes(info.PastRuleVotes);
+        var page = Ui.HBox(18);
+        page.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var side = Ui.VBox(12, page);
+        side.CustomMinimumSize = new Vector2(690, 0);
+        if (_era is not { } info || _league == null) { side.AddChild(Ui.Paragraph("No se ha podido cargar el reglamento.")); return page; }
+        bool voting = VotingRule || VotingEra;
+        var tab = _rulesTab is { } picked && (picked != RulesTab.Vote || voting) ? picked : voting ? RulesTab.Vote : RulesTab.Regulation;
+        side.AddChild(Ui.Title(tab switch { RulesTab.Vote => VotingRule ? "Votación" : "Próximo reglamento", RulesTab.Norms => "Normas deportivas", _ => "Reglamento" }, 32));
+        var tabs = Ui.HBox(8, side);
+        void Tab(string name, RulesTab t) => tabs.AddChild(Ui.Expand(Ui.Chip(name, t == tab, () => { _rulesTab = t; Build(); })));
+        if (voting) Tab("VOTACIÓN", RulesTab.Vote);
+        Tab("REGLAMENTO", RulesTab.Regulation);
+        Tab("NORMAS", RulesTab.Norms);
+        var right = Ui.Expand(Ui.VBox(6, page));
+        if (tab == RulesTab.Vote && VotingRule) SeasonVoteOn(side, right, info.RuleVote!);
+        else if (tab == RulesTab.Vote) EraVote(side, right, info.Vote!);
+        else if (tab == RulesTab.Norms) Norms(side, right, info);
+        else Regulation(side, right, info);
+        return page;
+    }
+
+    // ---------- Pieces ----------
+
+    /// <summary>A card of the left column, with its small heading.</summary>
+    private static VBoxContainer SideCard(VBoxContainer side, string caption, bool fill = false)
+    {
+        var card = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
+        if (fill) card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        side.AddChild(card);
+        var v = Ui.VBox(10, card);
+        v.AddChild(Ui.Caption(caption, 17));
+        return v;
+    }
+
+    /// <summary>The heading of a table on the right, over its columns.</summary>
+    private static void TableHead(VBoxContainer into, params (string Text, float Width, HorizontalAlignment Align)[] columns)
+    {
+        var margin = new MarginContainer();
+        foreach (var edge in new[] { "left", "right" }) margin.AddThemeConstantOverride("margin_" + edge, 16);
+        into.AddChild(margin);
+        var h = Ui.HBox(14, margin);
+        foreach (var (text, width, align) in columns)
+        {
+            var l = Ui.Label(text, 16, Ui.TextMuted, Ui.Bold, align);
+            l.CustomMinimumSize = new Vector2(width, 0);
+            if (width == 0) l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            h.AddChild(l);
+        }
+    }
+
+    private static HBoxContainer TableRow(VBoxContainer table, Color? color = null, int pad = 9)
+    {
+        var line = Ui.Card(color is { } c ? new Color(c, 0.22f) : Ui.Panel, color ?? Ui.Border, 14, pad);
+        table.AddChild(line);
+        return Ui.HBox(14, line);
     }
 
     // ---------- The regulation ----------
 
-    private void RegulationCard(EraResponse info)
+    private void Regulation(VBoxContainer side, VBoxContainer right, EraResponse info)
     {
         var era = Eras.Get(info.EraId);
-        var rules = _league!.Rules;
-        var hero = Ui.Card(new Color(Ui.Secondary, 0.07f), new Color(Ui.Secondary, 0.45f), 26, 18);
-        _body.AddChild(hero);
-        var hh = Ui.HBox(30, hero);
-        var left = Ui.Expand(Ui.VBox(10));
-        hh.AddChild(left);
-        left.AddChild(Ui.Caption("Reglamento en vigor", 15));
-        left.AddChild(Ui.Title(era.Name, 40));
-        left.AddChild(Ui.Paragraph(era.Description, 18, Ui.TextSecondary));
-        var seasons = Ui.HBox(8, left);
-        for (int t = info.EraStartSeason; t <= Math.Max(info.Season, info.LastSeason); t++)
-        {
-            bool now = t == info.Season;
-            var chip = Ui.Card(now ? Ui.Secondary : t < info.Season ? new Color(Ui.Secondary, 0.3f) : new Color(Ui.Warning, 0.3f), null, 14, 4);
-            chip.AddChild(Ui.Label($"T{t}", 16, now ? Ui.Background : Ui.Text, Ui.Bold));
-            seasons.AddChild(chip);
-        }
+        var v = SideCard(side, $"En vigor desde la T{info.EraStartSeason}", true);
+        EraSheet(v, era);
         int ran = info.Season - info.EraStartSeason + 1;
-        seasons.AddChild(Ui.Label(info.LastSeason == info.Season ? "última temporada con este reglamento" : info.LastSeason > 0 ? $"la T{info.LastSeason} será la última"
-            : ran == 1 ? "primera temporada con este reglamento" : $"{ran} temporadas con este reglamento", 16, info.LastSeason > 0 ? Ui.Warning : Ui.TextMuted, Ui.Bold));
-        left.AddChild(Ui.Caption("Qué decide las carreras", 15));
-        left.AddChild(ShareBar(era));
-        var money = Ui.HBox(12, left);
-        money.AddChild(RuleTile("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", Ui.Warning));
-        money.AddChild(RuleTile("Desarrollo por temporada", Ui.Money(rules.Allowance(era)), Ui.Success));
-        money.AddChild(RuleTile("Coste de piezas", $"{era.CostFactor * 100:0} %", Ui.TextSecondary));
-
-        var right = Ui.VBox(8, hh);
-        right.CustomMinimumSize = new Vector2(620, 0);
-        right.AddChild(Ui.Caption("Lo que premian los circuitos", 15));
-        foreach (var s in CarDevelopment.Stats.OrderByDescending(era.Weight))
-            right.AddChild(WeightRow(CarDevelopment.Name(s), era.Weight(s), 1.6));
-        right.AddChild(Ui.Caption("Rendimiento de los diseños", 15));
-        foreach (var (d, n) in new[] { ("AERO", "Aerodinámica"), ("POWERTRAIN", "Motor"), ("CHASSIS", "Chasis") })
-            right.AddChild(WeightRow(n, era.Gain(d), 1.6));
+        v.AddChild(Ui.Label(info.LastSeason == info.Season ? "Última temporada con este reglamento" : info.LastSeason > 0 ? $"La T{info.LastSeason} será la última"
+            : ran == 1 ? "Primera temporada con este reglamento" : $"{ran} temporadas con este reglamento", 18, info.LastSeason > 0 ? Ui.Warning : Ui.TextMuted, Ui.Bold));
+        if (info.NextEraId is { } next)
+        {
+            var n = SideCard(side, $"Desde la T{info.Season + 1}");
+            n.AddChild(Ui.Label(Eras.Get(next).Name, 26, Ui.Text, Ui.Black));
+            n.AddChild(Ui.Button("PREPARAR EL COCHE NUEVO  ›", () => Go(Page.Factory), Ui.Variant.Primary, 0, 60));
+        }
+        PressureCard(right, info);
+        var asks = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
+        asks.SizeFlagsVertical = SizeFlags.ExpandFill;
+        right.AddThemeConstantOverride("separation", 12);
+        right.AddChild(asks);
+        EraFactors(asks, era);
     }
 
-    /// <summary>What is wearing the regulation out: one bar that fills up by causes; full, the FIA changes it.</summary>
-    private Control PressureCard(EraResponse info)
+    /// <summary>A regulation in short: its name, what it is like and its four figures.</summary>
+    private void EraSheet(VBoxContainer v, Era era)
+    {
+        v.AddChild(Ui.Label(era.Name, 36, Ui.Text, Ui.Black));
+        v.AddChild(Ui.Paragraph(era.Description, 19, Ui.TextSecondary));
+        var rules = _league!.Rules;
+        foreach (var row in new[]
+        {
+            Tiles(v, ("Coche", $"{era.CarShare * 100:0} %", Ui.Text), ("Piloto", $"{(1 - era.CarShare) * 100:0} %", Ui.Text)),
+            Tiles(v, ("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", Ui.Warning), ("Desarrollo", Ui.Money(rules.Allowance(era)), Ui.Success)),
+        })
+        {
+            // They share the height left, each figure in the middle of its tile.
+            row.SizeFlagsVertical = SizeFlags.ExpandFill;
+            foreach (var tile in row.GetChildren()) tile.GetChild<VBoxContainer>(0).Alignment = BoxContainer.AlignmentMode.Center;
+        }
+    }
+
+    /// <summary>What the circuits reward and what the designs give, two short lists of bars.</summary>
+    private static void EraFactors(Control into, Era era)
+    {
+        var h = Ui.HBox(40, into);
+        h.SizeFlagsVertical = SizeFlags.ExpandFill;
+        VBoxContainer Column(string caption)
+        {
+            var v = Ui.Expand(Ui.VBox(12, h));
+            v.AddChild(Ui.Caption(caption, 17));
+            return v;
+        }
+        var stats = Column("Lo que premian los circuitos");
+        foreach (var s in CarDevelopment.Stats.OrderByDescending(era.Weight)) FactorRow(stats, CarDevelopment.Name(s), era.Weight(s));
+        var parts = Column("Diseños y piezas");
+        foreach (var (d, n) in new[] { ("AERO", "Aerodinámica"), ("POWERTRAIN", "Motor"), ("CHASSIS", "Chasis") }) FactorRow(parts, n, era.Gain(d));
+        FactorRow(parts, "Coste de las piezas", era.CostFactor, false);
+        FactorRow(parts, "Desgaste", era.WearFactor, false);
+    }
+
+    /// <summary>A factor (1 = as always) as a bar and a signed percentage; <paramref name="good"/>: more is better.</summary>
+    private static void FactorRow(VBoxContainer v, string label, double factor, bool good = true)
+    {
+        var h = Ui.HBox(12, v);
+        h.SizeFlagsVertical = SizeFlags.ExpandFill;
+        h.AddChild(Cell(label, 210, 19, Ui.TextSecondary));
+        bool more = factor > 1.005, less = factor < 0.995;
+        var tone = !more && !less ? Ui.TextSecondary : more == good ? Ui.Success : Ui.Danger;
+        var bar = Ui.Expand(Ui.Meter(factor / 2, new Color(tone, 0.75f), 0, 12));
+        bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        h.AddChild(bar);
+        h.AddChild(Cell(more || less ? $"{(factor - 1) * 100:+0;−0} %" : "Normal", 84, 19, tone, Ui.Bold, HorizontalAlignment.Right));
+    }
+
+    /// <summary>What is wearing the regulation out, as the board shows how we are doing: the figure, what it means, and each cause.</summary>
+    private void PressureCard(VBoxContainer into, EraResponse info)
     {
         double total = info.Pressure.Sum(p => p.Points);
         bool announced = info.LastSeason > 0;
-        var tone = announced || total >= 80 ? Ui.Warning : Ui.TextSecondary;
-        var card = Ui.Card(Ui.Panel, announced ? new Color(Ui.Warning, 0.6f) : Ui.Border, 26, 18);
+        var tone = announced ? Ui.Danger : total >= 70 ? Ui.Warning : Ui.Text;
+        var card = Ui.Card(announced ? Ui.Panel.Blend(new Color(tone, 0.1f)) : Ui.Panel, announced ? new Color(tone, 0.6f) : Ui.Border, 24, 16);
+        into.AddChild(card);
         var v = Ui.VBox(12, card);
-        var head = Ui.HBox(16, v);
-        var titles = Ui.Expand(Ui.VBox(4, head));
-        titles.AddChild(Ui.Label("Presión sobre la FIA", 24, Ui.Text, Ui.Black));
+        v.AddChild(Ui.Caption("Presión sobre la FIA", 17));
+        var head = Ui.HBox(20, v);
+        head.AddChild(Ui.Label($"{(announced ? 100 : Math.Min(100, Math.Floor(total))):0} %", 60, tone, Ui.Black));
+        var said = Ui.Expand(Ui.VBox(4, head));
+        said.Alignment = BoxContainer.AlignmentMode.Center;
         string cause = (info.Pressure.FirstOrDefault(p => p.Id == info.Cause)?.Name ?? "Desgaste").ToLowerInvariant();
-        titles.AddChild(Ui.Paragraph(announced
-            ? info.LastSeason == info.Season ? $"La FIA ya ha dicho basta (motivo principal: {cause}). La temporada que viene se corre con otro reglamento."
-                : $"La FIA ya ha dicho basta (motivo principal: {cause}). La T{info.LastSeason} será la última con este reglamento: en ella votaréis el siguiente."
-            : "Sube con cada carrera, por lo que va mal en el campeonato. Si está llena al acabar una temporada, la FIA anuncia un reglamento nuevo.", 17, Ui.TextSecondary));
-        head.AddChild(Ui.Label(announced ? "100 %" : $"{Math.Min(100, total):0} %", 44, tone, Ui.Black));
-
-        var bar = Ui.HBox(0, v);
-        bar.AddThemeConstantOverride("separation", 2);
-        void Segment(double share, Color color)
+        said.AddChild(Ui.Label(announced ? info.LastSeason == info.Season ? "La próxima temporada, reglamento nuevo" : $"La T{info.LastSeason} será la última con este reglamento"
+            : total >= PressureCause.Full ? "La FIA lo cambiará al acabar la temporada" : total >= 70 ? "La FIA empieza a hablar de cambios" : "El reglamento aguanta", 24, Ui.Text, Ui.Black));
+        said.AddChild(Ui.Paragraph(announced ? $"Lo que más ha pesado: {cause}." + (info.LastSeason > info.Season ? " En ella votaréis el siguiente." : "")
+            : "Sube con lo que va mal en cada carrera. Llena al acabar una temporada, la siguiente es la última.", 18, Ui.TextSecondary));
+        double most = Math.Max(30, info.Pressure.Select(p => p.Points).DefaultIfEmpty(0).Max());
+        foreach (var p in info.Pressure.OrderByDescending(p => p.Points))
         {
-            if (share < 0.004) return;
-            var seg = new Panel { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = (float)share, CustomMinimumSize = new Vector2(0, 26) };
-            seg.AddThemeStyleboxOverride("panel", Ui.Box(color, 4, 0, 0));
-            bar.AddChild(seg);
+            var h = Ui.HBox(12, v);
+            h.AddChild(Cell(p.Name, 150, 18, Ui.Text, Ui.Bold));
+            h.AddChild(Cell(p.Description, 400, 18, Ui.TextSecondary));
+            var bar = Ui.Expand(Ui.Meter(p.Points / most, new Color(announced ? Ui.Danger : Ui.Warning, 0.75f), 0, 12));
+            bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            h.AddChild(bar);
+            h.AddChild(Cell($"{p.Points:0}", 50, 18, p.Points >= 0.5 ? Ui.Text : Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
         }
-        double full = Math.Max(PressureCause.Full, total);
-        foreach (var p in info.Pressure) Segment(p.Points / full, CauseColor(p.Id));
-        if (!announced) Segment((full - total) / full, new Color(1, 1, 1, 0.07f));
-
-        var tiles = Ui.HBox(12, v);
-        foreach (var p in info.Pressure)
-        {
-            var t = Ui.VBox(2);
-            t.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            tiles.AddChild(t);
-            var name = Ui.HBox(8, t);
-            name.AddChild(new ColorRect { Color = CauseColor(p.Id), CustomMinimumSize = new Vector2(14, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-            name.AddChild(Ui.Label(p.Name, 19, Ui.Text, Ui.Bold));
-            name.AddChild(Ui.Label($"{p.Points:0}", 19, p.Points >= 0.5 ? CauseColor(p.Id) : Ui.TextMuted, Ui.Black));
-            t.AddChild(Ui.Paragraph(p.Description, 15, Ui.TextMuted));
-        }
-        return card;
     }
 
-    /// <summary>The regulation already voted, or the vote with its three proposals side by side.</summary>
-    private void NextRegulation(EraResponse info)
+    // ---------- The vote for the next regulation ----------
+
+    /// <summary>The three proposals on the left; the open one in full on the right, with its button.</summary>
+    private void EraVote(VBoxContainer side, VBoxContainer right, EraVoteResponse vote)
     {
-        var mine = MyTeam;
-        if (info.NextEraId is { } next)
-        {
-            var card = Ui.Card(new Color(Ui.Success, 0.08f), new Color(Ui.Success, 0.5f), 22, 14);
-            _body.AddChild(card);
-            var h = Ui.HBox(14, card);
-            h.AddChild(Ui.Expand(Ui.Label($"Reglamento desde la T{info.Season + 1}: {Eras.Get(next).Name} · {Eras.Get(next).ShareLabel}", 21, Ui.Success, Ui.Bold)));
-            h.AddChild(Ui.Button("PREPARAR EL COCHE NUEVO  ›", () => Go(Page.Factory), Ui.Variant.Secondary, 0, 58));
-            return;
-        }
-        if (info.Vote is not { Open: true } vote) return;
-        var vh = Ui.HBox(12, _body);
-        vh.AddChild(Ui.Expand(Ui.Title("Vota el próximo reglamento", 28)));
-        vh.AddChild(Ui.Label($"Se cierra tras la ronda {vote.ClosesAfterRound}", 18, Ui.Warning, Ui.Bold));
-        var cards = Ui.HBox(14, _body);
-        int total = Math.Max(1, vote.Tally.Values.Sum());
-        foreach (var id in vote.Candidates)
+        string open = vote.Candidates.Contains(_eraSel ?? "") ? _eraSel! : vote.YourVote ?? vote.Candidates[0];
+        foreach (string id in vote.Candidates)
         {
             var e = Eras.Get(id);
-            bool yours = vote.YourVote == id;
-            var c = Ui.Card(yours ? new Color(Ui.Primary, 0.1f) : Ui.Panel, yours ? Ui.Primary : Ui.Border, 20, 14);
-            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            cards.AddChild(c);
-            var v = Ui.VBox(8, c);
-            v.AddChild(Ui.Label(e.Name, 24, Ui.Text, Ui.Black));
-            v.AddChild(ShareBar(e, compact: true));
-            v.AddChild(Ui.Paragraph(e.Description, 15, Ui.TextSecondary));
-            v.AddChild(Ui.Paragraph(EraRules(e, _league!.Rules), 14, Ui.TextMuted));
-            v.AddChild(Ui.Spacer(false));
+            bool on = id == open;
+            var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 130), SizeFlagsVertical = SizeFlags.ExpandFill };
+            foreach (var st in new[] { "normal", "hover", "pressed", "hover_pressed" })
+                b.AddThemeStyleboxOverride(st, Ui.Box(on ? Ui.Panel.Blend(new Color(Ui.Primary, 0.18f)) : st == "hover" ? Ui.Surface : Ui.Panel, 10, 0, 0, on ? Ui.Primary : Ui.Border));
+            b.Pressed += () => { _eraSel = id; Build(); };
+            var h = Ui.HBox(14);
+            h.SetAnchorsPreset(LayoutPreset.FullRect);
+            h.OffsetLeft = 24; h.OffsetRight = -24;
+            b.AddChild(h);
+            var t = Ui.Expand(Ui.VBox(6, h));
+            t.Alignment = BoxContainer.AlignmentMode.Center;
+            t.AddChild(Fitted(Ui.Label(e.Name, 26, Ui.Text, Ui.Black)));
+            t.AddChild(Fitted(Ui.Label(e.ShareLabel, 18, Ui.TextSecondary)));
+            if (vote.YourVote == id) t.AddChild(Ui.Label("TU VOTO", 17, Ui.Success, Ui.Black));
+            var n = Ui.VBox(0, h);
+            n.Alignment = BoxContainer.AlignmentMode.Center;
             int votes = vote.Tally.GetValueOrDefault(id);
-            var th = Ui.HBox(10, v);
-            th.AddChild(Ui.Label($"{votes} voto{(votes == 1 ? "" : "s")}", 17, Ui.TextSecondary, Ui.Bold));
-            var m = Ui.Meter(votes / (double)total, yours ? Ui.Primary : Ui.Secondary, 0, 10);
-            m.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            m.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            th.AddChild(m);
-            if (mine != null)
-                v.AddChild(Ui.Button(yours ? "TU VOTO" : "VOTAR", async () =>
-                {
-                    var r = await Menu.Call(Menu.Api.VoteEra(_leagueId, new EraVoteRequest { LeagueTeamId = mine.Id, EraId = id }));
-                    if (r != null) { Menu.Toast($"Has votado: {e.Name}", MainMenu.ToastKind.Success); await Refresh(); }
-                }, yours ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 56));
+            n.AddChild(Ui.Label(votes.ToString(), 40, Ui.Text, Ui.Black, HorizontalAlignment.Right));
+            n.AddChild(Ui.Label(votes == 1 ? "VOTO" : "VOTOS", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+            IgnoreMouse(h);
+            side.AddChild(b);
         }
-        _body.AddChild(Ui.Paragraph("Los equipos de la IA votan al cerrar, por el que más valora sus instalaciones. El reglamento nuevo reinicia todos los coches.", 15, Ui.TextMuted));
+        side.AddChild(Ui.Paragraph($"Se cierra tras la ronda {vote.ClosesAfterRound}. Los equipos de la IA votan al cerrar. El reglamento nuevo reinicia todos los coches.", 17, Ui.TextMuted));
+
+        var era = Eras.Get(open);
+        right.AddThemeConstantOverride("separation", 12);
+        var card = Ui.Card(Ui.Panel, Ui.Border, 24, 18);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        right.AddChild(card);
+        var v = Ui.VBox(16, card);
+        v.AddChild(Ui.Caption("Propuesta", 17));
+        v.AddChild(Ui.Label(era.Name, 40, Ui.Text, Ui.Black));
+        v.AddChild(Ui.Paragraph(era.Description, 20, Ui.TextSecondary));
+        var rules = _league!.Rules;
+        Tiles(v, ("Coche", $"{era.CarShare * 100:0} %", Ui.Text), ("Piloto", $"{(1 - era.CarShare) * 100:0} %", Ui.Text),
+            ("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", Ui.Warning), ("Desarrollo", Ui.Money(rules.Allowance(era)), Ui.Success));
+        EraFactors(v, era);
+        if (MyTeam is not { } mine) return;
+        bool voted = vote.YourVote == open;
+        var go = Ui.Button(voted ? "ES TU VOTO" : $"VOTAR {era.Name.ToUpperInvariant()}", async () =>
+        {
+            var r = await Menu.Call(Menu.Api.VoteEra(_leagueId, new EraVoteRequest { LeagueTeamId = mine.Id, EraId = open }));
+            if (r != null) { Menu.Toast($"Has votado: {era.Name}", MainMenu.ToastKind.Success); await Refresh(); }
+        }, voted ? Ui.Variant.Secondary : Ui.Variant.Primary, 0, 68);
+        go.Disabled = voted;
+        v.AddChild(go);
     }
 
     // ---------- The season's vote ----------
 
-    /// <summary>What a proposal changes in numbers: what, how it is now, how it would be.</summary>
+    /// <summary>What a proposal changes besides the points: what, how it is now, how it would be.</summary>
     private List<(string What, string Now, string Then)> Changes(SportingNorm norm)
     {
         var era = Eras.Get(_league!.NextEraId ?? _league.EraId);
         var (a, b) = (_league.Rules, norm.Apply(_league.Rules));
         var list = new List<(string, string, string)>();
-        string Table(IReadOnlyList<int> p) => string.Join("-", p);
         string Yes(bool x) => x ? "Sí" : "No";
-        if (!a.Points.SequenceEqual(b.Points)) list.Add(("Puntos por posición", Table(a.Points), Table(b.Points)));
         if (a.PolePoint != b.PolePoint) list.Add(("Punto por la pole", Yes(a.PolePoint), Yes(b.PolePoint)));
         if (a.FastestLapPoint != b.FastestLapPoint) list.Add(("Punto por la vuelta rápida", Yes(a.FastestLapPoint), Yes(b.FastestLapPoint)));
         if (a.DoubleFinale != b.DoubleFinale) list.Add(("Última carrera", a.DoubleFinale ? "Puntos dobles" : "Normal", b.DoubleFinale ? "Puntos dobles" : "Normal"));
@@ -200,186 +270,205 @@ public partial class LeagueScreen
 
     private static string NormKind(string kind) => kind switch
     {
-        SportingNorm.Money => "DINERO", SportingNorm.Development => "DESARROLLO", SportingNorm.Calendar => "CALENDARIO", _ => "PUNTOS",
+        SportingNorm.Money => "dinero", SportingNorm.Development => "desarrollo", SportingNorm.Calendar => "calendario", _ => "puntos",
     };
 
-    /// <summary>The proposal, what it would change, how the others vote and the three buttons.</summary>
-    private Control RuleVoteCard(RuleVoteResponse vote)
+    /// <summary>The proposal and our three buttons on the left; how every team votes on the right.</summary>
+    private void SeasonVoteOn(VBoxContainer side, VBoxContainer right, RuleVoteResponse vote)
     {
         var norm = vote.Proposal;
-        var card = Ui.Card(PanelBg.Blend(new Color(Ui.Warning, 0.05f)), new Color(Ui.Warning, 0.6f), 28, 22);
-        var h = Ui.HBox(36, card);
-        var left = Ui.Expand(Ui.VBox(12, h));
-        var tags = Ui.HBox(12, left);
-        tags.AddChild(Pill("A VOTACIÓN", Ui.Warning));
-        tags.AddChild(Pill(NormKind(norm.Kind), Ui.Secondary));
-        tags.AddChild(Ui.Label($"se aplicaría desde la T{vote.Season + 1}", 17, Ui.TextMuted, Ui.Bold));
-        var title = Ui.Label(norm.Name, norm.Name.Length > 40 ? 32 : 38, Ui.Text, Ui.Black);
-        title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        title.CustomMinimumSize = new Vector2(300, 0);
-        left.AddChild(title);
-        left.AddChild(Ui.Paragraph(norm.Description, 20, Ui.TextSecondary));
-
-        var change = Ui.HBox(16, left);
+        var v = SideCard(side, $"Propuesta · {NormKind(norm.Kind)}", true);
+        v.AddChild(Wrapped(norm.IsSwap ? "Cambiar un circuito" : norm.Name, 34));
         if (norm.IsSwap)
         {
-            Control Circuit(string? id, string what, Color tone)
+            foreach (var (what, id, tone) in new[] { ("Sale", norm.CircuitOut, Ui.Danger), ("Entra", norm.CircuitIn, Ui.Success) })
             {
-                var c = Ui.Card(Ui.Panel, new Color(tone, 0.6f), 18, 12);
-                c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                var ch = Ui.HBox(16, c);
-                if (id != null && TrackLibrary.All.TryGetValue(id, out var track))
-                    ch.AddChild(new TrackOutline(track) { Thickness = 4, CustomMinimumSize = new Vector2(190, 120) });
-                var t = Ui.Expand(Ui.VBox(4, ch));
+                var c = Ui.Card(Ui.Panel, Ui.Border, 20, 10);
+                c.SizeFlagsVertical = SizeFlags.ExpandFill;
+                v.AddChild(c);
+                var h = Ui.HBox(20, c);
+                h.AddChild(id != null && TrackLibrary.All.TryGetValue(id, out var track)
+                    ? new TrackOutline(track) { Thickness = 4, CustomMinimumSize = new Vector2(270, 130) } : new Control { CustomMinimumSize = new Vector2(270, 130) });
+                var t = Ui.Expand(Ui.VBox(4, h));
                 t.Alignment = BoxContainer.AlignmentMode.Center;
-                t.AddChild(Ui.Label(what, 17, tone, Ui.Black));
-                t.AddChild(Ui.Paragraph(LeagueCalendar.Get(id ?? "").Name, 22, Ui.Text));
-                return c;
+                t.AddChild(Ui.Label(what.ToUpperInvariant(), 17, tone, Ui.Black));
+                t.AddChild(Wrapped(LeagueCalendar.Get(id ?? "").Name, 24));
             }
-            change.AddChild(Circuit(norm.CircuitOut, "SALE", Ui.Danger));
-            change.AddChild(Circuit(norm.CircuitIn, "ENTRA", Ui.Success));
         }
         else
+        {
+            v.AddChild(Ui.Paragraph(norm.Description, 19, Ui.TextSecondary));
+            // The points, place by place; anything else, as it is over as it would be.
+            if (norm.PointsTable is { } points && !points.SequenceEqual(_league!.Rules.Points)) PointsChange(v, _league.Rules.Points, points);
             foreach (var (what, now, then) in Changes(norm))
-            {
-                var c = Ui.Card(Ui.Panel, Ui.Border, 20, 12);
-                c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                change.AddChild(c);
-                var cv = Ui.VBox(8, c);
-                cv.AddChild(Ui.Label(what, 16, Ui.TextMuted, Ui.Bold));
                 foreach (var (when, text, tone) in new[] { ("Ahora", now, Ui.TextSecondary), ("Sería", then, Ui.Success) })
                 {
-                    var line = Ui.HBox(12, cv);
-                    line.AddChild(Cell(when, 70, 17, Ui.TextMuted, Ui.Bold));
-                    line.AddChild(Fitted(Ui.Label(text, 23, tone, Ui.Black)));
+                    var c = Ui.Card(Ui.Panel, Ui.Border, 24, 10);
+                    c.SizeFlagsVertical = SizeFlags.ExpandFill;
+                    v.AddChild(c);
+                    var cv = Ui.VBox(4, c);
+                    cv.Alignment = BoxContainer.AlignmentMode.Center;
+                    cv.AddChild(Ui.Label(when.ToUpperInvariant(), 17, tone, Ui.Black));
+                    cv.AddChild(Fitted(Ui.Label(text, 32, Ui.Text, Ui.Black)));
+                    cv.AddChild(Ui.Label(what, 17, Ui.TextMuted, Ui.Bold));
                 }
-            }
-
-        var right = Ui.VBox(14, h);
-        right.CustomMinimumSize = new Vector2(960, 0);
-        var columns = Ui.HBox(12, right);
-        var mine = MyTeam;
-        foreach (var (id, name, tone) in new[] { (RuleVote.For, "A favor", Ui.Success), (RuleVote.Abstain, "Abstención", Ui.TextSecondary), (RuleVote.Against, "En contra", Ui.Danger) })
-        {
-            bool yours = vote.YourVote == id;
-            var c = Ui.Card(Ui.Panel.Blend(new Color(tone, yours ? 0.16f : 0.05f)), yours ? tone : new Color(tone, 0.3f), 16, 14);
-            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            columns.AddChild(c);
-            var v = Ui.VBox(10, c);
-            var top = Ui.HBox(10, v);
-            top.AddChild(Ui.Expand(Ui.Label(name, 21, tone, Ui.Black)));
-            var voters = vote.Votes.Where(x => x.Value == id).Select(x => _leagueTeams.FirstOrDefault(t => t.Id == x.Key)).OfType<LeagueTeamResponse>().ToList();
-            top.AddChild(Ui.Label(voters.Count.ToString(), 30, Ui.Text, Ui.Black));
-            var who = new HFlowContainer { CustomMinimumSize = new Vector2(0, 124) };
-            who.AddThemeConstantOverride("h_separation", 16);
-            who.AddThemeConstantOverride("v_separation", 8);
-            v.AddChild(who);
-            foreach (var t in voters)
-                if (Team(t.TeamId) is { } team) who.AddChild(Ui.TeamTag(team.Branding.Abbreviation, team.Branding.PrimaryColor, null, 18));
-            if (mine == null) continue;
-            v.AddChild(Ui.Button(yours ? "TU VOTO" : id == RuleVote.For ? "A FAVOR" : id == RuleVote.Against ? "EN CONTRA" : "ABSTENERSE", async () =>
-            {
-                var r = await Menu.Call(Menu.Api.VoteRule(_leagueId, new RuleVoteRequest { LeagueTeamId = mine.Id, Vote = id }));
-                if (r != null) { Menu.Toast($"Tu voto: {name.ToLowerInvariant()}", MainMenu.ToastKind.Success); await Refresh(); }
-            }, yours ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 62));
         }
-        right.AddChild(Ui.Paragraph("Sale adelante con más votos a favor que en contra. Puedes cambiar tu voto hasta que se cierre la ventana de contratos; si no votas, te abstienes.", 16, Ui.TextMuted));
-        return card;
+        v.AddChild(Ui.Label($"Se aplicaría desde la T{vote.Season + 1}", 18, Ui.TextMuted, Ui.Bold));
+
+        var mine = MyTeam;
+        if (mine != null)
+        {
+            var buttons = Ui.HBox(8, side);
+            foreach (var (id, text, said) in new[] { (RuleVote.For, "A FAVOR", "a favor"), (RuleVote.Abstain, "ABSTENERSE", "abstención"), (RuleVote.Against, "EN CONTRA", "en contra") })
+                buttons.AddChild(Ui.Expand(Ui.Button(text, async () =>
+                {
+                    var r = await Menu.Call(Menu.Api.VoteRule(_leagueId, new RuleVoteRequest { LeagueTeamId = mine.Id, Vote = id }));
+                    if (r != null) { Menu.Toast($"Tu voto: {said}", MainMenu.ToastKind.Success); await Refresh(); }
+                }, vote.YourVote == id ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 68)));
+        }
+
+        int Of(string x) => vote.Votes.Values.Count(o => o == x);
+        Tiles(right, ("A favor", Of(RuleVote.For).ToString(), Ui.Success), ("Abstenciones", Of(RuleVote.Abstain).ToString(), Ui.TextSecondary), ("En contra", Of(RuleVote.Against).ToString(), Ui.Danger));
+        TableHead(right, ("EQUIPO", 0, HorizontalAlignment.Left), ("VOTO", 200, HorizontalAlignment.Right));
+        var table = Ui.VBox(6);
+        right.AddChild(Ui.Scroll(table));
+        int Side(string? x) => x switch { RuleVote.For => 0, RuleVote.Abstain => 1, RuleVote.Against => 2, _ => 3 };
+        foreach (var team in _leagueTeams.OrderBy(t => Side(vote.Votes.GetValueOrDefault(t.Id))).ThenBy(t => Team(t.TeamId)?.Name))
+        {
+            bool ours = team.Id == mine?.Id;
+            var color = TeamColor(team.TeamId);
+            var h = TableRow(table, ours ? color : null, 7);
+            h.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(6, 30), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+            h.AddChild(Ui.Expand(Ui.Label(Team(team.TeamId)?.Name ?? team.TeamId, 20, Ui.Text, Ui.Bold)));
+            var (text, tone) = vote.Votes.GetValueOrDefault(team.Id) switch
+            {
+                RuleVote.For => ("A favor", Ui.Success), RuleVote.Against => ("En contra", Ui.Danger), RuleVote.Abstain => ("Se abstiene", Ui.TextSecondary), _ => ("Sin votar", Ui.Warning),
+            };
+            h.AddChild(Cell(text, 200, 20, tone, Ui.Black, HorizontalAlignment.Right));
+        }
+        table.AddChild(Ui.Paragraph("Sale adelante con más votos a favor que en contra. Se cierra con la ventana de contratos: hasta entonces puedes cambiar tu voto, y quien no vota se abstiene.", 17, Ui.TextMuted));
     }
 
-    private bool HasEndVote => _era is { RuleVote.Approved: null } or { LastSeason: > 0 } && _era.LastSeason == _league?.SeasonNumber + 1;
+    /// <summary>The points of each place, now and with the proposal, in two columns.</summary>
+    private static void PointsChange(VBoxContainer v, IReadOnlyList<int> now, IReadOnlyList<int> then)
+    {
+        var card = Ui.Card(Ui.Panel, Ui.Border, 20, 12);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        v.AddChild(card);
+        var h = Ui.HBox(36, card);
+        int places = Math.Max(now.Count, then.Count), half = (places + 1) / 2;
+        for (int side = 0; side < 2; side++)
+        {
+            var column = Ui.Expand(Ui.VBox(4, h));
+            TableLine(column, "", "AHORA", "SERÍA", Ui.TextMuted, 15);
+            for (int i = side * half; i < (side + 1) * half; i++)
+            {
+                if (i >= places) { column.AddChild(Ui.Spacer(false)); continue; }
+                int a = i < now.Count ? now[i] : 0, b = i < then.Count ? then[i] : 0;
+                TableLine(column, $"{i + 1}.º", a.ToString(), b.ToString(), b > a ? Ui.Success : b < a ? Ui.Danger : Ui.Text, 20);
+            }
+        }
+    }
 
-    /// <summary>The last page of the season's end: the FIA's announcement, if there is one, and the vote.</summary>
+    private static void TableLine(VBoxContainer into, string what, string now, string then, Color tone, int size)
+    {
+        var h = Ui.HBox(8, into);
+        h.SizeFlagsVertical = SizeFlags.ExpandFill;
+        h.AddChild(Ui.Expand(Ui.Label(what, size, Ui.TextSecondary, Ui.Bold)));
+        h.AddChild(Cell(now, 72, size, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Right));
+        h.AddChild(Cell(then, 72, size, tone, Ui.Black, HorizontalAlignment.Right));
+    }
+
+    private static Label Wrapped(string text, int size)
+    {
+        var l = Ui.Label(text, size, Ui.Text, Ui.Black);
+        l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        l.CustomMinimumSize = new Vector2(200, 0);
+        return l;
+    }
+
+    /// <summary>Whether the season's end has a last page: a proposal to vote.</summary>
+    private bool HasEndVote => VotingRule;
+
+    /// <summary>The last page of the season's end: the vote, as in Reglamento, and the FIA's announcement if there is one.</summary>
     private Control SeasonVote()
     {
-        var v = Ui.VBox(16);
-        if (_era is { } info)
+        var page = Ui.HBox(18);
+        page.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var side = Ui.VBox(12, page);
+        side.CustomMinimumSize = new Vector2(690, 0);
+        side.AddChild(Ui.Title("Votación", 32));
+        SeasonVoteOn(side, Ui.Expand(Ui.VBox(6, page)), _era!.RuleVote!);
+        if (_era.LastSeason == _league!.SeasonNumber + 1)
         {
-            if (info.RuleVote is { Approved: null } vote) v.AddChild(RuleVoteCard(vote));
-            v.AddChild(PressureCard(info));
+            var card = Ui.Card(Ui.Panel.Blend(new Color(Ui.Warning, 0.1f)), new Color(Ui.Warning, 0.6f), 22, 12);
+            side.AddChild(card);
+            card.AddChild(Ui.Label($"La FIA cambiará el reglamento: la T{_era.LastSeason} será la última con este", 18, Ui.Text, Ui.Bold));
         }
-        return Ui.Scroll(v);
-    }
-
-    /// <summary>What each season voted, the latest first.</summary>
-    private void PastVotes(List<RuleVoteResponse> votes)
-    {
-        var card = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
-        _body.AddChild(card);
-        var v = Ui.VBox(8, card);
-        v.AddChild(Ui.Label("Votaciones anteriores", 22, Ui.Text, Ui.Black));
-        foreach (var x in votes)
-        {
-            var h = Ui.HBox(16, v);
-            bool yes = x.Approved == true;
-            h.AddChild(Cell($"T{x.Season}", 60, 20, Ui.Secondary, Ui.Black));
-            h.AddChild(Cell(yes ? "Aprobada" : "Rechazada", 130, 18, yes ? Ui.Success : Ui.Danger, Ui.Bold));
-            h.AddChild(Fitted(Ui.Label(x.Proposal.Name, 20, Ui.Text, Ui.Bold)));
-            int Of(string vote) => x.Votes.Values.Count(o => o == vote);
-            h.AddChild(Ui.Label($"{Of(RuleVote.For)} a favor · {Of(RuleVote.Against)} en contra" + (x.YourVote switch { RuleVote.For => " · tú, a favor", RuleVote.Against => " · tú, en contra", _ => "" }), 18, Ui.TextSecondary));
-        }
+        return page;
     }
 
     // ---------- The sporting rules ----------
 
-    /// <summary>What doesn't change with the regulation: the points, the weekend, the money and the season's calendar.</summary>
-    private void SportingCards()
+    /// <summary>The points on the left; the rest of the rules and the votes before on the right.</summary>
+    private void Norms(VBoxContainer side, VBoxContainer right, EraResponse info)
     {
         var league = _league!;
         var rules = league.Rules;
-        var row = Ui.HBox(16, _body);
-        VBoxContainer Block(string title, float ratio = 1)
-        {
-            var card = Ui.Card(Ui.Panel, Ui.Border, 24, 16);
-            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            card.SizeFlagsStretchRatio = ratio;
-            row.AddChild(card);
-            var v = Ui.VBox(10, card);
-            v.AddChild(Ui.Label(title, 22, Ui.Text, Ui.Black));
-            return v;
-        }
-        void Rule(VBoxContainer into, string what, string text)
-        {
-            var h = Ui.HBox(14, into);
-            var w = Cell(what, 150, 20, Ui.Secondary, Ui.Black);
-            w.SizeFlagsVertical = SizeFlags.ShrinkBegin;
-            h.AddChild(w);
-            h.AddChild(Ui.Paragraph(text, 18, Ui.TextSecondary));
-        }
-
-        var points = Block("Puntos por carrera");
-        var bars = Ui.HBox(rules.Points.Count > 10 ? 4 : 8, points);
-        bars.CustomMinimumSize = new Vector2(0, 170);
-        float scale = 105f / Math.Max(1, rules.Points[0]);
+        var plain = new SportingRules();
+        var v = SideCard(side, "Puntos por carrera", true);
+        int most = Math.Max(1, rules.Points[0]);
         for (int i = 0; i < rules.Points.Count; i++)
         {
-            var col = Ui.Expand(Ui.VBox(4, bars));
-            col.Alignment = BoxContainer.AlignmentMode.End;
-            col.AddChild(Ui.Label(rules.Points[i].ToString(), 19, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-            var bar = new Panel { CustomMinimumSize = new Vector2(0, 6 + rules.Points[i] * scale) };
-            bar.AddThemeStyleboxOverride("panel", Ui.Box(i < 3 ? Ui.Warning : new Color(Ui.Secondary, 0.7f), 4, 0, 0));
-            col.AddChild(bar);
-            col.AddChild(Ui.Label($"{i + 1}.º", 16, Ui.TextMuted, Ui.Bold, HorizontalAlignment.Center));
+            var h = Ui.HBox(12, v);
+            h.SizeFlagsVertical = SizeFlags.ExpandFill;
+            h.AddChild(Cell($"{i + 1}.º", 56, 18, i < 3 ? Ui.Warning : Ui.TextSecondary, Ui.Black, HorizontalAlignment.Center));
+            var bar = Ui.Expand(Ui.Meter(rules.Points[i] / (double)most, i < 3 ? new Color(Ui.Warning, 0.85f) : new Color(Ui.Secondary, 0.7f), 0, 12));
+            bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            h.AddChild(bar);
+            h.AddChild(Cell(rules.Points[i].ToString(), 50, 21, Ui.Text, Ui.Black, HorizontalAlignment.Right));
         }
-        var extra = new List<string>();
-        if (rules.PolePoint) extra.Add("+1 por la pole");
-        if (rules.FastestLapPoint) extra.Add("+1 por la vuelta rápida acabando en los puntos");
-        if (rules.DoubleFinale) extra.Add("la última carrera vale doble");
-        if (extra.Count > 0) points.AddChild(Ui.Paragraph(Cap(string.Join(", ", extra)) + ".", 18, Ui.Success));
-        points.AddChild(Ui.Paragraph("Puntúan los dos coches, en pilotos y en constructores. Un abandono no puntúa.", 17, Ui.TextMuted));
 
-        var weekend = Block("El Gran Premio");
-        Rule(weekend, $"{Simulation.TyreAllocation.DrySets} juegos", "de seco para todo el fin de semana: libres, clasificación y carrera.");
-        Rule(weekend, "2 tipos", $"de seco obligatorios en carrera, o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s al acabar.");
-        Rule(weekend, "Lluvia", $"{Simulation.TyreAllocation.Intermediates} juegos intermedios y {Simulation.TyreAllocation.FullWets} de lluvia extrema aparte.");
-        Rule(weekend, "Túnel", rules.TunnelScale == 0 ? $"{Hours(rules.TunnelGrant(1, 11))} de túnel de viento para cada equipo tras cada GP."
-            : $"de {Hours(rules.TunnelGrant(1, 11))} para el líder a {Hours(rules.TunnelGrant(11, 11))} para el último tras cada GP.");
-
-        var year = Block("La temporada");
+        TableHead(right, ("NORMA", 0, HorizontalAlignment.Left), ("EN VIGOR", 700, HorizontalAlignment.Right));
+        var table = Ui.VBox(6);
+        right.AddChild(Ui.Scroll(table));
+        // What a vote changed stands out from what has always been so.
+        void Row(string what, string value, bool changed = false)
+        {
+            var h = TableRow(table, null, 11);
+            h.AddChild(Ui.Expand(Ui.Label(what, 20, Ui.Text, Ui.Bold)));
+            if (changed) h.AddChild(Pill("VOTADA", Ui.Success));
+            h.AddChild(Ui.Label(value, 20, changed ? Ui.Success : Ui.TextSecondary, Ui.Bold, HorizontalAlignment.Right));
+        }
+        var era = Eras.Get(info.EraId);
         string days = string.Join(" y ", league.RaceWeekdays.OrderBy(d => (d + 6) % 7).Select(d => LeagueSchedule.WeekdayNames[d]));
-        Rule(year, $"{league.Calendar.Count} GP", $"{(days.Length > 0 ? $"en {days}, " : "")}a las {league.RaceHour:00}:00.");
-        Rule(year, "Premios", $"de constructores: {Ui.Money(rules.Prize(1))} al campeón y {Ui.Money(rules.Prize(11))} al último.");
-        Rule(year, $"{league.ContractDays} días", "de mercado de contratos al terminar la última carrera.");
-        Rule(year, "1 votación", "al acabar cada temporada: una propuesta al azar para cambiar alguna de estas normas.");
+        Row("Punto por la pole", rules.PolePoint ? "+1" : "No", rules.PolePoint);
+        Row("Punto por la vuelta rápida", rules.FastestLapPoint ? "+1, si acaba en los puntos" : "No", rules.FastestLapPoint);
+        Row("Última carrera", rules.DoubleFinale ? "Puntos dobles" : "Puntos normales", rules.DoubleFinale);
+        Row("Tope de gasto", rules.Cap(era) is > 0 and var cap ? Ui.Money(cap) : "Sin tope", rules.CapFactor != 1 && era.BudgetCap > 0);
+        Row("Dinero de desarrollo", $"{Ui.Money(rules.Allowance(era))} por temporada", rules.DevelopmentFactor != 1);
+        Row("Premios de constructores", $"{Ui.Money(rules.Prize(1))} al 1.º · {Ui.Money(rules.Prize(11))} al último", rules.PrizeSpread != plain.PrizeSpread);
+        Row("Túnel de viento por GP", rules.TunnelScale == 0 ? $"{Hours(rules.TunnelGrant(1, 11))} para todos" : $"{Hours(rules.TunnelGrant(1, 11))} el 1.º · {Hours(rules.TunnelGrant(11, 11))} el último", rules.TunnelScale != 1);
+        Row("Neumáticos de seco", $"{Simulation.TyreAllocation.DrySets} juegos por GP");
+        Row("Neumáticos de lluvia", $"{Simulation.TyreAllocation.Intermediates} intermedios · {Simulation.TyreAllocation.FullWets} de lluvia extrema");
+        Row("Compuestos en carrera", $"2 distintos, o +{Simulation.TyreAllocation.TwoCompoundPenalty:0} s");
+        Row("Calendario", $"{league.Calendar.Count} GP{(days.Length > 0 ? $" · {days}" : "")} a las {league.RaceHour:00}:00");
+        Row("Ventana de contratos", $"{league.ContractDays} días al acabar la temporada");
+        if (info.PastRuleVotes.Count == 0)
+        {
+            table.AddChild(Ui.Paragraph("Al acabar cada temporada sale una propuesta al azar para cambiar una de estas normas, y la votan todos los equipos.", 17, Ui.TextMuted));
+            return;
+        }
+        table.AddChild(Ui.Caption("Votaciones anteriores", 17));
+        foreach (var x in info.PastRuleVotes)
+        {
+            bool yes = x.Approved == true;
+            int Of(string vote) => x.Votes.Values.Count(o => o == vote);
+            var h = TableRow(table, null, 11);
+            h.AddChild(Cell($"T{x.Season}", 50, 20, Ui.TextMuted, Ui.Black));
+            h.AddChild(Fitted(Ui.Label(x.Proposal.Name, 20, Ui.Text, Ui.Bold)));
+            h.AddChild(Ui.Label($"{Of(RuleVote.For)} a favor · {Of(RuleVote.Against)} en contra", 18, Ui.TextSecondary));
+            h.AddChild(Cell(yes ? "Aprobada" : "Rechazada", 130, 20, yes ? Ui.Success : Ui.Danger, Ui.Black, HorizontalAlignment.Right));
+        }
     }
 }

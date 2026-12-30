@@ -370,6 +370,7 @@ public partial class LeagueScreen : MenuScreen
         else if (_page == Page.Drivers) AddChild(BuildDrivers());
         else if (_page == Page.Sponsors) AddChild(BuildSponsorStage());
         else if (_page == Page.Standings) AddChild(BuildStandings());
+        else if (_page == Page.Rules) AddChild(BuildRules());
         else if (_page == Page.Messages) AddChild(BuildMessagesPage());
         else if (_page == Page.Preseason && MyTeam != null && _preseason?.Test != null) AddChild(BuildPreseasonPage());
         else AddChild(Ui.Scroll(_body));
@@ -383,7 +384,6 @@ public partial class LeagueScreen : MenuScreen
             case Page.Report: BuildReport(); break;
             case Page.Board: BuildBoard(); break;
             case Page.Facilities: break;
-            case Page.Rules: BuildRules(); break;
             case Page.Personal: BuildPersonal(); break;
             case Page.Academy: BuildAcademy(); break;
             case Page.Market: BuildMarket(); break;

@@ -216,22 +216,6 @@ public partial class LeagueScreen
         return card;
     }
 
-    /// <summary>The car/driver split as one bar: the car's share in red, the driver's in blue.</summary>
-    private static Control ShareBar(Era e, bool compact = false)
-    {
-        var v = Ui.VBox(4);
-        var bar = Ui.HBox(0, v);
-        bar.AddThemeConstantOverride("separation", 0);
-        foreach (var (share, color, label) in new[] { (e.CarShare, Ui.Primary, "COCHE"), (1 - e.CarShare, Ui.Secondary, "PILOTO") })
-        {
-            var seg = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = (float)share, CustomMinimumSize = new Vector2(0, compact ? 30 : 44) };
-            seg.AddThemeStyleboxOverride("panel", Ui.Box(color, 4, 10, 2));
-            seg.AddChild(Ui.Label($"{label} {share * 100:0} %", compact ? 14 : 18, Colors.White, Ui.Black, HorizontalAlignment.Center));
-            bar.AddChild(seg);
-        }
-        return v;
-    }
-
     private static Control RuleTile(string label, string value, Color color)
     {
         var c = Ui.Card(Ui.Panel, Ui.Border, 16, 10);
@@ -240,23 +224,5 @@ public partial class LeagueScreen
         v.AddChild(Ui.Label(label, 14, Ui.TextMuted, Ui.Bold));
         v.AddChild(Ui.Label(value, 24, color, Ui.Black));
         return c;
-    }
-
-    /// <summary>A factor (1 = neutral) as a bar and a signed percentage.</summary>
-    private static Control WeightRow(string label, double factor, double max)
-    {
-        var h = Ui.HBox(10);
-        var l = Ui.Label(label, 17, Ui.TextSecondary);
-        l.CustomMinimumSize = new Vector2(200, 0);
-        h.AddChild(l);
-        var color = factor > 1.04 ? Ui.Success : factor < 0.96 ? Ui.Warning : Ui.TextSecondary;
-        var m = Ui.Meter(factor / max, color, 0, 10);
-        m.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        m.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        h.AddChild(m);
-        var val = Ui.Label(Math.Abs(factor - 1) < 0.005 ? "=" : $"{(factor - 1) * 100:+0;-0} %", 17, color, Ui.Bold, HorizontalAlignment.Right);
-        val.CustomMinimumSize = new Vector2(80, 0);
-        h.AddChild(val);
-        return h;
     }
 }
