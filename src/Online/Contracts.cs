@@ -815,8 +815,9 @@ public sealed class SponsorTargetRequest
 public sealed class SignSponsorRequest
 {
     public string OfferId { get; set; } = "";
-    /// <summary>A <c>SponsorDeal</c> name: Balanced, Upfront, PerRace.</summary>
-    public string Deal { get; set; } = "Balanced";
+    /// <summary>The only deal there is: the offer as it comes. Older versions of the game also ask for "Upfront" or "PerRace", which are refused.</summary>
+    public string Deal { get; set; } = AsOffered;
+    public const string AsOffered = "Balanced";
 }
 
 public sealed class TrainDriverRequest

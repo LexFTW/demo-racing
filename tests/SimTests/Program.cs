@@ -1709,7 +1709,7 @@ void OnlineChecks()
     var wing = built1.Parts.FirstOrDefault(p => p.Type == "FrontWing" && p.FittedTo == null);
     Check(wing != null && wing.Performance > 0 && wing.Name.EndsWith("Mk2") && built1.Projects.Count == 1 && built1.Projects[0].DaysLeft == CarDevelopment.Spec(DesignApproach.Balanced).Days - 6,
         $"parts are built in days: the conservative wing after {CarDevelopment.Spec(DesignApproach.Conservative).Days} ({wing?.Name} +{wing?.Performance}), the engine still on its way");
-    // Sponsors: four places on the car, three offers each, three ways to sign; the AI fills its places.
+    // Sponsors: four places on the car, three offers each, signed as they come; the AI fills its places.
     var sponsorDeals = new Dictionary<string, long>();
     string sponsorTarget = "";
     {
@@ -1720,15 +1720,16 @@ void OnlineChecks()
         Check(api.GetLeagueTeams(league.Id).Result.Value!.Where(t => api.IsAiTeam(t)).All(t => api.GetSponsors(league.Id, t.Id).Result.Value!.Contracts.Count == 4),
             "computer-run teams sign a sponsor for every place");
         var main = sp.Offers.First(o => o.Slot == "Main");
-        var terms = Sponsors.Negotiate(new SponsorTerms(SponsorSlot.Main, main.Upfront, main.PerRace, main.Bonus, Enum.Parse<SponsorObjective>(main.Objective), main.Races), SponsorDeal.Upfront);
+        foreach (string old in new[] { "Upfront", "PerRace" })
+            Check(api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id, Deal = old }).Result.IsFailure, $"no other deal than the offer as it comes ({old}, from an older app)");
         long cash0 = sp.Balance;
-        var signed = api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id, Deal = "Upfront" }).Result;
-        Check(signed.IsSuccess && signed.Value!.Balance == cash0 + terms.Upfront && signed.Value.Contracts.Single().PerRace == terms.PerRace
-            && terms.Upfront > main.Upfront && terms.PerRace < main.PerRace && signed.Value.Offers.All(o => o.Slot != "Main"),
-            $"signing pays the premium at once (money now: {terms.Upfront:N0} up front, {terms.PerRace:N0} a race)");
-        Check(api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id, Deal = "Balanced" }).Result.IsFailure, "one sponsor per place");
+        var signed = api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id }).Result;
+        Check(signed.IsSuccess && signed.Value!.Balance == cash0 + main.Upfront && signed.Value.Contracts.Single().PerRace == main.PerRace
+            && signed.Value.Contracts.Single().Bonus == main.Bonus && signed.Value.Offers.All(o => o.Slot != "Main"),
+            $"signing pays what the offer says ({main.Upfront:N0} up front, {main.PerRace:N0} a race)");
+        Check(api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = main.Id }).Result.IsFailure, "one sponsor per place");
         foreach (var o in signed.Value!.Offers.GroupBy(o => o.Slot).Select(g => g.First()).ToList())
-            api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = o.Id, Deal = "PerRace" }).Wait();
+            api.SignSponsor(league.Id, ferrari.Id, new SignSponsorRequest { OfferId = o.Id }).Wait();
         foreach (var c in api.GetSponsors(league.Id, ferrari.Id).Result.Value!.Contracts) sponsorDeals[c.Name] = c.PerRace;
         Check(sponsorDeals.Count == 4 && api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId == "ferrari").All(c => c.Sponsors.Count == 4),
             "the four signed sponsors go on both cars");

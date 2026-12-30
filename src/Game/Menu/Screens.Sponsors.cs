@@ -9,13 +9,11 @@ namespace DemoRacing.Game.Menu;
 /// <summary>
 /// Sede → Patrocinadores (as in Motorsport Manager): the car with its four places for a sponsor marked on it. Tap
 /// one for its contract (fee per race, objective and bonus, races left) or, when free, this round's offers; the
-/// fuel supplier is in the same sheet. An offer is signed in one of three ways: balanced, more money now, or more
-/// money per race.
+/// fuel supplier is in the same sheet. An offer is signed as it comes, in one tap: there is nothing to negotiate.
 /// </summary>
 public partial class LeagueScreen
 {
     private SponsorsResponse? _sponsors;
-    private string? _sponsorSlot;
     /// <summary>What the sheet shows: a place of the car, the fuel supplier (<see cref="FuelSheet"/>) or, null, the summary.</summary>
     private string? _sponsorSel;
     private const string FuelSheet = "fuel";
@@ -41,7 +39,6 @@ public partial class LeagueScreen
             return stage;
         }
         // An offer being negotiated has its place open.
-        if (_sponsorSlot != null && sp.Offers.FirstOrDefault(o => o.Id == _sponsorSlot) is { } talking) _sponsorSel = talking.Slot;
 
         var markers = Sponsors.Slots.Select(slot =>
         {
@@ -56,7 +53,7 @@ public partial class LeagueScreen
         var garage = _garage = new CarGarage(team, driver, markers, parts != null ? CarKits.Generations(parts) : null) { Covered = 780 };
         if (_garageYaw is { } yaw) garage.Yaw = yaw;
         garage.SetAnchorsPreset(LayoutPreset.FullRect);
-        garage.Tapped += id => Rebuild(() => { var tapped = ((SponsorSlot)id).ToString(); _sponsorSel = _sponsorSel == tapped ? null : tapped; _sponsorSlot = null; });
+        garage.Tapped += id => Rebuild(() => { var tapped = ((SponsorSlot)id).ToString(); _sponsorSel = _sponsorSel == tapped ? null : tapped; });
         stage.AddChild(garage);
 
         // What the car earns, at the bottom left.
@@ -91,7 +88,7 @@ public partial class LeagueScreen
         var hv = Ui.Expand(Ui.VBox(2, head));
         hv.AddChild(Ui.Caption(caption, 16));
         hv.AddChild(Ui.Title(title, 32));
-        head.AddChild(Ui.Button("✕", () => Rebuild(() => { _sponsorSel = null; _sponsorSlot = null; }), Ui.Variant.Ghost, 60, 60));
+        head.AddChild(Ui.Button("✕", () => Rebuild(() => { _sponsorSel = null; }), Ui.Variant.Ghost, 60, 60));
         return head;
     }
 
@@ -202,7 +199,7 @@ public partial class LeagueScreen
         if (sp.Contracts.FirstOrDefault(c => c.Slot == name) is { } contract) { FillContract(v, contract, sp); return; }
         var offers = sp.Offers.Where(o => o.Slot == name).OrderByDescending(o => o.Prestige).ToList();
         if (offers.Count == 0) v.AddChild(Ui.Paragraph("Nadie llama esta semana. Vuelve tras la próxima carrera.", 19, Ui.TextSecondary));
-        foreach (var offer in offers) v.AddChild(OfferCard(mine, slot, offer));
+        foreach (var offer in offers) v.AddChild(OfferCard(mine, offer));
     }
 
     // ---------- The objective of the next Grand Prix ----------
@@ -331,38 +328,29 @@ public partial class LeagueScreen
         v.AddChild(Ui.Paragraph("En cada Gran Premio solo paga el bonus un patrocinador.", 17, Ui.TextMuted));
     }
 
-    private Control OfferCard(LeagueTeamResponse mine, SponsorSlot slot, SponsorOfferResponse offer)
+    private Control OfferCard(LeagueTeamResponse mine, SponsorOfferResponse offer)
     {
-        bool open = _sponsorSlot == offer.Id;
-        var card = Ui.Card(Ui.Panel, open ? Ui.Primary : Ui.Border, 18, 14);
+        var card = Ui.Card(Ui.Panel, Ui.Border, 18, 14);
         var v = Ui.VBox(12, card);
         var row = Brand(v, offer.SponsorId, offer.Name, offer.Sector, offer.Prestige);
-        if (!open) row.AddChild(Ui.Button("NEGOCIAR", () => Rebuild(() => _sponsorSlot = offer.Id), Ui.Variant.Ghost, 180, 60));
+        Button choose = null!;
+        choose = Ui.Button("ESCOGER", async () =>
+        {
+            choose.Disabled = true;
+            await Sign(mine, offer);
+            if (IsInstanceValid(choose)) choose.Disabled = false;
+        }, Ui.Variant.Ghost, 180, 60);
+        row.AddChild(choose);
         Figures(v, ("Al firmar", Ui.Money(offer.Upfront), Ui.Text), ("Por carrera", Ui.Money(offer.PerRace), Ui.Text), ("Bonus", "+" + Ui.Money(offer.Bonus), Ui.Success));
         v.AddChild(Ui.Label($"{offer.Races} carreras · bonus: {ObjectiveText(offer.Objective).ToLowerInvariant()}", 17, Ui.TextSecondary));
-        if (!open) return card;
-        v.AddChild(Ui.Caption("Elige el acuerdo", 16));
-        var deals = Ui.HBox(10, v);
-        var terms = new SponsorTerms(slot, offer.Upfront, offer.PerRace, offer.Bonus, Enum.TryParse<SponsorObjective>(offer.Objective, out var ob) ? ob : default, offer.Races);
-        foreach (var deal in new[] { SponsorDeal.Upfront, SponsorDeal.Balanced, SponsorDeal.PerRace })
-        {
-            var t = Sponsors.Negotiate(terms, deal);
-            string label = deal switch { SponsorDeal.Upfront => "DINERO YA", SponsorDeal.PerRace => "POR CARRERA", _ => "EQUILIBRADO" };
-            var b = Ui.Button($"{label}\n{Ui.Money(t.Upfront)}\n+ {Ui.Money(t.PerRace)}/c", () => _ = Sign(mine, offer, deal), deal == SponsorDeal.Balanced ? Ui.Variant.Primary : Ui.Variant.Secondary, 0, 112);
-            b.AddThemeFontSizeOverride("font_size", 18);
-            b.AddThemeConstantOverride("line_spacing", 6);
-            b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            deals.AddChild(b);
-        }
         return card;
     }
 
-    private async System.Threading.Tasks.Task Sign(LeagueTeamResponse mine, SponsorOfferResponse offer, SponsorDeal deal)
+    private async System.Threading.Tasks.Task Sign(LeagueTeamResponse mine, SponsorOfferResponse offer)
     {
-        var r = await Menu.Call(Menu.Api.SignSponsor(_leagueId, mine.Id, new SignSponsorRequest { OfferId = offer.Id, Deal = deal.ToString() }));
+        var r = await Menu.Call(Menu.Api.SignSponsor(_leagueId, mine.Id, new SignSponsorRequest { OfferId = offer.Id }));
         if (r == null) return;
         Menu.Toast($"{offer.Name} patrocina tu coche: {SlotShort(Enum.Parse<SponsorSlot>(offer.Slot)).ToLowerInvariant()}", MainMenu.ToastKind.Success);
-        _sponsorSlot = null;
         await Refresh();
     }
 }

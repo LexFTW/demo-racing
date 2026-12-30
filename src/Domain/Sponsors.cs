@@ -16,9 +16,6 @@ public sealed record SponsorBrand(string Id, string Name, string Sector, int Pre
 /// <summary>A sponsor's offer for one slot: paid on signing, every race, and a bonus when the objective is met.</summary>
 public sealed record SponsorTerms(SponsorSlot Slot, long Upfront, long PerRace, long Bonus, SponsorObjective Objective, int Races);
 
-/// <summary>How the player splits an offer's money (Motorsport Manager's negotiation).</summary>
-public enum SponsorDeal { Balanced, Upfront, PerRace }
-
 /// <summary>
 /// Sponsors as in Motorsport Manager: four places on the car (the sidepods for the main sponsor, the front and
 /// rear wings, the nose), each with a contract for some races. Offers come in for every free place: money on
@@ -186,14 +183,6 @@ public static class Sponsors
         int races = 3 + (int)(roll("races") * 6);
         return new SponsorTerms(slot, Round(value * 0.2 * races), perRace, bonus, objective, races);
     }
-
-    /// <summary>The terms after the player's choice: more on signing (less overall) or more per race (more overall, but later).</summary>
-    public static SponsorTerms Negotiate(SponsorTerms t, SponsorDeal deal) => deal switch
-    {
-        SponsorDeal.Upfront => t with { Upfront = Round(t.Upfront * 1.8), PerRace = Round(t.PerRace * 0.72) },
-        SponsorDeal.PerRace => t with { Upfront = Round(t.Upfront * 0.35), PerRace = Round(t.PerRace * 1.25) },
-        _ => t,
-    };
 
     /// <summary>Total a contract is worth if every bonus is won.</summary>
     public static long Total(SponsorTerms t) => t.Upfront + (t.PerRace + t.Bonus) * t.Races;

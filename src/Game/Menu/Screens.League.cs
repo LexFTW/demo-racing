@@ -504,7 +504,7 @@ public partial class LeagueScreen : MenuScreen
     private void Go(Page page)
     {
         // Leaving the sponsors (or tapping their tab again) closes what was open there.
-        if (_page == Page.Sponsors) (_sponsorSel, _sponsorSlot) = (null, null);
+        if (_page == Page.Sponsors) _sponsorSel = null;
         _page = page;
         _ = Show();
     }

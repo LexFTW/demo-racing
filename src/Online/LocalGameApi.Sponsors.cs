@@ -124,24 +124,23 @@ public sealed partial class LocalGameApi
         if (team == null) return Done(NotFound<SponsorsResponse>("Equipo"));
         var offer = _s.SponsorOffers.FirstOrDefault(o => o.Id == req.OfferId && o.LeagueTeamId == team.Id);
         if (offer == null) return Done(NotFound<SponsorsResponse>("Oferta"));
-        if (!Enum.TryParse<SponsorDeal>(req.Deal, out var deal)) return Done(Invalid<SponsorsResponse>("Tipo de acuerdo no válido"));
-        if (Sign(team, offer, deal) is { } error) return Done(Conflict<SponsorsResponse>(error));
+        // An older app would be shown other figures: better to say so than to sign something else.
+        if (req.Deal != SignSponsorRequest.AsOffered) return Done(Invalid<SponsorsResponse>("Los patrocinios ya no se negocian: actualiza el juego o firma el acuerdo equilibrado"));
+        if (Sign(team, offer) is { } error) return Done(Conflict<SponsorsResponse>(error));
         Commit();
         Publish(leagueId, "SponsorSigned", new { leagueTeamId = team.Id, sponsor = offer.Name, slot = offer.Slot });
         return Done(ApiResult<SponsorsResponse>.Ok(SponsorsOf(league, team)));
     }
 
-    private string? Sign(LeagueTeamResponse team, SponsorOfferResponse offer, SponsorDeal deal)
+    private string? Sign(LeagueTeamResponse team, SponsorOfferResponse offer)
     {
         if (ContractsOf(team.Id).Any(c => c.Slot == offer.Slot)) return "Ese hueco ya tiene patrocinador";
-        var terms = Sponsors.Negotiate(new SponsorTerms(Enum.Parse<SponsorSlot>(offer.Slot), offer.Upfront, offer.PerRace, offer.Bonus,
-            Enum.Parse<SponsorObjective>(offer.Objective), offer.Races), deal);
-        team.Finances.Balance += terms.Upfront;
+        team.Finances.Balance += offer.Upfront;
         _s.SponsorContracts.Add(new SponsorContractResponse
         {
             Id = NewId(), LeagueTeamId = team.Id, SponsorId = offer.SponsorId, Name = offer.Name, Sector = offer.Sector, Prestige = offer.Prestige,
-            Slot = offer.Slot, PerRace = terms.PerRace, Bonus = terms.Bonus, Objective = offer.Objective, Races = offer.Races, RacesLeft = offer.Races,
-            Paid = terms.Upfront,
+            Slot = offer.Slot, PerRace = offer.PerRace, Bonus = offer.Bonus, Objective = offer.Objective, Races = offer.Races, RacesLeft = offer.Races,
+            Paid = offer.Upfront,
         });
         // The place is taken, and a brand goes on the car only once: its offers for other places go too.
         _s.SponsorOffers.RemoveAll(o => o.LeagueTeamId == team.Id && (o.Slot == offer.Slot || o.SponsorId == offer.SponsorId));
@@ -158,7 +157,7 @@ public sealed partial class LocalGameApi
             {
                 var best = _s.SponsorOffers.Where(o => o.LeagueTeamId == team.Id && o.Slot == slot)
                     .OrderByDescending(o => o.Upfront + (o.PerRace + o.Bonus * 0.2) * o.Races).FirstOrDefault();
-                if (best != null) Sign(team, best, SponsorDeal.Balanced);
+                if (best != null) Sign(team, best);
             }
         }
     }
