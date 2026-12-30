@@ -51,7 +51,7 @@ public static class LeagueStatus
     public static readonly string[] Order = { Waiting, DriverAuction, StaffNegotiations, Preseason, Season, Offseason, Closed };
 }
 
-public sealed class LeagueResponse
+public sealed class LeagueResponse : IJsonOnDeserialized
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
@@ -78,6 +78,15 @@ public sealed class LeagueResponse
     public int EraStartSeason { get; set; } = 1;
     /// <summary>The era voted for next (from mid-season of the era's last season), or null.</summary>
     public string? NextEraId { get; set; }
+    /// <summary>The league's own copies of the regulations it uses (only those that aren't the game's as they are).</summary>
+    public List<DemoRacing.Domain.Era> Regulations { get; set; } = new();
+    /// <summary>What wears the regulation out: <c>PressureCause</c> id → points so far (100 in all = the FIA changes it).</summary>
+    public Dictionary<string, double> Pressure { get; set; } = new();
+    /// <summary>The season the FIA announced as this regulation's last (0 = none yet), and what broke it.</summary>
+    public int EraLastSeason { get; set; }
+    public string? EraCause { get; set; }
+    /// <summary>The sporting rules in force, as the season votes have left them.</summary>
+    public DemoRacing.Domain.SportingRules Rules { get; set; } = new();
     /// <summary>Today in the game's calendar (yyyy-MM-dd): the season's 1 January plus the real days since it started.</summary>
     public string CurrentDate { get; set; } = "";
     public List<int> RaceWeekdays { get; set; } = new() { 0 };
@@ -105,6 +114,9 @@ public sealed class LeagueResponse
     /// <summary>Test leagues: the round brought forward and when it starts (local time, yyyy-MM-ddTHH:mm:ss).</summary>
     public int TestRaceRound { get; set; }
     public string? TestRaceAt { get; set; }
+
+    /// <summary>Its regulations can be looked up from here on (<c>Eras.Get</c>).</summary>
+    public void OnDeserialized() => DemoRacing.Domain.Eras.Learn(Regulations);
 }
 
 public sealed class CreateLeagueRequest
@@ -1194,10 +1206,50 @@ public sealed class EraResponse
     public string EraId { get; set; } = "";
     public int Season { get; set; }
     public int EraStartSeason { get; set; }
-    /// <summary>Seasons of this era still to come after the current one.</summary>
-    public int SeasonsLeft { get; set; }
+    /// <summary>The season announced as this era's last (0 = not announced), and what broke it.</summary>
+    public int LastSeason { get; set; }
+    public string? Cause { get; set; }
     public string? NextEraId { get; set; }
     public EraVoteResponse? Vote { get; set; }
+    /// <summary>The pressure on the FIA to change the regulations, by cause (100 in all = they change).</summary>
+    public List<PressureResponse> Pressure { get; set; } = new();
+    /// <summary>This season's rule vote (from the last Grand Prix to the end of the contract window).</summary>
+    public RuleVoteResponse? RuleVote { get; set; }
+    /// <summary>The votes of the seasons before, the latest first.</summary>
+    public List<RuleVoteResponse> PastRuleVotes { get; set; } = new();
+}
+
+public sealed class PressureResponse
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public double Points { get; set; }
+}
+
+public static class RuleVote
+{
+    public const string For = "for", Abstain = "abstain", Against = "against";
+    public static readonly string[] All = { For, Abstain, Against };
+}
+
+/// <summary>The season's one proposal: every team votes for it, against it or abstains; it passes with more for than against.</summary>
+public sealed class RuleVoteResponse
+{
+    public int Season { get; set; }
+    public DemoRacing.Domain.SportingNorm Proposal { get; set; } = new();
+    /// <summary>League team id → its vote (<see cref="RuleVote"/>). The computer's teams vote as soon as it opens.</summary>
+    public Dictionary<string, string> Votes { get; set; } = new();
+    public string? YourVote { get; set; }
+    /// <summary>Null while it is open.</summary>
+    public bool? Approved { get; set; }
+}
+
+public sealed class RuleVoteRequest
+{
+    public string LeagueTeamId { get; set; } = "";
+    /// <summary>One of <see cref="RuleVote.All"/>.</summary>
+    public string Vote { get; set; } = "";
 }
 
 public sealed class EraVoteRequest

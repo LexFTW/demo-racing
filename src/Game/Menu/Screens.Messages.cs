@@ -40,6 +40,7 @@ public partial class LeagueScreen
         "preseason" => ("IR A LA PRETEMPORADA", Page.Preseason),
         "finances" => ("IR A FINANZAS", Page.Finances),
         "board" => ("IR A LA JUNTA", Page.Board),
+        "rules" => ("VER EL REGLAMENTO", Page.Rules),
         "report" => ("VER EL INFORME", Page.Report),
         _ => null,
     };
@@ -65,6 +66,7 @@ public partial class LeagueScreen
 
     private static string SenderRole(TeamMessageResponse m) => m.Sender switch
     {
+        _ when m.Link == "rules" => "",
         "driver" or "teammate" => "Piloto",
         "engineer" => "Tu equipo",
         "chief" => "Fábrica",
@@ -143,7 +145,7 @@ public partial class LeagueScreen
             var t = Ui.Expand(Ui.VBox(2));
             t.MouseFilter = MouseFilterEnum.Ignore;
             t.Alignment = BoxContainer.AlignmentMode.Center;
-            t.AddChild(RowLine($"{m.SenderName} · {SenderRole(m)}", 15, Ui.TextSecondary));
+            t.AddChild(RowLine($"{m.SenderName}{(SenderRole(m) is { Length: > 0 } role ? " · " + role : "")}", 15, Ui.TextSecondary));
             t.AddChild(RowLine(m.Subject, 20, Ui.Text, Ui.Bold));
             h.AddChild(t);
             h.AddChild(m.Notice

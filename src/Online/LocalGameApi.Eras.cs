@@ -8,8 +8,8 @@ namespace DemoRacing.Online;
 
 /// <summary>
 /// Seasons and eras on the on-device server. Seasons follow one another (off-season prize money, the
-/// season's development money); every <see cref="Eras.Length"/> seasons the regulations change. In the
-/// last season of an era the managers vote between three proposals (the AI teams vote for what suits their
+/// season's development money). When the pressure on the FIA fills up (LocalGameApi.Rules) the next season is the
+/// regulation's last: in it the managers vote between three proposals (the AI teams vote for what suits their
 /// facilities); the vote closes at mid-season so the teams can prepare the new car, and at the end of the
 /// season the new era resets every car to its prepared Mk1 parts.
 /// </summary>
@@ -21,12 +21,14 @@ public sealed partial class LocalGameApi
     /// <summary>Opens the vote when the season is the last of its era (idempotent).</summary>
     private void OpenEraVoteIfDue(LeagueResponse league)
     {
-        if (!Eras.IsLastSeason(league.SeasonNumber, league.EraStartSeason) || VoteOf(league) != null || league.NextEraId != null) return;
+        if (league.EraLastSeason != league.SeasonNumber || VoteOf(league) != null || league.NextEraId != null) return;
+        var candidates = Eras.Candidates(Rulebook.Eras, league.EraId, league.EraCause, league.Id + league.SeasonNumber, Roll);
+        if (candidates.Count == 0) candidates = Eras.Candidates(Eras.All, league.EraId, league.EraCause, league.Id + league.SeasonNumber, Roll);
         _s.EraVotes.Add(new StoredVote
         {
             LeagueId = league.Id,
             Season = league.SeasonNumber,
-            Candidates = Eras.Candidates(league.EraId, league.Id + league.SeasonNumber, Roll).Select(e => e.Id).ToList(),
+            Candidates = candidates.Select(e => Adopt(league, e)).ToList(),
             ClosesAfterRound = Math.Max(1, (league.Calendar.Count + 1) / 2),
         });
         Publish(league.Id, "EraVoteOpened", new { season = league.SeasonNumber });
@@ -58,6 +60,7 @@ public sealed partial class LocalGameApi
         var league = _s.Leagues.FirstOrDefault(l => l.Id == leagueId);
         if (league == null) return Done(NotFound<EraResponse>("Liga"));
         if (league.Status is LeagueStatus.Preseason or LeagueStatus.Season) OpenEraVoteIfDue(league);
+        OpenRuleVoteIfDue(league);
         return Done(ApiResult<EraResponse>.Ok(EraView(league, leagueTeamId)));
     }
 
@@ -70,7 +73,11 @@ public sealed partial class LocalGameApi
             EraId = league.EraId,
             Season = league.SeasonNumber,
             EraStartSeason = league.EraStartSeason,
-            SeasonsLeft = Math.Max(0, league.EraStartSeason + Eras.Length - 1 - league.SeasonNumber),
+            LastSeason = league.EraLastSeason,
+            Cause = league.EraCause,
+            Pressure = Rulebook.Causes.Select(c => new PressureResponse { Id = c.Id, Name = c.Name, Description = c.Description, Points = Math.Round(league.Pressure.GetValueOrDefault(c.Id), 1) }).ToList(),
+            RuleVote = RuleVoteOf(league) is { } rule ? View(rule, leagueTeamId) : null,
+            PastRuleVotes = _s.RuleVotes.Where(v => v.LeagueId == league.Id && v.Approved != null).OrderByDescending(v => v.Season).Select(v => View(v, leagueTeamId)).ToList(),
             NextEraId = league.NextEraId,
             Vote = vote == null ? null : new EraVoteResponse
             {
@@ -107,13 +114,13 @@ public sealed partial class LocalGameApi
     /// a new era (if one was voted) resets every car to its prepared Mk1 parts, every team gets the era's
     /// development money, and the spending count restarts.
     /// </summary>
-    /// <summary>The constructors' championship prize money (P1 30 M … P11 10 M), once a season.</summary>
+    /// <summary>The constructors' championship prize money (P1 30 M … P11 10 M unless a vote changed it), once a season.</summary>
     private void PayConstructorsPrizes(LeagueResponse league, SeasonResponse season)
     {
         if (league.PrizesPaidSeason >= league.SeasonNumber || season.Races.Count == 0) return;
         var position = season.Teams.ToDictionary(t => t.Id, t => t.Position);
         foreach (var team in _s.LeagueTeams.Where(t => t.LeagueId == league.Id))
-            if (position.TryGetValue(team.TeamId, out int pos)) team.Finances.Balance += Eras.ConstructorsPrize(pos);
+            if (position.TryGetValue(team.TeamId, out int pos)) team.Finances.Balance += league.Rules.Prize(pos);
         league.PrizesPaidSeason = league.SeasonNumber;
     }
 
@@ -133,6 +140,7 @@ public sealed partial class LocalGameApi
         // Leagues saved before the prize moved to the last Grand Prix still get it here.
         if (league.PrizesPaidSeason < league.SeasonNumber) PayConstructorsPrizes(league, season);
         JudgeObjectives(league, season);
+        CloseRuleVote(league);
         var teams = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).ToList();
 
         if (league.NextEraId is { } nextId)
@@ -149,13 +157,16 @@ public sealed partial class LocalGameApi
             league.EraId = nextId;
             league.EraStartSeason = league.SeasonNumber + 1;
             league.NextEraId = null;
+            (league.EraLastSeason, league.EraCause) = (0, null);
+            league.Pressure.Clear();
+            ForgetRegulations(league);
             Publish(league.Id, "EraChanged", new { eraId = nextId });
         }
 
         var era = Eras.Get(league.EraId);
         foreach (var team in teams)
         {
-            team.Finances.DevelopmentBudget += era.SeasonAllowance;
+            team.Finances.DevelopmentBudget += league.Rules.Allowance(era);
             if (Eras.Dividend(team.Finances.Balance) is > 0 and var dividend)
             {
                 team.Finances.Balance -= dividend;

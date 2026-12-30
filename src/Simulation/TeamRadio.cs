@@ -158,7 +158,7 @@ public sealed class TeamRadio
                     int p = car.Position;
                     string text = p == 1 ? "¡VICTORIA! ¡Increíble, increíble trabajo! ¡Ganamos!"
                         : p <= 3 ? $"¡Podio! P{p}. Fantástica carrera, gracias a todos."
-                        : p <= 10 ? $"Bandera a cuadros, P{p}. Buenos puntos hoy."
+                        : p <= 10 ? $"Bandera a cuadros, P{p}. Buen resultado hoy."
                         : $"Bandera a cuadros, P{p}. Analizaremos los datos para la próxima.";
                     Say(car, now, RadioSpeaker.Engineer, "finish", text, urgent: true);
                 }

@@ -9,14 +9,15 @@ namespace DemoRacing.Game.Menu;
 
 /// <summary>
 /// The end of a season, as in Motorsport Manager: after the last Grand Prix, the first time the manager opens the
-/// league, three pages celebrate the drivers' champion, the constructors' champion (its car on the turntable) and the
-/// season's prizes (the drivers' bonuses for next season and every team's money), before the contract window. They are
+/// league, the pages that follow celebrate the drivers' champion, the constructors' champion (its car on the turntable) and the
+/// season's prizes (the drivers' bonuses for next season and every team's money), and the teams' vote on the rules, before
+/// the contract window. They are
 /// pages of the league like the others (its header, tabs and cards), without the bottom bar until they are closed.
 /// Remembered per league and season.
 /// </summary>
 public partial class LeagueScreen
 {
-    /// <summary>The celebration's page on screen: 0 drivers, 1 constructors, 2 prizes (null: closed).</summary>
+    /// <summary>The celebration's page on screen: 0 drivers, 1 constructors, 2 prizes, 3 the vote (null: closed).</summary>
     private int? _endPage;
     /// <summary>The page whose cards have already come in (they fade in once).</summary>
     private int? _endShown;
@@ -58,22 +59,22 @@ public partial class LeagueScreen
         col.SizeFlagsVertical = SizeFlags.ExpandFill;
         var tabs = Ui.HBox(8, col);
         void To(int page) { _endPage = page; Build(); }
-        foreach (var (name, page) in new[] { ("PILOTOS", 0), ("CONSTRUCTORES", 1), ("PREMIOS", 2) })
+        foreach (var (name, page) in new[] { ("PILOTOS", 0), ("CONSTRUCTORES", 1), ("PREMIOS", 2), ("VOTACIÓN", 3) }.Where(t => t.Item2 < 3 || HasEndVote))
         {
             var chip = Ui.Chip(name, page == at, () => To(page), 220);
             chip.CustomMinimumSize = new Vector2(230, 60);
             tabs.AddChild(chip);
         }
         tabs.AddChild(Ui.Spacer());
-        if (at < 2)
+        if (at < (HasEndVote ? 3 : 2))
         {
             tabs.AddChild(Ui.Button("SALTAR", () => CloseSeasonEnd(_page), Ui.Variant.Ghost, 170, 60));
-            tabs.AddChild(Ui.Button((at == 0 ? "CONSTRUCTORES" : "PREMIOS") + "  ›", () => To(at + 1), Ui.Variant.Primary, 300, 60));
+            tabs.AddChild(Ui.Button((at == 0 ? "CONSTRUCTORES" : at == 1 ? "PREMIOS" : "VOTACIÓN") + "  ›", () => To(at + 1), Ui.Variant.Primary, 300, 60));
         }
         else tabs.AddChild(Ui.Button("IR A LA VENTANA DE CONTRATOS  ›", () => CloseSeasonEnd(Page.DriverMarket), Ui.Variant.Primary, 480, 60));
         bool first = _endShown != at;
         _endShown = at;
-        col.AddChild(at switch { 0 => DriversChampion(first), 1 => ConstructorsChampion(first), _ => SeasonPrizes() });
+        col.AddChild(at switch { 0 => DriversChampion(first), 1 => ConstructorsChampion(first), 2 => SeasonPrizes(), _ => SeasonVote() });
         return col;
     }
 
@@ -188,7 +189,7 @@ public partial class LeagueScreen
         var t = Ui.Expand(Ui.VBox(4, h));
         t.Alignment = BoxContainer.AlignmentMode.Center;
         t.AddChild(Fitted(Ui.Label(name, 24, Ui.Text, Ui.Black)));
-        t.AddChild(Fitted(Ui.Label(car ? $"{Count(r.Wins, "victoria", "victorias")} · {Ui.Money(Eras.ConstructorsPrize(r.Position))}" : $"{team?.Name} · {Count(r.Wins, "victoria", "victorias")}", 17, Ui.TextSecondary)));
+        t.AddChild(Fitted(Ui.Label(car ? $"{Count(r.Wins, "victoria", "victorias")} · {Ui.Money(_league!.Rules.Prize(r.Position))}" : $"{team?.Name} · {Count(r.Wins, "victoria", "victorias")}", 17, Ui.TextSecondary)));
         if (!car && LeagueDriverOf(r.Id) is { SeasonBonus: > 0 } b) t.AddChild(Ui.Label($"+{b.SeasonBonus} la próxima temporada", 17, Ui.Warning, Ui.Bold));
         var p = Ui.VBox(0, h);
         p.Alignment = BoxContainer.AlignmentMode.Center;
@@ -215,7 +216,7 @@ public partial class LeagueScreen
         int doubles = _season.Races.Count(r => r.Classification.Where(e => e.Position <= 2).Count(e => e.TeamId == champ.Id) == 2);
         ChampionSheet(left, "CAMPEONES DE CONSTRUCTORES", null, Team(champ.Id)?.Name ?? champ.Id, champ.Id, pair.Count > 0 ? string.Join(" y ", pair) : null,
             ("Puntos", champ.Points.ToString(), Ui.Text), ("Victorias", champ.Wins.ToString(), Ui.Text),
-            ("Dobletes", doubles.ToString(), Ui.Text), (MyTeam?.TeamId == champ.Id ? "Premio, ya en tu caja" : "Premio", Ui.Money(Eras.ConstructorsPrize(1)), Ui.Success));
+            ("Dobletes", doubles.ToString(), Ui.Text), (MyTeam?.TeamId == champ.Id ? "Premio, ya en tu caja" : "Premio", Ui.Money(_league!.Rules.Prize(1)), Ui.Success));
 
         right.AddChild(StageCaption("Podio de constructores"));
         foreach (var r in rows.Skip(1).Take(2)) right.AddChild(EndRow(r, Team(r.Id)?.Name ?? r.Id, champ.Points, true));
@@ -243,7 +244,7 @@ public partial class LeagueScreen
             side.AddChild(Ui.Title("Tu temporada", 30));
             var best = _season.Drivers.Where(x => x.TeamId == my.TeamId).OrderBy(x => x.Position).FirstOrDefault();
             Tiles(side, ("Constructores", $"{me.Position}.º", me.Position <= 3 ? Gold : Ui.Text), ("Tu mejor piloto", best != null ? $"{best.Position}.º" : "—", best is { Position: <= 3 } ? Gold : Ui.Text),
-                ("Premio, ya en tu caja", Ui.Money(Eras.ConstructorsPrize(me.Position)), Ui.Success));
+                ("Premio, ya en tu caja", Ui.Money(_league!.Rules.Prize(me.Position)), Ui.Success));
             if (_preseason?.CurrentObjective is { } objective)
             {
                 var terms = _preseason.Agreed;
@@ -315,7 +316,7 @@ public partial class LeagueScreen
             n.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             lh.AddChild(n);
             lh.AddChild(Cell(r.Points.ToString(), 100, 22, Ui.Text, Ui.Black, HorizontalAlignment.Center));
-            lh.AddChild(Cell(Ui.Money(Eras.ConstructorsPrize(r.Position)), 150, 21, Ui.Success, Ui.Black, HorizontalAlignment.Right));
+            lh.AddChild(Cell(Ui.Money(_league!.Rules.Prize(r.Position)), 150, 21, Ui.Success, Ui.Black, HorizontalAlignment.Right));
         }
         return page;
     }

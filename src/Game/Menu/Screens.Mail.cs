@@ -18,7 +18,7 @@ namespace DemoRacing.Game.Menu;
 /// </summary>
 public partial class LeagueScreen
 {
-    private enum Mail { Part, Works, Sponsor, Report, Drivers, Contracts, Academy, Test, Board, Money, Driver, Garage }
+    private enum Mail { Part, Works, Sponsor, Report, Drivers, Contracts, Academy, Test, Board, Money, Rules, Driver, Garage }
 
     private static Mail MailOf(TeamMessageResponse m) => m switch
     {
@@ -30,6 +30,7 @@ public partial class LeagueScreen
         { Link: "preseason" } => Mail.Test,
         { Sender: "board" } or { Link: "board" } => Mail.Board,
         { Link: "finances" } => Mail.Money,
+        { Link: "rules" } => Mail.Rules,
         { Sender: "driver" or "teammate" } => Mail.Driver,
         { Link: "contracts" } when m.Subject.Contains("contrato") => Mail.Contracts,
         { Link: "contracts" or "drivers" } => Mail.Drivers,
@@ -62,6 +63,7 @@ public partial class LeagueScreen
         Mail.Test => ("Pretemporada", "car"),
         Mail.Board => ("Junta directiva", "trophy"),
         Mail.Money => ("Finanzas", "market"),
+        Mail.Rules => ("Reglamento", "trophy"),
         Mail.Driver => ("Piloto", "users"),
         _ => ("Box", "car"),
     };
@@ -198,9 +200,9 @@ public partial class LeagueScreen
             && (DriverArt.Portrait(who.DriverId, MyTeam?.TeamId ?? "", FullName(who)) ?? DriverArt.Portrait("", MyTeam?.TeamId ?? "", "")) is { } photo)
             return new BustView(photo);
         if (kind is Mail.Report or Mail.Test && TrackOf(m) is { } track) return Padded(new TrackOutline(track), 60, 12);
-        if (kind is Mail.Drivers or Mail.Contracts) return Padded(new TextureRect
+        if (kind is Mail.Drivers or Mail.Contracts or Mail.Rules) return Padded(new TextureRect
         {
-            Texture = GD.Load<Texture2D>("res://assets/ui/icons/users.png"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            Texture = GD.Load<Texture2D>($"res://assets/ui/icons/{MailKind(kind).Icon}.png"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             Modulate = new Color(tint, 0.5f), TextureFilter = TextureFilterEnum.LinearWithMipmaps, MouseFilter = MouseFilterEnum.Ignore,
         }, 20, 34);
         return team == null ? null : Padded(CarLivery.Picture(CarLivery.For(team)), 24, 30);

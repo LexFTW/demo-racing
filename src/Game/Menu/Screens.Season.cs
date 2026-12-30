@@ -221,7 +221,7 @@ public partial class LeagueScreen
             v.AddChild(Ui.Label($"T{h.Season} · {Eras.Get(h.EraId).Name}: {FullDriverName(h.DriverChampionId)} ({h.DriverPoints} pts) · {Team(h.TeamChampionId)?.Name} ({h.TeamPoints} pts)", 18, Ui.TextSecondary));
     }
 
-    private static string EraRules(Era e)
+    private static string EraRules(Era e, SportingRules rules)
     {
         var parts = new List<string>();
         var strong = CarDevelopment.Stats.Where(s => e.Weight(s) > 1.05).Select(CarDevelopment.Name).ToList();
@@ -230,8 +230,8 @@ public partial class LeagueScreen
             if (Math.Abs(e.Gain(d) - 1) > 0.04) parts.Add($"{n} {(e.Gain(d) - 1) * 100:+0;-0} %");
         if (Math.Abs(e.CostFactor - 1) > 0.01) parts.Add($"piezas {(e.CostFactor - 1) * 100:+0;-0} % de coste");
         if (Math.Abs(e.ReliabilityShift) > 0.001) parts.Add($"fiabilidad {e.ReliabilityShift * 100:+0;-0} pts");
-        parts.Add(e.BudgetCap > 0 ? $"tope {Ui.Money(e.BudgetCap)}" : "sin tope");
-        parts.Add($"{Ui.Money(e.SeasonAllowance)} de desarrollo por temporada");
+        parts.Add(rules.Cap(e) > 0 ? $"tope {Ui.Money(rules.Cap(e))}" : "sin tope");
+        parts.Add($"{Ui.Money(rules.Allowance(e))} de desarrollo por temporada");
         return char.ToUpper(parts[0][0]) + string.Join(" · ", parts)[1..] + ".";
     }
 }

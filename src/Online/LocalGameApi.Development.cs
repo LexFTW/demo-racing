@@ -35,6 +35,7 @@ public sealed partial class LocalGameApi
                 });
     }
 
+    private long CapOf(string leagueId) => _s.Leagues.FirstOrDefault(l => l.Id == leagueId) is { } l ? l.Rules.Cap(Eras.Get(l.EraId)) : 0;
     private Era EraOf(string leagueId) => Eras.Get(_s.Leagues.FirstOrDefault(l => l.Id == leagueId)?.EraId);
 
     private static int Level(LeagueTeamResponse t, Facility f) =>
@@ -45,7 +46,7 @@ public sealed partial class LocalGameApi
 
     /// <summary>What the budget cap still allows this season (long.MaxValue without a cap).</summary>
     private long CapLeft(LeagueTeamResponse t) =>
-        EraOf(t.LeagueId).BudgetCap is var cap && cap > 0 ? Math.Max(0, cap - t.SeasonSpent) : long.MaxValue;
+        CapOf(t.LeagueId) is var cap && cap > 0 ? Math.Max(0, cap - t.SeasonSpent) : long.MaxValue;
 
     private long DesignCost(LeagueTeamResponse t, CarPartType type, DesignApproach a, int units) =>
         CarDevelopment.Cost(a, units, EraOf(t.LeagueId), Level(t, Facility.Factory), Specialties.CostFactor(CarDevelopment.Department(type), t.Specialties));
@@ -79,7 +80,7 @@ public sealed partial class LocalGameApi
     private string? CanSpend(LeagueTeamResponse t, long amount)
     {
         if (Funds(t) < amount) return "No hay fondos suficientes";
-        if (CapLeft(t) < amount) return $"Supera el tope de gasto de la temporada ({Ui(EraOf(t.LeagueId).BudgetCap)})";
+        if (CapLeft(t) < amount) return $"Supera el tope de gasto de la temporada ({Ui(CapOf(t.LeagueId))})";
         return null;
     }
 
@@ -122,7 +123,7 @@ public sealed partial class LocalGameApi
             SponsorsPerRace = ContractsOf(team.Id).Sum(c => c.PerRace + c.Bonus / 2),
             Works = team.Works,
             SeasonSpent = team.SeasonSpent,
-            BudgetCap = era.BudgetCap,
+            BudgetCap = league.Rules.Cap(era),
             MaxProjects = MaxProjectsOf(team),
             TunnelHours = Math.Round(team.TunnelHours, 1),
             TunnelNext = Math.Round(TunnelGrantOf(team), 1),
@@ -269,7 +270,7 @@ public sealed partial class LocalGameApi
         var table = BuildSeason(league).Teams;
         bool raced = RacesOf(league.Id).Any(r => r.Season == league.SeasonNumber);
         int place = raced ? table.FirstOrDefault(t => t.Id == team.TeamId)?.Position ?? 0 : 0;
-        return CarDevelopment.TunnelGrant(place, table.Count) * (Has(team, Facility.WindTunnel, "HOURS") ? 1.3 : 1);
+        return league.Rules.TunnelGrant(place, table.Count) * (Has(team, Facility.WindTunnel, "HOURS") ? 1.3 : 1);
     }
 
     /// <summary>After each Grand Prix every team gets its tunnel hours (the leaders fewer, the last more), up to the bank's limit.</summary>

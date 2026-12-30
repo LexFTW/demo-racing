@@ -94,11 +94,14 @@ public sealed partial class LocalGameApi
         var classification = entries.OrderBy(e => e.Position).Select(e => new RaceEntry
         {
             CarId = e.CarId, TeamId = e.TeamId, DriverId = e.DriverId, Position = e.Position,
-            Retired = e.Retired, PitStops = Math.Max(0, e.PitStops), Points = ChampionshipPoints.For(e.Position, e.Retired),
+            Retired = e.Retired, PitStops = Math.Max(0, e.PitStops),
             FailedPart = e.Retired && Enum.TryParse<CarPartType>(e.FailedPart, out _) ? e.FailedPart : null,
             Grid = Math.Clamp(e.Grid, 0, entries.Count), BestLapMs = Math.Clamp(e.BestLapMs, 0, 600_000), Laps = Math.Max(0, e.Laps),
             Overtakes = Math.Clamp(e.Overtakes, 0, 200), Mistakes = Math.Clamp(e.Mistakes, 0, 200), Penalties = Math.Clamp(e.Penalties, 0, 50),
         }).ToList();
+
+        var scored = league.Rules.Score(classification.Select(c => (c.Position, c.Retired, c.Grid, c.BestLapMs)).ToList(), next == league.Calendar.Count);
+        for (int i = 0; i < classification.Count; i++) classification[i].Points = scored[i];
 
         // Sponsors pay by their contracts (computer-run teams have filled their places by now).
         RunAiSponsors(league);
@@ -148,6 +151,7 @@ public sealed partial class LocalGameApi
         IssuesAfterRace(league);
         foreach (var (teamId, parts) in built)
             Publish(leagueId, "PartsBuilt", new { leagueTeamId = teamId, parts });
+        AddPressure(league, classification);
         CloseEraVoteIfDue(league, next);
         RaiseRequests(league, next);
         if (next == (league.Calendar.Count + 1) / 2) AnnounceRetirements(league);
@@ -162,6 +166,8 @@ public sealed partial class LocalGameApi
             AwardSeasonBonuses(league, final);
             league.Status = LeagueStatus.Offseason;
             OpenContractWindow(league);
+            JudgeRegulation(league);
+            OpenRuleVoteIfDue(league);
         }
         Commit();
         Publish(leagueId, "RaceResultRecorded", new { round = next, trackId = req.TrackId });

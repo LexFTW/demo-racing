@@ -98,6 +98,7 @@ public interface IGameApi
     // Eras
     Task<ApiResult<EraResponse>> GetEra(string leagueId, string? leagueTeamId);                  // GET  /leagues/{id}/era?leagueTeamId=
     Task<ApiResult<EraResponse>> VoteEra(string leagueId, EraVoteRequest req);                   // POST /leagues/{id}/era/votes
+    Task<ApiResult<EraResponse>> VoteRule(string leagueId, RuleVoteRequest req);                 // POST /leagues/{id}/rules/votes
 
     // League calendar (days)
     Task<ApiResult<TimelineResponse>> GetTimeline(string leagueId, string? leagueTeamId);        // GET  /leagues/{id}/timeline?leagueTeamId=

@@ -181,7 +181,7 @@ public sealed partial class LocalGameApi
             if (c == target && Enum.TryParse<SponsorObjective>(c.Objective, out var o))
             {
                 c.Chosen++;
-                if (Sponsors.Met(o, result))
+                if (Sponsors.Met(o, result, league.Rules.Points.Count))
                 {
                     lines.Add(new RaceEconomy.Line($"Bonus {c.Name}: {Sponsors.ObjectiveName(o).ToLowerInvariant()}", bonus));
                     c.Paid += bonus;

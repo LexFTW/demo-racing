@@ -1275,15 +1275,19 @@ Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se 
   - El ritmo del piloto (`Drivers.SkillScale`) se escala a `0,02 × √(1 − reparto) / 0,017`. El 0,017 es la σ del roster.
   - En el reglamento inicial es un 80 % coche y un 20 % piloto: el piloto pesa ×0,53 y cada punto de coche vale un 0,75 %.
   - Las carreras rápidas estiran las diferencias de coche de la parrilla real para mantener el mismo reparto.
-- **Eras** (`Eras`, cada 2 temporadas):
-  - Reglamento 2026: 80 / 20, sin énfasis y con un tope de 70 M.
-  - Era V10: 65 / 35, premia la velocidad punta; motores baratos y frágiles; sin tope.
-  - V8 congelados: 75 / 25; el motor rinde un 65 % menos, la aerodinámica un 30 % más; piezas fiables.
-  - Era híbrida: 88 / 12, premia motor y aceleración; piezas un 40 % más caras y delicadas.
-  - Efecto suelo: 80 / 20, premia curvas rápidas y frenada; tope de 50 M.
-  - Combustible sostenible: 72 / 28, premia frenada y aceleración; tope de 40 M; el simulador vale más.
-  - Cada era cambia también cuánto vale cada instalación y cuánto dinero de desarrollo da por temporada.
-- **Votación**: en la última temporada de cada era se abre una votación entre 3 propuestas (en el Resumen). Se cierra tras la ronda central. Los equipos de la IA votan al cerrar, por la era que más valora sus instalaciones. Un manager que no vota se abstiene.
+- **Reglamentos** (`Eras`, tabla `reglamentos`): cuánto pone el coche, qué premian los circuitos, cuánto rinde cada departamento, el dinero y lo que vale cada edificio de la sede. El juego trae ocho: Reglamento 2026 (80 / 20, tope de 70 M), Era V10, V8 congelados, Era híbrida, Efecto suelo, Combustible sostenible, Turbos de los 80 y Suspensión activa.
+- **Cuándo cambian** (`PressureCause`, `LocalGameApi.Rules`, tabla `reglamento_presion`): no duran un número fijo de temporadas. Cada carrera suma **presión sobre la FIA** por lo que va mal: dominio (un equipo gana casi todo), aburrimiento (menos de 8,5 adelantamientos por coche), dinero (equipos con menos de 10 M), seguridad (abandonos) y desgaste (temporadas con el mismo reglamento).
+  - Con 100 puntos al acabar una temporada, la FIA anuncia que la siguiente es la última (`EraLastSeason`, `EraCause`). Lo normal son 3 o 4 temporadas; como poco 2 y como mucho 6 (`temporadas_min` y `temporadas_max` de cada reglamento).
+  - `dotnet run -- eras 5` simula temporadas y enseña qué pesa en cada una.
+- **Votación del reglamento**: en esa última temporada, entre 3 propuestas (Campeonato › Reglamento); las que dan respuesta a lo que rompió el anterior salen tres veces más. Se cierra tras la ronda central. Los equipos de la IA votan al cerrar, por el que más valora sus instalaciones. Un manager que no vota se abstiene.
+- **Normas deportivas** (`SportingRules`, `SportingNorm`, tabla `normas`): los puntos (también por la pole, la vuelta rápida o la última carrera doble), el tope de gasto, los premios de constructores, el reparto del túnel y el dinero de desarrollo. Siguen como estén votadas aunque cambie el reglamento.
+  - **Una votación por temporada**: tras la última carrera sale **una sola propuesta al azar** entre las que cambiarían algo (las votadas en las dos últimas temporadas esperan). Cada equipo vota a favor, en contra o se abstiene hasta que se cierra la ventana de contratos; sale adelante con más votos a favor que en contra y se aplica desde la temporada siguiente.
+  - La IA vota al abrirse, por lo que habría ganado o perdido esa temporada con el cambio, por su sitio en la tabla y por su caja, con algo de capricho.
+  - **Cambio de circuito**: una propuesta más, que solo puede salir si hay circuitos en `LeagueCalendar.Events` fuera del calendario de la liga. Los circuitos nuevos entran solos.
+  - Se ve al celebrar el final de temporada (pestaña VOTACIÓN), en Campeonato › Reglamento, como aviso en el Paddock y por correo.
+- **Tablas de Supabase**: `reglamentos`, `normas` y `reglamento_presion`, con una columna por cosa que se puede retocar y su explicación (`tools/rules/schema.sql`). El servidor lee las filas activas cada 5 minutos (`RulebookSource`, `RulebookRows`); una fila sin sentido se queda fuera y sale en el registro. Las ligas locales usan las que trae el juego.
+  - Una liga guarda su propia copia de lo que usa (`League.Regulations`, id `v10#3f2a…`, con la huella de su contenido): retocar una fila solo se nota en la próxima votación.
+  - `dotnet run -c Release --no-build -- seed > ../../tools/rules/seed.sql` escribe las filas que trae el juego, y `-- tables fichero.json` compara las de Supabase con ellas.
 - **Transición**: con la próxima era ya votada, en Coches puedes invertir en cada departamento (aerodinámica, motor y chasis) para el coche nuevo. Lo invertido se convierte en los puntos de partida de sus piezas Mk1: 4 M dan +4, 9 M dan +6 y 25 M (el máximo) dan +10, escalados por la era. Cuenta para el tope de gasto.
   - Al empezar la nueva era todos los coches vuelven a Mk1 con esos puntos, y los diseños en marcha se pierden.
 - **Tope de gasto**: los diseños, las reparaciones y la transición de una temporada no pueden superar el tope de la era (si la era lo tiene).
@@ -1308,7 +1312,7 @@ Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se 
 - **La junta reparte beneficios** (`Eras.Dividend`): al empezar una temporada se lleva la mitad de la caja que pase de 60 M. Se avisa al abrirse la ventana de contratos.
 - **Ligas de antes** (`EnsureHeadquarters`): los edificios unidos conservan el nivel más alto y se devuelve lo que costó el otro.
 - **IA**: cada equipo tiene su carácter, que decide cuánto arriesga en los diseños, si lleva uno o dos a la vez y cuánto prepara la nueva era. Además amplía la sede cuando le sobra caja, según su propia idea de lo que hace falta y lo que valora la era, y elige sus especialidades.
-- Endpoints: `GET /leagues/{id}/era`, `POST /leagues/{id}/era/votes`, `POST .../development/facilities/{facility}/upgrade`, `POST .../development/facilities/{facility}/specialty` y `POST .../development/prep`.
+- Endpoints: `GET /leagues/{id}/era`, `POST /leagues/{id}/era/votes`, `POST /leagues/{id}/rules/votes`, `POST .../development/facilities/{facility}/upgrade`, `POST .../development/facilities/{facility}/specialty` y `POST .../development/prep`.
 
 ## Tests
 
@@ -1316,6 +1320,7 @@ Los kits usan los materiales del coche (`Dark_Black`, `BaseColor`), así que se 
 cd tests/SimTests
 dotnet run            # todo (carreras + liga)
 dotnet run -- online  # solo el flujo de liga del servidor local
+dotnet run -- rules   # reglamentos, normas y sus votaciones
 dotnet run -- weather # liga + clima (sin la batería de carreras)
 ```
 

@@ -124,6 +124,46 @@ public sealed class TemplateSource
     }
 }
 
+/// <summary>
+/// The rules as they are in Supabase: <c>reglamentos</c> (the regulations), <c>normas</c> (what a season can vote) and
+/// <c>reglamento_presion</c> (what makes the FIA change the regulation), the active rows of each. Read every five
+/// minutes, so they can be retouched by hand without a release. A row that makes no sense is left out and logged.
+/// </summary>
+public sealed class RulebookSource
+{
+    private readonly HttpClient _http;
+    /// <summary>The problems told last time: each is logged once, not every five minutes.</summary>
+    private HashSet<string> _told = new();
+
+    public RulebookSource(string supabaseUrl, string serviceKey)
+    {
+        _http = new HttpClient { BaseAddress = new Uri(supabaseUrl.TrimEnd('/') + "/rest/v1/"), Timeout = TimeSpan.FromSeconds(15) };
+        _http.DefaultRequestHeaders.Add("apikey", serviceKey);
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", serviceKey);
+    }
+
+    /// <summary>The rulebook (null when it can't be read: the server keeps the one it has) and what is wrong in the tables.</summary>
+    public async Task<(Rulebook? Book, List<string> Problems)> Load()
+    {
+        var problems = new List<string>();
+        Rulebook? book = null;
+        try
+        {
+            async Task<string> Rows(string table)
+            {
+                var res = await _http.GetAsync($"{table}?activo=eq.true&select=*&order=orden.asc,id.asc");
+                res.EnsureSuccessStatusCode();
+                return await res.Content.ReadAsStringAsync();
+            }
+            book = RulebookRows.Read(await Rows("reglamentos"), await Rows("normas"), await Rows("reglamento_presion"), problems);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { problems.Add($"could not be read ({e.Message})"); }
+        var fresh = problems.Where(p => !_told.Contains(p)).ToList();
+        _told = problems.ToHashSet();
+        return (book, fresh);
+    }
+}
+
 /// <summary>Development store: a file next to the server.</summary>
 public sealed class FileStore : ILocalStore
 {

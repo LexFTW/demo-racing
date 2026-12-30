@@ -102,16 +102,17 @@ public static class Sponsors
     public static int MaxPrestige(int constructorsPosition) =>
         constructorsPosition <= 0 ? 3 : constructorsPosition <= 2 ? 5 : constructorsPosition <= 5 ? 4 : constructorsPosition <= 8 ? 3 : 2;
 
-    /// <summary>Whether a race result meets an objective. <paramref name="cars"/>: the team's cars (position, retired).</summary>
-    public static bool Met(SponsorObjective o, IReadOnlyList<(int Position, bool Retired)> cars)
+    /// <summary>Whether a race result meets an objective. <paramref name="cars"/>: the team's cars (position, retired); <paramref name="scoring"/>: how many places score.</summary>
+    public static bool Met(SponsorObjective o, IReadOnlyList<(int Position, bool Retired)> cars, int scoring = 10)
     {
         var finished = cars.Where(c => !c.Retired).Select(c => c.Position).ToList();
         return o switch
         {
             SponsorObjective.Finish => finished.Count >= 1,
             SponsorObjective.BothFinish => finished.Count >= 2,
-            SponsorObjective.TopTen or SponsorObjective.Points => finished.Any(p => p <= 10),
-            SponsorObjective.BothPoints => finished.Count(p => p <= 10) >= 2,
+            SponsorObjective.TopTen => finished.Any(p => p <= 10),
+            SponsorObjective.Points => finished.Any(p => p <= scoring),
+            SponsorObjective.BothPoints => finished.Count(p => p <= scoring) >= 2,
             SponsorObjective.TopFive => finished.Any(p => p <= 5),
             _ => finished.Any(p => p <= 3),
         };

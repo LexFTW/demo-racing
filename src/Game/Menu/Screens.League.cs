@@ -265,6 +265,16 @@ public partial class LeagueScreen : MenuScreen
                 if (message.Payload.TryGetProperty("leagueTeamId", out var lt) && lt.GetString() == MyTeam?.Id)
                     Menu.Toast("Piezas nuevas en el almacén: ve a Coches para montarlas", MainMenu.ToastKind.Success);
                 break;
+            case "RuleVoteCast":
+                if (_page == Page.Rules || _endPage == 3) _ = Refresh();
+                break;
+            case "RuleVoteClosed":
+                if (message.Payload.TryGetProperty("name", out var norm) && message.Payload.TryGetProperty("approved", out var passed))
+                    Menu.Toast($"{(passed.GetBoolean() ? "Norma aprobada" : "Norma rechazada")}: {norm.GetString()}", MainMenu.ToastKind.Info);
+                break;
+            case "EraEnding":
+                Menu.Toast("La FIA cambiará el reglamento: la próxima temporada será la última con este", MainMenu.ToastKind.Info);
+                break;
             case "EraVoteClosed":
                 if (message.Payload.TryGetProperty("eraId", out var era)) Menu.Toast($"Nueva era votada: {Eras.Get(era.GetString()).Name}. ¡Prepara el coche!", MainMenu.ToastKind.Success);
                 break;

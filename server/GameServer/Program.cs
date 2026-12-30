@@ -44,6 +44,8 @@ if (staffSource != null)
     builder.Services.AddSingleton(staffSource);
     if (await staffSource.Load() is { Count: > 0 } realStaff) LocalGameApi.UseRealStaff(realStaff);
 }
+// The regulations, the sporting proposals and what presses for a change (Supabase's reglamentos, normas and reglamento_presion).
+if (supabaseUrl != null && serviceKey != null) builder.Services.AddSingleton(new RulebookSource(supabaseUrl, serviceKey));
 builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_KEY"), Env("AUTH_DEV") == "1"));
 builder.Services.AddSingleton(sp => new Releases(Env("RELEASES_REPO") ?? "LexFTW/demo-racing", sp.GetRequiredService<ILoggerFactory>().CreateLogger("Releases")));
 builder.Services.AddHostedService<LeagueClock>();
@@ -406,6 +408,13 @@ app.MapPost("/leagues/{id}/era/votes", (HttpContext ctx, string id) => Signed(ct
     var req = await Body<EraVoteRequest>(ctx);
     return await host.Owns(c.UserId, id, req.LeagueTeamId)
         ? Reply(await api.VoteEra(id, req))
+        : Fail("Forbidden", "Ese equipo no es tuyo", 403);
+}));
+app.MapPost("/leagues/{id}/rules/votes", (HttpContext ctx, string id) => Signed(ctx, async c =>
+{
+    var req = await Body<RuleVoteRequest>(ctx);
+    return await host.Owns(c.UserId, id, req.LeagueTeamId)
+        ? Reply(await api.VoteRule(id, req))
         : Fail("Forbidden", "Ese equipo no es tuyo", 403);
 }));
 app.MapGet("/leagues/{id}/timeline", (HttpContext ctx, string id) => Signed(ctx, async c =>

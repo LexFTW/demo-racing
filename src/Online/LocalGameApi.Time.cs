@@ -315,6 +315,8 @@ public sealed partial class LocalGameApi
                 Add(d + 1 + league.ContractDays, TimelineKind.Phase, "Se cierra la ventana de contratos", "Empieza la pretemporada");
             }
         }
+        if (league.Status == LeagueStatus.Offseason && raceDays.Count > 0 && RuleVoteOf(league) is { Approved: null } rule)
+            Add(raceDays[^1] + 1 + league.ContractDays, TimelineKind.Vote, "Se cierra la votación de normas", rule.Norm.Name);
         if (league.Status == LeagueStatus.Offseason && raceDays.Count > 0)
             Add(raceDays[^1] + 1 + league.ContractDays, TimelineKind.Phase, "Se cierra la ventana de contratos", "Empieza la pretemporada");
         if (done < raceDays.Count && league.Status == LeagueStatus.Season)

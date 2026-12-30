@@ -85,6 +85,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<CarPartResponse> Parts { get; set; } = new();
         public List<StoredProject> Projects { get; set; } = new();
         public List<StoredVote> EraVotes { get; set; } = new();
+        public List<StoredRuleVote> RuleVotes { get; set; } = new();
         public List<SeasonSummary> History { get; set; } = new();
         public List<SponsorContractResponse> SponsorContracts { get; set; } = new();
         public List<SponsorOfferResponse> SponsorOffers { get; set; } = new();
@@ -172,6 +173,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         // A preseason not started yet always lasts its five days (it used to be chosen by the creator).
         foreach (var l in _s.Leagues.Where(l => l.Status is LeagueStatus.Waiting or LeagueStatus.DriverAuction or LeagueStatus.StaffNegotiations))
             l.PreseasonDays = LeagueSchedule.DefaultPreseasonDays;
+        // Regulations used to change every two seasons: a vote already under way (or decided) still changes them.
+        foreach (var l in _s.Leagues.Where(l => l.EraLastSeason == 0 && (l.NextEraId != null || VoteOf(l) != null))) l.EraLastSeason = l.SeasonNumber;
     }
 
     /// <summary>
@@ -557,6 +560,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s.Parts.RemoveAll(x => teams.Contains(x.LeagueTeamId));
         _s.Projects.RemoveAll(x => teams.Contains(x.Public.LeagueTeamId));
         _s.EraVotes.RemoveAll(x => x.LeagueId == leagueId);
+        _s.RuleVotes.RemoveAll(x => x.LeagueId == leagueId);
         _s.History.RemoveAll(x => x.LeagueId == leagueId);
         _s.SponsorContracts.RemoveAll(x => teams.Contains(x.LeagueTeamId));
         _s.SponsorOffers.RemoveAll(x => teams.Contains(x.LeagueTeamId));
@@ -594,6 +598,8 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
     {
         string leagueId = league.Id;
         league.Status = LeagueStatus.DriverAuction;
+        // It starts under the first regulation as it is written today.
+        if (Rulebook.Eras.FirstOrDefault(e => e.Id == Eras.StartId) is { } start) league.EraId = Adopt(league, start);
         StartCalendar(league);
         SeedLeagueDrivers(league);
         SeedLeagueStaff(league);

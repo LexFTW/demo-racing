@@ -72,6 +72,8 @@ public partial class LeagueScreen
             int ending = _drivers.Count(d => mine.DriverIds.Contains(d.DriverId) && (d.Leaving || d.ContractUntil <= league.SeasonNumber));
             list.Add(new("Mercado", ending > 0 ? $"Ventana de contratos: {ending} piloto{(ending > 1 ? "s acaban" : " acaba")} contrato" : "Ventana de contratos abierta", Ui.Warning, Page.DriverMarket));
         }
+        if (_era?.RuleVote is { Approved: null, YourVote: null } rule)
+            list.Add(new("Campeonato", $"A votación: {char.ToLower(rule.Proposal.Name[0])}{rule.Proposal.Name[1..]}", Ui.Warning, Page.Rules));
         if (_era?.Vote is { Open: true, YourVote: null })
             list.Add(new("Campeonato", "Vota la próxima era", Ui.Secondary, Page.Rules));
         if (league.Status == LeagueStatus.DriverAuction)

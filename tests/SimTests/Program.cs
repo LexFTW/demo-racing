@@ -32,6 +32,57 @@ if (args.Contains("fb"))
     return 0;
 }
 
+if (args.Contains("rules")) { RulesChecks(); Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed."); return failures == 0 ? 0 : 1; }
+// The SQL that fills Supabase's rule tables with the game's own: dotnet run -- seed > ../../tools/rules/seed.sql
+if (args.Contains("seed")) { Console.Write(RulebookRows.Seed()); return 0; }
+// The tables as they are in Supabase ({regs, normas, presion}) against the game's own: dotnet run -- tables file.json
+if (args.Contains("tables"))
+{
+    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(args.Last()));
+    var wrong = new List<string>();
+    var book = RulebookRows.Read(doc.RootElement.GetProperty("regs").GetRawText(), doc.RootElement.GetProperty("normas").GetRawText(), doc.RootElement.GetProperty("presion").GetRawText(), wrong)!;
+    foreach (string w in wrong) Console.WriteLine(w);
+    foreach (var e in book.Eras) Console.WriteLine($"{e.Id}: {(Eras.Stamp(e).Id == e.Id ? "same" : "retouched")}");
+    Console.WriteLine($"{book.Norms.Count} norms ({book.Norms.Zip(SportingNorm.Default).Count(p => System.Text.Json.JsonSerializer.Serialize(p.First) == System.Text.Json.JsonSerializer.Serialize(p.Second))} the same), causes {(book.Causes.SequenceEqual(PressureCause.Default) ? "the same" : "retouched")}");
+    return 0;
+}
+if (args.Contains("eras"))
+{
+    // Seasons raced by the computer: what wears the regulations out, how long they last, what gets voted.
+    int seasons = int.TryParse(args.Last(), out int asked) ? asked : 8;
+    foreach (string name in new[] { "Liga A", "Liga B" })
+    {
+        var now = new DateTime(2027, 3, 1, 9, 0, 0);
+        var api = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+        var me = api.RegisterUser("user-eras", "Alexis");
+        var id = api.CreateLeague(new CreateLeagueRequest { Name = name, MaxPlayers = 2, OwnerId = me.UserId, RaceWeekdays = new() { 0, 3 }, Calendar = LeagueCalendar.DefaultOrder.Take(name == "Liga A" ? 12 : 8).ToList(), AuctionDays = 2, StaffDays = 1, ContractDays = 3 }).Result.Value!.Id;
+        api.AssignPlayer(id, api.GetLeagueTeams(id).Result.Value!.Last().Id, me.UserId).Wait();
+        api.FillWithBots(id).Wait();
+        api.StartLeague(id).Wait();
+        // Nobody plays: the last team is the computer's too.
+        foreach (var t in api.Snapshot.LeagueTeams.Where(t => t.AssignedPlayerId == me.UserId)) t.AssignedPlayerId = null;
+        LeagueResponse L() => api.Snapshot.Leagues.First(l => l.Id == id);
+        string status = "";
+        for (int day = 0; day < 5000 && L().SeasonNumber <= seasons; day++)
+        {
+            now = now.AddDays(1);
+            api.GetSeason(id).Wait();
+            var l = L();
+            if (l.Status == LeagueStatus.Offseason && status != l.Status)
+            {
+                var s = api.GetSeason(id).Result.Value!;
+                var cars = s.Races.SelectMany(r => r.Classification).ToList();
+                var e = api.GetEra(id, null).Result.Value!;
+                var cash = api.Snapshot.LeagueTeams.Where(t => t.LeagueId == id).Select(t => t.Finances.Balance / 1e6).OrderBy(x => x).ToList();
+                Console.WriteLine($"{name} T{l.SeasonNumber} {Eras.Get(l.EraId).Name}: {string.Join(" ", l.Pressure.Select(p => $"{p.Key} {p.Value:0}"))} = {l.Pressure.Values.Sum():0}{(l.EraLastSeason > 0 ? $" → last {l.EraLastSeason} ({l.EraCause})" : "")}");
+                Console.WriteLine($"    top wins {s.Races.GroupBy(r => r.Classification[0].TeamId).Max(g => g.Count())}/{s.Races.Count}, overtakes/car {cars.Average(c => c.Overtakes):0.0} (by race {string.Join(" ", s.Races.Select(r => r.Classification.Average(c => c.Overtakes).ToString("0.0")))}), retired {cars.Average(c => c.Retired ? 1 : 0):P0}, cash {string.Join(" ", cash.Select(c => c.ToString("0")))}");
+                if (e.RuleVote is { } v) Console.WriteLine($"    vote: {v.Proposal.Name}: {v.Votes.Values.Count(x => x == RuleVote.For)} for, {v.Votes.Values.Count(x => x == RuleVote.Against)} against, {v.Votes.Values.Count(x => x == RuleVote.Abstain)} abstain");
+            }
+            status = l.Status;
+        }
+    }
+    return 0;
+}
 if (args.Contains("preseason")) { PreseasonChecks(); return 0; }
 if (args.Contains("live")) { LiveWeekendChecks(); LiveHandoverChecks(); return 0; }
 if (args.Contains("lobby")) { RaceLobbyChecks(); return 0; }
@@ -72,7 +123,7 @@ WeatherChecks();
 CalculatedRaceChecks();
 FuelChecks();
 FuelSupplierChecks();
-GenerationChecks(); AcademyChecks(); HeadquartersChecks(); TunnelChecks();
+GenerationChecks(); AcademyChecks(); HeadquartersChecks(); RulesChecks(); TunnelChecks();
 CarDevelopmentChecks();
 CalendarChecks();
 MessagesChecks();
@@ -1861,6 +1912,8 @@ void OnlineChecks()
         "a two-unit design gives one part for each car");
     Check(api.GetLeagueCars(league.Id).Result.Value!.Where(c => c.TeamId != "ferrari").Any(c => c.Stats.Values.Any(v => v > 0)),
         "the AI teams fit their new parts");
+    // The FIA has had enough: next season is the last with this regulation.
+    api.Snapshot.Leagues.First(l => l.Id == league.Id).Pressure[PressureCause.Dominance] = 100;
     for (int r = 3; r <= cal.Count; r++)
         api.SubmitRaceResult(league.Id, new RaceResultRequest { Round = r, TrackId = cal[r - 1], Entries = Result(r - 1) }).Wait();
     var season = api.GetSeason(league.Id).Result.Value!;
@@ -1892,7 +1945,7 @@ void OnlineChecks()
         && season2.History[0].DriverChampionId == champions.Drivers[0].Id, "the off-season leads to season 2 (champions kept in the history)");
     // The prize was paid right after the last Grand Prix (the game celebrates it then), not again now.
     Check(champions.Season == 1 && Fer().Finances.Balance == cashS1 - Eras.Dividend(cashS1) && Fer().Finances.DevelopmentBudget - devS1 == Eras.Get(null).SeasonAllowance && Fer().SeasonSpent == 0,
-        $"constructors' prize money paid once ({ferPos}º: {Eras.ConstructorsPrize(ferPos):N0}), and the era's development money for the new season");
+        $"constructors' prize money paid once ({ferPos}º: {new SportingRules().Prize(ferPos):N0}), and the era's development money for the new season");
     Check(api.GetDevelopment(league.Id, ferrari.Id).Result.Value!.Parts.Where(p => p.FittedTo != null).All(p => p.Condition == 1), "the winter rebuild: fitted parts start the season as new");
     var eraView = api.GetEra(league.Id, ferrari.Id).Result.Value!;
     Check(eraView.Vote is { Open: true } v0 && v0.Candidates.Count == 3 && !v0.Candidates.Contains(Eras.StartId),
@@ -1936,6 +1989,114 @@ void OnlineChecks()
         && newParts.Where(p => p.Type == "Engine").All(p => p.Performance == 0),
         $"the new era ({newEra.Name}) resets the cars: prepared aero starts at +{aeroStart}, the rest at 0");
     Check(api.GetEra(league.Id, null).Result.Value!.Vote == null, "the first season of an era has no vote");
+}
+
+// The rules: regulations stamped and carried by the league, the pressure that ends them, the season's vote.
+void RulesChecks()
+{
+    var plain = new SportingRules();
+    // Regulations: the game's own as they are; a retouched one is a copy that travels with the league.
+    Check(Eras.All.All(e => Eras.Stamp(e).Id == e.Id) && Eras.Get("nope").Id == Eras.StartId, "the game's regulations keep their id");
+    var louder = Eras.Get("v10") with { CarShare = 0.6 };
+    var copy = Eras.Stamp(louder);
+    Check(copy.Id.StartsWith("v10#") && Eras.Stamp(louder with { Emphasis = louder.Emphasis.Reverse().ToDictionary(k => k.Key, k => k.Value) }).Id == copy.Id
+        && Eras.Get(copy.Id).CarShare == 0.6 && Eras.Get("v10").CarShare == 0.65, $"a retouched one is a copy of its own ({copy.Id})");
+    string sent = System.Text.Json.JsonSerializer.Serialize(new LeagueResponse { EraId = "v8#test", Regulations = new() { Eras.Get("v8") with { Id = "v8#test", BudgetCap = 12 } } }, Json.Options);
+    var read = System.Text.Json.JsonSerializer.Deserialize<LeagueResponse>(sent, Json.Options)!;
+    Check(Eras.Get(read.EraId) is { BudgetCap: 12 } v8 && v8.Gain("POWERTRAIN") == 0.35 && v8.Impact(Facility.WindTunnel) == 1.5 && v8.Weight(CarStat.HighSpeedCorners) == 1.35 && v8.Answers.Count == 2
+        && read.Rules.SameAs(plain) && !sent.Contains("pacePerPoint"), "and whoever reads the league can look it up");
+    int asked = Enumerable.Range(0, 400).Count(i => Eras.Candidates(Eras.All, "reg-2026", PressureCause.Boredom, $"s{i}", LocalGameApi.Roll).Any(e => e.Id == "v10"));
+    int idle = Enumerable.Range(0, 400).Count(i => Eras.Candidates(Eras.All, "reg-2026", PressureCause.Age, $"s{i}", LocalGameApi.Roll).Any(e => e.Id == "v10"));
+    Check(asked > idle * 1.4 && idle > 40, $"what broke the regulation weighs on the proposals (V10 in {asked} of 400 out of boredom, {idle} otherwise)");
+
+    // Points.
+    var cars = new List<(int, bool, int, long)> { (1, false, 2, 90_500), (2, false, 1, 90_900), (3, false, 3, 90_000), (4, false, 4, 91_000), (12, false, 5, 89_000), (13, true, 6, 0) };
+    var all = plain with { PolePoint = true, FastestLapPoint = true, DoubleFinale = true };
+    Check(plain.Score(cars, true).SequenceEqual(new[] { 25, 18, 15, 12, 0, 0 }) && all.Score(cars, false).SequenceEqual(new[] { 25, 19, 15, 12, 0, 0 })
+        && (all with { Points = Enumerable.Repeat(1, 12).ToList() }).Score(cars, true).SequenceEqual(new[] { 2, 4, 2, 2, 4, 0 }), "points: the pole, the fastest lap only in the points, the double finale");
+    Check(plain.Prize(1) == 30_000_000 && plain.Prize(11) == 10_000_000 && (plain with { PrizeSpread = 0.4 }).Prize(1) == 24_000_000 && (plain with { PrizeSpread = 1.5 }).Prize(11) == 5_000_000
+        && plain.TunnelGrant(1, 11) == CarDevelopment.TunnelGrant(1, 11) && (plain with { TunnelScale = 0 }).TunnelGrant(1, 11) == CarDevelopment.TunnelBase
+        && (plain with { TunnelScale = 1.7 }).TunnelGrant(11, 11) > plain.TunnelGrant(11, 11) && (plain with { CapFactor = 0.75 }).Cap(Eras.Get("v10")) == 0, "prizes, tunnel hours and the cap follow the rules");
+
+    // The draw: never something already in force, a cap only with one, a swap only with a circuit to spare.
+    var order = LeagueCalendar.DefaultOrder;
+    var reg = Eras.Get(null);
+    SportingNorm? Draw(SportingRules r, Era era, IReadOnlyList<string> cal, int i, params string[] recent) => SportingNorm.Draw(SportingNorm.Default, r, era, cal, order, recent, $"d{i}", LocalGameApi.Roll);
+    var full = Enumerable.Range(0, 600).Select(i => Draw(plain, reg, order, i)!).ToList();
+    var spare = Enumerable.Range(0, 600).Select(i => Draw(plain, reg, order.Take(8).ToList(), i)!).ToList();
+    Check(full.All(n => !n.IsSwap && !n.Apply(plain).SameAs(plain)) && full.Select(n => n.Id).Distinct().Count() == 14 && Enumerable.Range(0, 300).All(i => Draw(plain, Eras.Get("v10"), order, i)!.CapFactor == null),
+        $"only proposals that would change something ({full.Select(n => n.Id).Distinct().Count()})");
+    Check(spare.Where(n => n.IsSwap).ToList() is { Count: > 60 and < 200 } swaps && swaps.All(n => order.Take(8).Contains(n.CircuitOut) && order.Skip(8).Contains(n.CircuitIn)),
+        "a circuit is swapped only with one out of the calendar");
+    Check(Enumerable.Range(0, 300).All(i => Draw(plain, reg, order, i, "punto-pole", "ultima-doble")!.Id is not ("punto-pole" or "ultima-doble")), "what was voted lately waits");
+
+    // The tables: what the server reads from Supabase is what the game ships with, and nonsense stays out.
+    var problems = new List<string>();
+    string row = """{"id":"v8","nombre":"V8 congelados","descripcion":"El motor queda congelado: el desarrollo se va a la aerodinámica y las curvas rápidas. Piezas fiables y duraderas.","activo":true,"probabilidad":1,"responde_a":["dinero","seguridad"],"temporadas_min":2,"temporadas_max":6,"peso_coche":0.75,"velocidad_punta":0.8,"aceleracion":1,"frenada":1,"curvas_rapidas":1.35,"curvas_lentas":1.1,"diseno_aero":1.3,"diseno_motor":0.35,"diseno_chasis":1,"coste_piezas":1,"fiabilidad":0.04,"desgaste_piezas":0.8,"tope_gasto":0,"dinero_desarrollo":45000000,"sede_tunel":1.5,"sede_motores":0.4,"sede_chasis":1,"sede_pilotos":1,"sede_fabrica":1,"sede_pista":0.7,"sede_comercial":1,"sede_datos":1.1,"orden":30,"notas":null}""";
+    var book = RulebookRows.Read($"[{row},{row.Replace("\"v8\"", "\"mio\"")},{row.Replace("0.75", "7")},{{\"id\":\"roto\",\"peso_coche\":\"mucho\"}}]",
+        """[{"id":"a","tipo":"puntos","nombre":"Mía","descripcion":"","probabilidad":2,"puntos":[9,6,1],"punto_pole":null},{"id":"b","tipo":"puntos","nombre":"Mal","puntos":[1,6]}]""",
+        """[{"id":"dominio","nombre":"Dominio","descripcion":"x","puntos_temporada":50,"desde":0.3,"hasta":0.9}]""", problems)!;
+    Check(Eras.Stamp(book.Eras[0]).Id == "v8" && book.Eras.Count == 2 && Eras.Stamp(book.Eras[1]).Id.StartsWith("mio#") && book.Norms.Single().PointsTable!.Count == 3 && book.Causes.Single().PerSeason == 50 && problems.Count == 3,
+        $"the tables' rows become the rulebook; the wrong ones stay out ({string.Join(" | ", problems)})");
+    Check(RulebookRows.Read("[]", "[]", "[]", new List<string>()) == null, "with no regulations the server keeps what it had");
+
+    // A league, season by season.
+    var now = new DateTime(2027, 3, 1, 9, 0, 0);
+    var store = new MemoryStore();
+    var api = new LocalGameApi(store) { Clock = () => now, Rulebook = Rulebook.Default with { Norms = SportingNorm.Default.Where(n => n.IsSwap).ToList() } };
+    var me = api.RegisterUser("user-rules", "Alexis");
+    string id = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Normas", MaxPlayers = 2, OwnerId = me.UserId, Calendar = new() { "bahrain-circuit", "austria-circuit", "spa-circuit", "brasil-circuit" },
+        RaceWeekdays = new() { 0, 3 }, AuctionDays = 2, StaffDays = 1, ContractDays = 3 }).Result.Value!.Id;
+    var team = api.GetLeagueTeams(id).Result.Value!.First(t => t.TeamId == "williams");
+    api.AssignPlayer(id, team.Id, me.UserId).Wait();
+    api.FillWithBots(id).Wait();
+    api.StartLeague(id).Wait();
+    LeagueResponse L() => api.Snapshot.Leagues.First(l => l.Id == id);
+    EraResponse E() => api.GetEra(id, team.Id).Result.Value!;
+    bool Until(Func<bool> done) { for (int i = 0; i < 200 && !done(); i++) { now = now.AddDays(1); api.GetSeason(id).Wait(); } return done(); }
+    Check(Until(() => L().Status == LeagueStatus.Season) && E().RuleVote == null && api.VoteRule(id, new RuleVoteRequest { LeagueTeamId = team.Id, Vote = RuleVote.For }).Result.IsFailure, "nothing to vote during the season");
+    Until(() => L().Status == LeagueStatus.Offseason);
+    var end = E();
+    Check(end.Pressure.Count == 5 && end.Pressure.Sum(p => p.Points) is > 3 and < 100 && end.LastSeason == 0, $"the pressure adds up through the season ({string.Join(", ", end.Pressure.Select(p => $"{p.Name} {p.Points:0.0}"))})");
+    Check(end.RuleVote is { Approved: null, YourVote: null, Votes.Count: 10 } v && v.Proposal.IsSwap && v.Votes.Values.Distinct().Count() > 1, $"one proposal comes out and the computer's teams have voted: {end.RuleVote?.Proposal.Name}");
+    Check(api.VoteRule(id, new RuleVoteRequest { LeagueTeamId = team.Id, Vote = "maybe" }).Result.IsFailure
+        && api.VoteRule(id, new RuleVoteRequest { LeagueTeamId = team.Id, Vote = RuleVote.Against }).Result.IsSuccess
+        && api.VoteRule(id, new RuleVoteRequest { LeagueTeamId = team.Id, Vote = RuleVote.For }).Result.Value!.RuleVote!.YourVote == RuleVote.For, "ours counts, and can be changed until it closes");
+    var stored = api.Snapshot.RuleVotes.Single();
+    foreach (string t in stored.Votes.Keys.ToList()) stored.Votes[t] = t == team.Id ? RuleVote.For : RuleVote.Abstain;
+    var (leaves, comes) = (stored.Norm.CircuitOut!, stored.Norm.CircuitIn!);
+    api.Rulebook = Rulebook.Default with { Eras = Eras.All.Select(e => e with { SeasonAllowance = e.SeasonAllowance + 1_000_000 }).ToList(), Norms = new[] { SportingNorm.Default.First(n => n.Id == "desarrollo-mas") } };
+    Until(() => L().SeasonNumber == 2);
+    Check(L().Calendar.Count == 4 && !L().Calendar.Contains(leaves) && L().Calendar.Contains(comes) && L().Calendar.SequenceEqual(LeagueCalendar.Normalize(L().Calendar)),
+        $"approved with one vote for and none against: {LeagueCalendar.Get(comes).Name} in, {LeagueCalendar.Get(leaves).Name} out, in season order");
+    Check(E().PastRuleVotes is { Count: 1 } past && past[0].Approved == true && api.GetMessages(id, team.Id).Result.Value!.Any(m => m.Subject.StartsWith("Aprobado")), "the result comes by mail and stays in the list");
+    Check(Eras.Get(L().EraId).SeasonAllowance == 40_000_000, "a retouch in the tables doesn't touch the league's regulation");
+    // Full pressure: the next season is the last, with the vote in it.
+    L().Pressure[PressureCause.Boredom] = 95;
+    Until(() => L().Status == LeagueStatus.Offseason);
+    Check(E() is { LastSeason: 3, Cause: PressureCause.Boredom, Vote: null } && api.GetMessages(id, team.Id).Result.Value!.Any(m => m.Subject.StartsWith("La FIA")), "full at the end of a season: the FIA announces the next one is the last");
+    stored = api.Snapshot.RuleVotes.Last();
+    foreach (string t in stored.Votes.Keys.ToList()) stored.Votes[t] = RuleVote.For;
+    stored.Votes[stored.Votes.Keys.First()] = RuleVote.Against;
+    long before = api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.DevelopmentBudget;
+    Until(() => L().SeasonNumber == 3);
+    Check(L().Rules.DevelopmentFactor == 1.25 && api.Snapshot.LeagueTeams.First(t => t.Id == team.Id).Finances.DevelopmentBudget - before == 50_000_000, "a money rule is in force from the first day of the season");
+    var vote3 = E();
+    Check(vote3.Vote is { Open: true, Candidates.Count: 3 } era3 && era3.Candidates.All(c => c.Contains('#')) && L().Regulations.Count == 3, $"in it the next regulation is voted ({string.Join(", ", vote3.Vote!.Candidates)})");
+    Until(() => L().NextEraId != null);
+    string next = L().NextEraId!;
+    var restarted = new LocalGameApi(new MemoryStore { Json = store.Json }) { Clock = () => now };
+    Check(restarted.Snapshot.Leagues.Single() is { EraLastSeason: 3 } kept && Eras.Get(kept.NextEraId).Id == next && kept.Rules.DevelopmentFactor == 1.25, "all of it survives a restart");
+    double frozen = L().Pressure.Values.Sum();
+    Until(() => L().Status == LeagueStatus.Offseason);
+    Check(L().Pressure.Values.Sum() == frozen && L().EraLastSeason == 3, "once announced, the pressure stops");
+    Until(() => L().SeasonNumber == 4);
+    Check(L().EraId == next && L() is { EraStartSeason: 4, EraLastSeason: 0, EraCause: null, Pressure.Count: 0, Regulations.Count: 1 } && Eras.Get(next).SeasonAllowance % 5_000_000 == 1_000_000,
+        $"the new regulation starts from zero, as it was written when it was proposed ({Eras.Get(next).Name})");
+    // A quiet regulation still ends: at its limit of seasons.
+    L().EraStartSeason = 0;
+    Until(() => L().Status == LeagueStatus.Offseason);
+    Check(E().LastSeason == 5 && L().Pressure.Values.Sum() < 100, "with no pressure it lasts six seasons at most");
 }
 
 // Weather: each circuit's climate, the tyre crossovers, and how a wet race plays out.

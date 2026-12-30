@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace DemoRacing.Domain;
 
@@ -38,6 +39,14 @@ public sealed record Era(
     long SeasonAllowance,
     IReadOnlyDictionary<Facility, double> FacilityImpact)
 {
+    /// <summary>What it is a remedy for (<see cref="PressureCause"/> ids): the FIA proposes it more when that is what broke the old one.</summary>
+    public IReadOnlyList<string> Answers { get; init; } = Array.Empty<string>();
+    /// <summary>How often it comes up among the proposals (1 = normal, 0 = never).</summary>
+    public double Chance { get; init; } = 1;
+    /// <summary>Seasons it lasts at least and at most, whatever the pressure for a change.</summary>
+    public int MinSeasons { get; init; } = 2;
+    public int MaxSeasons { get; init; } = 6;
+
     public double Weight(CarStat s) => Emphasis.TryGetValue(s, out var v) ? v : 1;
     public double Gain(string department) => DepartmentGain.TryGetValue(department, out var v) ? v : 1;
     public double Impact(Facility f) => FacilityImpact.TryGetValue(f, out var v) ? v : 1;
@@ -50,19 +59,16 @@ public sealed record Era(
     public const double CarPointsSd = 2.4;
 
     /// <summary>Pace per weighted car point, so the car accounts for <see cref="CarShare"/> of the variance.</summary>
-    public double PacePerPoint => TotalSpread * Math.Sqrt(CarShare) / CarPointsSd;
+    [JsonIgnore] public double PacePerPoint => TotalSpread * Math.Sqrt(CarShare) / CarPointsSd;
 
     /// <summary>How much of the driver's pace rating counts (1 = the roster's full spread).</summary>
-    public double DriverScale => TotalSpread * Math.Sqrt(1 - CarShare) / RosterSkillSd;
+    [JsonIgnore] public double DriverScale => TotalSpread * Math.Sqrt(1 - CarShare) / RosterSkillSd;
 
-    public string ShareLabel => $"{CarShare * 100:0} % coche · {(1 - CarShare) * 100:0} % piloto";
+    [JsonIgnore] public string ShareLabel => $"{CarShare * 100:0} % coche · {(1 - CarShare) * 100:0} % piloto";
 }
 
-public static class Eras
+public static partial class Eras
 {
-    /// <summary>Seasons an era lasts; the vote for the next one runs in its last season.</summary>
-    public const int Length = 2;
-
     private static Dictionary<CarStat, double> E(params (CarStat, double)[] x) => x.ToDictionary(p => p.Item1, p => p.Item2);
     private static Dictionary<string, double> D(double aero, double power, double chassis) =>
         new() { ["AERO"] = aero, ["POWERTRAIN"] = power, ["CHASSIS"] = chassis };
@@ -75,43 +81,49 @@ public static class Eras
 
     public const string StartId = "reg-2026";
 
+    /// <summary>The regulations the game ships with (the same rows as Supabase's <c>reglamentos</c>, which the server reads).</summary>
     public static readonly IReadOnlyList<Era> All = new[]
     {
         new Era(StartId, "Reglamento 2026",
             "Coches nuevos y equilibrados: ninguna estadística manda y el coche decide el 80 % del resultado. Tope de gasto moderado.",
-            0.80, E(), D(1, 1, 1), 1.0, 0, 1.0, 70_000_000, 40_000_000, F(1, 1, 1, 1, 1, 1, 1, 1)),
+            0.80, E(), D(1, 1, 1), 1.0, 0, 1.0, 70_000_000, 40_000_000, F(1, 1, 1, 1, 1, 1, 1, 1))
+            { Answers = new[] { PressureCause.Money } },
         new Era("v10", "Era V10",
             "Motores gritones y frágiles: la velocidad punta manda, el piloto pesa más que nunca y no hay tope de gasto. Motores baratos pero que se rompen.",
             0.65, E((CarStat.TopSpeed, 1.45), (CarStat.Acceleration, 1.1), (CarStat.HighSpeedCorners, 0.9), (CarStat.LowSpeedCorners, 0.85)),
-            D(0.9, 1.25, 1), 0.8, -0.05, 1.3, 0, 50_000_000, F(0.8, 1.35, 1, 1.25, 1, 1.35, 1.15, 0.75)),
+            D(0.9, 1.25, 1), 0.8, -0.05, 1.3, 0, 50_000_000, F(0.8, 1.35, 1, 1.25, 1, 1.35, 1.15, 0.75))
+            { Answers = new[] { PressureCause.Boredom, PressureCause.Dominance } },
         new Era("v8", "V8 congelados",
             "El motor queda congelado: el desarrollo se va a la aerodinámica y las curvas rápidas. Piezas fiables y duraderas.",
             0.75, E((CarStat.HighSpeedCorners, 1.35), (CarStat.LowSpeedCorners, 1.1), (CarStat.TopSpeed, 0.8)),
-            D(1.3, 0.35, 1), 1.0, 0.04, 0.8, 0, 45_000_000, F(1.5, 0.4, 1, 1, 1, 0.7, 1, 1.1)),
+            D(1.3, 0.35, 1), 1.0, 0.04, 0.8, 0, 45_000_000, F(1.5, 0.4, 1, 1, 1, 0.7, 1, 1.1))
+            { Answers = new[] { PressureCause.Safety, PressureCause.Money } },
         new Era("hybrid", "Era híbrida",
             "Unidades de potencia complejísimas: motor y aceleración lo son todo, el coche decide el 88 %. Piezas caras y delicadas.",
             0.88, E((CarStat.Acceleration, 1.4), (CarStat.TopSpeed, 1.2), (CarStat.LowSpeedCorners, 0.9)),
-            D(1, 1.4, 0.95), 1.4, -0.06, 1.1, 0, 40_000_000, F(1, 1.6, 0.9, 0.85, 1.2, 1.35, 0.9, 1.2)),
+            D(1, 1.4, 0.95), 1.4, -0.06, 1.1, 0, 40_000_000, F(1, 1.6, 0.9, 0.85, 1.2, 1.35, 0.9, 1.2))
+            { Answers = new[] { PressureCause.Age } },
         new Era("ground-effect", "Efecto suelo",
             "El suelo genera la carga: curvas rápidas y frenada, túnel de viento y chasis al máximo valor. Tope de gasto estricto.",
             0.80, E((CarStat.HighSpeedCorners, 1.4), (CarStat.Braking, 1.15), (CarStat.LowSpeedCorners, 0.9)),
-            D(1.2, 0.9, 1.15), 1.1, 0, 1.0, 50_000_000, 45_000_000, F(1.3, 0.9, 1.3, 1.1, 1, 1, 1, 1.15)),
+            D(1.2, 0.9, 1.15), 1.1, 0, 1.0, 50_000_000, 45_000_000, F(1.3, 0.9, 1.3, 1.1, 1, 1, 1, 1.15))
+            { Answers = new[] { PressureCause.Boredom, PressureCause.Money } },
         new Era("sustainable", "Combustible sostenible",
             "Recuperación de energía en frenada y aceleración, reglas económicas muy duras y más peso del piloto. El simulador vale oro.",
             0.72, E((CarStat.Braking, 1.25), (CarStat.Acceleration, 1.2), (CarStat.TopSpeed, 0.85)),
-            D(1, 1.1, 1.05), 0.9, 0.03, 0.9, 40_000_000, 35_000_000, F(1, 1.1, 1, 1.35, 1.2, 0.85, 0.85, 1.2)),
+            D(1, 1.1, 1.05), 0.9, 0.03, 0.9, 40_000_000, 35_000_000, F(1, 1.1, 1, 1.35, 1.2, 0.85, 0.85, 1.2))
+            { Answers = new[] { PressureCause.Money, PressureCause.Safety } },
+        new Era("turbo-80", "Turbos de los 80",
+            "Vuelven los turbos salvajes: aceleración brutal, frenadas imposibles y motores que revientan. Sin tope de gasto y con mucho piloto.",
+            0.68, E((CarStat.Acceleration, 1.45), (CarStat.TopSpeed, 1.25), (CarStat.Braking, 1.1), (CarStat.HighSpeedCorners, 0.75)),
+            D(0.85, 1.45, 1), 0.9, -0.08, 1.4, 0, 50_000_000, F(0.75, 1.6, 1, 1.2, 1.1, 1.4, 1.1, 0.7))
+            { Answers = new[] { PressureCause.Boredom, PressureCause.Dominance }, Chance = 0.8 },
+        new Era("active-suspension", "Suspensión activa",
+            "El chasis piensa solo: la suspensión copia el asfalto, las curvas lentas y la frenada mandan y el taller de chasis vale oro. Muy caro.",
+            0.86, E((CarStat.LowSpeedCorners, 1.4), (CarStat.Braking, 1.25), (CarStat.HighSpeedCorners, 1.1), (CarStat.TopSpeed, 0.8)),
+            D(1, 0.8, 1.45), 1.3, -0.02, 1.0, 0, 45_000_000, F(1.05, 0.8, 1.6, 0.85, 1.2, 1, 1, 1.3))
+            { Answers = new[] { PressureCause.Age, PressureCause.Safety }, Chance = 0.8 },
     };
-
-    private static readonly Dictionary<string, Era> ById = All.ToDictionary(e => e.Id);
-
-    public static Era Get(string? id) => id != null && ById.TryGetValue(id, out var e) ? e : ById[StartId];
-
-    /// <summary>The 3 proposals for the next era (never the current one), fixed by <paramref name="seed"/>.</summary>
-    public static List<Era> Candidates(string currentId, string seed, Func<string, double> roll) =>
-        All.Where(e => e.Id != currentId).OrderBy(e => roll(seed + e.Id)).Take(3).ToList();
-
-    /// <summary>Whether the season is the last of its era (when the vote for the next one runs).</summary>
-    public static bool IsLastSeason(int season, int eraStartSeason) => season - eraStartSeason >= Length - 1;
 
     // ---------- Facilities ----------
 
@@ -218,9 +230,6 @@ public static class Eras
     /// </summary>
     public static long Dividend(long cash) => cash <= CashKept ? 0 : (cash - CashKept) / 2 / 100_000 * 100_000;
     public const long CashKept = 60_000_000;
-
-    /// <summary>Constructors' championship prize money, paid at the end of each season (P1 30 M … P11 10 M).</summary>
-    public static long ConstructorsPrize(int position) => Math.Max(10_000_000, 30_000_000 - (position - 1) * 2_000_000L);
 
     /// <summary>
     /// Transition work for the next era (per department): the parts that department starts the new era

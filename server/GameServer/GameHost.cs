@@ -127,8 +127,9 @@ public sealed class LeagueClock : BackgroundService
     private readonly TemplateSource? _templates;
     private readonly RosterSettings? _roster;
     private readonly StaffSource? _staff;
-    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null, RosterSettings? roster = null, StaffSource? staff = null)
-    { _host = host; _log = log; _templates = templates; _roster = roster; _staff = staff; }
+    private readonly RulebookSource? _rules;
+    public LeagueClock(GameHost host, ILogger<LeagueClock> log, TemplateSource? templates = null, RosterSettings? roster = null, StaffSource? staff = null, RulebookSource? rules = null)
+    { _host = host; _log = log; _templates = templates; _roster = roster; _staff = staff; _rules = rules; }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -142,6 +143,17 @@ public sealed class LeagueClock : BackgroundService
                 // The message templates from Supabase, every five minutes.
                 if (_templates != null && tick % 5 == 1 && await _templates.Load() is { Count: > 0 } list)
                     await _host.Run(() => { _host.Api.Templates = list; return Task.FromResult(0); });
+                // The regulations and the season's proposals: leagues take the edits in their next vote.
+                if (_rules != null && tick % 5 == 1)
+                {
+                    var (book, problems) = await _rules.Load();
+                    foreach (string p in problems) _log.LogWarning("Rulebook: {Problem}", p);
+                    if (book != null)
+                    {
+                        if (tick == 1) _log.LogInformation("Rulebook: {Eras} regulations, {Norms} norms, {Causes} causes from Supabase", book.Eras.Count, book.Norms.Count, book.Causes.Count);
+                        await _host.Run(() => { _host.Api.Rulebook = book; return Task.FromResult(0); });
+                    }
+                }
                 // The real staff from Supabase, every five minutes: edits reach the catalog, new people the leagues.
                 if (_staff != null && tick % 5 == 1 && await _staff.Load() is { Count: > 0 } staff)
                 {
