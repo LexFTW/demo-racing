@@ -145,6 +145,15 @@ jobs:
             echo "::error::El APK no lleva el código del juego (demo-racing.dll): no se publica"
             exit 1
           fi
+          # The Android plugins: without them it starts, but there is no Google account picker, updater or notifications.
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml build/demo-racing.apk > manifest.txt
+          grep -oE 'com\.sailex\.[A-Za-z.]+|android.permission.POST_NOTIFICATIONS|com.google.firebase.MESSAGING_EVENT|firebase_messaging_auto_init_enabled' manifest.txt | sort | uniq -c
+          mkdir -p dex && unzip -q -o build/demo-racing.apk 'classes*.dex' -d dex
+          for c in com/sailex/googlesignin/GoogleSignInPlugin com/sailex/appupdater/AppUpdaterPlugin com/sailex/push/PushPlugin com/sailex/push/PushService com/google/firebase/messaging/FirebaseMessaging; do
+            if ! grep -q "$c" dex/*.dex; then echo "::error::Al APK le falta $c: no se publica"; exit 1; fi
+          done
+          if ! grep -q "com.sailex.push.PushService" manifest.txt; then echo "::error::El manifiesto no lleva el servicio de notificaciones"; exit 1; fi
+          rm -rf dex manifest.txt
           ls -la build
 
       - name: Keep the trial APK
