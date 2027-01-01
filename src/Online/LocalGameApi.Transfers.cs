@@ -215,7 +215,11 @@ public sealed partial class LocalGameApi
                 offer.Message = $"No vendemos por menos de {Money(ask)}";
             }
         }
-        else Publish(leagueId, "TransferOffered", new { transferId = offer.Id, sellerTeamId = seller.Id, buyerTeamId = team.Id, driverId = d.DriverId, fee = offer.Fee });
+        else
+        {
+            Publish(leagueId, "TransferOffered", new { transferId = offer.Id, sellerTeamId = seller.Id, buyerTeamId = team.Id, driverId = d.DriverId, fee = offer.Fee });
+            Push(seller, PushKind.Market, $"{TeamName(team)} quiere a {DriverName(d)}", $"Ofrece {Ui(offer.Fee)}. Acepta o rechaza la oferta en el mercado.", "contracts");
+        }
         Commit();
         return Done(ApiResult<DriverMarketResponse>.Ok(MarketView(league!, team)));
     }
@@ -250,6 +254,8 @@ public sealed partial class LocalGameApi
         }
         Commit();
         Publish(leagueId, "TransferAnswered", new { transferId = offer.Id, buyerTeamId = offer.ToLeagueTeamId, status = offer.Status });
+        if (_s.LeagueTeams.FirstOrDefault(t => t.Id == offer.ToLeagueTeamId) is { } to)
+            Push(to, PushKind.Market, $"{TeamName(team!)} {(req.Accept ? "acepta" : "rechaza")} tu oferta por {DriverName(LeagueDriver(leagueId, offer.DriverId)!)}", req.Accept ? "Ya es piloto tuyo." : "Puedes mejorarla en el mercado.", "contracts");
         return Done(ApiResult<DriverMarketResponse>.Ok(MarketView(league!, team!)));
     }
 

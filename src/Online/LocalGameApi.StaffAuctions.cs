@@ -94,10 +94,19 @@ public sealed partial class LocalGameApi
             c.TurnIndex++;
             moved = true;
         }
-        if (c.TurnStartedAt == null || moved) { c.TurnStartedAt = Iso(start); Commit(); }
+        if (c.TurnStartedAt == null || moved)
+        {
+            c.TurnStartedAt = Iso(start);
+            if (c.TurnIndex < order.Count && _s.LeagueTeams.FirstOrDefault(t => t.Id == order[c.TurnIndex].LeagueTeamId) is { } next)
+                Push(next, PushKind.Market, $"Te toca negociar con {StaffName(staff)}", $"Tienes {TurnHours:0} horas para cerrar su contrato antes de que pase el turno.", "staff", until: start.AddHours(TurnHours));
+            Commit();
+        }
         if (c.TurnIndex >= order.Count) return new(ContestPhase.Open, c, order, ends, null, null);
         return new(ContestPhase.Turns, c, order, ends, order[c.TurnIndex].LeagueTeamId, start.AddHours(TurnHours));
     }
+
+    private static string StaffName(LeagueStaffMarketItemResponse staff) =>
+        StaffCatalog().FirstOrDefault(m => m.Id == staff.StaffId) is { } m ? $"{m.FirstName} {m.LastName}" : "un miembro del personal";
 
     private static string Lasts(TimeSpan t) =>
         t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes:00} min" : $"{Math.Max(1, (int)Math.Ceiling(t.TotalMinutes))} min";
@@ -229,6 +238,8 @@ public sealed partial class LocalGameApi
         // The first bid opens the auction; a late one pushes the end back.
         if (c.PlayUntil == null) { c.OpenedAt = Iso(now); c.PlayUntil = Iso(now.AddHours(StaffAuctionHours)); }
         else if (FromIso(c.PlayUntil) - now < TimeSpan.FromMinutes(SnipeMinutes)) c.PlayUntil = Iso(now.AddMinutes(SnipeMinutes));
+        if (view.TopTeamId is { } lost && lost != team.Id && _s.LeagueTeams.FirstOrDefault(t => t.Id == lost) is { } beaten)
+            Push(beaten, PushKind.Market, $"Te han superado por {StaffName(staff)}", $"La puja va por {Ui(amount)}.", "staff", until: FromIso(c.PlayUntil));
         _s.StaffBids.Add(new StaffBidResponse
         {
             Id = NewId(), LeagueId = leagueId, ContestId = staff.ContestId, LeagueStaffId = staff.Id, LeagueTeamId = team.Id,

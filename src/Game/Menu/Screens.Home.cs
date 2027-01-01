@@ -162,6 +162,7 @@ public partial class HomeScreen : MenuScreen
         side.AddChild(create);
         side.AddChild(Ui.Button("UNIRSE CON CÓDIGO", OpenJoin, Ui.Variant.Secondary, 380, 96));
         side.AddChild(Ui.Button("CARRERA RÁPIDA", () => Menu.LaunchRace(null, null, null), Ui.Variant.Secondary, 380, 96));
+        PushNotifications.Offer(Menu);
     }
 
     private void Welcome()

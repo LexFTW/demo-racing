@@ -122,6 +122,7 @@ if (args.Contains("eras"))
 if (args.Contains("preseason")) { PreseasonChecks(); return 0; }
 if (args.Contains("live")) { LiveWeekendChecks(); LiveHandoverChecks(); return 0; }
 if (args.Contains("lobby")) { RaceLobbyChecks(); return 0; }
+if (args.Contains("push")) { PushChecks(); Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) failed."); return failures == 0 ? 0 : 1; }
 if (args.Contains("bench"))
 {
     // How much CPU a live weekend takes on the server: ms per tick (30 ticks per real second at 1x).
@@ -184,6 +185,7 @@ ReportChecks();
 }
 RosterSyncChecks();
 RaceLobbyChecks();
+PushChecks();
 LiveWeekendChecks();
 LiveHandoverChecks();
 if (args.Contains("online") || args.Contains("weather"))
@@ -3158,6 +3160,93 @@ void ContractChecks()
 }
 static long RoundTo(long v, long step = 10_000) => (long)Math.Round(v / (double)step) * step;
 
+
+/// <summary>Phone notifications: who gets them, when, and grouped how.</summary>
+void PushChecks()
+{
+    Console.WriteLine("== Phone notifications ==");
+    var now = new DateTime(2027, 3, 1, 10, 0, 0);
+    var store = new MemoryStore();
+    var api = new LocalGameApi(store) { Clock = () => now, Online = true };
+    var me = api.RegisterUser("user-push", "Alexis");
+    var mate = api.RegisterUser("user-push-2", "Andrea");
+    string phone = new string('a', 40), tablet = new string('b', 40), other = new string('c', 40);
+    Check(!api.RegisterDevice(me.UserId, new PushDeviceRequest { Token = "x" }).Result.IsSuccess, "a phone needs its token");
+    api.RegisterDevice(me.UserId, new PushDeviceRequest { Token = phone }).Wait();
+    api.RegisterDevice(me.UserId, new PushDeviceRequest { Token = tablet, Off = new() { PushKind.Factory, "nonsense" } }).Wait();
+    api.RegisterDevice(mate.UserId, new PushDeviceRequest { Token = other }).Wait();
+    Check(api.DevicesOf(me.UserId).Count == 2 && api.Snapshot.Devices.First(d => d.Token == tablet).Off.SequenceEqual(new[] { PushKind.Factory }), "a manager can have several phones, each with what it wants");
+    var league = api.CreateLeague(new CreateLeagueRequest { Name = "Liga Avisos", MaxPlayers = 4, OwnerId = me.UserId, TestMode = true, AuctionDays = 1, StaffDays = 1 }).Result.Value!;
+    var teams = api.GetLeagueTeams(league.Id).Result.Value!;
+    api.AssignPlayer(league.Id, teams[0].Id, me.UserId).Wait();
+    api.AddParticipant(league.Id, new AddParticipantRequest { PlayerId = mate.UserId }).Wait();
+    api.AssignPlayer(league.Id, teams[1].Id, mate.UserId).Wait();
+    api.StartLeague(league.Id).Wait();
+    var first = api.TakePushes();
+    Check(first.SelectMany(p => p.Tokens).Distinct().Count() == 3 && first.All(p => p.Title == "Empieza Liga Avisos"), $"the league starting reaches every phone ({string.Join(" | ", first.Select(p => $"{p.Tokens.Count}: {p.Title}"))})");
+    Check(api.TakePushes().Count == 0, "once");
+
+    // The league days turn at midnight: nothing rings until the morning, then a single one.
+    now = new DateTime(2027, 3, 2, 0, 1, 0);
+    api.GetLeagues(null).Wait();
+    Check(api.Snapshot.Pushes.Count > 0 && api.TakePushes().Count == 0, $"nothing at night ({api.Snapshot.Pushes.Count} waiting)");
+    // A restart loses nothing.
+    api = new LocalGameApi(store) { Clock = () => now, Online = true };
+    now = new DateTime(2027, 3, 2, 9, 0, 20);
+    var morning = api.TakePushes().Where(p => p.Tokens.Contains(other)).ToList();
+    Check(morning.Count == 1, $"one in the morning, even after a restart ({string.Join(" | ", morning.Select(p => p.Title + " — " + p.Body.Replace("\n", " / ")))})");
+
+    // On to the season, with a part and some works under way.
+    for (int i = 0; i < 40 && api.GetLeague(league.Id).Result.Value!.Status != LeagueStatus.Season; i++) { now = now.AddDays(1).Date.AddHours(12); api.GetLeagues(null).Wait(); }
+    api.TakePushes();
+    var mine = api.GetLeagueTeams(league.Id).Result.Value!.First(t => t.Id == teams[0].Id);
+    mine.Finances.Balance += 200_000_000; mine.Finances.DevelopmentBudget += 100_000_000;
+    var d1 = api.StartDesign(league.Id, teams[0].Id, new DesignRequest { Type = "FrontWing", Approach = "Conservative", Units = 1 }).Result;
+    var w1 = api.UpgradeFacility(league.Id, teams[0].Id, "Factory").Result;
+    Check(d1.IsSuccess && w1.IsSuccess, $"a design and some works under way ({d1.Error?.Message}{w1.Error?.Message})");
+    var heard = new List<(DateTime At, LocalGameApi.OutgoingPush Push)>();
+    var raceDays = new HashSet<DateTime>();
+    var end = now.AddDays(25);
+    string token = new string('d', 40);
+    while (now < end)
+    {
+        now = now.AddMinutes(5);
+        if (now.Minute == 0) api.GetLeagues(null).Wait();
+        if (api.GetTimeline(league.Id, null).Result.Value!.RaceToday) raceDays.Add(now.Date);
+        api.TickLive(LocalGameApi.LiveTicksPerSecond);
+        foreach (var p in api.TakePushes()) heard.Add((now, p));
+    }
+    foreach (var (at, p) in heard.Where(h => h.Push.Tokens.Contains(phone))) Console.WriteLine($"     {at:ddd d HH:mm} [{p.Kind}] {p.Title} — {p.Body.Replace("\n", " / ")} → {p.Link ?? "paddock"}");
+    bool Says(string token, string text) => heard.Any(h => h.Push.Tokens.Contains(token) && (h.Push.Title.Contains(text) || h.Push.Body.Contains(text)));
+    Check(Says(phone, "Pieza lista") && Says(phone, "Obras terminadas"), "the part built and the works finished");
+    Check(!Says(tablet, "Pieza lista") && !Says(tablet, "Obras terminadas") && Says(tablet, "Hoy se corre"), "not where the factory is switched off, which still hears of the races");
+    Check(!Says(other, "Pieza lista"), "nor at the other managers'");
+    Check(heard.All(h => h.At.Hour is >= LocalGameApi.PushQuietTo and < LocalGameApi.PushQuietFrom), "never at night");
+    var today = heard.Where(h => h.Push.Tokens.Contains(phone) && h.Push.Title.StartsWith("Hoy se corre")).ToList();
+    var lobby = heard.Where(h => h.Push.Tokens.Contains(phone) && h.Push.Title.EndsWith("sala previa abierta")).ToList();
+    int hour = api.GetLeague(league.Id).Result.Value!.RaceHour;
+    Check(raceDays.Count >= 2 && today.Count == raceDays.Count && today.All(h => raceDays.Contains(h.At.Date) && h.At.Hour == 9), $"each race day, one in the morning ({today.Count} of {raceDays.Count})");
+    Check(lobby.Count == raceDays.Count && lobby.All(h => h.At == h.At.Date.AddHours(hour).AddMinutes(-LocalGameApi.LobbyMinutes) && h.Push.Until == h.At.Date.AddHours(hour)), "and one when the lobby opens, no use after the start");
+
+    // In the lobby already: nothing to tell. Read in the game before the morning: nothing either.
+    var soon = api.BringRaceForward(league.Id, teams[0].Id, 12).Result;
+    api.TakePushes();
+    now = now.AddMinutes(3);
+    api.EnterRaceLobby(league.Id, new RaceLobbyRequest { LeagueTeamId = teams[0].Id }).Wait();
+    var opened = api.TakePushes();
+    Check(soon.IsSuccess && opened.Count == 1 && opened[0].Tokens.SequenceEqual(new[] { other }), "who is in the lobby isn't told that it is open");
+    // Signing out or uninstalling.
+    api.RemoveDevice(mate.UserId, phone).Wait();
+    Check(api.DevicesOf(me.UserId).Count == 2, "nobody can take another manager's phone off");
+    api.RemoveDevice(me.UserId, tablet).Wait();
+    api.ForgetDevices(new[] { other });
+    Check(api.DevicesOf(me.UserId).SequenceEqual(new[] { phone }) && api.DevicesOf(mate.UserId).Count == 0, "signed out or uninstalled, a phone gets no more");
+    api.RegisterDevice(mate.UserId, new PushDeviceRequest { Token = phone }).Wait();
+    Check(api.DevicesOf(me.UserId).Count == 0 && api.DevicesOf(mate.UserId).Count == 1, "a phone is of who is signed in on it");
+    // Offline there is no server to send them.
+    var off = new LocalGameApi(new MemoryStore()) { Clock = () => now };
+    Check(off.TakePushes().Count == 0 && off.Snapshot.Pushes.Count == 0, "none offline");
+}
 
 void RaceLobbyChecks()
 {

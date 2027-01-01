@@ -109,9 +109,16 @@ public partial class MainMenu : Control
         GameServices.Changed += OnServerChanged;
 
         if (User == null) Go(new LoginScreen());
+        else if (PushNotifications.TakeTapped() is { } tapped) { GameSession.Clear(); Go(tapped); }
         else if (GameSession.LeagueId is { } leagueId) { GameSession.Clear(); Go(new LeagueScreen(leagueId)); }
         else { GameSession.Clear(); Go(new HomeScreen()); }
         AppUpdate.CheckOnce(GetTree());
+    }
+
+    public override void _Notification(int what)
+    {
+        // (Both come on Android when the game returns to the front; the second finds nothing left to do.)
+        if ((what == NotificationApplicationResumed || what == NotificationApplicationFocusIn) && _screen != null && !_tooling) PushNotifications.OnResumed(this);
     }
 
     public override void _ExitTree()
@@ -248,7 +255,20 @@ public partial class MainMenu : Control
         _userBox.AddChild(new AvatarView(u.FullName, u.Avatar, 52));
     }
 
-    /// <summary>The menu: who's signed in, music and sounds, and signing out.</summary>
+    /// <summary>A setting: its name and a SÍ / NO button.</summary>
+    public static Control Toggle(string label, Func<bool> on, Action toggle)
+    {
+        var row = Ui.HBox(14);
+        row.AddChild(Ui.Expand(Ui.Label(label, 24, Ui.Text, Ui.Bold)));
+        Button b = null!;
+        void Paint() { b.Text = on() ? "SÍ" : "NO"; b.Modulate = new Color(1, 1, 1, on() ? 1 : 0.55f); }
+        b = Ui.Button("", () => { toggle(); Paint(); }, Ui.Variant.Secondary, 150, 64);
+        Paint();
+        row.AddChild(b);
+        return row;
+    }
+
+    /// <summary>The menu: who's signed in, music and sounds, notifications, and signing out.</summary>
     public void OpenSettings()
     {
         var v = Ui.VBox(18);
@@ -266,19 +286,14 @@ public partial class MainMenu : Control
         }
 
         v.AddChild(Ui.Caption("Ajustes", 16));
-        Control Toggle(string label, Func<bool> on, Action toggle)
-        {
-            var row = Ui.HBox(14);
-            row.AddChild(Ui.Expand(Ui.Label(label, 24, Ui.Text, Ui.Bold)));
-            Button b = null!;
-            void Paint() { b.Text = on() ? "SÍ" : "NO"; b.Modulate = new Color(1, 1, 1, on() ? 1 : 0.55f); }
-            b = Ui.Button("", () => { toggle(); Paint(); }, Ui.Variant.Secondary, 150, 64);
-            Paint();
-            row.AddChild(b);
-            return row;
-        }
         v.AddChild(Toggle("Música", () => MenuAudio.MusicOn, MenuAudio.ToggleMusic));
         v.AddChild(Toggle("Sonidos", () => MenuAudio.SoundsOn, MenuAudio.ToggleSounds));
+        if (PushNotifications.Available)
+        {
+            var row = Ui.HBox(14, v);
+            row.AddChild(Ui.Expand(Ui.Label("Notificaciones", 24, Ui.Text, Ui.Bold)));
+            row.AddChild(Ui.Button(PushNotifications.On ? "AJUSTAR" : "ACTIVAR", () => PushNotifications.OpenSettings(this), Ui.Variant.Secondary, 150, 64));
+        }
 
         if (DemoRacing.Online.FeatureFlags.BlindTimer)
         {
@@ -289,9 +304,11 @@ public partial class MainMenu : Control
         if (User != null)
         {
             v.AddChild(Ui.Spacer(false));
-            v.AddChild(Ui.Button("CERRAR SESIÓN", () =>
+            v.AddChild(Ui.Button("CERRAR SESIÓN", async () =>
             {
                 CloseDialog();
+                // This phone stops getting his notifications (the server has to hear it with his session still here).
+                if (PushNotifications.Available) await PushNotifications.Leave();
                 GameServices.Auth.SignOut();
                 Go(new LoginScreen());
             }, Ui.Variant.Danger, 0, 68));
@@ -440,6 +457,9 @@ public partial class MainMenu : Control
         content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _overlay.AddChild(content);
     }
+
+    /// <summary>A dialog (or a full-screen page) is up.</summary>
+    public bool DialogOpen => _overlay.Visible;
 
     public void CloseDialog()
     {

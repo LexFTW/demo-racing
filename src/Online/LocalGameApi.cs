@@ -68,6 +68,9 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         /// <summary>1..4 while the auction runs; 5 once resolved.</summary>
         public int AuctionRound { get; set; }
         public int BidSeq { get; set; }
+        /// <summary>The Grand Prix (season × 1000 + round) the managers' phones were last told of: in the morning, and with the lobby open.</summary>
+        public int PushedRaceDay { get; set; }
+        public int PushedLobby { get; set; }
     }
 
     public sealed class State
@@ -102,6 +105,9 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         public List<TeamTest> Tests { get; set; } = new();
         /// <summary>The engineers' car analysis of each race (never sent as is: the post-race report reads it).</summary>
         public List<RaceAnalysis> Analyses { get; set; } = new();
+        /// <summary>The managers' phones and the notifications waiting to go to them (LocalGameApi.Push; never sent to the game).</summary>
+        public List<PushDevice> Devices { get; set; } = new();
+        public List<QueuedPush> Pushes { get; set; } = new();
     }
 
     /// <summary>A blind-timer contest's settings (one per negotiation).</summary>
@@ -573,6 +579,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         _s.TestLaps.RemoveAll(x => x.LeagueId == leagueId);
         _s.Tests.RemoveAll(x => x.LeagueId == leagueId);
         _s.Analyses.RemoveAll(x => x.LeagueId == leagueId);
+        _s.Pushes.RemoveAll(x => x.LeagueId == leagueId);
         _live.Remove(leagueId);
         Commit();
         return Done(ApiResult<bool>.Ok(true));
@@ -605,6 +612,7 @@ public sealed partial class LocalGameApi : IGameApi, ILocalServerControls
         SeedLeagueStaff(league);
         CreateAuctions(league);
         Publish(leagueId, "LeagueStarted", new { leagueId });
+        PushAll(league, PushKind.Decisions, $"Empieza {league.Name}", _ => $"La subasta de pilotos está abierta: {(league.AuctionDays == 1 ? "tienes un día" : $"tienes {league.AuctionDays} días")} para pujar por los tuyos.");
     }
 
     public Task<ApiResult<List<ParticipantResponse>>> FillWithBots(string leagueId)

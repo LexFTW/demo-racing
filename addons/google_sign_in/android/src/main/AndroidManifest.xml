@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The updater installs newer versions of the game (the player confirms each one). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Phone notifications (Android 13 and up asks the player). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application>
         <!-- Godot finds the plugins by these names (Engine.GetSingleton("GoogleSignIn") / ("AppUpdater")). -->
         <meta-data
@@ -10,6 +12,32 @@
         <meta-data
             android:name="org.godotengine.plugin.v2.AppUpdater"
             android:value="com.sailex.appupdater.AppUpdaterPlugin" />
+        <meta-data
+            android:name="org.godotengine.plugin.v2.PushNotifications"
+            android:value="com.sailex.push.PushPlugin" />
+        <!-- The app asks for its token when the player wants notifications, not before. -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <!-- Sets Firebase up with what the server told the app, also when a notification wakes it up. -->
+        <provider
+            android:name="com.sailex.push.PushInitProvider"
+            android:authorities="${applicationId}.push.init"
+            android:exported="false"
+            android:initOrder="100" />
+        <service
+            android:name="com.sailex.push.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- A tapped notification: notes where to go and brings the game up. -->
+        <activity
+            android:name="com.sailex.push.PushOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <provider
             android:name="com.sailex.appupdater.UpdaterFileProvider"
             android:authorities="${applicationId}.updater.fileprovider"

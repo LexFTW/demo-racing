@@ -11,6 +11,7 @@ using DemoRacing.Server;
 //   LEAGUE_TIME_ZONE                      default Europe/Madrid
 //   PUBLIC_URL                            this server's address (Google sign-in comes back to it)
 //   PORT                                  default 8080
+//   FIREBASE_SERVICE_ACCOUNT, FIREBASE_CONFIG   phone notifications (see FirebasePush); without them, none
 //   RELEASES_REPO                         GitHub repo whose releases carry the app (default LexFTW/demo-racing)
 
 var builder = WebApplication.CreateBuilder(args);
@@ -50,6 +51,8 @@ builder.Services.AddSingleton(new SupabaseAuth(supabaseUrl, Env("SUPABASE_ANON_K
 builder.Services.AddSingleton(sp => new Releases(Env("RELEASES_REPO") ?? "LexFTW/demo-racing", sp.GetRequiredService<ILoggerFactory>().CreateLogger("Releases")));
 builder.Services.AddHostedService<LeagueClock>();
 builder.Services.AddHostedService<LiveRaceLoop>();
+builder.Services.AddSingleton(sp => new FirebasePush(Env("FIREBASE_SERVICE_ACCOUNT"), Env("FIREBASE_CONFIG"), Env("FCM_URL"), sp.GetRequiredService<ILoggerFactory>().CreateLogger("Push")));
+builder.Services.AddHostedService<PushLoop>();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Env("PORT") ?? "8080"}");
 
 var app = builder.Build();
@@ -142,6 +145,24 @@ app.MapGet("/version", async () => Reply(ApiResult<VersionResponse>.Ok(await rel
 // Google sign-in: the browser hands the code back here and the game collects it (see AuthRelay).
 if (supabaseUrl != null)
     AuthRelay.Map(app, supabaseUrl, Env("PUBLIC_URL") ?? "https://demo-racing-league-server.onrender.com");
+
+// ---------- Phone notifications ----------
+
+var push = app.Services.GetRequiredService<FirebasePush>();
+app.MapGet("/push/config", () => push.Ready ? Reply(ApiResult<PushConfigResponse>.Ok(push.Config!)) : Fail("Unavailable", "El servidor todavía no envía notificaciones", 503));
+app.MapPost("/push/devices", Task<IResult> (HttpContext ctx) => Signed(ctx, async c => Reply(await api.RegisterDevice(c.UserId, await Body<PushDeviceRequest>(ctx)))));
+app.MapPost("/push/devices/remove", Task<IResult> (HttpContext ctx) => Signed(ctx, async c => Reply(await api.RemoveDevice(c.UserId, (await Body<PushDeviceRequest>(ctx)).Token))));
+// "Probar" in the game's settings: one to each of your own phones.
+app.MapPost("/push/test", async (HttpContext ctx) =>
+{
+    if (!push.Ready) return Fail("Unavailable", "El servidor todavía no envía notificaciones", 503);
+    var caller = await auth.Resolve(ctx);
+    if (caller == null) return Fail("Unauthorized", "Inicia sesión", 401);
+    var tokens = await host.Run(() => Task.FromResult(api.DevicesOf(caller.UserId)));
+    if (tokens.Count == 0) return Fail("NotFound", "Este móvil no está registrado", 404);
+    await push.SendAll(host, new[] { new LocalGameApi.OutgoingPush(tokens, "", PushKind.Race, "Las notificaciones funcionan", "Así te avisaremos de las carreras, las piezas y las obras.", null, "test", null) }, true, ctx.RequestAborted);
+    return Reply(ApiResult<bool>.Ok(true));
+});
 
 // ---------- Leagues ----------
 

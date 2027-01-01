@@ -374,6 +374,8 @@ public sealed partial class LocalGameApi
             live.Amount = amount;
             live.Round = round;
         }
+        if (beaten != null && beaten != leagueTeamId && _s.LeagueTeams.FirstOrDefault(t => t.Id == beaten) is { } loser && _s.Drivers.FirstOrDefault(d => d.LeagueId == leagueId && d.DriverId == a.DriverId) is { } wanted)
+            Push(loser, PushKind.Market, $"Te han superado por {DriverName(wanted)}", $"La puja va por {Ui(amount)}. Puedes contestar en esta misma ronda.", null);
         if (publish) Publish(leagueId, "DriverBidPlaced", new { auction = View(a, null), bidderTeamId = leagueTeamId, beatenTeamId = beaten });
         return ApiResult<DriverAuctionResponse>.Ok(View(a, leagueTeamId));
     }
@@ -401,10 +403,14 @@ public sealed partial class LocalGameApi
         var disputed = new List<object>();
         var awarded = AwardBids(league, extra.AuctionRound, disputed);
         bool full = _s.LeagueTeams.Where(t => t.LeagueId == league.Id).All(t => t.DriverIds.Count >= 2);
+        // Only the last round is news on the phone.
+        _s.Pushes.RemoveAll(p => p.LeagueId == league.Id && p.Title.StartsWith("Subasta de pilotos", StringComparison.Ordinal));
         if (extra.AuctionRound < 4 && !full)
         {
             extra.AuctionRound++;
             Publish(league.Id, "DriverAuctionRoundChanged", new { round = extra.AuctionRound, awarded, disputed });
+            PushAll(league, PushKind.Market, $"Subasta de pilotos: ronda {extra.AuctionRound} de 4",
+                t => t.DriverIds.Count >= 2 ? "Ya tienes a tus dos pilotos." : $"Ya se sabe más de cada piloto. Te {(t.DriverIds.Count == 1 ? "queda un asiento" : "quedan dos asientos")} por cubrir.");
             return;
         }
         Resolve(league);
@@ -418,6 +424,7 @@ public sealed partial class LocalGameApi
         }
         league.Status = LeagueStatus.StaffNegotiations;
         Publish(league.Id, "DriverAuctionsResolved", new { leagueId = league.Id });
+        PushAll(league, PushKind.Market, "Se cierra la subasta de pilotos", t => $"Correrán contigo {string.Join(" y ", _s.Drivers.Where(d => d.LeagueId == league.Id && t.DriverIds.Contains(d.DriverId)).Select(DriverName))}. Ahora toca fichar al personal.");
     }
 
     /// <summary>

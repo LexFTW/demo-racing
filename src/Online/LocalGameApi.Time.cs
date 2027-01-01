@@ -97,6 +97,8 @@ public sealed partial class LocalGameApi
         league.Status = LeagueStatus.Season;
         league.RaceDays = LeagueSchedule.RaceDays(StartOf(league), day, league.Calendar.Count, league.RaceWeekdays);
         Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
+        int until = league.RaceDays[0] - day;
+        PushAll(league, PushKind.Race, $"Empieza la temporada {league.SeasonNumber}", _ => $"Primera carrera: {LeagueCalendar.Get(league.Calendar[0]).Name}, {(until <= 0 ? "hoy" : until == 1 ? "mañana" : $"en {until} días")} a las {league.RaceHour}:00.");
     }
 
     private void ProcessDay(LeagueResponse league, int day)
@@ -155,6 +157,7 @@ public sealed partial class LocalGameApi
         FinishAiStaff(league);
         foreach (var t in _s.LeagueTeams.Where(t => t.LeagueId == league.Id && IsAiTeam(t)).ToList()) RunAiFactory(t, league.Id);
         Publish(league.Id, "LeagueStageChanged", new { status = league.Status });
+        PushAll(league, PushKind.Decisions, "Empieza la pretemporada", _ => "Tests, presentación del coche y reunión con la junta: prepara la temporada.", "preseason");
     }
 
     /// <summary>A day at the factories: designs and works get a day closer; finished ones arrive.</summary>

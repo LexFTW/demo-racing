@@ -32,6 +32,7 @@ public sealed partial class LocalGameApi
             ClosesAfterRound = Math.Max(1, (league.Calendar.Count + 1) / 2),
         });
         Publish(league.Id, "EraVoteOpened", new { season = league.SeasonNumber });
+        PushAll(league, PushKind.Decisions, "Se vota el próximo reglamento", _ => $"Hay {candidates.Count} propuestas. La votación se cierra tras la ronda {Math.Max(1, (league.Calendar.Count + 1) / 2)}.", "rules");
     }
 
     /// <summary>After a race: closes the vote at mid-season (the AI teams cast theirs) and fixes the next era.</summary>

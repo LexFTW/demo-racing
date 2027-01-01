@@ -57,6 +57,10 @@ public sealed class HttpGameApi : IGameApi
 
     public Task<ApiResult<LeagueResponse>> CreateLeague(CreateLeagueRequest request) => Send<LeagueResponse>(HttpMethod.Post, "/leagues", request);
     public Task<ApiResult<VersionResponse>> GetVersion() => Send<VersionResponse>(HttpMethod.Get, "/version");
+    public Task<ApiResult<PushConfigResponse>> GetPushConfig() => Send<PushConfigResponse>(HttpMethod.Get, "/push/config");
+    public Task<ApiResult<bool>> RegisterDevice(PushDeviceRequest req) => Send<bool>(HttpMethod.Post, "/push/devices", req);
+    public Task<ApiResult<bool>> RemoveDevice(string token) => Send<bool>(HttpMethod.Post, "/push/devices/remove", new PushDeviceRequest { Token = token });
+    public Task<ApiResult<bool>> SendTestPush() => Send<bool>(HttpMethod.Post, "/push/test");
     public Task<ApiResult<LiveFrame>> GetLive(string leagueId) => Send<LiveFrame>(HttpMethod.Get, $"/leagues/{E(leagueId)}/live", null, LiveJson.Options);
     public Task<ApiResult<bool>> SendLiveCommand(string leagueId, LiveCommand cmd) =>
         Send<bool>(HttpMethod.Post, $"/league-teams/{E(leagueId)}/{E(cmd.LeagueTeamId)}/live", cmd);

@@ -29,6 +29,14 @@ public partial class LeagueScreen
         await Menu.Call(Menu.Api.AnswerMessage(_leagueId, mine.Id, m.Id, new AnswerMessageRequest { OptionId = "read" }), false);
     }
 
+    /// <summary>The page a phone notification is about (the Paddock when it is about the league itself).</summary>
+    public static Page PageOf(string? link) => link switch
+    {
+        "messages" => Page.Messages,
+        "staff" => Page.Market,
+        _ => LinkOf(new TeamMessageResponse { Link = link })?.Page ?? Page.Summary,
+    };
+
     private static (string Label, Page Page)? LinkOf(TeamMessageResponse m) => m.Link switch
     {
         "cars" => ("IR A COCHES", Page.Cars),

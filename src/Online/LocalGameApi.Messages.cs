@@ -134,6 +134,7 @@ public sealed partial class LocalGameApi
         _s.Messages.Add(new StoredMessage { Expires = Clock(), Message = message });
         var notices = _s.Messages.Where(m => m.Message.LeagueTeamId == team.Id && m.Message.Notice).ToList();
         foreach (var old in notices.Take(Math.Max(0, notices.Count - MaxNotices))) _s.Messages.Remove(old);
+        Push(team, PushKind.Of(link), subject, body, link, message.Id);
         return message;
     }
 
@@ -228,6 +229,7 @@ public sealed partial class LocalGameApi
                 chosen.Add((candidates[i].T, candidates[i].C));
                 candidates.RemoveAt(i);
             }
+            string? first = null;
             foreach (var (t, c) in chosen)
             {
                 var msg = Build(league, team, t, c, kind, round, trackId, day);
@@ -240,7 +242,11 @@ public sealed partial class LocalGameApi
                     Resolve(stored, opts[(int)(Roll(msg.Id + "ai") * opts.Count) % opts.Count], expired: false);
                 }
                 else Publish(league.Id, "MessageReceived", new { leagueTeamId = team.Id, messageId = msg.Id });
+                first ??= msg.Id;
             }
+            if (first != null)
+                Push(team, PushKind.Decisions, chosen.Count == 1 ? "Tu equipo espera una decisión" : $"Tu equipo espera {chosen.Count} decisiones",
+                    kind == "pre" ? $"Contesta antes del {LeagueCalendar.Get(trackId).Name}." : $"Tras el {LeagueCalendar.Get(trackId).Name}: tienes un día para contestar.", "messages", first, until: expires);
         }
     }
 

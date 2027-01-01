@@ -1,5 +1,6 @@
 # Builds the Android app on every push to main (that touches the game) and publishes it as a GitHub
-# Release "build-N" with demo-racing.apk attached. The game asks the server (GET /version) for the latest
+# Release "build-N" with demo-racing.apk attached. On the branches named prueba-apk/… it builds the same app to
+# try it before publishing: no release, the APK stays in the run's artifacts. The game asks the server (GET /version) for the latest
 # release and offers to update; the server reads it from here.
 #
 # Repository secrets (Settings → Secrets and variables → Actions), the same keystore as the installed app:
@@ -10,7 +11,7 @@ name: Android release
 
 on:
   push:
-    branches: [main]
+    branches: [main, "prueba-apk/**"]
     paths-ignore:
       - "server/**"
       - "tests/**"
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-release
+  group: android-release-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -146,7 +147,16 @@ jobs:
           fi
           ls -la build
 
+      - name: Keep the trial APK
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-racing-prueba
+          path: build/demo-racing.apk
+          retention-days: 7
+
       - name: Publish the release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

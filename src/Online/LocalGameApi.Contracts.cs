@@ -464,6 +464,7 @@ public sealed partial class LocalGameApi
                 };
                 _s.Messages.Add(new StoredMessage { Message = msg, Expires = StartOf(league).AddDays(TodayOf(league) + 2 - league.DayOffset).ToDateTime(TimeOnly.MinValue) });
                 Publish(league.Id, "MessageReceived", new { leagueTeamId = team.Id, messageId = msg.Id });
+                Push(team, PushKind.Decisions, $"{name} quiere renegociar", $"Pide {Ui(askSalary)} por temporada. Si no llegáis a un acuerdo, buscará equipo.", "messages", msg.Id);
                 break;
             }
         }
