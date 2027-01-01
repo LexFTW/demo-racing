@@ -1162,7 +1162,17 @@ explosión a explosión. Un limitador en la salida evita que motores, público y
 
 ### Música y sonidos del menú
 
-Todo sintetizado (numpy + scipy, ffmpeg para el `.ogg`). `tools/make_menu_music.py` hace `menu_music.ogg`: un
+Suena `menu_music_v2.ogg`, que hace `tools/make_menu_music_v2.py`: un bucle de 160 s a 96 BPM en sol menor, con
+instrumentos grabados (cuerdas, trompas, trombones, tuba, trompetas, timbales y tambores de
+[VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), CC0; piano de
+[SplendidGrandPiano](https://github.com/sfzinstruments/SplendidGrandPiano), dominio público; coro de MuseScore General,
+MIT) sobre bajo, bombo y secuencia electrónicos. Intro de piano con las primeras notas del tema → build → drive → tema
+(trompas y chelos) → puente (violines) → final doble (violines, trompetas y coro) → outro. Las muestras no están en el
+repo, solo la música terminada. Todo se coloca en círculo, así que el bucle no tiene corte.
+
+**Volver a la música anterior:** en `MenuAudio`, `Track = "menu_music"`. El archivo sigue en el juego al mismo volumen.
+
+La anterior es toda sintetizada (numpy + scipy, ffmpeg para el `.ogg`): `tools/make_menu_music.py` hace `menu_music.ogg`, un
 bucle épico de 120 s a 96 BPM en sol menor (Sol m – Mi♭ – Si♭ – Fa), al estilo de la banda sonora de Motorsport Manager (coro y cuerdas,
 ostinato de cuerdas graves, golpes cinematográficos, metales que crecen en los cambios de acorde y un tema de
 trompa suave que solo entra en el final; intro → build → drive → tema → break → final → outro). El outro vuelve exactamente a la textura de la

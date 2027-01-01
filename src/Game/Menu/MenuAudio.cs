@@ -3,7 +3,7 @@ using Godot;
 namespace DemoRacing.Game.Menu;
 
 /// <summary>
-/// Menu music and interface sounds (made by tools/make_menu_audio.py). The music loops while the menus are
+/// Menu music (see <see cref="Track"/>) and interface sounds (made by tools/make_menu_audio.py). The music loops while the menus are
 /// open (fading in) and stops with them when a race starts. Every button in the menus clicks on its own:
 /// the node watches the tree and hooks each new button — tabs and chips tick lighter, primary actions
 /// confirm, "‹" buttons go back; toasts chime, errors buzz. Music and sounds can be turned off (saved).
@@ -15,6 +15,11 @@ public partial class MenuAudio : Node
     private const string ConfigPath = "user://audio.cfg";
     private const string Bus = "Menu";
     private const float MusicDb = -9f;
+    /// <summary>
+    /// The music that plays. "menu_music_v2": recorded orchestra (tools/make_menu_music_v2.py). To go back to the first
+    /// one, all synthesised (tools/make_menu_music.py), write "menu_music": its file is still there, at the same level.
+    /// </summary>
+    private const string Track = "menu_music_v2";
 
     public static MenuAudio? Instance { get; private set; }
     public static bool MusicOn { get; private set; } = true;
@@ -40,7 +45,8 @@ public partial class MenuAudio : Node
             AudioServer.SetBusSend(b, "Master");
         }
 
-        var stream = ResourceLoader.Exists(GameAudio.Dir + "menu_music.ogg") ? GD.Load<AudioStream>(GameAudio.Dir + "menu_music.ogg") : null;
+        string music = GameAudio.Dir + Track + ".ogg";
+        var stream = ResourceLoader.Exists(music) ? GD.Load<AudioStream>(music) : null;
         if (stream is AudioStreamOggVorbis ogg) ogg.Loop = true;
         _music = new AudioStreamPlayer { Stream = stream, Bus = Bus, VolumeDb = -60 };
         AddChild(_music);
