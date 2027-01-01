@@ -525,6 +525,20 @@ GP de Arabia Saudí (19 de abril, tras Baréin). El circuito real está en obras
 - **Escenario** (`TrackBuilder.Qiddiya.cs`, modelos propios en `assets/props/qiddiya`, generados con `tools/blender/make_qiddiya.py`): boxes por fuera de la recta, la plaza bajo The Blade (anillos de neón, escenario, público) rodeada de seis centros comerciales de cubierta bronce y fachada dorada, terraza con palmeras y espectadores en lo alto, piscina con fondo de cristal sobre la pista entre las curvas 10 y 11, montaña rusa junto a la recta de atrás, torres en el tramo urbano y los acantilados de Tuwaiq (`TrackLayout.Escarpment`).
 - El protocolo online sube a 6: las apps anteriores no tienen este circuito y tienen que actualizarse. Las ligas ya creadas conservan su calendario.
 
+## Suzuka (`suzuka-circuit`)
+
+GP de Japón (29 de marzo, entre Melbourne y Baréin). Trazado real (`tools/suzuka/make_suzuka.py`, a partir del GeoJSON de [f1-circuits](https://github.com/bacinger/f1-circuits), MIT):
+
+- **Trazado**: 5.807 m, 53 vueltas y 18 curvas, pista de 44 unidades. Puntos de referencia en `SuzukaLandmarks`. Dos zonas están algo separadas de lo real porque la pista del juego es más ancha que su escala (`MOVES`): las eses, hasta 50 m, para que quepa el paddock, y la 200R y la recta de atrás, 26 m cada una.
+- **Altimetría**: 40 m entre la segunda curva (lo más bajo) y Spoon (lo más alto). Cotas del láser de 5 m del instituto geográfico japonés ([GSI](https://maps.gsi.go.jp/development/elevation_s.html)) en los puntos marcados con `True` en `HEIGHTS`; el resto está interpolado.
+- **El ocho**: la recta de atrás pasa por encima de la salida de Degner. Los coches son mucho mayores que la escala del circuito, así que el puente sube y el paso inferior baja más que en la realidad (`BridgeRise` y `UnderpassDip` en `TrackElevation`): quedan 5 unidades entre las dos pistas.
+  - `TrackLayout.OtherLevel` dice si dos puntos están a distinto nivel: barreras, taludes y arcenes de uno no cuentan para el otro.
+  - El puente y sus accesos son un tramo `Aloft`: el terreno es el de la pista de abajo y el tablero, los muros y los estribos los hace `TrackBuilder.AddFlyover`.
+- **Escenario** (`TrackBuilder.Suzuka.cs`, modelos propios en `assets/props/suzuka`, generados con `tools/blender/make_suzuka.py`): edificio de boxes con terraza y torre de control, cerezos en flor en la parte este y cedros y alcanforeros al oeste, y la noria detrás de la tribuna principal (`FerrisWheel`, que gira en la carrera y no se hornea).
+- **Paddock** (`EssesSite`): una fila de motorhomes entre los boxes y las eses; televisión, centro médico y helipuerto, en un recinto al otro lado de la pista.
+- `--check-baked=suzuka-circuit` avisa siempre de `PuenteSuzuka`: compara con la caja del puente entero, igual que con The Blade.
+- El protocolo online sube a 11: las apps anteriores no tienen este circuito y tienen que actualizarse. Las ligas ya creadas conservan su calendario; las nuevas tienen 13 carreras si no se elige otra cosa.
+
 ## Autodromo Nazionale Monza (`monza-circuit`)
 
 GP de Italia, en el lugar de Mónaco. Trazado real (`tools/monza/make_monza.py`, a partir del GeoJSON de [f1-circuits](https://github.com/bacinger/f1-circuits), MIT):
@@ -556,7 +570,7 @@ Trazado real generado desde cero (`tools/monaco/make_monaco.py`):
 
 ## Circuitos en Blender (`tools/blender/tracks`)
 
-Los 12 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `tools/blender/tracks/<id>.blend`, exportado a `assets/tracks/baked/<id>.glb`. El trazado sobre el que corre la carrera también sale de Blender.
+Los 13 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `tools/blender/tracks/<id>.blend`, exportado a `assets/tracks/baked/<id>.glb`. El trazado sobre el que corre la carrera también sale de Blender.
 
 **Qué hay en cada `.blend`**
 - **Trazado**: la curva `Trazado` es la línea central de la pista, con sus alturas. El punto 0 es la línea de salida (la flecha `Salida`) y los puntos van en el sentido de la marcha. El simulador, la IA, los boxes, el DRS y las cámaras la siguen. Las referencias por fracción de vuelta (curvas con nombre, zonas de boxes y DRS) siguen valiendo mientras no se cambie mucho el trazado.
@@ -586,7 +600,7 @@ Los 12 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `too
   - farolas;
   - detalle en el suelo (flores, arbustos y piedras; en Baréin y Yas Marina, rocas, cactus y plantas secas).
 - Según el circuito:
-  - troncos, tocones y rocas en el bosque (Spa, Austria, Brasil);
+  - troncos, tocones y rocas en el bosque (Spa, Austria, Brasil, Monza, Suzuka);
   - vallas de madera en los prados (Silverstone, Austria, Spa, Austin);
   - barcas de remo y veleros en el lago de Albert Park;
   - lanchas y boyas en los puertos de Mónaco y Yas Marina;

@@ -253,13 +253,28 @@ public sealed partial class Paddock : Node3D
             });
     }
 
+    /// <summary>
+    /// Suzuka's: the units stand in one row between the pits and the Esses, which bend in close behind them; television and
+    /// services have a compound of their own on the far side of the track.
+    /// </summary>
+    private Site EssesSite()
+    {
+        const float pitch = 3.62f, first = 6.4f, left = -5f, a = 62f, d = 37f;
+        float last = first + pitch * (Teams.All.Count - 1), back = HomeRow + 1.75f, end = last + 2.4f;
+        return new Site(Row(first, pitch), left, end, new(0.2f, WalkFrom - 0.95f), new(0.2f, HomeRow - 0.2f), new(a - 42.5f, d + 7.6f), d + 11.8f, new(a - 38.6f, d + 11.6f),
+            new(a - 49f, d + 5.0f), new(a - 46.2f, d + 4.6f), new(a - 48.6f, d + 10.6f), new Vector2[]
+            {
+                new(left, BackWall), new(left, WalkFrom - 0.45f), new(left, WalkTo + 0.45f), new(left + 1.6f, back), new(end, back), new(end, BackWall),
+            }) { PenByGarages = true, Designs = new[] { "cabin_a", "cabin_b" }, GateFirst = true, Yards = new Rect2[] { new(a - 52.4f, d + 1.6f, 15.6f, 12.6f) } };
+    }
+
     /// <summary>Across a hall (make_paddock.py hall(): 33.4 x 32 m), along the walkway and from the pit building's back wall.</summary>
     private const float HallWidth = 33.4f * S, HallDepth = 32f * S;
 
     private bool InHall(float a) => _site.Halls.Any(h => Mathf.Abs(a - h) < HallWidth / 2);
 
     private static readonly HashSet<string> Circuits = new() { "barcelona-circuit", "silverstone-circuit", "austria-circuit", "madring-circuit", "melbourne-circuit", "yasmarina-circuit",
-        "spa-circuit", "bahrain-circuit", "austin-circuit", "brasil-circuit", "monza-circuit", "qiddiya-circuit" };
+        "spa-circuit", "bahrain-circuit", "austin-circuit", "brasil-circuit", "monza-circuit", "qiddiya-circuit", "suzuka-circuit" };
 
     /// <summary>Circuits that have it.</summary>
     public static bool Has(TrackDefinition def) => Circuits.Contains(def.Id) && ResourceLoader.Exists(Dir + "motorhome_a.glb");
@@ -295,7 +310,7 @@ public sealed partial class Paddock : Node3D
         BackWall = TrackBuilder.PitDepth > 0 ? TrackBuilder.PitDepth : 3.15f;
         TruckRow = BackWall + 2.9f;
         _doorsRise = doors.Max(o => o.Foot.Y) - doors.Min(o => o.Foot.Y) > 0.5f;
-        _flyaway = layout.Def.Id is "melbourne-circuit" or "yasmarina-circuit" or "spa-circuit" or "bahrain-circuit" or "austin-circuit" or "brasil-circuit" or "qiddiya-circuit";
+        _flyaway = layout.Def.Id is "melbourne-circuit" or "yasmarina-circuit" or "spa-circuit" or "bahrain-circuit" or "austin-circuit" or "brasil-circuit" or "qiddiya-circuit" or "suzuka-circuit";
         (WalkFrom, float width) = layout.Def.Id switch
         {
             "spa-circuit" => (3.2f, 2.5f),
@@ -309,7 +324,7 @@ public sealed partial class Paddock : Node3D
         _site = layout.Def.Id switch
         {
             "barcelona-circuit" => BarcelonaSite(), "madring-circuit" => IfemaSite(), "melbourne-circuit" => LakeSite(), "yasmarina-circuit" => MarinaSite(),
-            "spa-circuit" => DeckSite(), "bahrain-circuit" => OasisSite(), "austin-circuit" => InfieldSite(), "brasil-circuit" => LaneSite(), "monza-circuit" or "qiddiya-circuit" => StripSite(), _ => OpenSite(),
+            "spa-circuit" => DeckSite(), "bahrain-circuit" => OasisSite(), "austin-circuit" => InfieldSite(), "brasil-circuit" => LaneSite(), "monza-circuit" or "qiddiya-circuit" => StripSite(), "suzuka-circuit" => EssesSite(), _ => OpenSite(),
         };
         // The whole of it, back along the building where it starts beside it.
         _ground = _site.Front is { } ahead ? _site.Fence.Concat(new Vector2[] { new(-1.7f, BackWall), new(-1.7f, ahead) }).ToArray() : _site.Fence;

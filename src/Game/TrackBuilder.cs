@@ -102,9 +102,11 @@ public static partial class TrackBuilder
             else if (IsAustin(layout.Def)) BuildAustin(root, layout, structures);
             else if (IsMonza(layout.Def)) BuildMonza(root, layout, structures);
             else if (IsQiddiya(layout.Def)) BuildQiddiya(root, layout, structures);
+            else if (IsSuzuka(layout.Def)) BuildSuzuka(root, layout, structures);
             else AddScenery(root, layout, structures);
         });
         if (IsQiddiya(layout.Def)) AddQiddiyaLights(root, layout);
+        if (IsSuzuka(layout.Def) && WheelSite(layout) is { } site) root.AddChild(new FerrisWheel(site));
         // Tall buildings the cameras must stay out of (the Wing over the pit garages, hangars, stands).
         CameraBlockers.Clear();
         foreach (var st in structures)
@@ -1886,6 +1888,7 @@ public static partial class TrackBuilder
         float road = RoadUnit(l) * 0.5f + 0.1f;
         for (int j = 0; j < n; j++)
         {
+            if (l.CrossesItself && l.OtherLevel(i, j)) continue;                  // over or under this one
             float dx = l.Center[j].X - q.X, dz = l.Center[j].Z - q.Z, d = dx * dx + dz * dz;
             if (d < road * road) return true;
             int gap = Math.Abs(i - j);
@@ -2055,6 +2058,19 @@ public static partial class TrackBuilder
             new(QiddiyaLandmarks.T3 - 0.010, QiddiyaLandmarks.T3 + 0.006, StandSide.Outside, QiddiyaLandmarks.T3, Open, 5.5f),
             new(QiddiyaLandmarks.T9 - 0.012, QiddiyaLandmarks.T9 + 0.004, StandSide.Outside, QiddiyaLandmarks.T9, Covered, 5.5f),
             new(QiddiyaLandmarks.T14 - 0.008, QiddiyaLandmarks.T14 + 0.006, StandSide.Outside, QiddiyaLandmarks.T14, Open, 5.0f),
+        },
+        // Suzuka: the letters of the real seating plan.
+        ["suzuka-circuit"] = new StandBlock[]
+        {
+            new(SuzukaLandmarks.LastCornerExit + 0.008, SuzukaLandmarks.T1 - 0.018, StandSide.OppositePits, 0, Covered, 6.5f),     // V, A: the start straight
+            new(SuzukaLandmarks.T1 - 0.010, SuzukaLandmarks.T2 + 0.004, StandSide.Outside, SuzukaLandmarks.T1, Open, 6.0f),        // B: the first corners
+            new(SuzukaLandmarks.T2Exit + 0.004, SuzukaLandmarks.T3 - 0.006, StandSide.Inside, SuzukaLandmarks.T2, Open, 5.0f),     // C
+            new(SuzukaLandmarks.T4 - 0.006, SuzukaLandmarks.T4 + 0.006, StandSide.Outside, SuzukaLandmarks.T4, Open, 5.0f),        // D: the Esses
+            new(SuzukaLandmarks.T7 + 0.014, SuzukaLandmarks.T7Exit - 0.006, StandSide.Outside, SuzukaLandmarks.T7, Open, 5.0f),    // E: Dunlop
+            new(SuzukaLandmarks.T11 - 0.016, SuzukaLandmarks.T11 + 0.002, StandSide.Outside, SuzukaLandmarks.T11, Open, 5.5f),     // I: the hairpin
+            new(SuzukaLandmarks.T13 - 0.008, SuzukaLandmarks.T14 + 0.004, StandSide.Outside, SuzukaLandmarks.T13, Open, 5.0f),     // M, L: Spoon
+            new(SuzukaLandmarks.T15 + 0.026, SuzukaLandmarks.T15 + 0.042, StandSide.Inside, SuzukaLandmarks.T15, Open, 5.0f),      // G: 130R
+            new(SuzukaLandmarks.T16 - 0.012, SuzukaLandmarks.T17 + 0.004, StandSide.Outside, SuzukaLandmarks.T17, Covered, 5.5f),  // Q: the chicane
         },
         ["monza-circuit"] = new StandBlock[]
         {

@@ -34,6 +34,13 @@ public static class TrackElevation
     private const double YasMarinaRealToWorld = 0.22;
     private const double AustinRealToWorld = 0.2;
     private const double MonzaRealToWorld = 0.22;
+    private const double SuzukaRealToWorld = 0.18;
+    /// <summary>
+    /// Suzuka's crossover: the cars are drawn far bigger than the circuit's scale, so the real ~7 m between the two roads
+    /// wouldn't let them through. The bridge goes up and the road under it down by this much (world units), over these
+    /// real metres either side.
+    /// </summary>
+    private const double BridgeRise = 2.35, BridgeReach = 340, UnderpassDip = 1.45, UnderpassReach = 200;
     /// <summary>Less than the others: the climb to the Blade is steep enough as it is.</summary>
     private const double QiddiyaRealToWorld = 0.16;
 
@@ -47,6 +54,23 @@ public static class TrackElevation
         {
             // Real ground (~30 m between the Blade's foot and Turn 9), plus the Blade: 70 m up at Turn 1.
             for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(QiddiyaLandmarks.Heights, (double)i / samples) * QiddiyaRealToWorld;
+            return heights;
+        }
+        if (trackId == "suzuka-circuit")
+        {
+            // Real profile: 40 m from the second corner (lowest) up to Spoon (highest), plus the room under the bridge.
+            double Near(double p, double at, double reach)
+            {
+                double d = Math.Abs(p - at);
+                d = Math.Min(d, 1 - d) * SuzukaLandmarks.LapMetres / reach;
+                return d >= 1 ? 0 : 0.5 + 0.5 * Math.Cos(Math.PI * d);
+            }
+            for (int i = 0; i < samples; i++)
+            {
+                double p = (double)i / samples;
+                heights[i] = SampleKeyframes(SuzukaLandmarks.Heights, p) * SuzukaRealToWorld
+                    + BridgeRise * Near(p, SuzukaLandmarks.Bridge, BridgeReach) - UnderpassDip * Near(p, SuzukaLandmarks.Underpass, UnderpassReach);
+            }
             return heights;
         }
         if (trackId == "monza-circuit")

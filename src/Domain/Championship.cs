@@ -16,6 +16,7 @@ public static class LeagueCalendar
     public static readonly IReadOnlyList<Event> Events = new[]
     {
         new Event("melbourne-circuit", "GP de Australia", "Australia", "AU", true, 3, 8),
+        new Event("suzuka-circuit", "GP de Japón", "Japón", "JP", true, 3, 29),
         new Event("bahrain-circuit", "GP de Baréin", "Baréin", "BH", true, 4, 12),
         new Event("qiddiya-circuit", "GP de Arabia Saudí", "Arabia Saudí", "SA", true, 4, 19),
         new Event("barcelona-circuit", "GP de Barcelona-Catalunya", "España", "ES", false, 6, 14),

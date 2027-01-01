@@ -360,20 +360,6 @@ public static partial class TrackBuilder
         var frames = Enumerable.Range(0, n).Select(k => CoasterFrameAt(line, k)).ToArray();
         var rails = new SurfaceTool(); rails.Begin(Mesh.PrimitiveType.Triangles);
         var frame = new SurfaceTool(); frame.Begin(Mesh.PrimitiveType.Triangles);
-        void Bar(SurfaceTool st, Vector3 a, Vector3 b, Vector3 x, Vector3 y, Vector3? x2 = null, Vector3? y2 = null)
-        {
-            var (u, v) = (x2 ?? x, y2 ?? y);
-            var from = new[] { a + x + y, a - x + y, a - x - y, a + x - y };
-            var to = new[] { b + u + v, b - u + v, b - u - v, b + u - v };
-            var face = new[] { y, -x, -y, x };
-            for (int k = 0; k < 4; k++)
-            {
-                int j = (k + 1) % 4;
-                var nrm = face[k].Normalized();
-                bool turned = (from[j] - from[k]).Cross(to[j] - from[k]).Dot(nrm) > 0;
-                foreach (var p in turned ? new[] { from[k], to[j], from[j], from[k], to[k], to[j] } : new[] { from[k], from[j], to[j], from[k], to[j], to[k] }) { st.SetNormal(nrm); st.AddVertex(p); }
-            }
-        }
         const float gauge = 0.26f, thin = 0.055f;
         for (int k = 0; k < n; k++)
         {
@@ -407,6 +393,22 @@ public static partial class TrackBuilder
         var mesh = rails.Commit();
         frame.Commit(mesh);
         root.AddChild(new MeshInstance3D { Name = "MontanaRusa", Mesh = mesh });
+    }
+
+    /// <summary>A square bar between two points: its half sizes across, at each end.</summary>
+    internal static void Bar(SurfaceTool st, Vector3 a, Vector3 b, Vector3 x, Vector3 y, Vector3? x2 = null, Vector3? y2 = null)
+    {
+        var (u, v) = (x2 ?? x, y2 ?? y);
+        var from = new[] { a + x + y, a - x + y, a - x - y, a + x - y };
+        var to = new[] { b + u + v, b - u + v, b - u - v, b + u - v };
+        var face = new[] { y, -x, -y, x };
+        for (int k = 0; k < 4; k++)
+        {
+            int j = (k + 1) % 4;
+            var nrm = face[k].Normalized();
+            bool turned = (from[j] - from[k]).Cross(to[j] - from[k]).Dot(nrm) > 0;
+            foreach (var p in turned ? new[] { from[k], to[j], from[j], from[k], to[k], to[j] } : new[] { from[k], from[j], to[j], from[k], to[j], to[k] }) { st.SetNormal(nrm); st.AddVertex(p); }
+        }
     }
 
     // ---------- What moves and lights up (never baked) ----------
