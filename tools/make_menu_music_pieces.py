@@ -1,17 +1,19 @@
 """
-Menu music without the epic: two quiet, modern pieces to have on while you run the team. Same workshop as
-make_menu_music_v2.py (recorded instruments, everything laid on a circle so the loop has no seam), no brass, no choir,
-no big drums and no build-up to a climax: layers come and go and the level hardly moves.
+Menu music: three modern pieces. Same workshop as make_menu_music_v2.py (recorded instruments, everything laid on a
+circle so the loop has no seam). The first two are quiet, to have on while you run the team: no brass, no choir, no big
+drums and no climax. The third has the drive of a television opening of the sport.
 
   paddock     88 BPM, D minor / F major, 56 bars (152.7 s). Felt piano and electric piano over a soft, slightly swung
               beat, a round bass, a low cushion of strings, harp.
   telemetria  108 BPM, A minor (dorian), 72 bars (160 s). Electronic: a sequence that slowly opens and closes, warm pad,
               soft four-to-the-floor, electric piano chords off the beat.
+  parrilla    126 BPM, D minor, 80 bars (152.4 s). Semiquaver strings over an electronic pulse, drums that push, horns
+              with a tune of our own. Its last bars are its first bars, so it starts again without being noticed.
 
 Samples, besides those of make_menu_music_v2.py:
   jRhodes3d, Jeff Learman's 1977 Rhodes Mark I      https://github.com/sfzinstruments/jlearman.jRhodes3d
 
-Run:  python3 tools/make_menu_music_calm.py <samples folder> paddock|telemetria [out.wav]
+Run:  python3 tools/make_menu_music_pieces.py <samples folder> paddock|telemetria|parrilla [out.wav]
 """
 import glob
 import os
@@ -287,8 +289,142 @@ def telemetria():
     return {k: v.x for k, v in buses.items()}, duck, mix, (2.6, 1.0, 0.022)
 
 
+# ------------------------------------------------------------------------------------------------ parrilla
+
+def parrilla():
+    tempo(126, 80)
+    at = lambda bar, beat=0.0: (bar * 4 + beat) * m.BEAT
+    #       bass, strings, low brass
+    C = {"Dm": (38, [57, 62, 65, 69], [50, 57, 62]), "Dm/C": (36, [57, 62, 65, 69], [48, 57, 62]), "Bb": (34, [58, 62, 65, 70], [46, 53, 62]),
+         "Gm": (43, [58, 62, 67, 70], [43, 50, 58]), "F/A": (33, [57, 60, 65, 69], [45, 53, 60]), "C": (36, [55, 60, 64, 67], [48, 55, 64]),
+         "F": (41, [57, 60, 65, 69], [41, 53, 57]), "Asus": (33, [57, 62, 64, 69], [45, 52, 62]), "A": (33, [57, 61, 64, 69], [45, 52, 61])}
+    A = ["Dm", "Dm/C", "Bb", "Bb", "Gm", "F/A", "Bb", "C"]
+    B = ["Bb", "C", "Dm", "F", "Bb", "C", "Gm", ("Asus", "A")]
+    form = A * 4 + B + A * 3 + B + A
+    assert len(form) == m.BARS
+    chord = lambda bar, beat=0: C[c if isinstance(c := form[bar % m.BARS], str) else c[int(beat >= 2)]]
+    tune_a = [(0, 0, 1.5, 74), (0, 1.5, .5, 72), (0, 2, 2, 69), (1, 0, 1, 67), (1, 1, 1, 69), (1, 2, 2, 72), (2, 0, 1.5, 74), (2, 1.5, .5, 76), (2, 2, 2, 77),
+              (3, 0, 1, 76), (3, 1, 1, 74), (3, 2, 2, 70), (4, 0, 1.5, 74), (4, 1.5, .5, 72), (4, 2, 1, 70), (4, 3, 1, 67), (5, 0, 2, 69), (5, 2, 2, 72),
+              (6, 0, 1.5, 77), (6, 1.5, .5, 76), (6, 2, 2, 74), (7, 0, 3, 76), (7, 3, 1, 72)]
+    tune_b = [(0, 0, 3, 77), (0, 3, 1, 74), (1, 0, 2, 79), (1, 2, 2, 76), (2, 0, 3, 81), (2, 3, 1, 77), (3, 0, 4, 72), (4, 0, 2, 74), (4, 2, 1, 77), (4, 3, 1, 79),
+              (5, 0, 3, 79), (5, 3, 1, 76), (6, 0, 2, 77), (6, 2, 1, 74), (6, 3, 1, 70), (7, 0, 2, 74), (7, 2, 2, 73)]
+    call = [(4, 0, 1.5, 74), (4, 1.5, .5, 72), (4, 2, 2, 70), (6, 0, 1.5, 77), (6, 1.5, .5, 76), (6, 2, 2, 74), (7, 0, 4, 72)]
+    # blocks of 8 bars:  0 start  1 rolling  2 tune  3 tune, violins  4 second strain  5 piano  6 rising  7 tune, all  8 second strain, all  9 = 0
+    groove = (0, 1, 2, 2, 2, 0, 1, 3, 3, 0)
+    buses = {k: Bus() for k in "ost pad chords horns tune trumpets brass piano bass seq kick snare toms tops metal fx".split()}
+    duck = np.ones(m.N)
+    vc_s, vla_s, vln_s = (Sampled(f"Strings/{d}", sustained=False) for d in ("Cello Section/spic", "Viola Section/spic", "Violin Section/Spic"))
+    vc, vla, vln = Sampled("Strings/Cello Section/susvib"), Sampled("Strings/Viola Section/susvib"), Sampled("Strings/Violin Section/susVib")
+    horn, tbn, tpt = Sampled("Brass/F Horn/sus"), Sampled("Brass/Tenor Trombone/sus"), Sampled("Brass/Trumpet/sus")
+    piano = Piano()
+    D = "VSCO 1 Percussion/drums/"
+    toms = [one_shot(D + f"tenor/tenor_lower/tenor_{f}.wav", 1.0) for f in ("ff_1", "ff_2", "f_1", "f_2")]
+    soft = [one_shot(D + f"tenor/tenor_lower/tenor_{f}.wav", 1.0) for f in ("mf_1", "mf_2", "mf_3", "mp_1")]
+    snares = [one_shot(D + f"snare/drum1/snare1_{f}.wav", 0.5) for f in ("f_1", "f_2", "f_3")]
+    ghosts = [one_shot(D + f"snare/drum1/snare1_{f}.wav", 0.35) for f in ("mp_1", "mp_2", "p_1")]
+    swell, crash = (one_shot(f"VSCO 1 Percussion/varMetal/Cymbals/susp/susp_hit_softmall_{f}.wav", n) for f, n in (("roll2_cresc", None), ("ff", 5.0)))
+    top = np.argmax(m.uniform_filter1d(np.abs(swell).max(1), SR // 10)) / SR
+    pick = lambda xs: xs[rng.integers(len(xs))]
+    m_kick, clap_, H = m.kick(), m.clap(), hat(0.018)
+    horn_s = Sampled("Brass/F Horn/stac", sustained=False)
+
+    def line(bus, inst, notes, bar0, vel, gain, pan, up=0, players=1, skip=0.05):
+        for k, (bar, beat, beats, note) in enumerate(notes):
+            shape = [0.85, 1, 1, 0.85] if beats >= 2 else None
+            for p in range(players):
+                x = inst.hold(note + up, beats * m.BEAT + 0.04, vel * (1 if beat in (0, 2) else 0.9), shape, 0.05, 0.20, skip if k else 0, shift=p % 3)
+                buses[bus].add(x, at(bar0 + bar, beat) - 0.025 + p * 0.010, gain / players ** 0.6, pan + (p - (players - 1) / 2) * 0.16, 1, 0.005)
+
+    accents = {0: 1.0, 3: 0.85, 6: 0.9, 8: 0.95, 11: 0.85, 14: 0.9}
+    for bar in range(m.BARS):
+        block, in8 = bar // 8, bar % 8
+        g = groove[block]
+        quiet = block in (0, 9)                                          # the same in both, note for note
+        full = block in (7, 8)
+        # the engine of the piece: semiquavers, root against a tune inside the chord
+        if block != 5 or in8 >= 4:
+            amount = 0.50 if quiet else 0.55 if g == 1 else 0.42 if block == 5 else 0.66 if not full else 0.8
+            for s in range(16):
+                bass, v, _ = chord(bar, s / 4)
+                r = bass if bass >= 41 else bass + 12
+                inner = [v[1], v[2], v[3], v[2]]
+                note = r if s not in accents else inner[(s * 3 // 4 + in8) % 4]
+                while note - r > 19: note -= 12
+                vel = accents.get(s, 0.48) * amount
+                buses["ost"].add(vc_s.hit(note if note <= 69 else note - 12, vel, 0.17), at(bar, s / 4), 1, 0.35, 0.9, 0.003)
+                buses["ost"].add(vla_s.hit(note + (12 if note < 58 else 0), vel * 0.9, 0.16), at(bar, s / 4), 0.8, 0.05, 0.9, 0.004)
+                if s in accents and g >= 2: buses["ost"].add(vln_s.hit(v[(s // 3) % 4] + 12, vel * 0.85, 0.16), at(bar, s / 4), 0.6, -0.4, 0.9, 0.004)
+        # electronic pulse and sequence, all the way through
+        for e in range(16 if g >= 2 else 8):
+            step = 0.25 if g >= 2 else 0.5
+            beat = e * step
+            bass = chord(bar, beat)[0]
+            bass = bass - 12 if bass > 41 else bass
+            v = 1.0 if beat in (0, 1.5, 3) else 0.62 if beat * 2 % 1 == 0 else 0.42
+            cut = (380 if quiet or block == 5 else 600 if g == 1 else 950) * (1 + 0.25 * np.sin(2 * np.pi * bar / 8))
+            buses["bass"].add(m.pulse_bass(bass, v, cut, step * m.BEAT * 0.82), at(bar, beat))
+        v = chord(bar)[1]
+        notes = [v[1] + 12, v[3] + 12, v[2] + 12, v[1] + 24, v[3] + 12, v[2] + 12]
+        cut = 1500 if quiet else 1900 if g == 1 else 2600 if not full else 3400
+        for s in range(16):
+            x = glass(notes[(bar * 16 + s) % 6], cut, 0.22) * (1.0 if s % 4 == 0 else 0.62)
+            for delay, k, pan in ((0, 1, 0.45), (0.75, 0.36, -0.6), (1.5, 0.15, 0.6)): buses["seq"].add(x, at(bar, s / 4 + delay), k, pan)
+        # drums
+        if g:
+            for beat, k in {1: ((0, .9), (2, .8)), 2: ((0, 1), (1.5, .7), (2.5, .85)), 3: ((0, 1), (1, .7), (1.5, .7), (2.5, .9), (3, .6))}[g]:
+                buses["kick"].add(m_kick, at(bar, beat), k); ducker(duck, at(bar, beat), 0.22 * k, 0.26)
+            if g >= 2:
+                for beat in (1, 3):
+                    buses["snare"].add(pick(snares), at(bar, beat), 0.8, 0.05, 0.7, 0.002); buses["snare"].add(clap_, at(bar, beat), 0.6, 0, 1, 0.002)
+                buses["snare"].add(pick(ghosts), at(bar, 1.75), 0.22, 0.1, 0.7, 0.003); buses["snare"].add(pick(ghosts), at(bar, 2.25), 0.18, 0.1, 0.7, 0.003)
+            for s in range(16):
+                buses["tops"].add(H, at(bar, s / 4), (0.9 if s % 4 == 2 else 0.5 if s % 2 == 0 else 0.28) * rng.uniform(0.85, 1.1), 0.3, 0.6, 0.002)
+            pattern = ((0, .7), (.75, .5), (1.5, .6), (2.25, .45), (3, .55), (3.5, .45)) if in8 != 7 else ((0, .7), (.75, .5), (1.5, .6), *((2 + q / 4, .4 + .07 * q) for q in range(8)))
+            for beat, k in pattern: buses["toms"].add(pick(toms if g >= 2 or in8 == 7 else soft), at(bar, beat), k, -0.4 + 0.8 * ((beat * 4) % 5) / 4, 0.8, 0.004)
+        # chords: a pad under everything, violins and violas held from the tune on
+        if bar % 2 == 0: buses["pad"].add(warm_pad([x - 12 for x in v[:2]] + v[1:], 2 * m.BAR if form[bar] == form[(bar + 1) % m.BARS] else m.BAR, 800, bar), at(bar) - 0.25)
+        elif form[bar] != form[bar - 1]: buses["pad"].add(warm_pad([x - 12 for x in v[:2]] + v[1:], m.BAR, 800, bar), at(bar) - 0.25)
+        for beat, beats in ((0, 4),) if isinstance(form[bar], str) else ((0, 2), (2, 2)):
+            _, v, tri = chord(bar, beat)
+            if 2 <= block <= 8:
+                for k, note in enumerate(v):
+                    inst = vc if k == 0 else vla if k < 3 else vln
+                    buses["chords"].add(inst.hold(note, beats * m.BEAT + 0.15, 0.45 if block in (5, 6) else 0.6, [0.9, 1, 0.95, 0.9], 0.25, 0.5), at(bar, beat) - 0.08, 0.8, (0.4, 0.2, 0, -0.35)[k], 1, 0.008)
+            if block in (3, 4, 7, 8):
+                for k, note in enumerate(tri):
+                    buses["brass"].add(tbn.hold(note, beats * m.BEAT * 0.95, 0.45 if not full else 0.62, [0.9, 0.85, 0.95, 0.8], 0.06, 0.25, shift=k % 2), at(bar, beat), 1, 0.3 - 0.15 * k, 0.8, 0.006)
+        if full or block == 4:                                          # horns answer the kick, short
+            for beat in (1.5, 2.5):
+                for k, note in enumerate(tri[1:]): buses["brass"].add(horn_s.hit(note, 0.5, 0.25), at(bar, beat), 0.5, -0.3 + 0.1 * k, 0.8, 0.005)
+    # the tune
+    line("horns", horn, call, 8, 0.45, 0.8, -0.2, -12, 2)
+    for block, notes, v in ((2, tune_a, 0.60), (3, tune_a, 0.66), (4, tune_b, 0.66), (7, tune_a, 0.80), (8, tune_b, 0.80)):
+        line("horns", horn, notes, block * 8, v, 1.0, -0.2, -12, 4)
+        if block >= 3: line("tune", vln, notes, block * 8, v, 1.0, -0.35)
+        if block >= 7: line("tune", vln, notes, block * 8, v, 0.55, -0.2, 12); line("trumpets", tpt, notes, block * 8, 0.55, 1.0, 0.15, 0, 2)
+    for bar, beat, beats, note in tune_a:
+        for o, k in ((0, 0.6), (12, 0.45)): buses["piano"].add(piano.note(note + o, k, 2.5), at(40 + bar, beat), 1, 0.1, 0.8, 0.006)
+    for bar in range(40, 48):
+        b0, v, _ = chord(bar)
+        for s, note in enumerate((b0 + 12, v[0], v[1], v[2], v[3], v[2], v[1], v[2])): buses["piano"].add(piano.note(note, 0.36, 2), at(bar, s / 2), 0.8, -0.2, 0.8, 0.007)
+    # into the tune, and into its return
+    for bar, k in ((16, 0.5), (56, 0.8)):
+        buses["metal"].add(swell, (at(bar) - top) % (m.N / SR), k, -0.1); buses["metal"].add(crash, at(bar), k, 0.15)
+        buses["fx"].add(m.riser(2 * m.BAR), at(bar - 2), k)
+    for bar in (24, 32, 64, 72): buses["metal"].add(crash, at(bar), 0.4 if bar < 64 or bar == 72 else 0.6, 0.15)
+    for k in range(32): buses["toms"].add(pick(soft if k < 16 else toms), at(54, k / 4), 0.12 + 0.5 * (k / 32) ** 1.5, 0.3 * (-1) ** k, 0.8, 0.003)
+    mix = {
+        "ost": (-22.5, -12, 110, 0.5), "pad": (-28.0, -9, 140, 1), "chords": (-26.5, -8, 180, 0.8), "horns": (-21.0, -7, 100, 0), "tune": (-21.5, -7, 190, 0), "trumpets": (-26.5, -7, 200, 0),
+        "brass": (-27.0, -9, 80, 0.5), "piano": (-20.5, -8, 120, 0), "bass": (-22.5, -40, 34, 0.9), "seq": (-28.5, -10, 260, 0.5), "kick": (-23.5, -40, 32, 0), "snare": (-25.5, -12, 130, 0),
+        "toms": (-25.5, -11, 60, 0), "tops": (-43.0, -18, 4000, 0), "metal": (-31.0, -10, 300, 0), "fx": (-33.0, -8, 250, 0)}
+    return {k: v.x for k, v in buses.items()}, duck, mix, (2.0, 0.9, 0.02)
+
+
+TRIM = {"parrilla": (3.5, 2.5, 0, -0.5, -0.5, 1.5, 2.5, -2.0, -2.0, 3.5)}
+
+
 def render(name, out):
-    parts, duck, mix, (low, high, pre) = {"paddock": paddock, "telemetria": telemetria}[name]()
+    parts, duck, mix, (low, high, pre) = {"paddock": paddock, "telemetria": telemetria, "parrilla": parrilla}[name]()
     dry, send = np.zeros((m.N, 2)), np.zeros((m.N, 2))
     for k, x in parts.items():
         level, wet, cut, ducks = mix[k]
@@ -299,7 +435,10 @@ def render(name, out):
         send += x * db(wet)
     x = round_filter(dry + m.hall(round_filter(send, 180, "high"), low, high, pre, 7), 30, "high")
     x = x - 0.14 * round_filter(round_filter(x, 220, "high", 1), 480, "low", 1) + 0.9 * round_filter(x, 2200, "high", 1)
-    # no levelling here but the limiter: the arrangement is even by itself
+    if name in TRIM:                                                     # a hand on the fader, 8 bars at a time
+        ride = np.repeat(np.array(TRIM[name], float), len(x) // len(TRIM[name]) + 1)[:len(x)]
+        k = int(1.2 * SR)
+        x = x * db(m.uniform_filter1d(ride, k, mode="wrap"))[:, None]
     x = np.concatenate([x[-10 * SR:], x, x[:10 * SR]])
     drive = db(-15.2 - m.loudness(x))
     for _ in range(4): drive *= db(-15.2 - m.loudness(m.limit(x, drive)[10 * SR:-10 * SR]))

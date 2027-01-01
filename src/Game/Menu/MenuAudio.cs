@@ -16,10 +16,10 @@ public partial class MenuAudio : Node
     private const string Bus = "Menu";
     private const float MusicDb = -9f;
     /// <summary>
-    /// The music that plays. "menu_music_v2": recorded orchestra (tools/make_menu_music_v2.py). To go back to the first
-    /// one, all synthesised (tools/make_menu_music.py), write "menu_music": its file is still there, at the same level.
+    /// The music that plays. "menu_music_telemetria": tools/make_menu_music_pieces.py. To go back to the first one
+    /// (tools/make_menu_music.py), write "menu_music": its file is still there, at the same level.
     /// </summary>
-    private const string Track = "menu_music_v2";
+    private const string Track = "menu_music_telemetria";
 
     public static MenuAudio? Instance { get; private set; }
     public static bool MusicOn { get; private set; } = true;

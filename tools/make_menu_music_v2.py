@@ -1,6 +1,6 @@
 """
-Menu music, second version: "Leading Line II". The first one (tools/make_menu_music.py -> menu_music.ogg) is kept:
-MenuAudio.Track chooses which plays.
+Menu music, second version: "Leading Line II". Not in the game (too epic); its instruments, hall and master are what
+make_menu_music_pieces.py works with. MenuAudio.Track chooses which music plays.
 
 Same key, tempo and idea (G minor, 96 BPM, slow-burning and epic), but played by recorded instruments instead of
 synthesised ones, with a theme that is hinted at from the first bar, a proper bridge and an even level throughout.

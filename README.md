@@ -1162,13 +1162,13 @@ explosión a explosión. Un limitador en la salida evita que motores, público y
 
 ### Música y sonidos del menú
 
-Suena `menu_music_v2.ogg`, que hace `tools/make_menu_music_v2.py`: un bucle de 160 s a 96 BPM en sol menor, con
-instrumentos grabados (cuerdas, trompas, trombones, tuba, trompetas, timbales y tambores de
-[VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), CC0; piano de
-[SplendidGrandPiano](https://github.com/sfzinstruments/SplendidGrandPiano), dominio público; coro de MuseScore General,
-MIT) sobre bajo, bombo y secuencia electrónicos. Intro de piano con las primeras notas del tema → build → drive → tema
-(trompas y chelos) → puente (violines) → final doble (violines, trompetas y coro) → outro. Las muestras no están en el
-repo, solo la música terminada. Todo se coloca en círculo, así que el bucle no tiene corte.
+Suena `menu_music_telemetria.ogg` («Telemetría»), que hace `tools/make_menu_music_pieces.py`: un bucle electrónico de
+160 s a 108 BPM en la menor, con una secuencia que se abre y se cierra, pad cálido, bombo suave, piano eléctrico grabado
+([jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d)) y algo de cuerda
+([VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE), CC0). El mismo script tiene otras dos piezas, «paddock» (relajada) y
+«parrilla» (cuerdas rápidas y trompas), y `tools/make_menu_music_v2.py` es el taller que usan (muestras, sala, máster) y una
+versión orquestal descartada por épica. Las muestras no están en el repo, solo la música terminada. Todo se coloca en
+círculo, así que el bucle no tiene corte.
 
 **Volver a la música anterior:** en `MenuAudio`, `Track = "menu_music"`. El archivo sigue en el juego al mismo volumen.
 
