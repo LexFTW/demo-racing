@@ -24,6 +24,7 @@ public static class TrackLibrary
         ["austin-circuit"] = 5513,
         ["monza-circuit"] = 5793,
         ["qiddiya-circuit"] = 7222,
+        ["suzuka-circuit"] = 5807,
         ["melbourne-circuit"] = 5278,
     };
 
@@ -39,7 +40,7 @@ public static class TrackLibrary
     {
         ["melbourne-circuit"] = 58, ["bahrain-circuit"] = 57, ["monza-circuit"] = 53, ["barcelona-circuit"] = 66,
         ["austria-circuit"] = 71, ["silverstone-circuit"] = 52, ["spa-circuit"] = 44, ["madring-circuit"] = 57,
-        ["brasil-circuit"] = 71, ["yasmarina-circuit"] = 58, ["austin-circuit"] = 56,
+        ["brasil-circuit"] = 71, ["yasmarina-circuit"] = 58, ["austin-circuit"] = 56, ["suzuka-circuit"] = 53,
     };
 
     /// <summary>Real lap length (km) of the circuit.</summary>
@@ -61,6 +62,7 @@ public static class TrackLibrary
     {
         ["qiddiya-circuit"] = 0.35,     // wide, with three long straights; the rest twists through the city
         ["monza-circuit"] = 0.20,       // the longest straights on the calendar, each into a chicane
+        ["suzuka-circuit"] = 0.60,       // narrow and flowing: only Turn 1 and the chicane are real chances
         ["barcelona-circuit"] = 0.70,    // dirty air through the long final sector
         ["madring-circuit"] = 0.55,
         ["austin-circuit"] = 0.35,      // the long back straight into Turn 12 and the climb to Turn 1
@@ -78,6 +80,7 @@ public static class TrackLibrary
     {
         ["qiddiya-circuit"] = 2,        // new asphalt, a long lap with every kind of corner, warm nights
         ["monza-circuit"] = -3,         // hardly any corners to load them, long straights to cool them
+        ["suzuka-circuit"] = 7,          // the Esses, Spoon and 130R load them as much as Becketts
         ["madring-circuit"] = -5,
         ["austin-circuit"] = 5,         // bumpy, with the fast esses loading the tyres
         ["brasil-circuit"] = 0,
@@ -117,6 +120,20 @@ public static class TrackLibrary
             Escape(MonzaLandmarks.T8, 0.010, 0.005),
             Escape(MonzaLandmarks.T10, 0.005, 0.008),
             Escape(MonzaLandmarks.T11Apex, 0.018, 0.016),
+        },
+        // Suzuka: gravel outside the corners that have room for it; none by the bridge, where the road is on a deck.
+        ["suzuka-circuit"] = new[]
+        {
+            Escape(SuzukaLandmarks.T1, 0.006, 0.006),
+            Escape(SuzukaLandmarks.T2, 0.004, 0.010),
+            Escape(SuzukaLandmarks.T7, 0.008, 0.012),
+            Escape(SuzukaLandmarks.T8, 0.005, 0.006),
+            Escape(SuzukaLandmarks.T9, 0.005, 0.003),
+            Escape(SuzukaLandmarks.T11, 0.006, 0.005),
+            Escape(SuzukaLandmarks.T13, 0.006, 0.006),
+            Escape(SuzukaLandmarks.T14, 0.006, 0.008),
+            Escape(SuzukaLandmarks.T15 + 0.030, 0.006, 0.010),
+            Escape(SuzukaLandmarks.T16, 0.006, 0.003),
         },
         // Bahrain: the big asphalt run-offs at the heavy braking points and the fast corners.
         ["bahrain-circuit"] = new[]
@@ -237,6 +254,7 @@ public static class TrackLibrary
         ["yasmarina-circuit"] = new(0.02, 0.20, 0.10, 26),   // Abu Dhabi in December, from sunset into the night: dry
         ["madring-circuit"] = new(0.10, 0.35, 0.35, 28),     // Madrid in September: dry, the odd storm
         ["barcelona-circuit"] = new(0.15, 0.25, 0.35, 24),   // June showers now and then
+        ["suzuka-circuit"] = new(0.35, 0.40, 0.55, 15),      // the end of March: cool, rain off the Pacific every third weekend or so
         ["monza-circuit"] = new(0.12, 0.40, 0.40, 26),       // the end of summer in Lombardy: hot, the odd storm (2008, 2017 qualifying)
         ["austin-circuit"] = new(0.12, 0.40, 0.40, 26),      // Texas in October: warm, the odd thunderstorm
         ["austria-circuit"] = new(0.32, 0.50, 0.65, 23),
@@ -269,6 +287,15 @@ public static class TrackLibrary
                 new DrsZone(MonzaLandmarks.LastCornerExit + 0.006, MonzaLandmarks.T1 - 0.016),
                 new DrsZone(MonzaLandmarks.SerraglioStart + 0.010, MonzaLandmarks.T8 - 0.014),
                 new DrsZone(MonzaLandmarks.BackStraightStart + 0.010, MonzaLandmarks.BackStraightEnd - 0.008),
+            }),
+        // Suzuka: pit lane on the inside of the start straight, in out of the last corner, out before Turn 1.
+        // Overtaking on the start straight and along the back straight, from Spoon to the bridge.
+        ["suzuka-circuit"] = (
+            new PitLaneDefinition(SuzukaLandmarks.PitEntry, SuzukaLandmarks.PitExit, (SuzukaLandmarks.PitEntry + 1 + SuzukaLandmarks.PitExit) / 2 % 1),
+            new[]
+            {
+                new DrsZone(SuzukaLandmarks.LastCornerExit + 0.006, SuzukaLandmarks.T1 - 0.014),
+                new DrsZone(SuzukaLandmarks.T14Exit + 0.010, SuzukaLandmarks.BackStraightEnd - 0.004),
             }),
         // Bahrain: pit lane along the main straight on the infield side (paddock and Sakhir tower behind),
         // in after Turn 15, out before Turn 1. Overtaking on the main straight, to Turn 4 and to Turn 11.
@@ -374,12 +401,13 @@ public static class TrackLibrary
             ["madring-circuit"] = new[] { (MadringLandmarks.MonumentalEntry - 0.006, MadringLandmarks.MonumentalExit + 0.004, 0.24) },
         };
 
-    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit", "austin-circuit", "monza-circuit" };
+    private static readonly HashSet<string> InfieldPits = new() { "silverstone-circuit", "barcelona-circuit", "bahrain-circuit", "spa-circuit", "madring-circuit", "austria-circuit", "melbourne-circuit", "austin-circuit", "monza-circuit", "suzuka-circuit" };
 
     /// <summary>Narrow street circuits allow tighter bends (their road is narrower, so the inner kerb fits).</summary>
     private static readonly Dictionary<string, double> MinRadiusFor = new()
     {
         ["qiddiya-circuit"] = 30,       // the mapped layout: the Blade and Turns 9 and 11 are hairpins
+        ["suzuka-circuit"] = 22,        // real GPS layout: the hairpin and the chicane are tight
         ["monza-circuit"] = 30,         // real GPS layout: the two chicanes are tight
         ["silverstone-circuit"] = 40,   // real GPS layout: the Loop and Vale are tight
         ["barcelona-circuit"] = 40,     // real GPS layout
@@ -399,6 +427,7 @@ public static class TrackLibrary
     private static readonly Dictionary<string, double> GridSlotFor = new()
     {
         ["spa-circuit"] = 19,
+        ["suzuka-circuit"] = 19,        // the last corner comes ~280 m before the line
     };
 
     /// <summary>Track units between grid slots on this circuit (two columns, staggered).</summary>
@@ -411,7 +440,7 @@ public static class TrackLibrary
     /// Moves the start/finish line further down its straight when the traced data puts it too close to the
     /// previous corner, so the whole grid fits on the straight behind it (as on the real circuits).
     /// </summary>
-    private static List<TrackPoint> PlaceStartLine(List<TrackPoint> line)
+    private static List<TrackPoint> PlaceStartLine(List<TrackPoint> line, string id)
     {
         int n = line.Count;
         var headings = TrackGeometry.ComputeHeadings(line);
@@ -431,6 +460,8 @@ public static class TrackLibrary
         int forward = 0;
         while (forward < n / 2 && curvature[forward] <= straight) forward++;
 
+        // (Suzuka's line is where it really is: the back rows line up in the last, very open, part of the corner.)
+        if (id == "suzuka-circuit") return line;
         int needed = (int)System.Math.Ceiling(GridLengthTrackUnits / sample);
         if (back >= needed) return line;
         int shift = System.Math.Max(0, System.Math.Min(forward - 20, needed - back));
@@ -470,7 +501,7 @@ public static class TrackLibrary
             rawLine = new List<TrackPoint>(blender.Points.Length / 2);
             for (int i = 0; i < blender.Points.Length; i += 2) rawLine.Add(new TrackPoint(blender.Points[i], blender.Points[i + 1]));
         }
-        else rawLine = PlaceStartLine(rawLine);
+        else rawLine = PlaceStartLine(rawLine, raw.Id);
         // The drawn layout is a smoothed version of the traced SVG whose bends are never tighter than the
         // kit's road pieces can follow cleanly. Speeds and braking are computed on that same layout, so
         // cars slow down exactly where the bends you see are.

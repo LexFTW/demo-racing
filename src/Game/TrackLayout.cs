@@ -45,10 +45,19 @@ public sealed partial class TrackLayout
     private readonly float[] _ground;
 
     /// <summary>
-    /// Whether the road at a sample is in the air, on a deck with pillars (Qiddiya's Blade): the ground doesn't
+    /// Whether the road at a sample is in the air, on a deck (Qiddiya's Blade, Suzuka's bridge): the ground doesn't
     /// come up to it, and nothing that stands on the ground goes beside it.
     /// </summary>
     public bool Aloft(int i) => _aloft[((i % N) + N) % N];
+
+    /// <summary>How far (real metres) from the middle of Suzuka's bridge its approaches go on, held by walls instead of banks.</summary>
+    private const double FlyoverReach = 130;
+
+    /// <summary>A figure of eight: one stretch goes over another (Suzuka).</summary>
+    public bool CrossesItself => Def.Id == "suzuka-circuit";
+
+    /// <summary>Whether two samples are at different levels where the circuit crosses over itself: nothing of one is in the other's way.</summary>
+    public bool OtherLevel(int i, int j) => Mathf.Abs(Center[i].Y - Center[j].Y) > 3f;
 
     /// <summary>The samples in the air, and the land under them: straight from one end of the deck to the other.</summary>
     private static (bool[] Aloft, float[] Ground) LiftedStretch(TrackDefinition def, float[] heights)
@@ -56,6 +65,19 @@ public sealed partial class TrackLayout
         int n = heights.Length;
         var aloft = new bool[n];
         var ground = (float[])heights.Clone();
+        if (def.Id == "suzuka-circuit")
+        {
+            // The bridge and its solid approaches (see TrackBuilder.AddFlyover). Under it the land is the lower road's.
+            int over = (int)Math.Round(SuzukaLandmarks.Bridge * n), under = (int)Math.Round(SuzukaLandmarks.Underpass * n);
+            int reach = (int)Math.Round(FlyoverReach / SuzukaLandmarks.LapMetres * n);
+            for (int d = -reach; d <= reach; d++)
+            {
+                aloft[over + d] = true;
+                float t = Mathf.SmoothStep(0, 1, Mathf.Clamp(((float)Math.Abs(d) / reach - 0.5f) * 2, 0, 1));
+                ground[over + d] = Mathf.Lerp(heights[under], heights[over + d], t);
+            }
+            return (aloft, ground);
+        }
         if (def.Id != "qiddiya-circuit") return (aloft, ground);
         int from = (int)Math.Round(QiddiyaLandmarks.BladeStart * n), to = (int)Math.Round(QiddiyaLandmarks.BladeEnd * n);
         // The land under the ramps at both ends too, or it would bulge up to meet the deck.
@@ -120,7 +142,7 @@ public sealed partial class TrackLayout
                 int d = Math.Abs(i - j);
                 if (Math.Min(d, N - d) < skip) continue;
                 float dx = Center[i].X - Center[j].X, dz = Center[i].Z - Center[j].Z;
-                if (Mathf.Abs(Center[i].Y - Center[j].Y) > 3f) continue; // different level: no clash
+                if (OtherLevel(i, j)) continue; // no clash
                 best = Mathf.Min(best, dx * dx + dz * dz);
             }
             _clearance[i] = Mathf.Sqrt(best) * 0.5f;

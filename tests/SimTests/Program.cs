@@ -300,7 +300,31 @@ foreach (var track in TrackLibrary.All.Values)
         && !RaceMath.ProgressInRange(qd.PitLane.ExitProgress, QiddiyaLandmarks.BladeStart, QiddiyaLandmarks.BladeEnd), "no run-off and no pit lane up on the Blade");
     RunRace("qiddiya-circuit", 7, 5, 1, out var qiddiyaRace, out _);
     Check(qiddiyaRace.Status == RaceStatus.Finished, "5-lap Qiddiya race finishes");
-    Check(LeagueCalendar.DefaultOrder.Count == 12 && LeagueCalendar.Get("qiddiya-circuit").CountryCode == "SA", "the Saudi Arabian Grand Prix is in the calendar");
+    Check(LeagueCalendar.DefaultOrder.Count == 13 && LeagueCalendar.Get("qiddiya-circuit").CountryCode == "SA", "the Saudi Arabian Grand Prix is in the calendar");
+    // Suzuka: the figure of eight. It turns as much one way as the other, crosses itself once, and the bridge leaves room below.
+    var sz = TrackLibrary.Get("suzuka-circuit");
+    int sn = sz.CenterLine.Count;
+    Check(sz.Id == "suzuka-circuit" && sz.RaceLaps == 53 && LeagueCalendar.Get("suzuka-circuit").CountryCode == "JP", $"Suzuka is in the library and in the calendar ({sz.RaceLaps} laps)");
+    double whole = Enumerable.Range(0, sn).Sum(i => RaceMath.HeadingDelta(sz.Headings[i], sz.Headings[(i + 1) % sn]));
+    Check(Math.Abs(whole) < 0.1, $"it is a figure of eight ({whole:0.00} rad in a lap)");
+    var crossings = new List<(int Under, int Over)>();
+    double apart = double.MaxValue;
+    for (int i = 0; i < sn; i++)
+    for (int j = i + 30; j < sn; j++)
+    {
+        if (sn - (j - i) < 30) continue;
+        TrackPoint p0 = sz.CenterLine[i], p1 = sz.CenterLine[(i + 1) % sn], q0 = sz.CenterLine[j], q1 = sz.CenterLine[(j + 1) % sn];
+        double Side(TrackPoint from, TrackPoint to, TrackPoint at) => (to.X - from.X) * (at.Y - from.Y) - (to.Y - from.Y) * (at.X - from.X);
+        if (Side(p0, p1, q0) * Side(p0, p1, q1) < 0 && Side(q0, q1, p0) * Side(q0, q1, p1) < 0) crossings.Add((i, j));
+        if (Math.Abs(sz.Elevation[i] - sz.Elevation[j]) <= 3) apart = Math.Min(apart, Math.Sqrt((p0.X - q0.X) * (p0.X - q0.X) + (p0.Y - q0.Y) * (p0.Y - q0.Y)));
+    }
+    Check(crossings.Count == 1 && Math.Abs((double)crossings[0].Under / sn - SuzukaLandmarks.Underpass) < 0.005 && Math.Abs((double)crossings[0].Over / sn - SuzukaLandmarks.Bridge) < 0.005,
+        $"it crosses itself once, where the landmarks say ({crossings.Count})");
+    double room = sz.Elevation[crossings[0].Over] - sz.Elevation[crossings[0].Under];
+    Check(room is > 4.5 and < 6, $"the back straight goes over with room for the cars ({room:0.0} units)");
+    Check(apart > sz.TrackWidth * 1.5, $"stretches at the same level stay apart (closest {apart:0} units, road {sz.TrackWidth})");
+    RunRace("suzuka-circuit", 7, 5, 1, out var suzukaRace, out _);
+    Check(suzukaRace.Status == RaceStatus.Finished, "5-lap Suzuka race finishes");
     RunRace("monza-circuit", 7, 5, 1, out var monzaRace, out _);
     Check(monzaRace.Status == RaceStatus.Finished, "5-lap Monza race finishes");
     // Monaco left the calendar: its name stays for the races already run, new calendars get Monza.
