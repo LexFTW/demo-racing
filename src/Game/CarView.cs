@@ -102,6 +102,29 @@ void fragment() {
             OnboardEye = new Vector3(0, podBox.End.Y + 0.03f, podBox.End.Z + 0.01f);
         else if (ModelLibrary.ComputeAabb(Root, Root.Transform) is { } box)
             OnboardEye = new Vector3(0, box.Size.Y * 0.98f + 0.04f, -box.Size.Z * 0.1f);
+
+        // On the ground, whatever the body does (see PlaceShadow); hidden with the car.
+        _shadow = CarShadow.Create(CarShadow.F1, lit: true);
+        _shadow.TopLevel = true;
+        Root.AddChild(_shadow);
+    }
+
+    private readonly MeshInstance3D _shadow;
+    private float _shadowRaised;
+    private bool _shadowWinged = true;
+
+    /// <summary>
+    /// Lays the shadow on the road under the car, turned like it: with the real slope of the road there, without the
+    /// body's eased pitch, a knock's roll or the lift of the jacks.
+    /// </summary>
+    private void PlaceShadow(Vector3 ground, double heading, float pitch, float bankGrade)
+    {
+        var basis = Basis.FromEuler(new Vector3(pitch, Root.Rotation.Y, 0));
+        if (bankGrade != 0) basis = new Basis(basis.Z, Mathf.Atan(bankGrade * basis.X.Dot(TrackLayout.SideOf(heading)))) * basis;
+        _shadow.GlobalTransform = new Transform3D(basis, ground);
+        float raised = _wheelsOff ? 1 : Mathf.Clamp(_jacks / 0.05f, 0, 1);
+        if (raised != _shadowRaised) CarShadow.SetRaised(_shadow, _shadowRaised = raised);
+        if (_contact.HasWing != _shadowWinged) CarShadow.SetWinged(_shadow, _shadowWinged = _contact.HasWing);
     }
 
     private readonly List<Node3D> _wheels = new();
@@ -236,6 +259,10 @@ void fragment() {
         foreach (var mi in holder.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
             if (((string)mi.Name).Contains("Floor") || ((string)mi.Name).Contains("Tub") || ((string)mi.Name).Contains("Helmet") || ((string)mi.Name).Contains("Decal"))
                 mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        // The wheel covers are a single skin: cast from both sides, or the sun goes through them and the shadow is a ring.
+        foreach (var tyre in holder.FindChildren("*_Tire", nameof(Node3D), true, false))
+            foreach (var mi in tyre.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                if (!((string)mi.Name).Contains("Stripe")) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.DoubleSided;
         if (holder.FindChild("Helmet", true, false) is { } head)
             foreach (var mi in head.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) mi.VisibilityRangeEnd = 90;
         foreach (var mi in holder.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) MeshFlattener.Flatten(mi);
@@ -510,6 +537,7 @@ void fragment() {
         Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset + _contact.Yaw, _contact.Roll);
         // On banking, roll the car with the road surface.
         float bankGrade = _layout.BankGradientAt(progress, _lateral);
+        PlaceShadow(pos, heading, pitch, bankGrade);
         if (bankGrade != 0)
         {
             var b = Root.Basis;

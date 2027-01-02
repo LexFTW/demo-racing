@@ -23,6 +23,8 @@ public sealed class CarContactFx
     private float _spinAge = -1, _spinSide = 1;
     private MistakeKind _mistake;
     private int _wingState;
+    /// <summary>The front wing is still on (askew or not).</summary>
+    public bool HasWing => _wingState < 2;
 
     public CarContactFx(Node3D car)
     {

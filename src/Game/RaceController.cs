@@ -119,7 +119,8 @@ public partial class RaceController : Node3D
         if (Menu.GameSession.TrackId is { } track) TrackId = track;
         // Each league round gets its own weekend (weather, incidents).
         if (Menu.GameSession.Round is { } round) Seed += (uint)(round * 7919);
-        _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90 };
+        // (A smaller bias would bring the cars' shadows nearer their tyres, but bands the walls: CarShadow fills that in.)
+        _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 90, ShadowBlur = 1.5f };
         _weatherFx = new WeatherEffects { Name = "Weather" };
         AddChild(_weatherFx);
         _pools = new FloodlightPools { Name = "FloodlightPools" };
@@ -746,6 +747,7 @@ public partial class RaceController : Node3D
         UpdateFog();
         if (_curr != null) UpdateDayPhase(_curr);
         if (_curr != null) _weatherFx.UpdateWeather(_curr.Weather, _camera, delta);
+        if (_environment.Environment is { } lit) CarShadow.SetLight(_sun, lit);
         // Sunset into night: the land beyond the terrain keeps melting into the (changing) fog colour.
         if (_layout?.Def.TimeOfDay == TimeOfDay.Twilight && _horizonMaterial != null && _environment.Environment is { } envNow)
             _horizonMaterial.AlbedoColor = envNow.FogLightColor;
@@ -1002,6 +1004,9 @@ public sealed class SafetyCarView
         Root.Name = "SafetyCar";
         Root.Visible = false;
         parent.AddChild(Root);
+        var shadow = CarShadow.Create(CarShadow.SafetyCar, lit: true);
+        shadow.Scale = Vector3.One / Root.Scale;
+        Root.AddChild(shadow);
     }
 
     public Node3D Root { get; }

@@ -195,6 +195,7 @@ void fragment() {
     {
         var car = ModelLibrary.Instance(path, scale);
         foreach (var mi in car.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) Dress(mi);
+        car.AddChild(CarShadow.Under(car, path));
         (among ?? this).AddChild(car);
         return car;
     }
@@ -519,6 +520,7 @@ void fragment() {
         foreach (var mi in car.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) MeshFlattener.Flatten(mi);
         var holder = new Node3D { Name = "Car", Scale = Vector3.One * (5.5f / 2.3f) };
         holder.AddChild(car);
+        holder.AddChild(CarShadow.Create(CarShadow.F1));
         return holder;
     }
 
@@ -558,6 +560,7 @@ void fragment() {
             {
                 foreach (float z in new[] { -2.7f, 2.7f }) Slab(Half + 1, Half + 13.5f, z - 0.07f, z + 0.07f, LineY, White);
                 if (Model("res://assets/props/paddock/truck.glb") is not { } truck) return;
+                truck.AddChild(CarShadow.Under(truck, "truck"));
                 Place(truck, new Vector3(Half + 7.4f, TarY, 0), -90); parked.AddChild(truck);
             });
         MeshFlattener.Batch(parked);
@@ -636,7 +639,7 @@ void fragment() {
         if (f == Facility.YouthAcademy)
         {
             var path = new Lane(Spline(level < 3 ? KartSmall : KartLarge, _at), true);
-            for (int k = 0; k < 1 + (level + 1) / 2; k++) if (Prop("hq_kart", Vector3.Zero, 0, 1.25f) is { } kart) _movers.Add((kart, path, k * path.Length / 3.7f, 7.5f + 0.35f * k));
+            for (int k = 0; k < 1 + (level + 1) / 2; k++) if (Prop("hq_kart", Vector3.Zero, 0, 1.25f) is { } kart) { kart.AddChild(CarShadow.Under(kart, "hq_kart")); _movers.Add((kart, path, k * path.Length / 3.7f, 7.5f + 0.35f * k)); }
         }
         if (f == Facility.TestTrack && team != null && Car(team) is { } car)
         {

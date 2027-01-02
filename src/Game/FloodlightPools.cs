@@ -67,7 +67,7 @@ void fragment() {
     {
         foreach (var g in root.FindChildren("*", "GeometryInstance3D", true, false).OfType<GeometryInstance3D>())
         {
-            if (g.Name == "HorizonPlane" || g is GpuParticles3D) continue;
+            if (g.Name == "HorizonPlane" || g is GpuParticles3D || ((string)g.Name).StartsWith(CarShadow.NodeName)) continue;
             _targets.Add(g);
             if (_applied) g.MaterialOverlay = _material;
         }

@@ -68,6 +68,8 @@ public partial class Showroom : SubViewportContainer
         _turntable.Position = new Vector3(0, 0.05f, 0);
         var car = CarView.Showroom(team, driver, parts);
         _turntable.AddChild(car);
+        // (Beside the car, not in it: the garage and the cloth measure the car by what it holds.)
+        _turntable.AddChild(CarShadow.Create(CarShadow.F1));
         Car = car;
         _turntable.RotationDegrees = new Vector3(0, garage ? 108 : 35, 0);
 

@@ -1033,6 +1033,13 @@ public sealed partial class Paddock : Node3D
                 mm.SetInstanceTransform(k, list[k].At);
                 mm.SetInstanceColor(k, list[k].Tint);
             }
+            // The vehicles' tyres on the ground (the sun's shadow map is too coarse for them).
+            if (model is "truck" or "ob_truck" or "buggy")
+            {
+                var ground = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = CarShadow.MeshFor(CarShadow.Measure(model, new[] { ((Mesh)mesh, Transform3D.Identity) }), lit: false), InstanceCount = list.Count };
+                for (int k = 0; k < list.Count; k++) ground.SetInstanceTransform(k, list[k].At);
+                AddChild(new MultiMeshInstance3D { Name = CarShadow.NodeName + "_" + model, Multimesh = ground, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 60 });
+            }
             bool small = model is "fence" or "tyre_rack" or "table_set" or "planter" or "buggy" or "interview_pen";
             AddChild(new MultiMeshInstance3D
             {

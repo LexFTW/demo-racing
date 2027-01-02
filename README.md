@@ -525,6 +525,16 @@ GP de Arabia Saudí (19 de abril, tras Baréin). El circuito real está en obras
 - **Escenario** (`TrackBuilder.Qiddiya.cs`, modelos propios en `assets/props/qiddiya`, generados con `tools/blender/make_qiddiya.py`): boxes por fuera de la recta, la plaza bajo The Blade (anillos de neón, escenario, público) rodeada de seis centros comerciales de cubierta bronce y fachada dorada, terraza con palmeras y espectadores en lo alto, piscina con fondo de cristal sobre la pista entre las curvas 10 y 11, montaña rusa junto a la recta de atrás, torres en el tramo urbano y los acantilados de Tuwaiq (`TrackLayout.Escarpment`).
 - El protocolo online sube a 6: las apps anteriores no tienen este circuito y tienen que actualizarse. Las ligas ya creadas conservan su calendario.
 
+## Sombra de los vehículos (`CarShadow`)
+
+Cada vehículo lleva en el suelo un rectángulo (2 triángulos, sin texturas) cuyo shader dibuja lo que el mapa de sombras del sol no resuelve a este tamaño: una penumbra suave bajo el cuerpo y el contacto de cada neumático.
+
+- **Calidad media y alta**: la sombra que proyecta el coche sigue siendo la del mapa de sombras; `CarShadow` añade el contacto. **Calidad baja**, o más allá del alcance del mapa: el mismo rectángulo dibuja también la sombra proyectada, hacia donde va la luz (`SetLight`, cada fotograma: atardecer y lluvia incluidos).
+- Solo lee dónde está el coche. Se apoya en el plano de la pista (pendiente y peralte), no en la carrocería: los gatos y los golpes no la levantan. En los gatos o sin ruedas desaparece el contacto, y sin alerón delantero, su sombra.
+- Lo llevan los F1, el coche de seguridad, los camiones del paddock y los vehículos de la sede y del garaje. Para otro modelo: `CarShadow.Under(nodo, clave)` mide su huella.
+- Las tapas de las ruedas proyectan por las dos caras: con una sola, la sombra era un anillo.
+- No bajar el `ShadowBias` del sol para acercar las sombras a los neumáticos: salen bandas en los muros.
+
 ## Suzuka (`suzuka-circuit`)
 
 GP de Japón (29 de marzo, entre Melbourne y Baréin). Trazado real (`tools/suzuka/make_suzuka.py`, a partir del GeoJSON de [f1-circuits](https://github.com/bacinger/f1-circuits), MIT):
