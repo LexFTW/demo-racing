@@ -103,6 +103,9 @@ void fragment() {
         else if (ModelLibrary.ComputeAabb(Root, Root.Transform) is { } box)
             OnboardEye = new Vector3(0, box.Size.Y * 0.98f + 0.04f, -box.Size.Z * 0.1f);
 
+        _rig = new WheelRig(_wheelRadius, 1.39f);
+        foreach (var wheel in _wheels) _rig.Add(wheel, Root, IsFront(wheel));
+
         // On the ground, whatever the body does (see PlaceShadow); hidden with the car.
         _shadow = CarShadow.Create(CarShadow.F1, lit: true);
         _shadow.TopLevel = true;
@@ -128,6 +131,7 @@ void fragment() {
     }
 
     private readonly List<Node3D> _wheels = new();
+    private readonly WheelRig _rig;
 
     /// <summary>The regulation has DRS: the rear wing's flap opens while the car uses it.</summary>
     public bool Drs { get; set; }
@@ -289,6 +293,8 @@ void fragment() {
             mi.SetSurfaceOverrideMaterial(s, mat);
         }
     }
+
+    private static bool IsFront(Node wheel) => ((string)wheel.Name).StartsWith("F") || ((string)wheel.Name).Contains("front");
 
     private void CollectF1Wheels(Node node)
     {
@@ -522,19 +528,25 @@ void fragment() {
         var (pos, heading, pitch) = _layout.Pose(progress, _lateral, Lift);
         Heading = heading;
         // Point the car where it is actually going (track direction + sideways drift), eased so it never snaps.
+        float offsetBefore = _yawOffset;
         float drift = Mathf.Clamp(Mathf.Atan2(-lateralVelocity, Mathf.Max(forwardVelocity, 2f)), -0.35f, 0.35f);
         _yawOffset = Mathf.Lerp(_yawOffset, drift, 1f - Mathf.Exp(-delta * 12f));
         // Eased: the elevation samples are coarse, a quick follow made the car (and the onboard view) bob.
         _pitch = Mathf.Lerp(_pitch, pitch, 1f - Mathf.Exp(-delta * 3f));
-        // Spin the wheels by the distance actually covered this frame.
         float travelled = _placed && delta > 0 ? new Vector2(pos.X - _lastPosition.X, pos.Z - _lastPosition.Z).Length() : 0;
-        if (travelled < 5f)
-            foreach (var wheel in _wheels) wheel.RotateObjectLocal(Vector3.Right, travelled / _wheelRadius);
         _lastPosition = pos;
 
         Root.Position = pos + Vector3.Up * _jacks;
         _contact.Update(curr, TrackLayout.SideOf(heading), new Vector3((float)Math.Cos(heading), 0, (float)Math.Sin(heading)), forwardVelocity, frameSimSeconds, delta);
         Root.Rotation = new Vector3(_pitch, TrackLayout.YawOf(heading) + _yawOffset + _contact.Yaw, _contact.Roll);
+        // The wheels: rolling with the distance covered this frame, steered along the path the car takes (the road's bend
+        // plus its own across it). Paused, they stay as they are.
+        if (frameSimSeconds > 0 && travelled < 5f)
+        {
+            bool rolling = travelled > 0.3f * delta;
+            float across = travelled > 0.01f ? Mathf.Clamp(Mathf.AngleDifference(offsetBefore, _yawOffset) / travelled, -0.25f, 0.25f) : 0;
+            _rig.Update(travelled, rolling ? WheelRig.Bend(_layout, progress) + across : 0, rolling ? _contact.Yaw : 0, curr.Mistake == MistakeKind.LockUp, delta);
+        }
         // On banking, roll the car with the road surface.
         float bankGrade = _layout.BankGradientAt(progress, _lateral);
         PlaceShadow(pos, heading, pitch, bankGrade);

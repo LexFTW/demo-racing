@@ -970,6 +970,8 @@ public sealed class SafetyCarView
     public const string Model = "res://assets/props/safety_car.glb";
     private readonly TrackLayout _layout;
     private readonly StandardMaterial3D _lightMaterial;
+    private readonly WheelRig _rig = new(0.148f, 1.13f);
+    private Vector3? _last;
     private double _time;
 
     public SafetyCarView(Node3D parent, TrackLayout layout)
@@ -1007,6 +1009,8 @@ public sealed class SafetyCarView
         var shadow = CarShadow.Create(CarShadow.SafetyCar, lit: true);
         shadow.Scale = Vector3.One / Root.Scale;
         Root.AddChild(shadow);
+        foreach (var wheel in Root.FindChildren("Wheel_*", nameof(Node3D), true, false).OfType<Node3D>())
+            _rig.Add(wheel, Root, ((string)wheel.Name).StartsWith("Wheel_F"));
     }
 
     public Node3D Root { get; }
@@ -1014,7 +1018,7 @@ public sealed class SafetyCarView
     public void Update(SafetyCarState prev, SafetyCarState curr, float alpha, float delta)
     {
         Root.Visible = curr.Active;
-        if (!curr.Active) return;
+        if (!curr.Active) { _last = null; return; }
 
         double from = prev.Active ? prev.Progress : curr.Progress;
         double step = RaceMath.ForwardProgressDistance(from, curr.Progress);
@@ -1025,6 +1029,9 @@ public sealed class SafetyCarView
         var (pos, heading, pitch) = _layout.Pose(progress, lateral, 0.06f);
         Root.Position = pos;
         Root.Rotation = new Vector3(pitch, TrackLayout.YawOf(heading), 0);
+        float travelled = _last is { } last ? pos.DistanceTo(last) : 0;
+        _last = pos;
+        if (travelled is > 0.001f and < 5f) _rig.Update(travelled, WheelRig.Bend(_layout, progress), 0, false, delta);
 
         _time += delta;
         bool on = curr.LightsOn && (int)(_time * 4) % 2 == 0;

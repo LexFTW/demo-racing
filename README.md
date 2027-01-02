@@ -525,6 +525,14 @@ GP de Arabia Saudí (19 de abril, tras Baréin). El circuito real está en obras
 - **Escenario** (`TrackBuilder.Qiddiya.cs`, modelos propios en `assets/props/qiddiya`, generados con `tools/blender/make_qiddiya.py`): boxes por fuera de la recta, la plaza bajo The Blade (anillos de neón, escenario, público) rodeada de seis centros comerciales de cubierta bronce y fachada dorada, terraza con palmeras y espectadores en lo alto, piscina con fondo de cristal sobre la pista entre las curvas 10 y 11, montaña rusa junto a la recta de atrás, torres en el tramo urbano y los acantilados de Tuwaiq (`TrackLayout.Escarpment`).
 - El protocolo online sube a 6: las apps anteriores no tienen este circuito y tienen que actualizarse. Las ligas ya creadas conservan su calendario.
 
+## Ruedas de los coches (`WheelRig`)
+
+Solo visual, para los F1 y el coche de seguridad:
+
+- **Dirección**: las delanteras giran según la curva que traza el coche (la de la pista más su propio cambio de carril) y la batalla, un 25 % exagerado para que se vea (`Emphasis`) y con un tope de 24° (`FullLock`). En un trompo contravolantean.
+- **Rodadura**: avanza con la distancia recorrida, con un tope por fotograma (`MaxStep`): a velocidad real cada fotograma daba casi un cuarto de vuelta y parecían quietas. En un bloqueo de frenos las delanteras se paran.
+- En pausa se quedan como están. El coche de seguridad lleva las ruedas en nodos aparte (`Wheel_FL`…, `Model.part` en `tools/blender/make_vehicles.py`).
+
 ## Sombra de los vehículos (`CarShadow`)
 
 Cada vehículo lleva en el suelo un rectángulo (2 triángulos, sin texturas) cuyo shader dibuja lo que el mapa de sombras del sol no resuelve a este tamaño: una penumbra suave bajo el cuerpo y el contacto de cada neumático.

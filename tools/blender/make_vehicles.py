@@ -71,6 +71,13 @@ class Model:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.name, self.bm, self.mats, self.body = name, bmesh.new(), [], None
         self.uv = self.bm.loops.layers.uv.new("UVMap")
+        self.parts = []                                                          # (name, hub, its own mesh): see part()
+
+    def part(self, name, hub, build):
+        """What `build` adds goes in an object of its own with its origin at `hub`, so that the game can turn it."""
+        whole, self.bm = self.bm, bmesh.new()
+        build()
+        self.parts.append((name, hub, self.bm)); self.bm = whole
 
     def mat(self, m):
         if m not in self.mats: self.mats.append(m)
@@ -218,6 +225,15 @@ class Model:
                 for i in p.loop_indices: nor[i] = self.skins[0].normal(me.vertices[me.loops[i].vertex_index].co / scale)
             me.normals_split_custom_set(nor)
             me.attributes.remove(me.attributes["skin"])
+        for name, hub, bm in self.parts:
+            for v in bm.verts: v.co = (v.co - Vector(hub)) * scale
+            pm = bpy.data.meshes.new(name); p = bpy.data.objects.new(name, pm); bpy.context.scene.collection.objects.link(p)
+            bm.to_mesh(pm); bm.free()
+            for m in self.mats: pm.materials.append(m)
+            p.parent = o; p.location = Vector(hub) * scale
+            bpy.ops.object.select_all(action="DESELECT"); p.select_set(True); bpy.context.view_layer.objects.active = p
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(angle))
+        bpy.ops.object.select_all(action="SELECT")
         bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True)
         print("VEHICLE", self.name, sum(len(p.vertices) - 2 for p in me.polygons), "tris", [round(c, 2) for c in o.dimensions], len(self.mats), "materials")
 
@@ -394,7 +410,9 @@ def safety_car():
     skin.flanks([(-2.2, 0.0), (2.2, 0.0), (2.2, 0.255), (-2.2, 0.235)], trim, facing=-0.2)
     for y in (F, R): skin.arch(y, WR, WR + 0.045, trim)
     for y in (F, R):
-        for s in (-1, 1): b.wheel(s * (0.965 if y == F else 0.985), y, WR, 0.29, rim, 20, spokes=10)
+        for s in (-1, 1):                                                        # apart: they roll, and the front ones steer
+            x = s * (0.965 if y == F else 0.985)
+            b.part("Wheel_" + ("F" if y == F else "R") + ("L" if s > 0 else "R"), (s * (abs(x) - 0.145), y, WR), lambda: b.wheel(x, y, WR, 0.29, rim, 20, spokes=10))
     # Nose: one low wide mouth, two side intakes, slim lamps.
     skin.cut([(-0.50, -3, 0.225), (0.50, -3, 0.225), (0.43, -3, 0.455), (-0.43, -3, 0.455)], back, trim, rnd=0.05, facing=0.1)
     for k in range(3): b.panel([(-0.42, 0, 0.275 + 0.055 * k), (0.42, 0, 0.275 + 0.055 * k), (0.42, 0, 0.286 + 0.055 * k), (-0.42, 0, 0.286 + 0.055 * k)], back, rim, 6, 1, 0.006)
