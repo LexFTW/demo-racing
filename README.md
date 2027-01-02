@@ -109,7 +109,7 @@ Los huecos se miden por el carril de cada coche, teniendo en cuenta la curvatura
 
 ### Alturas
 
-Montmeló sigue su perfil real (unos 30 m, ver abajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). Spa y Austria siguen también su perfil real; el resto de circuitos tiene colinas suaves según su carácter. El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
+Montmeló sigue su perfil real (unos 30 m, ver abajo). Las alturas están exageradas porque el circuito 3D es unas 15 veces más pequeño que el real. Silverstone y Mónaco siguen también su perfil real (ver abajo). Los 13 circuitos siguen ya su perfil real; el último fue Interlagos (`tools/brasil/make_brasil.py`): 43 m, medidos en el relieve SRTM, desde la cresta de antes de la S de Senna hasta Descida do Lago. El terreno, la vegetación, las gradas y los coches (con cabeceo) siguen la altura.
 
 ### Cambios respecto a la web
 

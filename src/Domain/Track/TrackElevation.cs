@@ -20,10 +20,7 @@ public static class TrackElevation
 
 
     /// <summary>Amplitude (world metres) of the procedural hills for circuits without a measured profile.</summary>
-    private static readonly Dictionary<string, double> Hilliness = new()
-    {
-        ["brasil-circuit"] = 3.5,
-    };
+    private static readonly Dictionary<string, double> Hilliness = new();
 
     /// <summary>Bahrain: like Silverstone, a little exaggerated so its gentle slopes show.</summary>
     private const double BahrainRealToWorld = 0.2;
@@ -34,6 +31,8 @@ public static class TrackElevation
     private const double YasMarinaRealToWorld = 0.22;
     private const double AustinRealToWorld = 0.2;
     private const double MonzaRealToWorld = 0.22;
+    /// <summary>Interlagos is drawn bigger than the others (0.19 units per metre, not 0.13): the same x1.5 exaggeration.</summary>
+    private const double BrasilRealToWorld = 0.28;
     private const double SuzukaRealToWorld = 0.18;
     /// <summary>
     /// Suzuka's crossover: the cars are drawn far bigger than the circuit's scale, so the real ~7 m between the two roads
@@ -71,6 +70,12 @@ public static class TrackElevation
                 heights[i] = SampleKeyframes(SuzukaLandmarks.Heights, p) * SuzukaRealToWorld
                     + BridgeRise * Near(p, SuzukaLandmarks.Bridge, BridgeReach) - UnderpassDip * Near(p, SuzukaLandmarks.Underpass, UnderpassReach);
             }
+            return heights;
+        }
+        if (trackId == "brasil-circuit")
+        {
+            // Real profile: 43 m from Descida do Lago (lowest) up to the crest before the Senna S (highest).
+            for (int i = 0; i < samples; i++) heights[i] = SampleKeyframes(BrasilLandmarks.Heights, (double)i / samples) * BrasilRealToWorld;
             return heights;
         }
         if (trackId == "monza-circuit")

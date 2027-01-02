@@ -422,6 +422,18 @@ foreach (var track in TrackLibrary.All.Values)
 }
 
 {
+    // Interlagos: real heights, highest at the crest before the Senna S, lowest at Descida do Lago, uphill from Juncao to the line.
+    var br = TrackLibrary.Get("brasil-circuit");
+    int n = br.CenterLine.Count;
+    double top = (double)Array.IndexOf(br.Elevation, br.Elevation.Max()) / n, low = (double)Array.IndexOf(br.Elevation, br.Elevation.Min()) / n;
+    Check(Math.Abs(top - BrasilLandmarks.Crest) < 0.01 && Math.Abs(low - BrasilLandmarks.Lowest) < 0.01,
+        $"Interlagos: highest before the Senna S ({top:0.000}), lowest at Descida do Lago ({low:0.000})");
+    double H(double p) => br.Elevation[(int)(p * n) % n];
+    Check(H(BrasilLandmarks.SubidaDosBoxes) - H(BrasilLandmarks.Juncao) > 0.4 * br.Elevation.Max() && H(0) > H(BrasilLandmarks.SubidaDosBoxes),
+        "Interlagos: uphill from Juncao to the start line");
+}
+
+{
     // Madring: real GPS layout, lowest at Turn 3, highest at the Turn 8 crest, La Monumental raised, pits in the infield.
     var md = TrackLibrary.Get("madring-circuit");
     double metres = md.Length / 1.3;
