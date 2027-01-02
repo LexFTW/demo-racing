@@ -623,11 +623,15 @@ Los 13 circuitos son ahora fijos: lo que se ve en el juego es lo que hay en `too
   - barcas de remo y veleros en el lago de Albert Park;
   - lanchas y boyas en los puertos de Mónaco y Yas Marina;
   - sombrillas (Melbourne, Yas Marina, Mónaco);
-  - edificios del kit City de Kenney donde el entorno real es ciudad moderna. Todos van a la misma escala, así que las plantas tienen la misma altura, y se orientan a escuadra con la calle:
-    - Mónaco: torres de pisos blancas en la ladera, detrás de la primera fila, y toldos en los bajos de las fachadas que dan a la pista;
-    - Albert Park: rascacielos del centro alrededor de las torres de la CBD, bloques de pisos y relleno lejano;
-    - Madring: bloques, torres y relleno lejano;
-    - Yas Marina: torres, bloques y relleno lejano.
+  - los barrios de alrededor (`ciudad.py`, siguiente apartado).
+
+**Barrios** (`tools/blender/tracks/barrios.sh <id>` o `todos`): primero las calles y luego los edificios.
+- `ciudad.py` tiene un plan por circuito (`PLANS`). Cada distrito es una cuadrícula de manzanas girada, con sus calles, aceras y pasos de cebra. Una manzana solo existe si cabe entera: lejos de la pista, sin agua, sin pendiente fuerte y sin pisar otro distrito ni un monumento.
+- Cada manzana tiene un uso: bloques con patio, casas adosadas o con jardín, oficinas, torres en una plaza, naves, aparcamiento, zona de aficionados o parque. Los edificios se ponen en fila a lo largo de la acera, mirando a la calle.
+- Una carretera une los distritos entre sí y con el borde del mapa. Los árboles que pisan una calle se quitan.
+- A más de 62 unidades de la pista se usan modelos ligeros. Las casas, los coches y los árboles de calle propios salen de `tools/blender/make_casas.py` y están en `tools/blender/tracks/modelos/`. Lo que queda a esa distancia usa mallas con nombre `…_lejos`, que el juego dibuja sin sombra.
+- Las calles son un solo objeto, `FieldsCalles`. El nombre importa: lo que empieza por `Fields` el juego lo trata como suelo (sin sombra).
+- `choques.py <id>` cuenta edificios que se cortan entre sí o que pisan la calzada o la pista. `barrios.sh` lo ejecuta y no guarda nada si sale alguno.
 
 **Qué sigue generándose en el juego**: lo que se mueve o lo controla la carrera.
 - Es decir: el público, los comisarios, el semáforo, los focos, los carteles de frenada, los paneles LED, los marcadores de boxes y el agua.

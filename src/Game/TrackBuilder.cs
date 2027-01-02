@@ -550,6 +550,8 @@ public static partial class TrackBuilder
             string name = list[0].Name;
             // The ground and the circuit itself: nothing is under them to be shaded (but under a deck in the air there is).
             bool floor = name.StartsWith("Ground") || name.StartsWith("Embankments") || name.StartsWith("Fields") || name.StartsWith("Circuit") && !aloft;
+            // (Nor is the shadow of a neighbourhood far from the track seen: ciudad.py names those meshes.)
+            bool shadeless = floor || group.Key.ResourceName.Contains("_lejos");
             if (plant == null)
             {
                 Greenery.Recolour(group.Key, desert);
@@ -567,7 +569,7 @@ public static partial class TrackBuilder
                     foreach (var c in mi.GetChildren()) mi.RemoveChild(c);
                     mi.Transform = (Transform3D)mi.GetMeta("world");
                     if (mesh != group.Key) mi.Mesh = mesh;
-                    if (floor) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                    if (shadeless) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
                     Thin(mi, extent * mi.Transform.Basis.Scale.Abs().X, 0);
                     singles.AddChild(mi);
                 }
@@ -588,11 +590,11 @@ public static partial class TrackBuilder
                     mm.Mesh = plant.Near;
                     var low = (MultiMesh)mm.Duplicate();
                     low.Mesh = plant.Far;
-                    result.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeEnd = plant.NearEnd });
-                    result.AddChild(new MultiMeshInstance3D { Multimesh = low, CastShadow = chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeBegin = plant.NearEnd, VisibilityRangeEnd = plant.End });
+                    result.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = shadeless ? GeometryInstance3D.ShadowCastingSetting.Off : chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeEnd = plant.NearEnd });
+                    result.AddChild(new MultiMeshInstance3D { Multimesh = low, CastShadow = shadeless ? GeometryInstance3D.ShadowCastingSetting.Off : chunk[0].CastShadow, MaterialOverride = plant.Material, VisibilityRangeBegin = plant.NearEnd, VisibilityRangeEnd = plant.End });
                     continue;
                 }
-                var many = new MultiMeshInstance3D { Multimesh = mm, CastShadow = floor ? GeometryInstance3D.ShadowCastingSetting.Off : chunk[0].CastShadow, MaterialOverride = chunk[0].MaterialOverride };
+                var many = new MultiMeshInstance3D { Multimesh = mm, CastShadow = shadeless ? GeometryInstance3D.ShadowCastingSetting.Off : chunk[0].CastShadow, MaterialOverride = chunk[0].MaterialOverride };
                 float scale = chunk.Max(m => ((Transform3D)m.GetMeta("world")).Basis.Scale.Abs().X);
                 Thin(many, extent * scale, mm.GetAabb().Size.Length() / 2);
                 result.AddChild(many);

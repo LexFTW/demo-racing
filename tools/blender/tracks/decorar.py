@@ -375,39 +375,18 @@ def facade_canopies(c, col, rng, every=4, reach=9.0, prefix="building_", skip="_
 
 
 def dress_city(c, root, rng, track_id, counts):
+    import ciudad
+    if track_id in ciudad.PLANS:
+        counts.update(ciudad.build(c, root, rng, track_id))
+        bpy.context.view_layer.update()
+        c.deps = bpy.context.evaluated_depsgraph_get()
+        return
     city = sub(root, "Ciudad")
     if track_id == "monaco-circuit":
         # Behind the Belle Epoque front row: the white apartment towers that climb the hill.
         counts["edificios"] = blocks(c, city, rng, MIDRISE, 55, 22, 75)
         counts["rascacielos"] = blocks(c, city, rng, TOWERS, 22, 45, 120)
         counts["toldos"] = facade_canopies(c, sub(root, "Toldos"), rng)
-    elif track_id == "melbourne-circuit":
-        towers = [o for o in bpy.data.objects if o.name.startswith(("cbd_tower", "eureka_tower")) and o.type == "MESH"]
-        if towers:
-            cbd = sum((o.matrix_world.translation for o in towers), Vector()) / len(towers)
-            counts["cbd"] = blocks(c, city, rng, TOWERS, 30, 45, 0, around=cbd, spread=70, face_track=False)
-        counts["edificios"] = blocks(c, city, rng, MIDRISE, 40, 26, 70)
-        counts["fondo"] = blocks(c, city, rng, FAR, 40, 90, 160, face_track=False)
-    elif track_id == "madring-circuit":
-        counts["edificios"] = blocks(c, city, rng, MIDRISE, 60, 24, 80)
-        counts["rascacielos"] = blocks(c, city, rng, TOWERS, 16, 60, 130)
-        counts["fondo"] = blocks(c, city, rng, FAR, 50, 100, 170, face_track=False)
-    elif track_id == "yasmarina-circuit":
-        counts["rascacielos"] = blocks(c, city, rng, TOWERS, 24, 70, 150)
-        counts["edificios"] = blocks(c, city, rng, MIDRISE, 30, 30, 90)
-        counts["fondo"] = blocks(c, city, rng, FAR, 40, 110, 180, face_track=False)
-    elif track_id == "qiddiya-circuit":
-        # Nothing under the rollercoaster: its rail keeps its place on the ground.
-        rail = bpy.data.objects.get("MontanaRusa")
-        for v in (list(rail.data.vertices)[::60] if rail else ()):
-            w = rail.matrix_world @ v.co
-            c.remember(w.x, w.y, 2.5)
-        # The street stretch, from Turn 10 round to Turn 18: hotels and towers right up to the barriers.
-        a, b = round(0.51 * c.n), round(0.74 * c.n)
-        for name, names, count, spread in (("rascacielos", TOWERS, 14, 26), ("edificios", MIDRISE, 34, 30)):
-            counts[name] = sum(blocks(c, city, rng, names, 2, 15, 0, around=c.pts[i], spread=spread, tries=40)
-                               for i in range(a, b, max(1, 2 * (b - a) // count)))
-        counts["edificios"] += blocks(c, city, rng, MIDRISE, 26, 24, 55)
 
 
 # ---------- What each circuit gets ----------
@@ -461,14 +440,16 @@ def dress(track_id):
         tents = [("racing", "tentClosedLong", 2.4, None), ("racing", "tentLong", 2.4, None),
                  ("racing", "tentRoofDouble", 3.0, None), ("racing", "tentClosed", 2.4, None)]
         p0 = c.pts[0]
-        counts["carpas"] = scatter(c, sub(root, "Hospitality"), rng, tents, 8, 0, 60, around=p0, min_track=26, yaw_jitter=0.2)
+        import ciudad
+        if track_id not in ciudad.PLANS:  # there the tents have their own fan zone
+            counts["carpas"] = scatter(c, sub(root, "Hospitality"), rng, tents, 8, 0, 60, around=p0, min_track=26,
+                                       yaw_jitter=0.2)
         # Light posts along the back of the run-offs.
         posts = [("racing", "lightPostModern", 5.0, None)]
         counts["farolas"] = scatter(c, sub(root, "Farolas"), rng, posts, 14, 14, 24, yaw_jitter=0.0)
 
-    # Kenney City blocks where the real surroundings are a modern city (before the small detail takes the spots).
-    if track_id in ("monaco-circuit", "melbourne-circuit", "madring-circuit", "yasmarina-circuit", "qiddiya-circuit"):
-        dress_city(c, root, rng, track_id, counts)
+    # The town round the circuit (before the small detail takes the spots).
+    dress_city(c, root, rng, track_id, counts)
 
     # Ground detail: flowers, bushes, rocks (desert: rocks, cacti, dry plants).
     if desert:
@@ -510,6 +491,7 @@ def dress(track_id):
 
 
 if __name__ == "__main__":
+    sys.modules["decorar"] = sys.modules["__main__"]  # ciudad.py uses this module
     args = sys.argv[sys.argv.index("--") + 1:]
     track_id = args[0]
     if os.path.abspath(bpy.data.filepath or "") != track_blend.blend_path(track_id):
